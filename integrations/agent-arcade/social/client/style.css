@@ -105,6 +105,15 @@ dialog:has(.ai-role-library) #dialog-body > button {
 #chat-consent-action:not(:has(button:not([hidden]))){display:none}
 #chat-consent-action button{background:var(--select);color:var(--plum);font-weight:650;font-size:.83rem}
 .action-popover{position:fixed;inset:auto;margin:0;padding:5px;min-width:148px;max-width:calc(100vw - 16px);background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px #48253726}
+#chat-head:has(#group-announcement-banner:not([hidden])){flex-wrap:wrap}
+#chat-head #group-announcement-banner{flex:0 0 100%;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:.65rem;align-items:center;min-width:0;padding:.35rem .7rem;text-align:start;background:var(--wash);border-color:var(--line);border-radius:8px;font-size:.84rem}
+#group-announcement-banner strong,.announcement-open{color:var(--plum)}
+#group-announcement-banner strong + span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#chat-head #group-announcement-banner:hover{background:var(--select)}
+.announcement-reader{display:grid;gap:.45rem}
+.announcement-copy{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75;padding:1rem;background:var(--wash);border-radius:10px}
+.announcement-editor textarea{min-height:9rem;resize:vertical;font-weight:400;line-height:1.6}
+.announcement-controls{justify-content:flex-start}
 .action-popover:popover-open{display:grid}
 .action-popover button{text-align:left;border-radius:8px;font-size:.87rem;padding-inline:.75rem}
 .message-reactions{display:flex;flex-wrap:wrap;gap:4px}
