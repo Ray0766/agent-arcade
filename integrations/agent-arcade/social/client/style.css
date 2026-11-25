@@ -433,6 +433,7 @@ dialog{border:1px solid var(--line);border-radius:20px;padding:16px;color:var(--
 #dialog[data-member-panel] header {border-bottom:1px solid var(--line);padding-bottom:10px;}
 .group-member-row {display:grid;grid-template-columns:35px minmax(0,1fr);align-items:center;column-gap:9px;}
 .group-member-row>.avatar {grid-row:span 2;width:35px;height:35px;border-radius:10px;}
+.group-member-row>strong {overflow-wrap:anywhere;}
 .group-member-row .minor {grid-column:2;overflow-wrap:anywhere;}
 .group-member-row button {grid-column:2;width:fit-content;min-height:34px;font-size:12px;border-radius:6px;}
 @media(min-width:1024px){
