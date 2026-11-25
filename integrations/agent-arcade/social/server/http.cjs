@@ -3,6 +3,7 @@ const {stockTaskReceiver}=require('./bothouse/stock-tasks.cjs');
 const {createWorkOrders}=require('./bothouse/work-orders.cjs');
 const {commentPage,commentsRoute}=require('./feed-comments.cjs');
 const {chatFeedbackReview} = require('./chat-feedback-review.cjs');
+const {groupHighlights}=require('./group-highlights.cjs');
 
 const http = require('node:http');
 const fs = require('node:fs/promises');
@@ -166,6 +167,8 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     return {report:store.reportFriendPost(a,id,body.reason)};
   if (root === 'friend-requests' && parts.length === 3 && method === 'POST' && ['accept','decline'].includes(action))
     return store.decide(a,id,action === 'accept');
+  if(root==='groups'&&parts.length===3&&action==='highlights'&&['GET','POST'].includes(method))
+    return groupHighlights(store,a,id,params,body);
   if(root==='groups'&&parts.length===3&&action==='personal-ai'){
     if(method==='GET')return personal.room(a,id);
     if(method==='POST')return personal.edit(a,id,body);
