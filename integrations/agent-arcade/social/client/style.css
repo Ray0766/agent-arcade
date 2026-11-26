@@ -533,3 +533,5 @@ button.message-quote { display:block; width:100%; font:inherit; color:inherit; b
 .group-event-cancelled{justify-self:start;background:var(--wash);color:var(--plum);font-size:.85rem;font-weight:700;border-radius:6px;padding:.2rem .45rem}
 .group-event-cancel-preview{display:grid;gap:.3rem;overflow-wrap:anywhere}
 .my-group-event-heading{display:flex;align-items:baseline;flex-wrap:wrap;gap:.35rem .6rem}
+.group-event-calendar{display:flex;align-items:center;flex-wrap:wrap;gap:0 .6rem;border-top:1px solid var(--line)}
+.group-event-calendar small:empty{display:none}
