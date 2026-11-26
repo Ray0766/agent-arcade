@@ -967,14 +967,14 @@ function feedCommentsContext(account,epoch){
     current:scope=>generation===epoch&&tab==='feed'&&dialogGeneration===scope,
     refresh:notice=>loadFeed(null,notice,true)};
 }
-async function showFeedRepliesInbox(){
+async function showFeedCommentInbox(){
   const account=user?.number,epoch=generation;
   if(!account||tab!=='feed')return;
-  const {openComments,openFeedReplyInbox}=await import('./feed-comments.js');
+  const {openComments,openFeedCommentInbox}=await import('./feed-comments.js');
   if(generation!==epoch||tab!=='feed')return;
   const context=feedCommentsContext(account,epoch);
-  openFeedReplyInbox({...context,time,openTarget:anchor=>{
-    openComments(anchor.post,{...context,anchor,backToInbox:showFeedRepliesInbox});
+  openFeedCommentInbox({...context,time,openTarget:anchor=>{
+    openComments(anchor.post,{...context,anchor,backToInbox:showFeedCommentInbox});
   }});
 }
 
@@ -1753,8 +1753,8 @@ function confirmDeletePost(post) {
 document.querySelectorAll('[data-feed-scope]').forEach(node=>
   node.addEventListener('click',()=>goFeed(node.dataset.feedScope)));
 $('#refresh-feed').addEventListener('click',()=>void loadFeed());
-const feedRepliesButton=button('回复我的',()=>void perform(showFeedRepliesInbox,feedRepliesButton),'text-button');
-$('#refresh-feed').before(feedRepliesButton);
+const feedCommentInboxButton=button('评论与回复',()=>void perform(showFeedCommentInbox,feedCommentInboxButton),'text-button');
+$('#refresh-feed').before(feedCommentInboxButton);
 $('#older-posts').addEventListener('click',()=>{if(feedCursor!==null)void loadFeed(feedCursor);});
 $('#compose-post').addEventListener('click',showPostComposer);
 const thread = id => '/conversations/'+encodeURIComponent(id);

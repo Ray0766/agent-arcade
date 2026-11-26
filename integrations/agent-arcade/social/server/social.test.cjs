@@ -66,7 +66,7 @@ test('authors can narrow existing Friends and group posts without losing photos 
   const image=await fs.readFile(path.join(__dirname,'../client/art/whale.png'));
   const digest=createHash('sha256').update(image).digest('hex');
   const ownerRequest={expectedAccount:owner};
-  const inbox=feed+'/replies-inbox',album=feed+'/'+owner+'/album';
+  const inbox=feed+'/replies-inbox',activity=feed+'/comments-inbox',album=feed+'/'+owner+'/album';
   const list=async session=>(await session(feed+'?comments=1')).posts;
   const cases=[];
   for(const [type,extra] of [['friends',{}],['group',group]]){
@@ -107,6 +107,7 @@ test('authors can narrow existing Friends and group posts without losing photos 
     assert((await a(album)).photos.some(p=>p.id===post.id));
     assert.deepEqual((await a(route+'/comments')).comments.map(r=>r.id),[back,reply,root]);
     assert.equal((await a(inbox+'/'+back)).targetId,reply);
+    assert.equal((await a(activity+'/'+root)).targetId,root);
     assert.deepEqual((await list(a)).find(p=>p.id===post.id).likes,{count:1,mine:false});
     for(const [session,account] of [[b,reader],[c,other]]){
       assert(!(await list(session)).some(p=>p.id===post.id));
@@ -119,6 +120,7 @@ test('authors can narrow existing Friends and group posts without losing photos 
       assert.deepEqual(await session(route+'/like',{expectedAccount:account,active:true},404),missing);
       assert(!(await session(inbox)).replies.some(r=>r.id===reply));
       await session(inbox+'/'+reply,undefined,404);
+      await session(activity+'/'+root,undefined,404);
       await session(route+'/report',{reason:'旧链'},404,{'X-Social-Account':account});
     }
     assert.equal((await a(route+'/edit',{...ownerRequest,expectedText:'拍摄当天的笔记',text:'收起后的笔记'})).post.audience,'self');
@@ -358,8 +360,8 @@ test('feed replies inbox paginates only visible direct replies to the viewer and
     {expectedAccount,clientId,text,...(replyTo!==undefined&&{replyTo})});
   const root=(await write(b,viewer,'root_comment_b','这一条是我的原评论。')).commentId;
   const other=(await write(a,owner,'root_comment_a','这一条是别人的原评论。')).commentId;
-  await write(c,replier,'reply_to_owner','回复动态作者。',other);
-  await write(c,replier,'top_level_comment','不是定向回复。');
+  const ownerReply=(await write(c,replier,'reply_to_owner','回复动态作者。',other)).commentId;
+  const authorComment=(await write(c,replier,'top_level_comment','不是定向回复。')).commentId;
   await write(b,viewer,'reply_to_myself','我自己的补充。',root);
   const ids=[];
   for(let index=0;index<22;index++)
@@ -377,6 +379,27 @@ test('feed replies inbox paginates only visible direct replies to the viewer and
   assert.equal(anchor.post.id,post.id);
   assert.equal(anchor.targetId,root);
   assert.deepEqual(anchor.comments.map(row=>row.id),[ids[0],root]);
+  const activity='/friend-feed/comments-inbox';
+  assert.deepEqual((await a(activity)).items.map(row=>[row.id,row.kind]),[
+    [authorComment,'comment'],[ownerReply,'reply'],[root,'comment']
+  ]);
+  const commentAnchor=await a(activity+'/'+authorComment);
+  assert.equal(commentAnchor.targetId,authorComment);
+  assert.equal(commentAnchor.post.id,post.id);
+  assert.equal(commentAnchor.comments[0].text,'不是定向回复。');
+  assert(!(await a(comments)).comments.some(row=>row.id===authorComment));
+  assert.deepEqual((await b(activity)).items.map(row=>row.id),first.replies.map(row=>row.id));
+  await b(activity+'/'+authorComment,undefined,404);
+  await a(activity+'/'+other,undefined,404);
+  await a(activity+'/'+ids[0],undefined,404);
+  for(let index=0;index<20;index++)await write(c,replier,'comment_page_'+index,'新评论 '+index);
+  const authorPage=await a(activity);
+  assert.equal(authorPage.items.length,20);
+  assert(authorPage.items.every(row=>row.kind==='comment'));
+  assert.deepEqual((await a(activity+'?before='+authorPage.nextBefore)).items.map(row=>row.id),[authorComment,ownerReply,root]);
+  store.run('DELETE FROM friend_post_comments WHERE id=?',authorComment);
+  const unavailable=await a(activity+'/99999999',undefined,404);
+  assert.deepEqual(await a(activity+'/'+authorComment,undefined,404),unavailable);
   const {moderation}=await b('/conversations/'+peer+'/messages?removedAfter=latest');
   await b('/conversations/'+peer+'/remove-friend',{expectedAccount:viewer,number:replier,revision:moderation.membershipRevision});
   assert.equal((await b(postPath)).post.id,post.id);
@@ -391,6 +414,8 @@ test('feed replies inbox paginates only visible direct replies to the viewer and
   const keep=(await write(b,viewer,'new_target_comment','删帖前仍可查看。')).commentId;
   const doomed=(await write(a,owner,'new_reply_comment','随后会删除动态。',keep)).commentId;
   await a(postPath+'/delete',{expectedAccount:owner});
+  assert.deepEqual((await a(activity)).items,[]);
+  assert.deepEqual(await a(activity+'/'+keep,undefined,404),unavailable);
   assert.deepEqual((await b(inbox)).replies,[]);
   await b(inbox+'/'+doomed,undefined,404);
 });

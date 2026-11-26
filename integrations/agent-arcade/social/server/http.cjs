@@ -166,10 +166,11 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     }
     case 'POST friend-feed': return {post:store.publishFriendPost(a,body)};
     case 'GET friend-feed/replies-inbox': return repliesInbox(store,a,params);
+    case 'GET friend-feed/comments-inbox': return repliesInbox(store,a,params,true);
     case 'POST friend-feed/follow': return aiFeed.follow(a,body);
   }
-  if(root==='friend-feed'&&id==='replies-inbox'&&parts.length===3&&method==='GET')
-    return openInboxReply(store,a,action);
+  if(root==='friend-feed'&&['replies-inbox','comments-inbox'].includes(id)&&parts.length===3&&method==='GET')
+    return openInboxReply(store,a,action,id==='comments-inbox');
   if(root==='friend-feed'&&parts.length===3&&action==='comments'&&['GET','POST'].includes(method))
     return commentsRoute(store,a,id,method,params,body);
   if(root==='friend-feed'&&parts.length===3&&action==='like'&&method==='POST')
