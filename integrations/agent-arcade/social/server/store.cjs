@@ -546,6 +546,35 @@ class SocialStore {
       account,clientId,intent,JSON.stringify(messages.map(m=>m.id)));
     return {messages};
   }
+  chatPhotoBatch(account,id,messageId,revision) {
+    const chat=this.access(account,id);
+    if(chat.membershipRevision!==revision)fail(409,'image_session','会话权限已变更，请重新打开会话');
+    const rows=this.all(`WITH anchor AS (
+      SELECT m.id,m.sender FROM messages m JOIN message_images i ON i.message=m.id
+      WHERE m.chat=? AND m.id=? AND m.id>? AND m.removed=0
+    ), batch AS (
+      SELECT b.message_ids FROM anchor
+      JOIN chat_photo_batches b ON b.account=anchor.sender
+      WHERE EXISTS (SELECT 1 FROM json_each(b.message_ids) WHERE value=anchor.id)
+    ), ordered AS (
+      SELECT item.value AS id,item.key AS position FROM batch JOIN json_each(batch.message_ids) item
+      UNION ALL SELECT id,0 FROM anchor WHERE NOT EXISTS (SELECT 1 FROM batch)
+    )
+    SELECT m.id,m.created,u.kind,i.width,i.height,c.caption
+    FROM ordered JOIN messages m ON m.id=ordered.id
+      JOIN anchor ON m.sender=anchor.sender
+      JOIN users u ON u.number=m.sender
+      JOIN message_images i ON i.message=m.id
+      LEFT JOIN message_image_captions c ON c.message=m.id
+    WHERE m.chat=? AND m.id>? AND m.removed=0 ORDER BY ordered.position`,
+    id,messageId,chat.since,id,chat.since);
+    if(!rows.length)fail(404,'unknown_image','没有找到该图片');
+    const items=rows.map(({id:message,created,kind,width,height,caption})=>({
+      id:message,conversationId:id,createdAt:created,sender:{kind},
+      attachment:{type:'image',width,height,...(caption&&{caption})}
+    }));
+    return {items,membershipRevision:chat.membershipRevision};
+  }
   sendHumanSticker(a,id,clientId,image) {
     const chat=this.humanAttachmentAccess(a,id,'image');
     return this.writeImage(a,chat,clientId,image,image.label,image.sourceCode??null);

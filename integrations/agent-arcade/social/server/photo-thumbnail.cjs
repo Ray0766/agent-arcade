@@ -26,6 +26,15 @@ function authorizedPhoto(store,account,chat,id,revision){
   if(!image)fail(404,'unknown_image','照片不可查看');
   return image.digest;
 }
+function chatPhoto(store,account,chat,id,revision){
+  const membership=store.access(account,chat);
+  if(membership.membershipRevision!==revision)fail(404,'unknown_image','照片不可查看');
+  const photo=store.one(`SELECT i.digest FROM messages m JOIN message_images i ON i.message=m.id
+    WHERE m.chat=? AND m.id=? AND m.id>? AND m.removed=0`,chat,id,membership.since);
+  if(!photo)fail(404,'unknown_image','照片不可查看');
+  return photo.digest;
+}
+
 function resize(image){
   return new Promise((resolve,reject)=>{
     const worker=new Worker(path.join(__dirname,'photo-thumbnail-worker.cjs'),{
@@ -41,8 +50,8 @@ function resize(image){
 function createPhotoThumbnails(store){
   const cached=new Map(),pending=new Map();
   let queue=Promise.resolve();
-  return async function read(account,chat,id,revision){
-    const check=()=>authorizedPhoto(store,account,chat,id,revision);
+  return async function read(account,chat,id,revision,bubble=false){
+    const check=()=>(bubble?chatPhoto:authorizedPhoto)(store,account,chat,id,revision);
     const digest=check();
     if(cached.has(digest))return cached.get(digest);
     if(!pending.has(digest)){
