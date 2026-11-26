@@ -2,8 +2,10 @@
 
 const {number,fail}=require('../store.cjs');
 const {active,issue,clearPair,pairCodeDigest}=require('./pairing.cjs');
+const {ownerAppend}=require('./owner-append.cjs');
 
 async function ownerShare(store,request,body){
+  if(body.action==='append-preview'||body.action==='append-confirm')return ownerAppend(store,request,body);
   const account=number(body.account);
   const person=store.one("SELECT name FROM users WHERE number=? AND kind='human'",account);
   if(!person)fail(404,'unknown_account','请核对完整好友号，对方需要先注册。');
