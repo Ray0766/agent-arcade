@@ -254,6 +254,7 @@ dialog{border:1px solid var(--line);border-radius:20px;padding:16px;color:var(--
 #privacy-contact-value{display:block;width:100%;margin:.35rem 0;overflow-wrap:anywhere}
 
 .composer #mention-target{grid-column:1/-1}
+.composer #task-recipient{grid-column:1/-1;overflow-wrap:anywhere}
 .composer .friend-reconnect{grid-column:1/-1}
 #mention-suggestions{grid-column:1/-1;display:grid;max-height:min(28vh,14rem);overflow:auto;padding:4px;border:1px solid var(--line);border-radius:12px}
 #mention-suggestions button{text-align:left;overflow-wrap:anywhere;border-color:transparent}
