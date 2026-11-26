@@ -658,7 +658,8 @@ function renderDirectory() {
   if(tab==='profile') {
     const profile=el('div',null,'profile');
     profile.append(personAvatar(user),el('h2',user.displayName),button('更换头像',()=>showAvatarEditor(profile)),
-      ...ownNumberControls(),button('收藏夹',showMessageBookmarks),button('意见反馈',showFeedback),button('我的举报',showMyReports),
+      ...ownNumberControls(),button('收藏夹',showMessageBookmarks),button('我参加的活动',showMyGroupEvents),
+      button('意见反馈',showFeedback),button('我的举报',showMyReports),
       policyLink('内容准则','./conduct.html'),policyLink('隐私说明','./privacy.html'),
       policyLink('开源与版本','./source.html'),
       button('退出登录',()=>perform(async()=>{await api('/logout',{});leaveSession({discardFeedback:true});})));
@@ -4783,6 +4784,80 @@ function groupMessageContext(){
   const id=chat,account=user.number,epoch=generation,visit=chatVisit,revision=membershipRevision;
   return {id,account,revision,current:()=>generation===epoch&&chatVisit===visit&&chat===id&&membershipRevision===revision};
 }
+function showMyGroupEvents(){
+  const account=user.number,epoch=generation,options={expectedAccount:account};
+  const status=el('p',null,'history-search-status');
+  status.setAttribute('role','status');
+  const list=el('ul',null,'history-search-results my-group-events');
+  const refresh=button('刷新活动',()=>void load(false));
+  const more=button('更多活动',()=>void load(true));
+  more.hidden=true;
+  const controls=el('div',null,'actions');
+  controls.append(refresh,more);
+  const scope=openDialog('我参加的活动',[status,list,controls]);
+  const current=()=>generation===epoch&&user?.number===account&&dialogGeneration===scope&&dialog.open&&tab==='profile';
+  let pending=false,next=null;
+  const displayed=new Set();
+
+  async function openEvent(event,control){
+    if(!current()||control.disabled)return;
+    control.disabled=true;
+    try{
+      const params=new URLSearchParams({account,around:event.id});
+      const page=await api(thread(event.chatId)+'/history-search?'+params,undefined,options);
+      if(!current())return;
+      const original=page.messages.find(row=>row.id===event.id&&!row.removed);
+      if(page.anchor!==event.id||!original?.event?.myAttending||Date.parse(original.event.startsAt)<=Date.now())
+        throw Error('unknown_event');
+      closeDialog();
+      await goChat(event.chatId,false,account,{historyTarget:page,preserveRead:true});
+    }catch(error){
+      if(!current())return;
+      if(error.status===404||error.message==='unknown_event'){
+        control.closest('li').remove();
+        (list.querySelector('button')??refresh).focus();
+        status.textContent='这项活动已不可查看，或已不在你的待参加活动中。';
+      }else status.textContent=textError(error);
+    }finally{control.disabled=false;}
+  }
+
+  async function load(append){
+    if(!current()||pending||append&&!next)return;
+    pending=true;
+    refresh.disabled=more.disabled=true;
+    status.textContent='正在读取活动…';
+    const params=new URLSearchParams({account,...(append?next:{})});
+    try{
+      const page=await api('/my-group-events?'+params,undefined,options);
+      if(!current())return;
+      if(!append){list.replaceChildren();displayed.clear();}
+      let firstAdded;
+      for(const event of page.events){
+        if(displayed.has(event.id))continue;
+        displayed.add(event.id);
+        const item=el('li'),open=button('',()=>void openEvent(event,open),'history-search-hit');
+        const date=groupEventDate(event),when=el('time',date.main);
+        when.dateTime=event.startsAt;
+        const facts=el('span',null,'my-group-event-date');
+        facts.append(when,el('small',date.detail));
+        open.append(el('strong',event.title),el('span',event.groupName,'history-search-account'),
+          facts,el('span',event.location,'history-search-snippet'));
+        item.append(open);
+        list.append(item);
+        firstAdded??=open;
+      }
+      next=page.next;
+      more.hidden=!next;
+      status.textContent=list.childElementCount?'':'暂时没有即将开始的已报名活动。';
+      if(append)firstAdded?.focus();
+    }catch(error){
+      if(current())status.textContent=textError(error);
+    }finally{pending=false;refresh.disabled=more.disabled=false;}
+  }
+
+  void load(false);
+}
+
 function groupEventDate({startsAt,timeZone,timeZoneLabel}){
   const date=new Date(startsAt);
   const format=options=>new Intl.DateTimeFormat('zh-CN',{...options,timeZone});

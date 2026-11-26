@@ -625,6 +625,7 @@ CREATE TABLE IF NOT EXISTS group_event_attendees (
   FOREIGN KEY(chat,account) REFERENCES members(chat,account) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS group_event_attendees_by_member ON group_event_attendees(chat,account);
+CREATE INDEX IF NOT EXISTS group_event_attendees_by_account ON group_event_attendees(account,message);
 CREATE TRIGGER IF NOT EXISTS group_event_joined AFTER INSERT ON group_event_attendees BEGIN
   UPDATE group_message_events SET version=version+1 WHERE message=NEW.message;
 END;
