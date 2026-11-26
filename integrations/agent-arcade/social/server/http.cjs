@@ -96,6 +96,13 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
       if(typeof body.chat!=='string'||!Number.isSafeInteger(body.message)||body.message<1)
         fail(400,'bookmark_type','请选择一条聊天消息');
       return store.saveMessageBookmark(a,body.chat,body.message);
+    case 'GET message-bookmarks/status': {
+      if(params.get('account')!==a)fail(409,'bookmark_session','账号已切换，请重新打开原图');
+      const message=params.get('message');
+      if(!/^[1-9]\d*$/u.test(message??'')||!Number.isSafeInteger(Number(message)))
+        fail(400,'bookmark_type','请选择一条聊天消息');
+      return store.messageBookmarkStatus(a,params.get('chat'),Number(message));
+    }
     case 'POST message-bookmarks/note':
       if(body.expectedAccount!==a)fail(409,'bookmark_session','账号已切换，请重新打开收藏夹');
       return store.writeMessageBookmarkNote(a,body.id,body.note);

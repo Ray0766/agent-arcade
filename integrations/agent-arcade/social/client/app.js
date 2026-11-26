@@ -3548,6 +3548,32 @@ function showOriginalImage(message,backToAlbum,locateFromAlbum,navigation) {
   ask.hidden=message.sender.kind!=='human'||!conversation?.members.some(member=>member.kind==='ai');
   const account=user.number,group=chat,revision=membershipRevision,epoch=generation;
   const direct=conversation?.type==='direct',aiConsentRevision=direct?conversation.cloudChat?.revision:undefined;
+  const bookmarkable=canBookmarkMessage(message)&&!message.attachment.drawing&&!message.attachment.sticker;
+  const photoActions=bookmarkable?el('div',null,'original-photo-actions'):null;
+  let bookmark;
+  if(photoActions){
+    save.textContent='保存到设备';
+    note.textContent='原图可能保留拍摄时间或位置。选择「保存到设备」后，用另存为选择文件夹和文件名。';
+    bookmark=button('收藏图片',async()=>{
+      if(!bookmarkCurrent()||bookmark.disabled)return;
+      bookmark.disabled=true;
+      bookmark.textContent='正在收藏…';
+      try{
+        await api('/message-bookmarks/save',{expectedAccount:account,chat:group,message:message.id},{expectedAccount:account});
+        if(!bookmarkCurrent())return;
+        bookmark.textContent='已收藏';
+        status.textContent='可在「我 → 收藏夹」查看。';
+      }catch(error){
+        if(!bookmarkCurrent())return;
+        bookmark.hidden=error.status===404||error.status===403;
+        bookmark.textContent='收藏图片';
+        bookmark.disabled=false;
+        status.textContent=bookmark.hidden?'这张图片已不可收藏。':textError(error);
+      }
+    });
+    bookmark.hidden=true;
+    photoActions.append(bookmark,save);
+  }
   const route=thread(group)+'/messages/'+message.id+'/drawing-resend';
   let available=false,loaded=false,completed=false,clientId;
   const resend=button('重发这张原图',()=>void perform(async()=>{
@@ -3575,8 +3601,25 @@ function showOriginalImage(message,backToAlbum,locateFromAlbum,navigation) {
     }
   },resend,scope),'outline');
   resend.hidden=true;
-  image.addEventListener('load',()=>{loaded=true;save.hidden=false;resend.hidden=!available;},{once:true});
-  image.addEventListener('error',()=>{loaded=false;image.hidden=save.hidden=ask.hidden=resend.hidden=true;status.textContent='原图目前不可查看。';});
+  image.addEventListener('load',async()=>{
+    loaded=true;save.hidden=false;resend.hidden=!available;
+    if(!bookmark||!bookmarkCurrent())return;
+    const params=new URLSearchParams({account,chat:group,message:String(message.id)});
+    try{
+      const {saved}=await api('/message-bookmarks/status?'+params,undefined,{expectedAccount:account});
+      if(!bookmarkCurrent())return;
+      bookmark.hidden=false;
+      bookmark.disabled=saved;
+      if(saved)bookmark.textContent='已收藏';
+    }catch(error){
+      if(bookmarkCurrent()&&error.status!==403&&error.status!==404)bookmark.hidden=false;
+    }
+  },{once:true});
+  image.addEventListener('error',()=>{
+    loaded=false;image.hidden=save.hidden=ask.hidden=resend.hidden=true;
+    if(bookmark)bookmark.hidden=true;
+    status.textContent='原图目前不可查看。';
+  });
   const caption=message.attachment.caption?el('p',message.attachment.caption,'chat-original-caption'):null;
   if(caption){
     caption.hidden=true;
@@ -3585,10 +3628,12 @@ function showOriginalImage(message,backToAlbum,locateFromAlbum,navigation) {
   }
   const albumActions=backToAlbum?[button(direct?'返回共享照片':'返回群相册',backToAlbum,'text-button'),
     button('查看原消息',()=>void locateFromAlbum(scope),'outline')]:[];
-  const scope=openDialog('原图',[...albumActions,image,...(navigation?[navigation]:[]),...(caption?[caption]:[]),save,ask,resend,note,status],chat);
+  const scope=openDialog('原图',[...albumActions,image,...(navigation?[navigation]:[]),...(caption?[caption]:[]),photoActions??save,ask,resend,note,status],chat);
   albumActions[0]?.focus();
   const current=()=>scope===dialogGeneration&&generation===epoch&&chat===group&&membershipRevision===revision&&
     (!direct||conversation?.cloudChat?.revision===aiConsentRevision);
+  const bookmarkCurrent=()=>loaded&&scope===dialogGeneration&&generation===epoch&&user?.number===account&&
+    chat===group&&membershipRevision===revision&&!removedMessages.has(message.id);
   if(message.attachment.drawing&&revision&&(!direct||aiConsentRevision!==undefined)){
     void api(route).then(result=>{
       if(current()&&result.available){
