@@ -4056,7 +4056,7 @@ function showRequests() {
   paint();
   void perform(async()=>updatePreferences(await api('/ai-friend-preferences')),null,scope);
 }
-function showMemberPicker(group) {
+function showMemberPicker(group,{preselectedNumbers=[]}={}) {
   const excluded=new Set(group?.members.map(person=>person.number)||[]);
   const eligible=friends.filter(person=>person.kind==='human'&&!excluded.has(person.number));
   if(!eligible.length) {
@@ -4064,17 +4064,50 @@ function showMemberPicker(group) {
     return;
   }
   const form=el('form'), pick=el('div');
+  const preselected=new Set(preselectedNumbers);
+  const search=el('input');
+  search.type='search';
+  search.placeholder='搜索备注、昵称或账号';
+  search.setAttribute('aria-label',search.placeholder);
+  const summary=el('p',null,'minor');
+  summary.setAttribute('role','status');
+  const noMatch=el('p','没有匹配的可选好友。','minor');
   if(!group) form.append(field('群名称','title',80).node);
+  const rows=[];
   for(const person of eligible) {
     const label=el('label',null,'choice'), box=el('input');
     box.type='checkbox';box.name='member';box.value=person.number;
-    label.append(box,el('span',person.displayName+'（'+person.number+'）'));
+    box.checked=preselected.has(person.number);
+    const name=person.remark||person.displayName;
+    const details=[person.remark&&person.displayName,person.number].filter(Boolean).join(' · ');
+    const contact=row(name,details,person.number,undefined,'','',false,person);
+    const preview=el('span',null,contact.className);
+    preview.append(...contact.childNodes);
+    label.append(box,preview);
     pick.append(label);
+    rows.push({label,box,name,searchFields:[person.remark,person.displayName,person.number].map(contactText)});
   }
-  const submit=el('button',group?'添加成员':'创建群聊','primary');submit.type='submit';submit.disabled=true;
-  form.append(pick,submit);
+  const submit=el('button',group?'添加成员':'创建群聊','primary');submit.type='submit';
+  const refreshSelection=()=>{
+    const selected=rows.filter(({box})=>box.checked);
+    summary.textContent=selected.length?'已选 '+selected.length+' 人　'+selected.map(({name,box})=>
+      selected.some(other=>other.name===name&&other.box!==box)?name+'（'+box.value+'）':name).join('、'):'尚未选择好友';
+    submit.disabled=!selected.length;
+  };
+  search.addEventListener('input',()=>{
+    const query=contactText(search.value);
+    let hasMatch=false;
+    for(const {label,searchFields} of rows){
+      label.hidden=!searchFields.some(value=>value.includes(query));
+      hasMatch||=!label.hidden;
+    }
+    noMatch.hidden=hasMatch;
+  });
+  noMatch.hidden=true;
+  refreshSelection();
+  form.append(search,summary,pick,noMatch,submit);
   const scope=openDialog(group?'添加群成员':'发起群聊',[form],group?.id);
-  form.addEventListener('change',()=>{submit.disabled=!form.querySelector(':checked');});
+  pick.addEventListener('change',refreshSelection);
   form.addEventListener('submit',event=>{
     event.preventDefault();
     const formData=new FormData(form), memberNumbers=formData.getAll('member');
