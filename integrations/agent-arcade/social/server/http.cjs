@@ -166,6 +166,11 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     return {report:store.reportFriendPost(a,id,body.reason)};
   if (root === 'friend-requests' && parts.length === 3 && method === 'POST' && ['accept','decline'].includes(action))
     return store.decide(a,id,action === 'accept');
+  if(root==='groups'&&parts.length===4&&action==='member-contact'&&['GET','POST'].includes(method)){
+    if((method==='GET'?params.get('account'):body.expectedAccount)!==a)
+      fail(409,'friend_session','账号已变更，请重新打开群成员');
+    return store.groupMemberContact(a,id,number(parts[3]),method==='POST');
+  }
   if(root==='groups'&&parts.length===3&&action==='personal-ai'){
     if(method==='GET')return personal.room(a,id);
     if(method==='POST')return personal.edit(a,id,body);
