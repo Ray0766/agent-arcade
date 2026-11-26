@@ -142,3 +142,34 @@ test('group event attendance follows the original message and current group memb
   assert.deepEqual((await request(owner,update)).eventUpdates,{});
   await request(peer,route,signup,404);
 });
+
+test('the visible event creator corrects meeting details without replacing concurrent attendance',async t=>{
+  const {store,owner,peer,third,group,request,write}=await pollGroup(t);
+  // The sender is an ordinary member. Group ownership alone grants no edit right.
+  const input={...write(peer,'event-create'),title:'周末散步',startsAt:'2026-11-28T23:30:00.000Z',timeZone:'Australia/Sydney',location:'河边'};
+  const {message}=await request(peer,'/events',input),id=message.id,path='/messages/'+id;
+  const edit={...write(peer,'event-correct'),expectedRevision:0,startsAt:input.startsAt,timeZone:input.timeZone,location:'桥下台阶'};
+  await request(owner,path+'/edit-event',{...edit,...write(owner,'owner-edit')},403);
+  const attend=(a,nonce)=>request(a,path+'/attendance',{...write(a,nonce),attending:true});
+  await attend(owner,'owner-joins');
+  await Promise.all([attend(third,'third-joins'),request(peer,path+'/edit-event',edit),request(peer,path+'/edit-event',edit)]);
+  const current=(await request(peer,path+'/edit-event',edit)).event;
+  assert.deepEqual([current.version,current.editRevision,current.lastEdit,current.total,current.myAttending],
+    [3,1,{time:false,location:true},2,false]);
+  assert.equal(current.location,'桥下台阶');
+  assert.equal((await request(peer,'/events',input)).message.id,id);
+  await request(peer,'/events',{...input,location:edit.location},409);
+  await request(peer,path+'/edit-event',{...edit,location:'改写旧请求'},409);
+  await request(peer,path+'/edit-event',{...edit,clientId:'stale-edit'},409);
+  const later={...edit,clientId:'time-edit',expectedRevision:1,startsAt:'2026-11-29T00:15:00.000Z'};
+  const updated=(await request(peer,path+'/edit-event',later)).event;
+  assert.deepEqual([updated.lastEdit,updated.version,updated.total],[{time:true,location:false},4,2]);
+  assert.deepEqual((await request(peer,path+'/edit-event',edit)).event,updated);
+  const read=(await request(third,'/messages?after='+id+'&reactionIds='+id+'&eventUpdates=1')).eventUpdates[id];
+  assert.deepEqual(read,{...updated,myAttending:true,canEdit:false});
+  assert.equal((await request(owner,'/messages')).messages.length,1);
+  store.remove(owner,group,peer,false);
+  await request(peer,path+'/edit-event',later,404);
+  store.addMembers(owner,group,[peer]);
+  await request(peer,path+'/edit-event',{...later,...write(peer,'rejoin-edit')},404);
+});

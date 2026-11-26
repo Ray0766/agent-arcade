@@ -4427,19 +4427,21 @@ function groupMessageContext(){
   const id=chat,account=user.number,epoch=generation,visit=chatVisit,revision=membershipRevision;
   return {id,account,revision,current:()=>generation===epoch&&chatVisit===visit&&chat===id&&membershipRevision===revision};
 }
-function groupEventDate(startsAt,timeZone){
-  return new Intl.DateTimeFormat('zh-CN',{timeZone,year:'numeric',month:'long',day:'numeric',
-    weekday:'long',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(startsAt));
-}
-function groupEventZone(startsAt,timeZone){
-  const zone=new Intl.DateTimeFormat('zh-CN',{timeZone,timeZoneName:'shortOffset'})
-    .formatToParts(new Date(startsAt)).find(part=>part.type==='timeZoneName')?.value;
-  return zone?timeZone+' · '+zone:timeZone;
+function groupEventDate({startsAt,timeZone,timeZoneLabel}){
+  const date=new Date(startsAt);
+  const format=options=>new Intl.DateTimeFormat('zh-CN',{...options,timeZone});
+  const weekday=format({weekday:'short'}).format(date);
+  const clock=format({hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(date);
+  const fullDate=format({year:'numeric',month:'long',day:'numeric'}).format(date);
+  const zone=timeZoneLabel??format({timeZoneName:'shortGeneric'}).formatToParts(date).find(part=>part.type==='timeZoneName')?.value;
+  return {main:weekday+' '+clock,detail:fullDate+' · '+(zone||timeZone)};
 }
 function groupEventError(error){
   if(error.message==='event_invalid')return '请检查活动名称、集合时间和地点。';
   if(['event_session','event_human_only','group_required','unknown_chat'].includes(error.message))return '群成员身份已变化，请重新打开群聊。';
   if(error.message==='unknown_event')return '这条活动已不可查看。';
+  if(error.message==='event_creator_only')return '只有活动发起者可以更正集合信息。';
+  if(error.message==='event_edit_conflict')return '集合信息已在别处更正。请关闭后重新打开，核对最新时间和地点。';
   if(error.message==='message_conflict')return '群消息已更新，请核对后再提交。';
   return textError(error);
 }
@@ -4448,10 +4450,11 @@ function groupEventCard(message){
   const card=el('section',null,'group-event-card');
   const heading=el('h3',event.title);
   const facts=el('dl',null,'group-event-facts');
-  const when=el('time',groupEventDate(event.startsAt,event.timeZone));
+  const date=groupEventDate(event);
+  const when=el('time',date.main);
   when.dateTime=event.startsAt;
   const dateValue=el('dd');
-  dateValue.append(when,el('small',groupEventZone(event.startsAt,event.timeZone),'group-event-zone'));
+  dateValue.append(when,el('small',date.detail,'group-event-zone'));
   facts.append(el('dt','时间'),dateValue,el('dt','地点'),el('dd',event.location));
   const roster=el('p',event.total+' 人参加','minor group-event-participants');
   const names=event.participants;
@@ -4470,10 +4473,16 @@ function groupEventCard(message){
     change.dataset.eventAction=message.id;
     if(state?.busy)change.setAttribute('aria-disabled','true');
     response.append(change);
+    if(event.canEdit)response.append(button('更正时间或地点',()=>openGroupEventForm(message),'text-button'));
   }
   const feedback=el('p',state?.busy?'正在提交…':state?.error??'','feedback');
   feedback.setAttribute('role','status');
-  card.append(el('small','群活动','minor'),heading,facts,roster,response,feedback);
+  card.append(el('small','群活动','minor'),heading,facts);
+  if(event.lastEdit){
+    const changed=[event.lastEdit.time&&'时间',event.lastEdit.location&&'地点'].filter(Boolean).join('和');
+    card.append(el('p','发起人已更正集合'+changed,'minor'));
+  }
+  card.append(roster,response,feedback);
   return card;
 }
 function applyGroupEventUpdates(updates){
@@ -4516,66 +4525,100 @@ async function changeGroupEventAttendance(id,attending){
     if(context.current()){state.busy=false;renderHistory('keep');}
   }
 }
-$('#group-event-create').addEventListener('click',()=>{
+$('#group-event-create').addEventListener('click',()=>openGroupEventForm());
+function eventWallMinute(date,timeZone){
+  const formatter=new Intl.DateTimeFormat('en-GB',{timeZone,year:'numeric',month:'2-digit',day:'2-digit',
+    hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+  const parts=Object.fromEntries(formatter.formatToParts(date).map(part=>[part.type,part.value]));
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+}
+function eventInstant(wall,timeZone){
+  const wallMs=Date.parse(wall+'Z');
+  if(!Number.isFinite(wallMs))return;
+  // Try both sides of a possible clock change. A skipped local minute has no match.
+  for(const delta of [-86400000,86400000]){
+    const sample=wallMs+delta;
+    const offset=Date.parse(eventWallMinute(sample,timeZone)+'Z')-sample;
+    const instant=new Date(wallMs-offset);
+    if(eventWallMinute(instant,timeZone)===wall)return instant.toISOString();
+  }
+}
+function openGroupEventForm(message){
   const context=groupMessageContext();
-  if(!context)return;
+  const event=message?.event;
+  if(!context||(message&&(!event?.canEdit||message.conversationId!==context.id)))return;
   chatSettings.hidePopover();
   const form=el('form',null,'group-event-form');
   const title=field('活动名称','title');
   const starts=field('集合时间','startsAt');
   starts.input.type='datetime-local';
-  const timeZone=deviceTimeZone();
-  starts.node.append(el('small','活动时间按 '+timeZone+' 显示','group-event-zone'));
+  const timeZone=event?.timeZone??deviceTimeZone();
+  starts.node.append(el('small','集合地时区 · '+timeZone,'group-event-zone'));
   const location=field('集合地点','location');
-  const send=el('button','发布活动','primary');
+  const originalMinute=event?eventWallMinute(new Date(event.startsAt),timeZone):'';
+  if(event){
+    title.input.value=event.title;
+    starts.input.value=originalMinute;
+    location.input.value=event.location;
+  }
+  const action=event?'保存更正':'发布活动';
+  const send=el('button',action,'primary');
   send.type='submit';
   const cancel=button('取消',()=>{if(!busy)closeDialog();});
   const actions=el('div',null,'actions');
   actions.append(cancel,send);
   form.append(title.node,starts.node,location.node,actions);
-  const scope=openDialog('发起群活动',[form],context.id);
+  const scope=openDialog(event?'更正时间或地点':'发起群活动',[form],context.id);
   const current=()=>context.current()&&scope===dialogGeneration;
   const feedback=$('#dialog-error');
-  let busy=false,prepared;
+  let busy=false,prepared,stale=false;
   const inputs=[title.input,starts.input,location.input];
   function paint(){
-    for(const input of inputs)input.readOnly=busy||Boolean(prepared);
-    send.disabled=cancel.disabled=busy;
-    send.textContent=busy?'正在发布…':prepared?'重试发布':'发布活动';
+    for(const input of inputs)input.readOnly=stale||busy||Boolean(prepared)||(input===title.input&&Boolean(event));
+    send.disabled=busy||stale;
+    cancel.disabled=busy;
+    send.textContent=busy?'正在提交…':prepared?'重试提交':action;
   }
   dialogDismiss=()=>{if(!busy)closeDialog();};
   form.addEventListener('input',()=>{feedback.textContent='';});
-  title.input.focus();
+  paint();
+  (event?starts.input:title.input).focus();
   form.addEventListener('submit',async e=>{
     e.preventDefault();
-    if(!current()||busy)return;
+    if(!current()||busy||stale)return;
     feedback.textContent='';
     if(!prepared){
       const name=title.input.value.trim(),place=location.input.value.trim();
       const wall=starts.input.value;
-      const start=new Date(wall);
-      const pad=value=>String(value).padStart(2,'0');
-      const interpreted=Number.isFinite(start.getTime())&&[`${start.getFullYear()}-${pad(start.getMonth()+1)}-${pad(start.getDate())}`,
-        `${pad(start.getHours())}:${pad(start.getMinutes())}`].join('T');
-      if(!name||!place||Array.from(name).length>80||Array.from(place).length>160||
-        interpreted!==wall||deviceTimeZone()!==timeZone){
+      const instant=event&&wall===originalMinute?event.startsAt:eventInstant(wall,timeZone);
+      if(!name||!place||Array.from(name).length>80||Array.from(place).length>160||!instant){
         feedback.textContent=groupEventError(Error('event_invalid'));
         return;
       }
-      prepared={title:name,startsAt:start.toISOString(),timeZone,location:place,
+      prepared={...(event?{expectedRevision:event.editRevision}:{title:name}),
+        startsAt:instant,timeZone,location:place,
         expectedAccount:context.account,membershipRevision:context.revision,clientId:clientNonce()};
     }
     busy=true;
     paint();
     try{
-      const {message}=await api(thread(context.id)+'/events',prepared,{expectedAccount:context.account});
+      const endpoint=event?'/messages/'+message.id+'/edit-event':'/events';
+      const result=await api(thread(context.id)+endpoint,prepared,{expectedAccount:context.account});
       if(!current())return;
-      if(historyContext){historyContext=undefined;resetOlderPage();}
-      merge([message],'end');
+      if(event){
+        if(applyGroupEventUpdates({[message.id]:result.event}))renderHistory('keep');
+      }else{
+        if(historyContext){historyContext=undefined;resetOlderPage();}
+        merge([result.message],'end');
+      }
       closeDialog();
       void sync();
     }catch(error){
       if(!current())return;
+      if(['event_edit_conflict','unknown_event','event_session','event_creator_only'].includes(error.message)){
+        stale=true;
+        void sync();
+      }
       if(error.status===400||error.status===422||error.message==='message_conflict')prepared=undefined;
       feedback.textContent=groupEventError(error);
     }finally{
@@ -4583,7 +4626,7 @@ $('#group-event-create').addEventListener('click',()=>{
       if(current())paint();
     }
   });
-});
+}
 
 function groupPollError(error){
   if(error.message==='poll_invalid')return '请检查题目及选项。至少填写两项，内容不能重复。';
