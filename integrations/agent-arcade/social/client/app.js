@@ -4807,7 +4807,8 @@ function showMyGroupEvents(){
       const page=await api(thread(event.chatId)+'/history-search?'+params,undefined,options);
       if(!current())return;
       const original=page.messages.find(row=>row.id===event.id&&!row.removed);
-      if(page.anchor!==event.id||!original?.event?.myAttending||Date.parse(original.event.startsAt)<=Date.now())
+      if(page.anchor!==event.id||!original?.event?.myAttending||
+        !original.event.cancelledAt&&Date.parse(original.event.startsAt)<=Date.now())
         throw Error('unknown_event');
       closeDialog();
       await goChat(event.chatId,false,account,{historyTarget:page,preserveRead:true});
@@ -4840,7 +4841,10 @@ function showMyGroupEvents(){
         when.dateTime=event.startsAt;
         const facts=el('span',null,'my-group-event-date');
         facts.append(when,el('small',date.detail));
-        open.append(el('strong',event.title),el('span',event.groupName,'history-search-account'),
+        const heading=el('span',null,'my-group-event-heading');
+        heading.append(el('strong',event.title));
+        if(event.cancelledAt)heading.append(el('span','已取消','group-event-cancelled'));
+        open.append(heading,el('span',event.groupName,'history-search-account'),
           facts,el('span',event.location,'history-search-snippet'));
         item.append(open);
         list.append(item);
@@ -4874,6 +4878,7 @@ function groupEventError(error){
   if(error.message==='unknown_event')return '这条活动已不可查看。';
   if(error.message==='event_creator_only')return '只有活动发起者可以更正集合信息。';
   if(error.message==='event_edit_conflict')return '集合信息已在别处更正。请关闭后重新打开，核对最新时间和地点。';
+  if(error.message==='event_cancelled')return '活动已取消。';
   if(error.message==='message_conflict')return '群消息已更新，请核对后再提交。';
   return textError(error);
 }
@@ -4889,7 +4894,7 @@ function groupEventCard(message){
   dateValue.append(when,el('small',date.detail,'group-event-zone'));
   facts.append(el('dt','时间'),dateValue,el('dt','地点'),el('dd',event.location));
   const roster=el('div',null,'minor group-event-participants');
-  roster.append(el('strong',event.total+' 人参加'));
+  roster.append(el('strong',event.cancelledAt?'取消前 '+event.total+' 人报名':event.total+' 人参加'));
   const names=event.participants;
   if(names.length){
     const nameCounts=new Map();
@@ -4901,9 +4906,10 @@ function groupEventCard(message){
     }
   }
   const response=el('div',null,'group-event-response');
-  response.append(el('span',event.myArrived?'你已到场':event.myAttending?'你已参加':'你未参加',
+  response.append(el('span',event.cancelledAt?(event.myArrived?'你曾确认到场':event.myAttending?'你曾报名':''):
+    event.myArrived?'你已到场':event.myAttending?'你已参加':'你未参加',
     event.myAttending?'minor group-event-joined':'minor'));
-  if(groupMessageContext()){
+  if(!event.cancelledAt&&groupMessageContext()){
     if(event.myRegistration){
       const arrival=button(event.myArrived?'撤销到场':'我到了',
         ()=>void changeGroupEventResponse(message.id,'arrival',!event.myArrived),event.myArrived?'outline':'primary');
@@ -4915,17 +4921,57 @@ function groupEventCard(message){
     change.dataset.eventAction=message.id;
     if(state?.busy)change.setAttribute('aria-disabled','true');
     response.append(change);
-    if(event.canEdit)response.append(button('更正时间或地点',()=>openGroupEventForm(message),'text-button'));
+    if(event.canEdit)response.append(button('更正时间或地点',()=>openGroupEventForm(message),'text-button'),
+      button('取消整场活动',()=>confirmGroupEventCancel(message),'text-button'));
   }
   const feedback=el('p',state?.busy?'正在提交…':state?.error??'','feedback');
   feedback.setAttribute('role','status');
-  card.append(el('small','群活动','minor'),heading,facts);
+  card.append(el('small','群活动','minor'),heading);
+  if(event.cancelledAt)card.append(el('strong','已取消','group-event-cancelled'));
+  card.append(facts);
   if(event.lastEdit){
     const changed=[event.lastEdit.time&&'时间',event.lastEdit.location&&'地点'].filter(Boolean).join('和');
     card.append(el('p','发起人已更正集合'+changed,'minor'));
   }
   card.append(roster,response,feedback);
   return card;
+}
+function confirmGroupEventCancel(message){
+  const context=groupMessageContext(),event=message.event;
+  if(!context||!event?.canEdit||event.cancelledAt)return;
+  const {account,revision}=context,clientId=clientNonce();
+  const date=groupEventDate(event);
+  const summary=el('div',null,'group-event-cancel-preview');
+  summary.append(el('strong',event.title),el('span',date.main+' · '+date.detail),el('span',event.location));
+  const back=button('保留活动',closeDialog);
+  const actions=el('div',null,'actions');
+  const confirm=button('确认取消活动',()=>void perform(async()=>{
+    if(!context.current()||dialogGeneration!==scope)return;
+    back.disabled=true;
+    dialogDismiss=()=>{};
+    try{
+      const result=await api(thread(context.id)+'/messages/'+message.id+'/cancel-event',
+        {expectedAccount:account,membershipRevision:revision,clientId,expectedRevision:event.editRevision},{expectedAccount:account});
+      if(!context.current())return;
+      if(dialogGeneration===scope)closeDialog();
+      if(applyGroupEventUpdates({[message.id]:result.event}))renderHistory('keep');
+      void sync();
+    }catch(error){
+      if(!context.current()||dialogGeneration!==scope)return;
+      const stale=error.status>=400&&error.status<500;
+      const errorBox=$('#dialog-error');
+      errorBox.textContent=error.message==='event_edit_conflict'?'集合信息已变化。请关闭后从原卡重新核对。':
+        error.message==='event_creator_only'?'只有发起人可以取消活动。':groupEventError(error);
+      if(stale){confirm.hidden=true;void sync();}
+    }finally{
+      if(dialogGeneration===scope){back.disabled=false;dialogDismiss=undefined;}
+    }
+  },confirm,scope),'primary');
+  actions.append(back,confirm);
+  const scope=openDialog('取消整场活动？',[summary,
+    el('p','已报名成员会看到活动已取消。原卡及已登记的报名和到场记录会保留。','minor'),actions],context.id);
+  dialogMessage={chatId:context.id,messageId:message.id};
+  back.focus();
 }
 function applyGroupEventUpdates(updates){
   if(!updates||!Object.keys(updates).length)return false;
@@ -4934,7 +4980,7 @@ function applyGroupEventUpdates(updates){
     const latest=updates[row.id];
     if(!row.event||row.removed||!(latest?.version>row.event.version))return row;
     const pending=groupEventResponses.get(row.id);
-    if(pending?.error&&(latest[pending.field]===pending.value||
+    if(latest.cancelledAt||pending?.error&&(latest[pending.field]===pending.value||
       pending.field==='myArrived'&&latest.myRegistration!==pending.registration))groupEventResponses.delete(row.id);
     return {...row,event:latest};
   });
@@ -4948,7 +4994,7 @@ async function changeGroupEventResponse(id,action,value){
   const previous=groupEventResponses.get(id);
   const arrival=action==='arrival',field=arrival?'myArrived':'myAttending';
   const registration=arrival?row?.event?.myRegistration:undefined;
-  if(!context||!row?.event||previous?.busy||row.event[field]===value||arrival&&!registration)return;
+  if(!context||!row?.event||row.event.cancelledAt||previous?.busy||row.event[field]===value||arrival&&!registration)return;
   const clientId=previous?.field===field&&previous.value===value&&previous.registration===registration?previous.clientId:clientNonce();
   const state={field,value,registration,clientId,busy:true};
   groupEventResponses.set(id,state);
@@ -4966,7 +5012,7 @@ async function changeGroupEventResponse(id,action,value){
     const latest=visibleHistory().find(item=>item.id===id&&!item.removed)?.event;
     if(latest?.[field]===value)groupEventResponses.delete(id);
     else state.error=groupEventError(error);
-    if(['unknown_event','event_session','event_registration_changed'].includes(error.message))void sync();
+    if(['unknown_event','event_session','event_registration_changed','event_cancelled'].includes(error.message))void sync();
   }finally{
     if(context.current()){state.busy=false;renderHistory('keep');}
   }
@@ -5061,7 +5107,7 @@ function openGroupEventForm(message){
       void sync();
     }catch(error){
       if(!current())return;
-      if(['event_edit_conflict','unknown_event','event_session','event_creator_only'].includes(error.message)){
+      if(['event_edit_conflict','unknown_event','event_session','event_creator_only','event_cancelled'].includes(error.message)){
         stale=true;
         void sync();
       }
