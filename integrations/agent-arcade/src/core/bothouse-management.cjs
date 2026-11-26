@@ -10,6 +10,7 @@ const {execFile} = require('node:child_process');
 const {promisify} = require('node:util');
 const {worldResidentControls}=require('./world-resident-controls.cjs');
 const {installVisitPhoto}=require('./visit-photo-return.cjs');
+const {installVisitResidentChat}=require('./visit-resident-chat.cjs');
 const run = promisify(execFile);
 const fail = code => { throw Object.assign(new Error(code), {code}); };
 const outcomes = new Set(['config', 'offline', 'identity', 'dashboard', 'cancelled', 'login', 'friends-offline', 'friend-unavailable', 'original-home']);
@@ -381,6 +382,9 @@ function mountBothouse({window,WebContentsView,session,dialog,profile,language,i
       if(!current())fail('cancelled');
       if(photoBinding){
         const {account,number}=value.friend;
+        installVisitResidentChat({wc,page:destination.href,current:()=>current()&&photoBinding.current(),
+          friend:value.friend,planet:target.planet,origin,socialOrigin,world:isolated,friends:session.fromPartition('persist:arcade-social'),
+          onOpen:residentTarget=>window.webContents.send('arcade:storeBothouseReturn',{residentTarget,visitId:value.friend.visitId})});
         guest.photoReceipt=installVisitPhoto({wc,binding:photoBinding,page:destination.href,planet:target.planet,current,
           async authorize(){
             const options={credentials:'include',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(7000)};
