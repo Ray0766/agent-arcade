@@ -452,6 +452,13 @@ class SocialStore {
     if (this.one('SELECT count(*) AS n FROM members WHERE chat=?',id).n > 100) fail(409,'group_full','群成员上限为 100 人');
     return this.conversation(a,id);
   }
+  renameGroup(account,id,{expectedAccount,title}) {
+    if(expectedAccount!==account)fail(409,'group_name_session','账号已切换，请重新打开群聊');
+    if(this.group(account,id).owner!==account)fail(403,'group_owner','只有群主可以修改群名称');
+    const name=string(title,80,'群名');
+    this.run('UPDATE chats SET title=? WHERE id=?',name,id);
+    return {id,title:name};
+  }
   createGroup(a,title,values) {
     const id = randomUUID();
     this.run("INSERT INTO chats(id,type,title,owner,created) VALUES(?,'group',?,?,?)",id,string(title,80,'群名'),a,now());

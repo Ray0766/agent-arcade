@@ -1475,6 +1475,9 @@ function showChatHeader() {
   }
   $('#group-poll-create').hidden=meta.type!=='group'||user.kind!=='human';
   $('#members').hidden=meta.type!=='group';
+  const renameGroup=$('#rename-group');
+  if(renameGroup)renameGroup.hidden=meta.type!=='group'||meta.ownerNumber!==user.number;
+
   $('#ai-cloud').hidden=legacyPersonal?!cloud?.enabled:!cloud&&!awaitingAiConsent;
   if(personalAiProfileButton)personalAiProfileButton.hidden=meta.personalAiOwner!==true;
   const search=$('#ai-web-search');
@@ -4675,6 +4678,40 @@ function confirmRemoveMember(group, member) {
   ],group.id);
   cancel.focus();
 }
+$('#rename-group')?.addEventListener('click',()=>{
+  const group=conversation,account=user?.number,visit=chatVisit,epoch=generation;
+  if(!account||group?.type!=='group'||group.ownerNumber!==account)return;
+  const form=el('form'), name=field('群名称','title',undefined,group.title);
+  const submit=el('button','保存群名称','primary');
+  submit.type='submit';
+  form.append(name.node,submit);
+  const scope=openDialog('修改群名称',[form],group.id);
+  name.input.select();
+  name.input.addEventListener('input',()=>name.input.setCustomValidity(''));
+  form.addEventListener('submit',event=>{
+    event.preventDefault();
+    const title=name.input.value.trim();
+    if(!title||Array.from(title).length>80){
+      name.input.setCustomValidity('请输入 1–80 字的群名称。');
+      name.input.reportValidity();
+      return;
+    }
+    void perform(async()=>{
+      const result=await api('/groups/'+encodeURIComponent(group.id)+'/rename',
+        {expectedAccount:account,title},{expectedAccount:account});
+      if(generation!==epoch||result.id!==group.id||typeof result.title!=='string')return;
+      conversationPreferenceRevision++;
+      conversations=conversations.map(item=>item.id===group.id?{...item,title:result.title}:item);
+      if(chat===group.id&&conversation?.id===group.id){
+        conversation={...conversation,title:result.title};
+        showChatHeader();
+      }
+      if(tab==='messages')renderDirectory();
+      if(scope===dialogGeneration&&chatVisit===visit)closeDialog();
+      void sync();
+    },submit,scope);
+  });
+});
 function showGroupMembers(group,{mentionOnly=false}={}) {
   if(!group||group.type!=='group')return;
   const list=el('div'), actions=el('div',null,'actions');
