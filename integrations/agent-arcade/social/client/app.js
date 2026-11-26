@@ -1887,6 +1887,31 @@ function workOrderReceipt(message){
   receipt.append(control);
   return receipt;
 }
+function workOrderOriginControl(message){
+  const control=button('返回交办消息',async()=>{
+    const account=user?.number,id=chat,epoch=generation,visit=chatVisit,serial=++quoteNavigation;
+    if(!account||message.conversationId!==id)return;
+    const current=()=>epoch===generation&&visit===chatVisit&&serial===quoteNavigation&&chat===id&&user?.number===account;
+    control.disabled=true;
+    try{
+      const route=thread(id)+'/messages/'+message.id+'/task-origin?'+new URLSearchParams({account});
+      const page=await api(route,undefined,{expectedAccount:account});
+      if(!current())return;
+      if(page.historyFloor!==historyFloor||page.membershipRevision!==membershipRevision||
+         removedMessages.has(message.id)||removedMessages.has(page.anchor)||
+         !page.messages.some(row=>row.id===page.anchor&&row.task&&!row.removed))
+        throw Error('unknown_task');
+      $('#send-error').textContent='';
+      displayOriginal(page,page.anchor);
+      historyView.querySelector('[data-work-order="'+page.anchor+'"]')?.focus({preventScroll:true});
+    }catch(error){
+      if(current())$('#send-error').textContent=error.status===404||error.message==='unknown_task'?
+        '交办消息已移除或不可查看。':textError(error);
+    }finally{control.disabled=false;}
+  },'outline work-order-back');
+  control.dataset.workOrderReturn=String(message.id);
+  return control;
+}
 function renderHistory(scroll) {
   const oldTop=historyView.scrollTop, oldHeight=historyView.scrollHeight;
   const imageButtons=new Map([...historyView.querySelectorAll('[data-image-id]')]
@@ -1897,6 +1922,7 @@ function renderHistory(scroll) {
   const focusedAction=document.activeElement?.dataset?.messageAction;
   const focusedReaction=document.activeElement?.dataset?.messageReaction;
   const focusedTask=document.activeElement?.dataset?.workOrder;
+  const focusedTaskReturn=document.activeElement?.dataset?.workOrderReturn;
   const focusedAnchor=document.activeElement?.classList.contains('history-anchor')?historyContext?.anchor:undefined;
   const focusedOlder=document.activeElement===olderButton;
   const nodes=[];
@@ -1986,6 +2012,7 @@ function renderHistory(scroll) {
       content.append(meta,results);
     }else content.append(meta,textBubble(message,text));
     if(message.task&&!message.removed)content.append(workOrderReceipt(message));
+    if(message.hasTaskOrigin&&!message.removed)content.append(workOrderOriginControl(message));
     if(message.quote&&!message.removed)meta.after(quoteControl(message.quote,locateQuotedMessage));
     if(mine&&!message.removed&&message.personalVoiceOffer)content.append(voiceOfferControls(message));
     if(message.imageQuestion){
@@ -2005,6 +2032,7 @@ function renderHistory(scroll) {
   if(focusedVoice?.isConnected)focusedVoice.focus({preventScroll:true});
   if(focusedAction)historyView.querySelector('[data-message-action="'+focusedAction+'"]')?.focus({preventScroll:true});
   if(focusedTask)historyView.querySelector('[data-work-order="'+focusedTask+'"]')?.focus({preventScroll:true});
+  if(focusedTaskReturn)historyView.querySelector('[data-work-order-return="'+focusedTaskReturn+'"]')?.focus({preventScroll:true});
   if(focusedReaction){
     const action=focusedReaction.split('/')[0];
     (historyView.querySelector('[data-message-reaction="'+focusedReaction+'"]')??
