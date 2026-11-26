@@ -2,6 +2,8 @@
 
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
+const {readFileSync}=require('node:fs');
+const {join}=require('node:path');
 const {once}=require('node:events');
 const {SocialStore}=require('./store.cjs');
 const {createServer}=require('./http.cjs');
@@ -166,10 +168,56 @@ test('the visible event creator corrects meeting details without replacing concu
   assert.deepEqual([updated.lastEdit,updated.version,updated.total],[{time:true,location:false},4,2]);
   assert.deepEqual((await request(peer,path+'/edit-event',edit)).event,updated);
   const read=(await request(third,'/messages?after='+id+'&reactionIds='+id+'&eventUpdates=1')).eventUpdates[id];
-  assert.deepEqual(read,{...updated,myAttending:true,canEdit:false});
+  assert.equal(typeof read.myRegistration,'string');
+  assert.deepEqual(read,{...updated,myAttending:true,myRegistration:read.myRegistration,canEdit:false});
   assert.equal((await request(owner,'/messages')).messages.length,1);
   store.remove(owner,group,peer,false);
   await request(peer,path+'/edit-event',later,404);
   store.addMembers(owner,group,[peer]);
   await request(peer,path+'/edit-event',{...later,...write(peer,'rejoin-edit')},404);
+});
+
+test('event arrivals are self-reported and bound to a single registration',async t=>{
+  const {store,owner,peer,third,group,request,write}=await pollGroup(t);
+  const {message}=await request(owner,'/events',{...write(owner,'fixture-event'),title:'河边见',location:'桥头',
+    startsAt:'2026-11-28T23:30:00.000Z',timeZone:'Australia/Sydney'});
+  const path='/messages/'+message.id,change=path+'/arrival',signup=path+'/attendance';
+  const updates='/messages?after='+message.id+'&reactionIds='+message.id+'&eventUpdates=1';
+  const register=async(account,nonce)=>(await request(account,signup,{...write(account,nonce),attending:true})).event;
+  await register(peer,'first-signup');
+  // Simulate an existing signup made by the previous release.
+  store.db.exec('DROP TRIGGER group_event_registration_created; DROP TABLE group_event_checkins');
+  store.db.exec(readFileSync(join(__dirname,'schema.sql'),'utf8'));
+  const first=(await request(peer,updates)).eventUpdates[message.id];
+  assert.match(first.myRegistration,/^[a-f0-9]{32}$/);
+  assert.equal(first.myArrived,false);
+  const yes={...write(peer,'first-arrival'),registration:first.myRegistration,arrived:true};
+  await request(owner,change,{...yes,...write(owner,'report-other')},409);
+  await request(peer,change,{...yes,number:third},400);
+  await register(third,'chen-signup');
+  await request(third,change,{...yes,...write(third,'wrong-registration')},409);
+  const [one,two]=await Promise.all([request(peer,change,yes),request(peer,change,yes)]);
+  assert.deepEqual(one,two);
+  assert.equal(one.event.myArrived,true);
+  const view=async account=>(await request(account,updates)).eventUpdates[message.id];
+  const seen=await view(owner);
+  assert.equal(seen.myRegistration,undefined);
+  assert.deepEqual(seen.participants,[{number:third,displayName:'陈屿'},{number:peer,displayName:'周宁',arrived:true}]);
+  const undo={...yes,clientId:'undo-arrival',arrived:false};
+  await request(peer,change,undo);
+  assert.equal((await request(peer,change,yes)).event.myArrived,false);
+  await request(peer,change,{...yes,arrived:false},409);
+  await Promise.all([request(peer,change,{...yes,clientId:'racing-arrival'},[200,409]),
+    request(peer,signup,{...write(peer,'cancel-signup'),attending:false})]);
+  const newSignup=await register(peer,'new-signup');
+  assert.notEqual(newSignup.myRegistration,first.myRegistration);
+  assert.equal(newSignup.myArrived,false);
+  await request(peer,change,{...yes,clientId:'delayed-arrival'},409);
+  await request(peer,change,{...yes,registration:newSignup.myRegistration,clientId:'new-arrival'});
+  store.remove(owner,group,peer,false);
+  assert.deepEqual((await view(owner)).participants,[{number:third,displayName:'陈屿'}]);
+  await request(peer,change,undo,404);
+  store.addMembers(owner,group,[peer]);
+  assert.equal(await view(peer),undefined);
+  await request(peer,change,{...yes,...write(peer,'rejoin-arrival')},404);
 });
