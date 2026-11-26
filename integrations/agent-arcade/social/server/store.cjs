@@ -84,6 +84,21 @@ class SocialStore {
       this.run("DELETE FROM ai_group_role_consents WHERE ai=? AND provider='anthropic'",AI_JU_NUMBER);
       this.db.exec('PRAGMA user_version=3');
     });
+    if(this.one('PRAGMA user_version').user_version<4)this.transaction(()=>{
+      if(this.one('PRAGMA user_version').user_version>=4)return;
+      // Keep the original names so earlier services reopening this DB cannot reinstall
+      // their deletion triggers on a change to the owner-only marker.
+      for(const [name,table] of Object.entries({
+        images:'friend_post_images',comments:'friend_post_comments',likes:'friend_post_likes',
+        recipients:'friend_post_recipients',edit_origin:'friend_post_edit_origins',narrowings:'friend_post_narrowings',
+      })){
+        this.db.exec(`DROP TRIGGER IF EXISTS clear_removed_post_${name};
+          CREATE TRIGGER clear_removed_post_${name} AFTER UPDATE OF removed_at ON friend_posts
+          WHEN NEW.removed_at NOT IN ('${privatePostMarker}','${groupPostMarker}')
+          BEGIN DELETE FROM ${table} WHERE post=NEW.id; END;`);
+      }
+      this.db.exec('PRAGMA user_version=4');
+    });
     const rolePreferenceParents=this.all('PRAGMA foreign_key_list(ai_friend_role_preferences)');
     if(!rolePreferenceParents.some(key=>key.from==='human'&&key.table==='ai_friend_preferences'&&key.on_delete==='CASCADE')){
       // The earlier, unreleased candidate did not require the old preference
@@ -379,20 +394,22 @@ class SocialStore {
       recipients=[...body.expectedRecipients].sort();
     }else if('groupId' in body||'expectedRecipients' in body)fail(400,'feed_audience','请选择分组可见范围');
     const text=friendPostText(body.text,images.length>0);
-    const existing=this.one('SELECT id,body,created,removed_at FROM friend_posts WHERE author=? AND nonce=?',a,body.clientId);
+    const existing=this.one(`SELECT p.id,p.body,p.created,p.removed_at,n.original_audience FROM friend_posts p
+      LEFT JOIN friend_post_narrowings n ON n.post=p.id WHERE p.author=? AND p.nonce=?`,a,body.clientId);
     if(existing) {
       if(existing.removed_at&&![privatePostMarker,groupPostMarker].includes(existing.removed_at))fail(409,'feed_removed','这条动态已经删除');
       const saved=this.all('SELECT digest FROM friend_post_images WHERE post=? ORDER BY position',existing.id);
       const original=this.one('SELECT published_digest FROM friend_post_edit_origins WHERE post=?',existing.id);
       const sameText=original?original.published_digest===postBodyDigest(text):existing.body===text;
-      if(audience!==feedPostAudience(existing.removed_at)||!sameText||saved.length!==images.length||saved.some(({digest},index)=>digest!==images[index].digest))
+      const currentAudience=feedPostAudience(existing.removed_at);
+      if(audience!==(existing.original_audience??currentAudience)||!sameText||saved.length!==images.length||saved.some(({digest},index)=>digest!==images[index].digest))
         fail(409,'feed_conflict','此编号已用于另一条动态');
       if(audience==='group'){
         const group=this.one('SELECT group_id FROM friend_post_groups WHERE post=?',existing.id);
         const snapshot=this.all('SELECT account FROM friend_post_recipients WHERE post=? ORDER BY account',existing.id);
         if(group?.group_id!==body.groupId||!sameRecipients(snapshot,recipients))fail(409,'feed_conflict','此编号已用于另一条动态');
       }
-      return this.friendPostView(existing.id,existing.body,existing.created,author,audience);
+      return this.friendPostView(existing.id,existing.body,existing.created,author,currentAudience);
     }
     let members;
     if(audience==='group'){
@@ -421,6 +438,18 @@ class SocialStore {
       fail(404,'unknown_post','没有找到这条动态');
     this.hideFriendPost(id);
     return {ok:true};
+  }
+  makeFriendPostPrivate(a,id,{expectedAccount,...extra}) {
+    if(expectedAccount!==a)fail(409,'feed_session','账号已切换，请重新打开好友动态');
+    if(Object.keys(extra).length)fail(400,'feed_request','设置请求无效');
+    if(this.user(a).kind!=='human')fail(403,'feed_human_only','此入口仅供真人账号管理动态');
+    const post=this.readFriendPostRow(a,id);
+    if(!post||post.number!==a)fail(404,'unknown_post','没有找到这条动态');
+    if(post.removed_at!==privatePostMarker){
+      this.run('INSERT INTO friend_post_narrowings(post,original_audience) VALUES(?,?)',post.id,feedPostAudience(post.removed_at));
+      this.run('UPDATE friend_posts SET removed_at=? WHERE id=?',privatePostMarker,post.id);
+    }
+    return this.readFriendPost(a,id);
   }
   editFriendPost(a,id,{expectedAccount,expectedText,text,...extra}) {
     if(expectedAccount!==a)fail(409,'feed_session','账号已切换，请重新打开好友动态');
