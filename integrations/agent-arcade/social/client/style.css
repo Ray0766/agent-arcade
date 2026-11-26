@@ -33,11 +33,10 @@ dialog:has(.ai-role-library) {
   --ui-ink-soft: 79 79 87;
   --ui-ink-mute: 107 107 115;
   --ui-hairline: 230 230 226;
-  --ui-shadow-1: 0 0 0 1px rgb(var(--ui-hairline)), 0 1px 2px rgb(16 16 24 / .04), 0 4px 12px -6px rgb(16 16 24 / .06);
   --accent: #5b4fe9;
   --muted: rgb(var(--ui-ink-mute));
   --plum: var(--accent);
-  width: min(94vw, 56rem);
+  width: min(94vw, 34rem);
   padding: clamp(16px, 3vw, 28px);
   color: rgb(var(--ui-ink));
   background: rgb(var(--ui-canvas));
@@ -61,46 +60,31 @@ dialog:has(.ai-role-library) #dialog-body > button {
   line-height: 1.5;
   margin-bottom: 1rem;
 }
-.ai-role-library .ai-role-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
-  gap: 1rem;
-}
 .ai-role-library .ai-role-search{margin-block:0 12px}
 .ai-role-library .ai-role-search-status:not(:empty){margin-block:0 12px}
-.ai-role-library .ai-role-card header>div{min-width:0}
-.ai-role-library .ai-role-card {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  gap: 1rem;
-  padding: 1.25rem;
-  border: 0;
-  border-radius: 16px;
+.ai-role-library .ai-role-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 6px;
+  border: 1px solid rgb(var(--ui-hairline));
+  border-radius: 10px;
   background: rgb(var(--ui-surface));
-  box-shadow: var(--ui-shadow-1);
+}
+.ai-role-library .contact-group-row {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px}
+.ai-role-library .contact-group-row > button:last-child {padding-inline:.5rem;font-size:.82rem}
+.ai-role-library .ai-role-list > li:not([hidden]) ~ li:not([hidden]) {
+  border-top: 1px solid rgb(var(--ui-hairline));
+}
+.ai-role-library .ai-role-list .row {
+  grid-template-columns: auto minmax(0,1fr);
+  border-color: transparent;
+}
+.ai-role-library .ai-role-list .row strong,.ai-role-library .ai-role-list .row small {
+  white-space: normal;
   overflow-wrap: anywhere;
 }
-.ai-role-library .ai-role-card header {display: flex; align-items: center; gap: 14px}
-.ai-role-library .ai-role-card h3 {margin: 0; font-size: 17px; line-height: 24px; font-weight: 600}
-.ai-role-library .ai-role-card header .minor {font-size: .8rem; margin-top: 2px}
-.ai-role-library .ai-role-mark {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 9%, rgb(var(--ui-surface)));
-  font-weight: 650;
-}
-.ai-role-library .ai-role-card > p {line-height: 1.55; color: rgb(var(--ui-ink-soft))}
-.ai-role-library .ai-role-card .primary {margin-top: auto; border-radius: 8px; background: var(--accent)}
-.ai-role-library .ai-role-card .primary:hover:not(:disabled) {background: #493dc9}
-@media (forced-colors: active) {
-  .ai-role-library .ai-role-card {border: 1px solid CanvasText}
-}
+.ai-role-library .ai-role-list .text-button {min-height:44px}
+.ai-role-library .ai-role-list button:focus-visible {outline-offset:-2px}
 .row-unread{display:inline-block;flex:none;width:max-content;margin-block:2px;padding:0 .44rem;border-radius:999px;background:var(--plum);color:white;font-size:.72rem;font-weight:650;line-height:1.5}
 .profile{display:grid;gap:13px;padding:20px 8px;justify-items:start}.profile .avatar{width:62px;height:62px;font-size:1.4rem}.profile p{overflow-wrap:anywhere}.profile-number{width:100%}.profile-number input{font-family:ui-monospace,monospace}
 .chat{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-width:0}.chat>.empty{grid-row:1/-1}.chat header{display:flex;align-items:center;gap:10px;min-height:65px;padding:8px clamp(12px,2.3vw,28px);background:var(--paper);border-bottom:1px solid var(--line)}.chat-title{flex:1;min-width:0;overflow-wrap:anywhere}
