@@ -576,3 +576,10 @@ CREATE TABLE IF NOT EXISTS bothouse_task_claims (
   PRIMARY KEY(prompt,attempt)
 );
 CREATE INDEX IF NOT EXISTS bothouse_work_due ON bothouse_work_orders(state,next_check);
+CREATE TABLE IF NOT EXISTS message_pending (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  account TEXT NOT NULL REFERENCES users(number) ON DELETE CASCADE,
+  message INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  UNIQUE(account,message)
+);
+CREATE INDEX IF NOT EXISTS message_pending_page ON message_pending(account,id);

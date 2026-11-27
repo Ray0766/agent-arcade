@@ -4,6 +4,8 @@ const {createWorkOrders}=require('./bothouse/work-orders.cjs');
 const {commentPage,commentsRoute}=require('./feed-comments.cjs');
 const {chatFeedbackReview} = require('./chat-feedback-review.cjs');
 
+const {pendingMessageStatus,setPendingMessage,pendingMessagePage}=require('./message-pending.cjs');
+
 const http = require('node:http');
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -83,6 +85,9 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     case 'GET personal-ai/private-profile': return {profile:personal.publicProfile(a,true)};
     case 'POST personal-ai/private-profile': return {profile:personal.saveProfile(a,body,true)};
     case 'GET me': return {user:store.profile(a)};
+    case 'GET message-pending': return pendingMessagePage(store,a,params);
+    case 'GET message-pending/status': return pendingMessageStatus(store,a,params);
+    case 'POST message-pending': return setPendingMessage(store,a,body);
     case 'GET message-bookmarks':
       if(params.get('account')!==a)fail(409,'bookmark_session','账号已切换，请重新打开收藏夹');
       return store.messageBookmarkPage(a,params.get('before'),params.get('q'),params.get('id'),params.get('type'),params.get('chat'));
