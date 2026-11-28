@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "f97841abf22f5ead6c3b95df4bff692814e1d557",
-  "worldTree": "47da59e95ee3f1994003bcd3eaa7044f20b61f33",
-  "patchSHA256": "08c84cfdd2d98f8fa535b8685fbf0f8a9104d43184b74c5b5233c3ac17875a24",
+  "worldRevision": "b89a820c0c49123984c25a89195aa26942ebb128",
+  "worldTree": "33ac1091f300415b7a7fb61255368d7b506b4774",
+  "patchSHA256": "aee38bb251ffe59b0a15714e9d40a45d6cecf004f87c19d99b5f34688c95c711",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -523,8 +523,8 @@
     {
       "action": "A",
       "path": "src/client/bench-rest.ts",
-      "blob": "bcfc85fc472f9947a6fb03468589e415f575c8c7",
-      "sha256": "7ee3f4c7d1daeb91bb0926078b48d9d1545665fa2996373e97f7a80383a1002e"
+      "blob": "2726dae0af7c01a05ead5d184aa7092d718d2cd7",
+      "sha256": "99d709c8797b7a599d5e6a7ba6a8a0ae0a96abfc4fadc4ae5c85257c8310802f"
     },
     {
       "action": "A",
@@ -571,14 +571,14 @@
     {
       "action": "M",
       "path": "src/client/character-sample.ts",
-      "blob": "a4676f942fa735e0b353648bded7a055afcf7da8",
-      "sha256": "e2a0dd521bcd2761287a651de54fbdfc1309c495fa0811518d8f646ca1db4397"
+      "blob": "c8a4be9c38582d1d76c06d49148a0904e0f57c99",
+      "sha256": "0d4ae09f5989986acd7dc2cba81d6532062a2901f1f1090a37ac290d1bf1b2e2"
     },
     {
       "action": "M",
       "path": "src/client/character.ts",
-      "blob": "be1c5084e01c37b6dcae47f276b679d68fc4621a",
-      "sha256": "eee7d843dc87c55c966cdc3a42e1e69556437473c8c06a1bda02c6940a3308fc"
+      "blob": "aaa244d299619657e9e2d1426e41338c31bde8f6",
+      "sha256": "3d15fc44a549c6a75a08ac81b65ec88fe34fecdab7d97d4972f8c193bcbba6d0"
     },
     {
       "action": "M",
@@ -655,8 +655,8 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "31a7d303a8c9129730f36d49c33effdde518bf0a",
-      "sha256": "7af5cb7ece251be9de1bae6190538754e2271eb77e171176e879175705427247"
+      "blob": "e907d3cc731a289e88938f3890eb077eee35a181",
+      "sha256": "6082efbdeb553dbf8645f37ca84897d347deb129f3ca674d46a12bbb4387f97d"
     },
     {
       "action": "M",
@@ -703,8 +703,8 @@
     {
       "path": "src/client/presence.ts",
       "action": "M",
-      "blob": "8acc38602a3a07168e73a50bf09090c5dd02d6ae",
-      "sha256": "0a13e637168be4637f37167ce9626e1804187c9540b951bd93d50bb10cea4e34"
+      "blob": "0a91f1134cc416b555c4a66e05c31268ff4b7360",
+      "sha256": "7851c7b89e0fd2c11ca140e17b23f1993fb7e457eb0adc5f1b79bff716c6e854"
     },
     {
       "action": "M",
@@ -865,8 +865,8 @@
     {
       "action": "M",
       "path": "src/server/index.ts",
-      "blob": "cc7db49d617878cdf8594bb96394443cf1dca942",
-      "sha256": "8705c7eaddeabf363ee72786d4718850e093055be10a5d3a73e9f6eb786c4520"
+      "blob": "4e58a1684a82e9120781d78f4dc77ecd1adb7b2a",
+      "sha256": "c64f1dd5e75939dc52bb1c05634d39c80104e3aaeb1a6a6b39dea5d26e1755d5"
     },
     {
       "action": "A",
@@ -883,8 +883,8 @@
     {
       "path": "src/server/presence.ts",
       "action": "M",
-      "blob": "89c296a23cbd1742eecaf451b1d35a01ad9e77e8",
-      "sha256": "f05e7c4db57a926a302d87a1c86e44c67a2a3e0d44954354765b8e3f154251a6"
+      "blob": "a1b09c67e21e5d66324024e0b2776e6b2b83b6e8",
+      "sha256": "75241207b0695a6b57fe1c9a6a2153d79575bed0b36cfb9d5daa547b0fa0e611"
     },
     {
       "action": "A",
@@ -925,8 +925,8 @@
     {
       "path": "src/shared/presence.ts",
       "action": "M",
-      "blob": "7a38b5c7490f3a03f60db63c7ea7b09126240ff5",
-      "sha256": "24594120cd266072bca09579be3092ea92e6b4e1c2ff7683509b9650252b4481"
+      "blob": "24f021a558447039597b1b823384de1236a796e0",
+      "sha256": "dceed6a578343133e6d6376aede92f6cc0edc539e0e468703f063df744e1d5d4"
     },
     {
       "action": "A",
