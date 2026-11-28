@@ -17,6 +17,7 @@ import { courtyardVisit } from '../shared/courtyard-arrival.ts';
 import { distance } from '../shared/world.ts';
 import type { ResidentGuideRow } from './world-guide.ts';
 
+import { ResidentHideSeek, type HideSeekResident } from './resident-hide-seek.ts';
 import { meetsSeedResident, ResidentSeedDelivery, type SeedDeliveryPrompt, type SeedResident } from './resident-seed-delivery.ts';
 import { clearPour, planResidentWatering, ResidentWateringTool, wateringSoil, type ResidentWateringPlan } from './resident-watering.ts';
 type Resident = PlanetResident & Parameters<typeof residentPortrait>[1];
@@ -250,7 +251,14 @@ class ResidentFigure {
     // A short walk between rests uses the same capsule, slope and neighbour checks as town residents.
     if(!seedHandoff&&activity==='idle'&&(walk ? !!walk.destination : !reduced&&!looking&&!greeting&&!water?.atPot&&this.bench?.sat===undefined)){
       this.step+=dt;
-      if(this.step>=.05){this.motion.tick(this.step,viewer,neighbours,walk?.destination??water?.plan.approach??this.bench?.plan.approach);this.step=0;}
+      if(this.step>=.05){
+        const pose=this.motion.pose;
+        // Finish a step down onto the destination without advancing past it.
+        if(walk?.destination&&!pose.grounded&&distance(pose.position,walk.destination,this.world.baseRadius)<.13)
+          this.motion.pose=this.world.move(pose,pose.position,.05);
+        else this.motion.tick(this.step,viewer,neighbours,walk?.destination??water?.plan.approach??this.bench?.plan.approach);
+        this.step=0;
+      }
     }else{this.motion.moving=false;this.step=0;}
     this.align(seedHandoff||reduced&&live,live&&!reduced?dt:0,seedHandoff||greeting||walk?.waiting?viewer:water?.atPot?water.plan.pot.position:looking?this.flower:undefined);
     if(sitting&&this.bench){
@@ -368,7 +376,11 @@ export class BothouseResidents {
     actions.append(this.settings);
     this.bodySettings=new ResidentBodySettings(actions);
   }
+  private readonly hideSeek=new ResidentHideSeek();
+  private visitorEpoch=0;
+
   frame(world:GroundWorld|null,planet:string|null,epoch:number,now:number,owner:boolean,objects=noObjects,scenery?:PlanetView['homeManifest']) {
+    this.visitorEpoch=epoch;
     this.arrivalWorld=!owner&&planet===this.greetingTarget?world:null;
     this.settings.hidden=!owner;
     const settingsText=zh()?'连接星球搭档':'Connect planet companions';
@@ -426,7 +438,7 @@ export class BothouseResidents {
     if (world !== this.visitorWorld || !this.friendVisitAllowed || !this.closure.hidden ||
         this.visit !== world.planetId+'/'+epoch+'/'+world.revision) return [];
     const language = zh() ? 1 : 0;
-    return this.publicRoster.map(({ id, displayName, activity }) => {
+    return this.publicRoster.filter(role=>role.id!==this.hideSeek.activeId).map(({ id, displayName, activity }) => {
       const motion = this.figures.get(id)?.motion;
       const activityLabel = activity === 'working' || activity === 'idle' ? actions[activity][language] : undefined;
       return { id, name: displayName, pose: motion?.valid ? motion.pose : null, activityLabel, status:actions[activity][language] };
@@ -462,7 +474,7 @@ export class BothouseResidents {
     }
     let closest: ResidentFigure | undefined, range = Infinity;
     for (const figure of this.figures.values()) {
-      if (figure===this.courtyardWalk?.figure || !figure.canGreet(now)) continue;
+      if (figure===this.courtyardWalk?.figure || figure.role.id===this.hideSeek.activeId || !figure.canGreet(now)) continue;
       const distance = this.greetingDistance(figure, viewer, camera);
       if (distance < range) { closest = figure; range = distance; }
     }
@@ -492,7 +504,7 @@ export class BothouseResidents {
   }
 
   private seedOffer(world:GroundWorld,epoch:number,viewer:T.Vector3,camera:T.Camera,force=false) {
-    if(!this.hasCurrentFriendVisit(world,epoch))return null;
+    if(!this.hasCurrentFriendVisit(world,epoch)||this.hideSeek.activeId)return null;
     const position=viewer.toArray() as Vec3;
     const roster=this.guideRoster(world,epoch);
     const eligible=roster.flatMap(({id})=>{const person=this.seedPerson(id);return person?[person]:[];});
@@ -529,6 +541,50 @@ export class BothouseResidents {
   get seedDeliveryFacing(){return this.friendVisitAllowed?this.seedTask.facing(id=>this.seedPerson(id)):null;}
   cancelSeedDelivery(){this.seedTask.end('cancelled');}
 
+  get hideSeekStatus(){return this.hideSeek.status;}
+
+  hideSeekInvitation(world:GroundWorld,epoch:number,viewer:T.Vector3,camera:T.Camera){
+    const seed=this.seedTask.status;
+    if(!this.hasCurrentFriendVisit(world,epoch)||this.hideSeek.activeId||this.courtyardWalk||
+       (seed&&seed.phase!=='ended'&&seed.phase!=='delivered'))return null;
+    const prompt=this.greetingPrompt(viewer,camera,true);
+    if(!prompt)return null;
+    const actor=this.hideSeekResident(prompt.id);
+    return actor?.available&&actor.pose.grounded?{id:actor.id,name:actor.name}:null;
+  }
+
+  startHideSeek(id:string,world:GroundWorld,epoch:number,objects:PlanetView['objects'],viewer:T.Vector3,camera:T.Camera){
+    if(this.hideSeekInvitation(world,epoch,viewer,camera)?.id!==id)return false;
+    const actor=this.hideSeekResident(id)!;
+    if(!this.hideSeek.start(world,epoch,objects,viewer.toArray() as Vec3,camera.position,actor,performance.now()))return false;
+    this.cancelVisitorGreeting();
+    this.figures.get(id)?.stopGreeting();
+    return true;
+  }
+
+  canFindHideSeek(world:GroundWorld,epoch:number,viewer:T.Vector3,camera:T.Camera){
+    const id=this.hideSeek.activeId;
+    if(!id||!this.hasCurrentFriendVisit(world,epoch)||!this.figures.get(id)?.model.root.visible)return false;
+    return this.hideSeek.canFind(world,epoch,viewer.toArray() as Vec3,camera.position,this.hideSeekResident(id));
+  }
+
+  findHideSeek(world:GroundWorld,epoch:number,viewer:T.Vector3,camera:T.Camera){
+    if(!this.canFindHideSeek(world,epoch,viewer,camera))return false;
+    this.hideSeek.finish('found');
+    return true;
+  }
+
+  revealHideSeek(){this.hideSeek.finish('revealed');}
+  cancelHideSeek(){this.hideSeek.finish('cancelled');}
+
+  private hideSeekResident(id:string):HideSeekResident|undefined{
+    const figure=this.figures.get(id);
+    if(!figure)return;
+    return {id,name:figure.role.displayName,pose:figure.motion.pose,blockedSeconds:figure.motion.blockedSeconds,
+      available:figure.motion.valid&&figure.role.activity==='idle'&&figure.benchPose==='standing',
+      working:figure.role.activity==='working'};
+  }
+
   animate(dt:number,viewer:Vec3,camera:T.Camera,enabled:boolean,labelStyle:'exploration'|'photo'|'hidden'='exploration',benches?:BenchModels) {
     const world=this.visitorWorld, now=performance.now();
     const seedDelivery=this.seedTask.status;
@@ -536,6 +592,10 @@ export class BothouseResidents {
       this.seedTask.update(!!world&&this.friendVisitAllowed&&this.closure.hidden===true,viewer,id=>this.seedPerson(id),
         this.publicRoster.map(role=>({id:role.id,name:role.displayName,pose:this.figures.get(role.id)?.motion.pose??null})),now);
     }
+    const activeHider=this.hideSeek.activeId;
+    const seekWalk=activeHider&&this.hideSeek.update(world,this.visitorEpoch,
+      !!world&&this.hasCurrentFriendVisit(world,this.visitorEpoch),this.hideSeekResident(activeHider),viewer,now);
+    const hider=seekWalk?this.figures.get(activeHider!):undefined;
     if(!this.figures.size)return;
     camera.updateMatrixWorld();
     this.frustum.setFromProjectionMatrix(this.projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
@@ -546,17 +606,18 @@ export class BothouseResidents {
       this.bounds.center.copy(this.center).multiplyScalar(pose.radius+.9);
       const visible=f.motion.valid&&this.frustum.intersectsSphere(this.bounds)&&
         this.bounds.center.dot(camera.position)>=pose.radius**2-2.8*camera.position.length();
-      f.setVisible(visible,labelStyle);
+      f.setVisible(visible,f===hider?'hidden':labelStyle);
       if(enabled&&visible&&this.bounds.center.distanceTo(camera.position)<18)near.push(f);
       else f.stopWatering();
     }
+    if(enabled&&hider&&!near.includes(hider))near.push(hider);
     const walkFrame=enabled ? this.courtyardWalkFrame(viewer) : undefined;
     const walkingFigure=walkFrame && this.courtyardWalk?.figure;
     if(walkingFigure&&!near.includes(walkingFigure))near.push(walkingFigure);
     if(this.arrivalWorld&&near.length){
       // Consume this arrival even if all the visible residents are busy.
       if(!this.reduced&&canBoard(this.arrivalWorld.planetId,viewer,this.arrivalWorld.baseRadius)){
-        near.find(f=>f.role.activity==='idle')?.greet(now);
+        near.find(f=>f!==hider&&f.role.activity==='idle')?.greet(now);
       }
       this.greetingTarget=null;
       this.arrivalWorld=null;
@@ -564,7 +625,7 @@ export class BothouseResidents {
     // Include neighbours just outside the camera, as well as those being animated.
     for(const f of near){
       const neighbours:Vec3[]=[];
-      if(f.role.activity==='idle'&&(!this.reduced||f===walkingFigure)){
+      if(f.role.activity==='idle'&&(!this.reduced||f===walkingFigure||f===hider)){
         for(const other of this.figures.values())if(other!==f&&other.motion.valid)neighbours.push(other.motion.pose.position);
       }
       const getModel=(id:string)=>id===benches?.usedByPlayer?undefined:benches?.getModel(id);
@@ -577,7 +638,7 @@ export class BothouseResidents {
         }
         return f.findBench(available);
       },getModel,{pots:this.visitorAllowed?this.pots:noObjects,getModel,
-        busy:Array.from(this.figures.values()).some(other=>other!==f&&!!other.wateringPot)},f===walkingFigure?walkFrame:undefined,
+        busy:Array.from(this.figures.values()).some(other=>other!==f&&!!other.wateringPot)},f===hider&&seekWalk?seekWalk:f===walkingFigure?walkFrame:undefined,
         f.role.id===this.seedTask.participant,f.role.id===this.seedTask.recipient);
       if(f.role.id===this.seedTask.participant&&f.model.root.visible)
         this.seedTask.pose(f.model.root,now,this.reduced);
@@ -610,7 +671,7 @@ export class BothouseResidents {
       && this.visit === world.planetId+'/'+epoch+'/'+world.revision;
   }
   courtyardInvitation(planet: PlanetView, world: GroundWorld, epoch: number, viewer: T.Vector3, camera: T.Camera) {
-    if (!this.hasCurrentFriendVisit(world, epoch) || this.courtyardWalk) return null;
+    if (!this.hasCurrentFriendVisit(world, epoch) || this.courtyardWalk || this.hideSeek.activeId) return null;
     const target = courtyardVisit(planet, world)?.target;
     if (!target) return null;
     const prompt = this.greetingPrompt(viewer, camera, true);
@@ -669,6 +730,7 @@ export class BothouseResidents {
   }
   private clear() {
     this.seedTask.end('visit-ended');
+    this.hideSeek.clear();
     this.stopCourtyardWalk();
     this.courtyardWalkArrived = false;
     this.benchIds=[];

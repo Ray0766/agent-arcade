@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "dfe39f9e8de0c79660512e9209fabfdd700b3a0f",
-  "worldTree": "1d129717b4f93784efba5b44feb9b6f1ac3666e4",
-  "patchSHA256": "c320ffe00b3338cf9f5ae80240499c40a261b3b356c62f9a0cbdde8c248acd72",
+  "worldRevision": "a7c1b97fd744ccf1a5deae6fa7c40cb5a5ec5e63",
+  "worldTree": "670f898e352cb0536d2b94a4465b76287e9ac319",
+  "patchSHA256": "f4a8ffa190ea90c5210e38b8a57e6d9263b3bbc88503cfe8c2e0b11beeedd4ae",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -559,8 +559,8 @@
     {
       "action": "A",
       "path": "src/client/bothouse-residents.ts",
-      "blob": "8c11a413adfdf457850ba06fc3c41700753f791f",
-      "sha256": "a4d850e6c609e18c5f42a95a1340f73bd7fea971bc3e22535c67632934377f1d"
+      "blob": "e61232bc30a2b2d4359abb3f5fd409ede1f04bf3",
+      "sha256": "fc1a70ef9ac522b03bdb05ca35ebdec268cd1a9cebb4493ec8def20d761cb417"
     },
     {
       "action": "A",
@@ -685,8 +685,8 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "c7968ea9c747549843eef454bfa1661b3f5e2e47",
-      "sha256": "56aa3415d58592e61f4e9cbce19e5f824be1ddf0a3e1814eb548d5a2fa809f2c"
+      "blob": "d727ad6c15054d7be71d3e51d885b165dec877fd",
+      "sha256": "09000c60bd6c8816f9cffdb53dc874728e1e55ee4d08301b570c9deee647f535"
     },
     {
       "action": "M",
@@ -771,6 +771,24 @@
       "path": "src/client/resident-guide-target.ts",
       "blob": "2c540910c6360de3573cc54c4535131993b2a4f2",
       "sha256": "f6d3ee0a62d8e5ded9ea3c2466745aacd72f968987af9cbe6dcccb7154c66396"
+    },
+    {
+      "path": "src/client/resident-hide-seek-controls.ts",
+      "action": "A",
+      "blob": "5bd6e32837399a2efa3fa4e1fcfabdf735ae6d88",
+      "sha256": "09cbe51be5647610e2d357f3a1a1ff64c9b987370d690ec8fcecc3856fd3cb43"
+    },
+    {
+      "path": "src/client/resident-hide-seek.css",
+      "action": "A",
+      "blob": "2dc0e7a139fe58ac0bd7f11a1bd7c96581ca1be3",
+      "sha256": "67d45cff90b5510838e1cc88dfa2c6337ac1a13236d7e4de2ea213439a7bc6bb"
+    },
+    {
+      "path": "src/client/resident-hide-seek.ts",
+      "action": "A",
+      "blob": "74fc00f8870bc004313a88e7b2fa24ad3d3d6fc9",
+      "sha256": "eb2142882cefb5608755c9ed49cbe34680342bb5dc70e154d28e6ad0f56255c6"
     },
     {
       "path": "src/client/resident-seed-delivery.ts",
@@ -919,8 +937,8 @@
     {
       "action": "M",
       "path": "src/client/world-guide.ts",
-      "blob": "48200a46c834c3bcf36e2c04d9221a07f1d88339",
-      "sha256": "089710be49a37aa3afc2214d9c045aafa99296f4f19bd319081788744a577294"
+      "blob": "f07d885362f502fe0ea2b531ff8e7cf540a1af0a",
+      "sha256": "122f0111db7d617dd4e932a6f09da5281c92a531bf88b14ef0770c7006e5520d"
     },
     {
       "action": "A",
