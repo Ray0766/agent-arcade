@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "a421d8bbe83535f239c655bfdf460ab3881a77c5",
-  "worldTree": "218c0252064465fc251029626a4625b7462c9f94",
-  "patchSHA256": "6eb687689325ddb083ba448d7f0a981a27d32d39c13a6b43a58d4d42c19ba9b1",
+  "worldRevision": "cca1888b7ec0f512926f136550f4f806a1a08ca6",
+  "worldTree": "bc0d38da88fff0320fad6cc2db50b2c7039af363",
+  "patchSHA256": "edcb75f0fc6de4b6e55afbc40141943e9ea593b48d0834d86561abce2968c4eb",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -529,8 +529,8 @@
     {
       "action": "A",
       "path": "src/client/bench-rest.ts",
-      "blob": "bcfc85fc472f9947a6fb03468589e415f575c8c7",
-      "sha256": "7ee3f4c7d1daeb91bb0926078b48d9d1545665fa2996373e97f7a80383a1002e"
+      "blob": "2726dae0af7c01a05ead5d184aa7092d718d2cd7",
+      "sha256": "99d709c8797b7a599d5e6a7ba6a8a0ae0a96abfc4fadc4ae5c85257c8310802f"
     },
     {
       "action": "A",
@@ -577,14 +577,14 @@
     {
       "action": "M",
       "path": "src/client/character-sample.ts",
-      "blob": "5e13d7f07e216d886273af994cbfce1556326ed8",
-      "sha256": "f1d79d794af2e21ea76d1816934d80c17c2ff21fd954af8624bd1de5781a8038"
+      "blob": "65eb036530dba7e7948c51c559674cade0324161",
+      "sha256": "14f3697a1d7bcda10bafd244ae620816c0cd700df4b8018a483607b30519588b"
     },
     {
       "action": "M",
       "path": "src/client/character.ts",
-      "blob": "be1c5084e01c37b6dcae47f276b679d68fc4621a",
-      "sha256": "eee7d843dc87c55c966cdc3a42e1e69556437473c8c06a1bda02c6940a3308fc"
+      "blob": "aaa244d299619657e9e2d1426e41338c31bde8f6",
+      "sha256": "3d15fc44a549c6a75a08ac81b65ec88fe34fecdab7d97d4972f8c193bcbba6d0"
     },
     {
       "action": "M",
@@ -667,8 +667,8 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "8b52403cf912b0d75136f740ecb10a822caa6b5f",
-      "sha256": "9366fc65cbffd1465bdb83d61104a76c6a523ec83a56ad70d9a2699f3ddcf885"
+      "blob": "15c1015ab7873768ce19be4c192bfa5ee150ed4f",
+      "sha256": "a70aa33a26e8abcb8d8f389d924ed9939ba15b665ee2b43691a921dd04bce24d"
     },
     {
       "action": "M",
@@ -733,8 +733,8 @@
     {
       "path": "src/client/presence.ts",
       "action": "M",
-      "blob": "97741af10d7efd6587a2624c99cb8aa055ea18b1",
-      "sha256": "fd2fb1dfc4b016c001ba054c457cbec24847d15917121c02fc9371dda7f8e8a2"
+      "blob": "deea6df03a7f6ef21aa93956478fdeaa25c83562",
+      "sha256": "35fa5df0b3bbcfad795473ef457442c1b46a8ee86baef86fad30ec3bf668da65"
     },
     {
       "action": "M",
@@ -895,8 +895,8 @@
     {
       "action": "M",
       "path": "src/server/index.ts",
-      "blob": "cc7db49d617878cdf8594bb96394443cf1dca942",
-      "sha256": "8705c7eaddeabf363ee72786d4718850e093055be10a5d3a73e9f6eb786c4520"
+      "blob": "4e58a1684a82e9120781d78f4dc77ecd1adb7b2a",
+      "sha256": "c64f1dd5e75939dc52bb1c05634d39c80104e3aaeb1a6a6b39dea5d26e1755d5"
     },
     {
       "action": "A",
@@ -919,8 +919,8 @@
     {
       "path": "src/server/presence.ts",
       "action": "M",
-      "blob": "7da98e1f9b652c753db5bc20d11dcf782de1c716",
-      "sha256": "e29089cecc8c6253168770913d3ddff53549ba67b1fc779abb4447bdf79245ab"
+      "blob": "c5338c04341dcaa3bbe657c273951b7d6cd14c7f",
+      "sha256": "0589dec7fec9d742994cbc6971c41843f1a9d661e290d16b25a7751a9fcdc34d"
     },
     {
       "action": "A",
@@ -961,8 +961,8 @@
     {
       "path": "src/shared/presence.ts",
       "action": "M",
-      "blob": "38a0e84f95e5bd9c67225787ec980f9a7b7713d0",
-      "sha256": "733547d2f7f8c86b553bb2e9f68e9ad7bf8c76142f56781415b52de47e5e815d"
+      "blob": "df79c218a8b012eb9ce8ef19c337d53566b4fea5",
+      "sha256": "d66ee14f688e00bcba1b562aa30c24f4c4b6e8709e89ef82b1a8b1bb7eff67f3"
     },
     {
       "action": "A",

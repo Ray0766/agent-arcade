@@ -1,4 +1,5 @@
 import { Quaternion, Vector3, type Object3D } from 'three';
+import { PLAYER_BENCH_REACH } from '../shared/presence.ts';
 import type { GroundPose, GroundWorld } from '../shared/physics/world.ts';
 
 export interface SeatedBenchCompanion {
@@ -17,11 +18,11 @@ export interface BenchSeat {
 
 /** The Kenney quick-build bench has a .439 m seat and no back.
  * The render pose faces the side from which the player approached. */
-export function benchSeat(model: Object3D, feet: GroundPose, world: Pick<GroundWorld, 'cameraDistance'>, hipHeight = .65): BenchSeat | null {
+export function benchSeat(model: Object3D, feet: Pick<GroundPose, 'position' | 'radius'>, world: Pick<GroundWorld, 'cameraDistance'>, hipHeight = .65): BenchSeat | null {
   const footing = new Vector3(...feet.position).multiplyScalar(feet.radius);
   const local = model.worldToLocal(footing.clone());
   const distance = Math.hypot(local.x, local.z);
-  if (Math.abs(local.x) > .65 || Math.abs(local.z) < .48 || distance > 1.3 || Math.abs(local.y) > .24) return null;
+  if (Math.abs(local.x) > .65 || Math.abs(local.z) < .48 || distance > PLAYER_BENCH_REACH || Math.abs(local.y) > .24) return null;
 
   const side = Math.sign(local.z);
   const eye = footing.clone().addScaledVector(new Vector3(...feet.position), .95);
