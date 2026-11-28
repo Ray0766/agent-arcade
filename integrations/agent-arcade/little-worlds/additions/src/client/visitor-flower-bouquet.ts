@@ -195,6 +195,7 @@ export class VisitorFlowerBouquet {
     this.preview();this.shared={...flowers};this.committed=true;return true;
   }
 
+  consume(id:string|undefined){if(id && this.shared?.id===id)this.clear();}
   get holding() { return this.model !== null; }
   get faceViewer() { return this.dialog.open || this.inspecting; }
   get tryingVase() { return !!this.vaseTrial; }
