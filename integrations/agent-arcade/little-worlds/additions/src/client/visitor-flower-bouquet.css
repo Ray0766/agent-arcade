@@ -17,6 +17,9 @@ body:not(.in-space,.building,.home-interior-active) .interaction[data-bouquet-ha
 #visitor-bouquet-dialog h2 { font-size: 19px; font-weight: 650; margin: 0 0 12px; }
 #visitor-bouquet-dialog label { display: grid; grid-template-columns: 4.5em minmax(0, 1fr); gap: 5px; align-items: center; margin: 8px 0; }
 #visitor-bouquet-dialog select { min-height: 44px; padding-inline: 6px; color: var(--ink); background: var(--ui-choice); border: 1px solid var(--ui-dialog-border); border-radius: 6px; }
+#visitor-bouquet-dialog .visitor-bouquet-leaf { grid-template-columns: auto minmax(0, 1fr); align-items: center; min-height: 44px; }
+#visitor-bouquet-dialog .visitor-bouquet-leaf[hidden] { display: none; }
+#visitor-bouquet-golden-leaf { width: 1rem; height: 1rem; accent-color: var(--ui-teal); }
 .visitor-bouquet-actions { display: flex; gap: 8px; justify-content: space-between; margin-top: 14px; }
 .visitor-bouquet-actions button { flex: 1; min-height: 44px; }
 #visitor-bouquet-dialog :focus-visible { outline: 3px solid var(--ui-teal); outline-offset: 2px; }

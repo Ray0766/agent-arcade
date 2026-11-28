@@ -2,12 +2,12 @@ import * as T from 'three';
 import type { HeldBouquet } from '../shared/bouquet-handoff.ts';
 import type { CourtyardFlower as Flower } from '../shared/courtyard-plantings.ts';
 import { disposeObject3D } from '../assets/claude-geometry/core/dispose.ts';
-import { flowerFoliage } from './nature-art.ts';
+import { flowerFoliage, goldenTreeLeaf } from './nature-art.ts';
 import { courtyardPetalMaterial } from './courtyard-petal-material.ts';
 import { alignVisitorHandProp } from './visitor-hand-slot.ts';
 type Arrangement = Pick<HeldBouquet, 'main' | 'accent'>;
 
-export function makeBouquet({ main, accent }: Arrangement, wrapped = true) {
+export function makeBouquet({ main, accent }: Arrangement, wrapped = true, goldenLeaf = false) {
   const root = new T.Group();
   if (wrapped) {
     const paper = new T.Mesh(new T.CylinderGeometry(.19, .034, .30, 8, 1, true),
@@ -32,6 +32,16 @@ export function makeBouquet({ main, accent }: Arrangement, wrapped = true) {
   tuck(main, -.072, .065, -.028, .25, .36, .12);
   tuck(accent, .144, .040, .034, .26, .31, -.32);
   tuck(accent, -.144, .031, .09, .25, .30, .32);
+  if (goldenLeaf) {
+    // Let the leaf fan out from the lip of the paper or vase. Keeping its
+    // silhouette outside the flower heads also makes gold-on-gold legible.
+    const { leaf } = goldenTreeLeaf();
+    leaf.name = 'bouquet-golden-leaf';
+    leaf.position.set(-.17, .105, .125);
+    leaf.rotation.set(-.18, -.25, .79);
+    leaf.scale.setScalar(.83);
+    root.add(leaf);
+  }
   if (wrapped) root.rotation.z = -.10;
   return root;
 }
