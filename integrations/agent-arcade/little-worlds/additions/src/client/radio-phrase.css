@@ -1,0 +1,25 @@
+#visitor-radio-phrase { min-height: 44px; margin-inline-start: 6px; }
+.radio-phrase:not([hidden]) {
+  width: min(350px, calc(100vw - 28px));
+  box-sizing: border-box;
+  margin: 6px auto 0;
+  padding: 10px;
+  border: 1px solid var(--ui-dialog-border);
+  border-radius: 12px;
+  background: var(--ui-panel);
+  color: var(--ink);
+  text-align: center;
+}
+.radio-phrase p { margin: 0 0 6px; }
+.radio-phrase button { min-height: 44px; margin: 2px; }
+.radio-phrase-keys { display: flex; justify-content: center; margin-bottom: 4px; gap: 4px; }
+.radio-phrase-keys button { min-width: 48px; }
+.radio-phrase-keys button[data-cue] {
+  background: #ffdc8e;
+  color: #302516;
+  outline: 2px solid #8c5a23;
+  outline-offset: -3px;
+  opacity: 1;
+}
+/* Keep the three keys clear of the other nearby actions during a phrase. */
+.interaction:has(> .radio-phrase:not([hidden])) > :not(.radio-phrase) { display: none; }

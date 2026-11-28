@@ -1648,19 +1648,26 @@ index 0639a7b2e636be2963ca2599618308f12632025a..1e165a01d360aa3c56fe3e3720b843da
  async function startInitialVisit(){
    initialStateReady=false;welcomeCommitted=false;welcome.stage('connecting');
 diff --git a/src/client/messages.ts b/src/client/messages.ts
-index d70699bd82d9f5a8977872996503a0f5100d8343..373c40ea92d3a8628f5a36f347e5ecd4b55aad46 100644
+index d70699bd82d9f5a8977872996503a0f5100d8343..5594eeb4aa12c60c5b6f2498addff6cfa4cf31ad 100644
 --- a/src/client/messages.ts
 +++ b/src/client/messages.ts
-@@ -1,6 +1,8 @@
+@@ -1,6 +1,15 @@
  // Host-owned UI translations. English source strings are the stable fallback.
  // Saved names, IDs, resource snapshots and server payloads are not translated.
  export const messages: Record<string, string> = {
++  "Echo a radio phrase": "接奏一句",
++  "Play the phrase again": "再听一遍",
++  "Leave the phrase": "退出接奏",
++  "Watch the lit keys or listen to the phrase.": "看按键亮起的顺序，也可以听曲句。",
++  "Your turn. Press 1, 2 or 3 in the same order.": "轮到你了。按刚才的顺序点 1、2、3。",
++  "That note was different. Try the phrase again.": "这一音对不上，再听一遍就能重试。",
++  "You echoed the whole phrase!": "接上了，三音都对！",
 +  'This friend’s planet is unavailable.': '暂时无法拜访这位好友的星球。',
 +  'You are on your friend’s planet.': '已到达好友的星球。',
    'Show kit': '展开建造工具',
    'Hide kit': '收起建造工具',
    "Your traveller": "我的旅人",
-@@ -30,6 +32,8 @@ export const messages: Record<string, string> = {
+@@ -30,6 +39,8 @@ export const messages: Record<string, string> = {
    "Change destination?": "更换目的地？",
    "Change destination": "更换目的地",
    "Name my planet": "给我的星球改名",
@@ -1669,7 +1676,7 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..373c40ea92d3a8628f5a36f347e5ecd4
    "Save name": "保存名字",
    "Planet name saved.": "星球名字已保存。",
    "Flying automatically. Drag to look around; click a planet to change destination.": "正在自动航行。拖动观察；点击星球可更改目的地。",
-@@ -219,6 +223,8 @@ export const messages: Record<string, string> = {
+@@ -219,6 +230,8 @@ export const messages: Record<string, string> = {
    "Your home is ready. Walk to its door to enter.": "家已经准备好了，走到门口即可进入。",
    "Could not set up this home.": "暂时无法设置家园。",
    "Photo mode": "照片模式",
@@ -1678,7 +1685,7 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..373c40ea92d3a8628f5a36f347e5ecd4
    "Back to exploring": "返回探索",
    "Current view": "当前视角",
    "Whole scene": "全景",
-@@ -232,6 +238,13 @@ export const messages: Record<string, string> = {
+@@ -232,6 +245,13 @@ export const messages: Record<string, string> = {
    "Drag to orbit. Your world stays as you left it.": "拖动环绕取景，世界保持原样。",
    "Rendering your photo\u2026": "正在生成照片…",
    "Photo saved. Keep exploring or try another view.": "照片已保存，可以继续探索或换个角度。",
@@ -1692,7 +1699,7 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..373c40ea92d3a8628f5a36f347e5ecd4
    "Could not open photo mode.": "暂时无法进入照片模式。",
    "Photo export is unavailable.": "当前无法导出照片。",
    "Photo export failed.": "照片导出失败。",
-@@ -1031,6 +1044,28 @@ export const messages: Record<string, string> = {
+@@ -1031,6 +1051,28 @@ export const messages: Record<string, string> = {
    "A little world awaits": "一颗小星球在等你",
    "Find a blank planet, make it yours, and invite the world in.": "找一颗空白星球，安个家，欢迎大家来做客。",
    "Make this my planet": "认领这颗星球",
@@ -1721,7 +1728,7 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..373c40ea92d3a8628f5a36f347e5ecd4
    "Build on my planet": "在我的星球建造",
    "Mark my planet ↗": "标记我的星球 ↗",
    "Try a delivery": "体验投递任务",
-@@ -1172,6 +1207,26 @@ export const messages: Record<string, string> = {
+@@ -1172,6 +1214,26 @@ export const messages: Record<string, string> = {
    "Saving your change…": "正在保存改动…",
    "Connection lost. Building is paused.": "连接已断开，建造已暂停。",
    "Tap an open spot on the planet, then save.": "点击星球上的空地，然后保存。",
@@ -1748,7 +1755,7 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..373c40ea92d3a8628f5a36f347e5ecd4
    "Object selected. Move, rotate or remove it.": "已选中物件，可以移动、旋转或移除。",
    "Saving…": "正在保存…",
    "Save changes": "保存改动",
-@@ -1233,6 +1288,7 @@ export const messages: Record<string, string> = {
+@@ -1233,6 +1295,7 @@ export const messages: Record<string, string> = {
  
  // Third tuple item lists system-term slots. Other slots, including user names, stay verbatim.
  export const patterns: readonly (readonly [string, string, (readonly number[])?])[] = [
@@ -1756,7 +1763,7 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..373c40ea92d3a8628f5a36f347e5ecd4
    ["Fly to {0}? Your current trip stays unchanged until you confirm.","飞往 {0}？确认前不会改变当前旅程。"],
    ["Main planet · {0}","主星球 · {0}"], ["My planet · {0}","我的星球 · {0}"], ["Neighbour · {0}","邻居星球 · {0}"], ["Unclaimed · {0}","未认领 · {0}"],
    ["{0} · Your saved home","{0} · 你保存的家园"], ["{0} · Public starport","{0} · 公共星港"], ["{0} · Visit only · building belongs to its owner","{0} · 可参观，建筑由主人管理"], ["{0} · An unclaimed world to explore","{0} · 可探索的未认领星球"],
-@@ -1293,6 +1349,11 @@ export const patterns: readonly (readonly [string, string, (readonly number[])?]
+@@ -1293,6 +1356,11 @@ export const patterns: readonly (readonly [string, string, (readonly number[])?]
      "Turn: {0}°",
      "朝向：{0}°"
    ],
@@ -1768,7 +1775,7 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..373c40ea92d3a8628f5a36f347e5ecd4
    [
      "{0} / {1} objects",
      "{0} / {1} 个物件"
-@@ -1479,6 +1540,9 @@ export const patterns: readonly (readonly [string, string, (readonly number[])?]
+@@ -1479,6 +1547,9 @@ export const patterns: readonly (readonly [string, string, (readonly number[])?]
      "Custom structure {0}",
      "自定义建筑 {0}"
    ],
@@ -3582,10 +3589,10 @@ index 694c966485bb57b8fc0308a8d4cd40323277745a..d69777aa5cbe834f61415bf351d7c7bb
      },
      save(owner: string, body: Record<string, unknown>): LibraryEntry {
 diff --git a/src/client/ambient-music.ts b/src/client/ambient-music.ts
-index e7f65a403d192bc457ea726419d01e531ad660cc..478eab7d81bcbc58fce954f8eeaa8fb520a1fe97 100644
+index e7f65a403d192bc457ea726419d01e531ad660cc..83ea5d98e65fcddd47ffad728ee66c962262e2c3 100644
 --- a/src/client/ambient-music.ts
 +++ b/src/client/ambient-music.ts
-@@ -1,28 +1,97 @@
+@@ -1,28 +1,118 @@
 -/** Original slow bell/pad miniature. No samples, downloads or external audio service. */
 +/** Original bell and pad miniatures synthesized on the client. */
 +export type RadioAudioStatus = 'off' | 'starting' | 'playing' | 'muted' | 'unavailable';
@@ -3597,6 +3604,8 @@ index e7f65a403d192bc457ea726419d01e531ad660cc..478eab7d81bcbc58fce954f8eeaa8fb5
 +export interface CourtyardRadioAudio {
 +  setRadioTrack(track: CourtyardRadioTrack | null): void;
 +  radioStatus(): RadioAudioStatus;
++  setRadioPhrase(active: boolean): void;
++  playRadioNote(midi: number): void;
 +}
 +const eveningBells = {
 +  chords: [[48,55,59,64],[45,52,55,60],[41,48,55,57],[43,50,57,60]],
@@ -3608,6 +3617,9 @@ index e7f65a403d192bc457ea726419d01e531ad660cc..478eab7d81bcbc58fce954f8eeaa8fb5
 +  melodies: [[67,71,74,76,74],[72,76,79,76,72],[69,72,76,74,72],[69,66,69,71,74]],
 +  bar: 5, pad: 4.2, lead: .8, start: .25, spacing: .75, attack: .06,
 +};
++export function courtyardRadioPhrase(track: CourtyardRadioTrack) {
++  return (track === 'garden-steps' ? gardenSteps : eveningBells).melodies[0].slice(0, 3);
++}
  const KEY='little-worlds:music:v1';
  export function musicPreference(raw:string|null){
   try{const p=JSON.parse(raw??'null');if(typeof p?.enabled==='boolean'&&Number.isFinite(p.volume))return{enabled:p.enabled,volume:Math.max(0,Math.min(1,p.volume))};}catch{/* private-mode or damaged preferences use the quiet default */}
@@ -3616,15 +3628,15 @@ index e7f65a403d192bc457ea726419d01e531ad660cc..478eab7d81bcbc58fce954f8eeaa8fb5
 -export function mountAmbientMusic(){
 - if(document.getElementById('ambient-music'))return()=>{};
 +export function mountAmbientMusic(): (()=>void) & CourtyardRadioAudio {
-+ if(document.getElementById('ambient-music'))return Object.assign(()=>{},{setRadioTrack:()=>{},radioStatus:():RadioAudioStatus=>'off'});
++ if(document.getElementById('ambient-music'))return Object.assign(()=>{},{setRadioTrack:()=>{},setRadioPhrase:()=>{},playRadioNote:()=>{},radioStatus:():RadioAudioStatus=>'off'});
   let pref=musicPreference((()=>{try{return localStorage.getItem(KEY);}catch{return null;}})()),gesture=false,context:AudioContext|null=null,master:GainNode|null=null,filter:BiquadFilterNode|null=null,timer:ReturnType<typeof setInterval>|null=null,bar=0,next=0,disposed=false,failed=false;
 - let queue=Promise.resolve();const voices=new Set<OscillatorNode>();
-+ let queue=Promise.resolve(), radio:CourtyardRadioTrack|null=null, sourceGeneration=0;const voices=new Set<OscillatorNode>();
++ let queue=Promise.resolve(), radio:CourtyardRadioTrack|null=null, phrase=false, sourceGeneration=0;const voices=new Set<OscillatorNode>();
   const root=document.createElement('section');root.id='ambient-music';root.dataset.i18nVerbatim='';root.innerHTML='<h3></h3><button type="button" id="ambient-music-toggle"></button><label for="ambient-music-volume"></label><input id="ambient-music-volume" type="range" min="0" max="100" step="1"><p role="status" id="ambient-music-status"></p>';
   document.getElementById('presence-summary')?.before(root);
   const toggle=root.querySelector<HTMLButtonElement>('button')!,volume=root.querySelector<HTMLInputElement>('input')!,status=root.querySelector<HTMLParagraphElement>('p')!;
 - function paint(){const zh=document.documentElement.lang.startsWith('zh'),playing=timer!==null&&context?.state==='running';root.querySelector('h3')!.textContent=zh?'背景音乐':'Background music';toggle.textContent=zh?(pref.enabled?'音乐：开':'音乐：关'):(pref.enabled?'Music: on':'Music: off');toggle.setAttribute('aria-pressed',String(pref.enabled));root.querySelector('label')!.textContent=(zh?'音量 ':'Volume ')+Math.round(pref.volume*100)+'%';volume.value=String(Math.round(pref.volume*100));status.textContent=failed?(zh?'暂时无法播放。点击音乐开关后可重试。':'Playback unavailable. Use the music switch to retry.'):!pref.enabled?(zh?'已静音':'Muted'):document.hidden?(zh?'后台已暂停':'Paused in background'):playing?(zh?'原创轻音乐 · 循环播放':'Original ambient miniature · looping'):(zh?'首次点击或按键后播放':'Starts after your first click or keypress');root.dataset.musicState=failed?'unavailable':playing?'playing':pref.enabled?'waiting':'off';}
-+ function paint(){const zh=document.documentElement.lang.startsWith('zh'),playing=timer!==null&&context?.state==='running';root.querySelector('h3')!.textContent=zh?'背景音乐':'Background music';toggle.textContent=zh?(pref.enabled?'音乐：开':'音乐：关'):(pref.enabled?'Music: on':'Music: off');toggle.setAttribute('aria-pressed',String(pref.enabled));root.querySelector('label')!.textContent=(zh?'音量 ':'Volume ')+Math.round(pref.volume*100)+'%';volume.value=String(Math.round(pref.volume*100));status.textContent=failed?(zh?'暂时无法播放。点击音乐开关后可重试。':'Playback unavailable. Use the music switch to retry.'):!pref.enabled?(zh?'已静音':'Muted'):document.hidden?(zh?'后台已暂停':'Paused in background'):playing?(radio?(zh?'正在播放院落收音机':'Courtyard radio is playing'):(zh?'原创轻音乐 · 循环播放':'Original ambient miniature · looping')):(zh?'首次点击或按键后播放':'Starts after your first click or keypress');root.dataset.musicState=failed?'unavailable':playing?'playing':pref.enabled?'waiting':'off';}
++ function paint(){const zh=document.documentElement.lang.startsWith('zh'),playing=timer!==null&&context?.state==='running';root.querySelector('h3')!.textContent=zh?'背景音乐':'Background music';toggle.textContent=zh?(pref.enabled?'音乐：开':'音乐：关'):(pref.enabled?'Music: on':'Music: off');toggle.setAttribute('aria-pressed',String(pref.enabled));root.querySelector('label')!.textContent=(zh?'音量 ':'Volume ')+Math.round(pref.volume*100)+'%';volume.value=String(Math.round(pref.volume*100));status.textContent=failed?(zh?'暂时无法播放。点击音乐开关后可重试。':'Playback unavailable. Use the music switch to retry.'):!pref.enabled?(zh?'已静音':'Muted'):document.hidden?(zh?'后台已暂停':'Paused in background'):phrase?(zh?'正在接奏':'Playing a phrase'):playing?(radio?(zh?'正在播放院落收音机':'Courtyard radio is playing'):(zh?'原创轻音乐 · 循环播放':'Original ambient miniature · looping')):(zh?'首次点击或按键后播放':'Starts after your first click or keypress');root.dataset.musicState=failed?'unavailable':playing?'playing':pref.enabled?'waiting':'off';}
   function save(){try{localStorage.setItem(KEY,JSON.stringify(pref));}catch{/* preference storage is optional */}}
   function stop(){if(timer!==null)clearInterval(timer);timer=null;for(const o of voices){try{o.stop();}catch{/* already ended */}o.disconnect();}voices.clear();}
 - function note(midi:number,at:number,duration:number,level:number,type:OscillatorType='sine'){
@@ -3652,13 +3664,13 @@ index e7f65a403d192bc457ea726419d01e531ad660cc..478eab7d81bcbc58fce954f8eeaa8fb5
 +      master=context.createGain();master.gain.value=pref.volume;
 +      filter=context.createBiquadFilter();filter.type='lowpass';filter.connect(master);master.connect(context.destination);
 +     }
-+     filter.frequency.value=radio?1380:2400;
++     filter.frequency.value=radio||phrase?1380:2400;
 +     master.gain.setTargetAtTime(pref.volume,context.currentTime,.12);
 +     await context.resume();
 +     if(disposed||generation!==sourceGeneration)return;
 +     if(pref.enabled&&!document.hidden&&context.state!=='running')throw Error('Playback needs another gesture');
 +     if(!pref.enabled||document.hidden){stop();await context.suspend();}
-+     else if(timer===null&&context.state==='running'){next=context.currentTime+.08;schedule();timer=setInterval(schedule,500);}
++     else if(!phrase&&timer===null&&context.state==='running'){next=context.currentTime+.08;schedule();timer=setInterval(schedule,500);}
 +     failed=false;
 +    }else{
 +     stop();
@@ -3677,6 +3689,22 @@ index e7f65a403d192bc457ea726419d01e531ad660cc..478eab7d81bcbc58fce954f8eeaa8fb5
 +  if(track)gesture=true;
 +  reconcile();
 + }
++ function setRadioPhrase(active:boolean){
++  if(phrase===active||disposed)return;
++  phrase=active;
++  if(active){radio=null;gesture=true;}
++  sourceGeneration++;
++  stop();
++  bar=0;
++  reconcile();
++ }
++ function playRadioNote(midi:number){
++  const generation=sourceGeneration;
++  void queue.then(()=>{
++   if(disposed||!phrase||generation!==sourceGeneration||!pref.enabled||pref.volume===0||document.hidden||context?.state!=='running')return;
++   note(midi,context.currentTime+.02,.39,.075,.06);
++  });
++ }
 + function radioStatus():RadioAudioStatus{
 +  if(!radio)return 'off';
 +  if(!pref.enabled||pref.volume===0)return 'muted';
@@ -3691,5 +3719,5 @@ index e7f65a403d192bc457ea726419d01e531ad660cc..478eab7d81bcbc58fce954f8eeaa8fb5
   const language=new MutationObserver(paint);language.observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
   const dispose=()=>{disposed=true;stop();language.disconnect();document.removeEventListener('pointerdown',unlock,true);document.removeEventListener('keydown',unlock,true);document.removeEventListener('visibilitychange',reconcile);void context?.close().catch(()=>{});root.remove();};
 - window.addEventListener('pagehide',()=>{stop();void context?.suspend().catch(()=>{});});window.addEventListener('pageshow',reconcile);paint();return dispose;
-+ window.addEventListener('pagehide',()=>{stop();void context?.suspend().catch(()=>{});});window.addEventListener('pageshow',reconcile);paint();return Object.assign(dispose,{setRadioTrack,radioStatus});
++ window.addEventListener('pagehide',()=>{stop();void context?.suspend().catch(()=>{});});window.addEventListener('pageshow',reconcile);paint();return Object.assign(dispose,{setRadioTrack,radioStatus,setRadioPhrase,playRadioNote});
  }
