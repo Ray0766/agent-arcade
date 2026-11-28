@@ -779,25 +779,26 @@ index 5e243b9ac17c704ab24ecf75238869f6006af5f8..353faeb78c3b1508899eece2aebc32ed
 +   addTownExterior(model.object,parts,worldMaterials());
     if(village){
 diff --git a/src/client/home-interior.ts b/src/client/home-interior.ts
-index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6c969a3006ae56d9c35a9ef7e467e8fe9fe2fb9d 100644
+index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..1fc13b1a434ffa8c5ee3f6b4f59ae9a9614c2453 100644
 --- a/src/client/home-interior.ts
 +++ b/src/client/home-interior.ts
-@@ -11,7 +11,7 @@ import { PartBuilder } from '../assets/claude-geometry/style/geometry.ts';
+@@ -11,14 +11,18 @@ import { PartBuilder } from '../assets/claude-geometry/style/geometry.ts';
  import { libraryMaterials, makeKit } from '../assets/claude-geometry/blueprint/parts/kit.ts';
  import { emitPart } from '../shared/blueprint-parts.ts';
  import type { PartId } from '../shared/blueprint-parts.ts';
 -import { HOME_ROOM, HOME_BODY_RADIUS, homeExit, homeNearDoor, homeItemBounds, homeDoorFurnitureAllowed, homePathAllowed, homePositionAllowed } from '../shared/home.ts';
+-import type { HomeDescriptor, HomeInterior as InteriorData, HomeItem, HomeRoom } from '../shared/home.ts';
 +import { HOME_ROOM, HOME_BODY_RADIUS, HOME_ITEM_KINDS, HOME_SHELF_STYLES, homeExit, homeNearDoor, homeItemBounds, homeDoorFurnitureAllowed, homePathAllowed, homePositionAllowed } from '../shared/home.ts';
- import type { HomeDescriptor, HomeInterior as InteriorData, HomeItem, HomeRoom } from '../shared/home.ts';
++import type { HomeDescriptor, HomeInterior as InteriorData, HomeItem, HomePuzzlePieces, HomeRoom } from '../shared/home.ts';
  import type { PlayerState, Vec3 } from '../shared/world.ts';
  import type { Universe } from '../shared/planets.ts';
-@@ -19,6 +19,10 @@ import type { PresenceSnapshot } from '../shared/presence.ts';
+ import type { PresenceSnapshot } from '../shared/presence.ts';
  import { homeIndoorDoorOrigin } from '../shared/home-door.ts';
  import { createHomeDoor } from './home-door.ts';
  import { createHomeRoomArt, applyHomeRoomTheme } from './home-room-art.ts';
 +import {loadHomeFurniture} from './home-furniture-models.ts';
 +import { HomeJournal } from './home-journal.ts';
-+import { HomeCourtyardPuzzle } from './home-courtyard-puzzle.ts';
++import { buildHomePuzzleDisplay, HomeCourtyardPuzzle } from './home-courtyard-puzzle.ts';
 +import { nearestHomeChair, type HomeChairSeat } from './home-chair-seat.ts';
  import {beginSceneLoading,yieldSceneFrame} from './loading-state.ts';
  import './home-interior.css';
@@ -890,7 +891,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6c969a3006ae56d9c35a9ef7e467e8fe
    private lastSend = 0;
    private lastViewport = '';
    private locale = '';
-@@ -127,34 +179,101 @@ export class HomeInterior {
+@@ -127,34 +179,105 @@ export class HomeInterior {
      this.ui.className = 'home-interior-ui'; this.ui.hidden = true;
      this.ui.dataset.i18nVerbatim = ''; this.ui.setAttribute('aria-label', 'Home interior');
      this.ui.innerHTML = `<header class="home-room-header"><div><span class="home-room-eyebrow">HOME / 小屋</span><h2 data-home-text="title"></h2><p id="home-room-status" role="status" aria-live="polite"></p></div><nav class="home-door-actions"><button id="home-toggle-door"></button><button id="home-exit" data-home-text="leave"></button></nav></header>
@@ -913,9 +914,12 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6c969a3006ae56d9c35a9ef7e467e8fe
 +    on('home-open-puzzle', () => {
 +      if (document.querySelector('dialog[open]')) return;
 +      const table = this.puzzleTable();
-+      if (!table) return;
++      const home = this.home;
++      if (!table || !home) return;
 +      this.clearInput();
-+      (this.puzzle ??= new HomeCourtyardPuzzle()).open(table);
++      const version = home.interior.version;
++      (this.puzzle ??= new HomeCourtyardPuzzle()).open(table, home.interior.items.find(item => item.id === table)?.puzzle,
++        pieces => this.savePuzzle(table, version, pieces));
 +    });
 +    on('home-chair-seat', () => this.toggleChairSeat());
 +    on('home-arrange', () => { if (!this.chairSeat) this.beginEditing(); });
@@ -945,6 +949,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6c969a3006ae56d9c35a9ef7e467e8fe
 +      if (item && kind && kind !== item.kind) {
 +        const replacement = { ...item, kind };
 +        delete replacement.shelfStyle;
++        delete replacement.puzzle;
 +        this.previewItem(replacement, 'replaceBlocked');
 +      }
 +      replaceSelect.value = this.selectedItem?.kind ?? '';
@@ -1002,7 +1007,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6c969a3006ae56d9c35a9ef7e467e8fe
      joystick.addEventListener('pointermove', e => { if (this.stickPointer === e.pointerId) drag(e); }, { signal: this.abort.signal });
      for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) joystick.addEventListener(name, () => { this.stickPointer = null; this.stick.set(0, 0); this.get('home-stick').style.transform = ''; }, { signal: this.abort.signal });
      this.localize();
-@@ -166,16 +285,25 @@ export class HomeInterior {
+@@ -166,16 +289,25 @@ export class HomeInterior {
      this.locale = document.documentElement.lang;
      this.ui.querySelectorAll<HTMLElement>('[data-home-text]').forEach(el => { el.textContent = this.text(el.dataset.homeText!); });
      for (const direction of ['left', 'right', 'forward', 'back']) this.get(`home-item-${direction}`).setAttribute('aria-label', this.text(direction));
@@ -1031,7 +1036,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6c969a3006ae56d9c35a9ef7e467e8fe
        if (key === 'e' && !event.repeat && this.nearExit()) void this.leave();
        else this.keys.add(key);
      }
-@@ -197,19 +325,24 @@ export class HomeInterior {
+@@ -197,19 +329,24 @@ export class HomeInterior {
      if (!player.home || location?.kind !== 'interior') { if (this.active || this.preparing) this.close(); return true; }
      const visit = `${location.interiorId}:${location.visitEpoch}`;
      const arriving = restoring || visit !== this.currentVisit;
@@ -1058,7 +1063,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6c969a3006ae56d9c35a9ef7e467e8fe
        if(this.preparation?.key!==sourceKey||this.preparation.visit!==visit)void this.prepareRoom(sourceKey,visit);
        if (!homePositionAllowed(this.position, player.home.interior.items, HOME_BODY_RADIUS, player.home.interior.room, player.home.interior.doorOpen, player.home.door.partId)) this.position = [...location.position];
      }
-@@ -223,7 +356,7 @@ export class HomeInterior {
+@@ -223,7 +360,7 @@ export class HomeInterior {
      if(online&&!this.online&&this.acknowledged?.location?.kind==='interior'){
        this.position=[...this.acknowledged.location.position];this.yaw=this.acknowledged.location.yaw;this.clearInput();this.setStatus('entering');
      }
@@ -1067,7 +1072,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6c969a3006ae56d9c35a9ef7e467e8fe
    }
  
    /** Only scoped indoor visitors belong here. Position is planar, never normalized. */
-@@ -241,6 +374,7 @@ export class HomeInterior {
+@@ -241,6 +378,7 @@ export class HomeInterior {
    private async prepareRoom(key:string,visit:string) {
      this.cancelPreparation();
      const preparation={key,visit,controller:new AbortController(),task:beginSceneLoading('Preparing your room…')};
@@ -1075,7 +1080,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6c969a3006ae56d9c35a9ef7e467e8fe
      this.preparation=preparation;this.clearInput();this.updateControls();
      const {signal}=preparation.controller,interior=copy(this.draft??this.home!.interior);
      let room:T.Group|null=null,furniture:T.Group|null=new T.Group();
-@@ -250,9 +384,12 @@ export class HomeInterior {
+@@ -250,9 +388,12 @@ export class HomeInterior {
        await next();await next();
        preparation.task.update('Preparing the room…');
        room=this.createRoom(interior);await next();
@@ -1089,7 +1094,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6c969a3006ae56d9c35a9ef7e467e8fe
        }
        this.applyTheme(interior.material,room,furniture);
        preparation.task.update('Finishing the view…');await next();
-@@ -263,6 +400,7 @@ export class HomeInterior {
+@@ -263,6 +404,7 @@ export class HomeInterior {
        try{await this.options.renderer.compileAsync(staging,this.camera);}finally{sun.shadow.dispose();}
        await next();
        disposeGeometry(this.room);disposeGeometry(this.furniture);
@@ -1097,7 +1102,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6c969a3006ae56d9c35a9ef7e467e8fe
        this.room=room;this.furniture=furniture;room=null;furniture=null;this.scene.add(this.room,this.furniture);
        const {width,depth,height}=interior.room;configureHomeLighting(this.scene,this.fill,this.sun,width,depth,height);
        this.doorView.root.position.fromArray(homeIndoorDoorOrigin(interior.room,this.home?.door.partId));this.lastViewport='';this.sourceKey=key;
-@@ -297,16 +435,28 @@ export class HomeInterior {
+@@ -297,16 +439,29 @@ export class HomeInterior {
      disposeGeometry(this.furniture); this.furniture = new T.Group(); this.scene.add(this.furniture);
      for (const item of (this.draft ?? this.home!.interior).items)this.furniture.add(this.createFurnitureItem(item));
    }
@@ -1118,6 +1123,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6c969a3006ae56d9c35a9ef7e467e8fe
 +    if (contents) model.add(contents.clone(true));
 +    const root = new T.Group();
 +    root.add(model);
++    if (item.kind === 'table' && item.puzzle) root.add(buildHomePuzzleDisplay(item.puzzle));
 +    root.position.fromArray(item.position);
 +    root.rotation.y = item.yaw;
 +    root.userData.homeItem = item.id;
@@ -1136,7 +1142,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6c969a3006ae56d9c35a9ef7e467e8fe
    }
  
    private applyTheme(material: InteriorData['material'],room=this.room,furniture=this.furniture) {
-@@ -322,8 +472,98 @@ export class HomeInterior {
+@@ -322,8 +477,98 @@ export class HomeInterior {
    }
  
    private canChange() { return this.active && !this.preparing && this.online && this.home?.canEdit && this.editing && !this.pendingAction; }
@@ -1237,7 +1243,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6c969a3006ae56d9c35a9ef7e467e8fe
    private populateItems() {
      const select = this.get<HTMLSelectElement>('home-item-select'), items = this.draft?.items ?? [];
      const signature = items.map(i => `${i.id}:${i.kind}`).join('|') + this.locale;
-@@ -331,14 +571,83 @@ export class HomeInterior {
+@@ -331,14 +576,83 @@ export class HomeInterior {
      if (!items.some(i => i.id === this.selected)) this.selected = items[0]?.id ?? '';
      select.value = this.selected;
    }
@@ -1297,7 +1303,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6c969a3006ae56d9c35a9ef7e467e8fe
 +  private nearExit() { return !this.chairSeat && this.active && !this.preparing && !!this.home && homeNearDoor(this.position, this.home.interior.room, this.home.door.partId); }
 +  private puzzleTable(activeTable?: string) {
 +    if (!this.active || this.preparing || !this.online || !this.home?.canEdit || this.editing || this.photoMode ||
-+        this.pendingAction || this.chairSeat || this.journal?.active || document.body.classList.contains('world-guide-talking')) return null;
++        (!activeTable && this.pendingAction) || this.chairSeat || this.journal?.active || document.body.classList.contains('world-guide-talking')) return null;
 +    const { room, items, doorOpen } = this.home.interior;
 +    const [x, , z] = this.position;
 +    let closest = .7;
@@ -1327,7 +1333,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6c969a3006ae56d9c35a9ef7e467e8fe
    private updateControls() {
      const enabled = this.online && !this.pendingAction && !this.preparing;
      this.get<HTMLButtonElement>('home-photo').disabled=!enabled;
-@@ -349,18 +658,42 @@ export class HomeInterior {
+@@ -349,18 +663,42 @@ export class HomeInterior {
      doorButton.setAttribute('aria-pressed', String(this.home?.interior.doorOpen ?? false));
      this.get('home-exit').title = this.text('door');
      this.get('home-arrange').hidden = !this.home?.canEdit || this.editing;
@@ -1376,7 +1382,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6c969a3006ae56d9c35a9ef7e467e8fe
    }
  
    frame(delta: number, nowSeconds: number, preparingFrame=false) {
-@@ -369,8 +702,9 @@ export class HomeInterior {
+@@ -369,8 +707,9 @@ export class HomeInterior {
      const dt = Math.min(.05, Math.max(0, delta));
      this.moving = 0;
      if(document.body.classList.contains('world-guide-talking'))this.clearInput();
@@ -1388,7 +1394,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6c969a3006ae56d9c35a9ef7e467e8fe
        // Screen-space controls against the fixed indoor camera.
        const right = new T.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0); right.y = 0; right.normalize();
        const forward = new T.Vector3().crossVectors(new T.Vector3(0, 1, 0), right).normalize();
-@@ -391,8 +725,10 @@ export class HomeInterior {
+@@ -391,8 +730,10 @@ export class HomeInterior {
        if (this.moving > .01) this.yaw = (Math.atan2(this.position[0] - before[0], this.position[2] - before[2]) + Math.PI * 2) % (Math.PI * 2);
        if (nowSeconds - this.lastSend > .14) { this.lastSend = nowSeconds; void this.flush(); }
      }
@@ -1400,7 +1406,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6c969a3006ae56d9c35a9ef7e467e8fe
      for (const guest of this.guests.values()) guest.animate(nowSeconds, 0, true);
      const viewport = `${innerWidth}:${innerHeight}:${this.home.interior.room.width}:${this.home.interior.room.depth}`;
      if (viewport !== this.lastViewport) { const r = this.home.interior.room; fitHomeCamera(this.camera, r.width, r.depth, r.height, innerWidth / innerHeight, innerWidth < 700); this.lastViewport = viewport; }
-@@ -403,6 +739,7 @@ export class HomeInterior {
+@@ -403,6 +744,7 @@ export class HomeInterior {
      const canvas = this.options.renderer.domElement;
      canvas.dataset.indoorView = '2.5d';canvas.dataset.appearance=JSON.stringify(this.avatar.root.userData.appearance);
      canvas.dataset.homeInterior = this.home.interiorId; canvas.dataset.homePosition = JSON.stringify(this.position); canvas.dataset.homeVersion = String(this.home.interior.version);
@@ -1408,7 +1414,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6c969a3006ae56d9c35a9ef7e467e8fe
      canvas.dataset.homeDoorOpen = String(this.home.interior.doorOpen); canvas.dataset.homeArea = String(this.home.interior.room.width * this.home.interior.room.depth);
      canvas.dataset.homePending = String(this.pendingAction || !!this.pendingMove); canvas.dataset.homeDrawCalls = String(this.options.renderer.info.render.calls);
      this.updateControls();
-@@ -422,12 +759,12 @@ export class HomeInterior {
+@@ -422,15 +764,44 @@ export class HomeInterior {
      await this.pendingMove;
    }
    private async saveDraft() {
@@ -1423,7 +1429,39 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6c969a3006ae56d9c35a9ef7e467e8fe
      } catch (error) { this.get('home-room-status').textContent = error instanceof Error ? error.message : this.text('offline'); }
      finally { this.pendingAction = false; this.updateControls(); }
    }
-@@ -468,14 +805,18 @@ export class HomeInterior {
++  private async savePuzzle(table: string, version: number, pieces: HomePuzzlePieces | null) {
++    if (this.pendingAction) throw new Error('Another room action is pending.');
++    const visit = this.currentVisit;
++    this.clearInput();
++    this.pendingAction = true;
++    this.updateControls();
++    try {
++      await this.flush(); await this.flush();
++      const home = this.home;
++      if (!home || home.interior.version !== version || this.currentVisit !== visit || !this.puzzleTable(table)) {
++        throw new Error('The table is no longer available.');
++      }
++      const { material, items } = home.interior;
++      const nextItems = items.map(item => {
++        if (item.id !== table) return item;
++        const next = { ...item };
++        if (pieces) next.puzzle = pieces;
++        else delete next.puzzle;
++        return next;
++      });
++      const next = await this.options.save({ buildingId: home.buildingId, expectedVersion: version, material, items: nextItems });
++      this.receive(next.player);
++      this.options.applyUniverse(next);
++      this.setStatus('saved');
++    } finally {
++      this.pendingAction = false;
++      this.updateControls();
++    }
++  }
+   private async toggleDoor() {
+     const location = this.acknowledged?.location;
+     if (!this.online || this.pendingAction || this.editing || !this.home || !this.nearExit() || location?.kind !== 'interior') return;
+@@ -468,14 +839,18 @@ export class HomeInterior {
    }
    private close() {
      this.cancelPreparation();
@@ -1445,7 +1483,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6c969a3006ae56d9c35a9ef7e467e8fe
      disposeGeometry(this.room); disposeGeometry(this.furniture); disposeGeometry(this.avatar.root); disposeGeometry(this.selection); this.doorView.dispose(); this.library.dispose();this.sun.shadow.dispose();
    }
  
-@@ -488,7 +829,14 @@ export class HomeInterior {
+@@ -488,7 +863,14 @@ export class HomeInterior {
    }
  
    /** The host flushes acknowledged movement before entering photo mode. */
@@ -3643,38 +3681,44 @@ index 4e76ff62379a1ee517b89dbc4a68156d787e1c82..e2c8352d6949b91d36f2426f8c2f81c7
 +  expect(store.state('owner').home!.interior.items).toEqual(next);
 +},15_000);
 diff --git a/src/server/home.ts b/src/server/home.ts
-index 6e607660c4d20c80b38389f1b3f0a462f7077709..dbc81f8e99c73cd9436560867ae68874d6b02090 100644
+index 6e607660c4d20c80b38389f1b3f0a462f7077709..f0c4f681c2e724ae8ce50727e1241cd2b9b60c08 100644
 --- a/src/server/home.ts
 +++ b/src/server/home.ts
-@@ -5,7 +5,7 @@ import { homeDoorSweepContains, homeIndoorDoorOrigin, homeDoorCenterOffset } fro
+@@ -5,8 +5,9 @@ import { homeDoorSweepContains, homeIndoorDoorOrigin, homeDoorCenterOffset } fro
  import { GroundWorld } from '../shared/physics/world.ts';
  import { createHash, randomUUID } from 'node:crypto';
  import type { DatabaseSync } from 'node:sqlite';
 -import { defaultHomeInterior, HOME_BODY_RADIUS, homeEntry, homeNearDoor, normalizeHomeInterior, HOME_ITEM_KINDS, HOME_MATERIALS, HOME_MAX_ITEMS, HOME_MOVE_SPEED, homeItemBounds, homeDoorFurnitureAllowed, homePathAllowed, homePositionAllowed } from '../shared/home.ts';
 +import { defaultHomeInterior, HOME_BODY_RADIUS, homeEntry, homeNearDoor, normalizeHomeInterior, HOME_ITEM_KINDS, HOME_SHELF_STYLES, HOME_MATERIALS, HOME_MAX_ITEMS, HOME_MOVE_SPEED, homeItemBounds, homeDoorFurnitureAllowed, homePathAllowed, homePositionAllowed } from '../shared/home.ts';
  import type { HomeDescriptor, HomeInfrastructureManifest, HomeInterior, HomeItem, HomeLocation, HomeRoom } from '../shared/home.ts';
++import { isHomePuzzlePieces } from '../shared/home.ts';
  import { distance } from '../shared/world.ts';
  import type { Vec3 } from '../shared/world.ts';
-@@ -159,9 +159,12 @@ export function homeStore(db:DatabaseSync,planets:ReturnType<typeof planetStore>
+ import { structureFit, structureSize } from '../shared/blueprints.ts';
+@@ -159,9 +160,16 @@ export function homeStore(db:DatabaseSync,planets:ReturnType<typeof planetStore>
      if(!HOME_MATERIALS.includes(body.material as never)||!Array.isArray(body.items)||body.items.length>HOME_MAX_ITEMS)throw new RequestError(400,'Choose a room finish and at most 12 furniture pieces.');
      const ids=new Set<string>();const items:HomeItem[]=body.items.map(raw=>{
        if(!raw||typeof raw!=='object'||Array.isArray(raw))throw new RequestError(400,'Invalid furniture.');
 -      const a=raw as Record<string,unknown>;strict(a,['id','kind','position','yaw']);
-+      const a=raw as Record<string,unknown>;strict(a,['id','kind','position','yaw','shelfStyle']);
++      const a=raw as Record<string,unknown>;strict(a,['id','kind','position','yaw','shelfStyle','puzzle']);
        if(typeof a.id!=='string'||!/^[a-zA-Z0-9_-]{1,64}$/.test(a.id)||ids.has(a.id)||!HOME_ITEM_KINDS.includes(a.kind as never)||!vec(a.position)||a.position[1]!==0||typeof a.yaw!=='number'||!Number.isFinite(a.yaw)||a.yaw<0||a.yaw>=Math.PI*2)throw new RequestError(400,'Invalid furniture position or identifier.');
 -      ids.add(a.id);return {id:a.id,kind:a.kind as HomeItem['kind'],position:a.position,yaw:a.yaw};
 +      const shelfStyle = HOME_SHELF_STYLES.find(style => style === a.shelfStyle);
 +      if (Object.hasOwn(a,'shelfStyle') && (a.kind !== 'shelf' || !shelfStyle)) throw new RequestError(400,'Invalid bookshelf style.');
++      const puzzle = isHomePuzzlePieces(a.puzzle) ? a.puzzle : undefined;
++      if (Object.hasOwn(a,'puzzle') && (a.kind !== 'table' || !puzzle)) {
++        throw new RequestError(400,'A table puzzle must have six different pieces.');
++      }
 +      ids.add(a.id);
-+      return {id:a.id,kind:a.kind as HomeItem['kind'],position:a.position,yaw:a.yaw,...(shelfStyle ? {shelfStyle} : {})};
++      return {id:a.id,kind:a.kind as HomeItem['kind'],position:a.position,yaw:a.yaw,...(shelfStyle ? {shelfStyle} : {}), ...(puzzle ? {puzzle} : {})};
      });
      for(let i=0;i<items.length;i++){const a=homeItemBounds(items[i]);if(a.minX< -room.width/2+.08||a.maxX>room.width/2-.08||a.minZ< -room.depth/2+.08||a.maxZ>room.depth/2-.08)throw new RequestError(400,'Keep furniture inside the room.');if(a.minX<.65&&a.maxX>-.65&&a.maxZ>.5)throw new RequestError(400,'Keep the route to the door clear.');for(let j=0;j<i;j++){const b=homeItemBounds(items[j]);if(a.minX<b.maxX+.04&&a.maxX>b.minX-.04&&a.minZ<b.maxZ+.04&&a.maxZ>b.minZ-.04)throw new RequestError(400,'Furniture overlaps another piece.');}}
      if(!homeDoorFurnitureAllowed(items,room,doorPartId))throw new RequestError(400,'Keep both door leaves clear of furniture.');
 diff --git a/src/shared/home.ts b/src/shared/home.ts
-index 78029fc7d5939ac0f34d980df078841cbbbe043a..6e5702f0649eaee503697d44d8b556933254e8a0 100644
+index 78029fc7d5939ac0f34d980df078841cbbbe043a..4bf486557b5742997934003a2b70a8ee0fc7f1c5 100644
 --- a/src/shared/home.ts
 +++ b/src/shared/home.ts
-@@ -18,9 +18,11 @@ export const HOME_MOVE_SPEED = 4;
+@@ -18,9 +18,17 @@ export const HOME_MOVE_SPEED = 4;
  export const HOME_MAX_ITEMS = 12;
  export const HOME_MATERIALS = ['warm', 'sage', 'blue'] as const;
  export const HOME_ITEM_KINDS = ['table', 'chair', 'shelf', 'plant'] as const;
@@ -3683,7 +3727,13 @@ index 78029fc7d5939ac0f34d980df078841cbbbe043a..6e5702f0649eaee503697d44d8b55693
  export type HomeItemKind = typeof HOME_ITEM_KINDS[number];
 -export interface HomeItem { id: string; kind: HomeItemKind; position: Vec3; yaw: number }
 +export type HomeShelfStyle = typeof HOME_SHELF_STYLES[number];
-+export interface HomeItem { id: string; kind: HomeItemKind; position: Vec3; yaw: number; shelfStyle?: HomeShelfStyle }
++export type HomePuzzlePieces = [number, number, number, number, number, number];
++export const HOME_PUZZLE_START: Readonly<HomePuzzlePieces> = [4, 0, 2, 1, 5, 3];
++export function isHomePuzzlePieces(value: unknown): value is HomePuzzlePieces {
++  return Array.isArray(value) && value.length === HOME_PUZZLE_START.length &&
++    HOME_PUZZLE_START.every(piece => value.includes(piece));
++}
++export interface HomeItem { id: string; kind: HomeItemKind; position: Vec3; yaw: number; shelfStyle?: HomeShelfStyle; puzzle?: HomePuzzlePieces }
  export interface HomeInterior { version: number; room: HomeRoom; material: HomeMaterial; items: HomeItem[]; doorOpen: boolean; doorVersion: number }
  /** Read-only compatibility projection. Persisted furniture, labels and revision stay unchanged. */
  export function normalizeHomeInterior(value: HomeInterior): HomeInterior {

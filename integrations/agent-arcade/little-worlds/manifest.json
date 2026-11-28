@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "c0ca31a328d2ae0dda2c4a74efbcfead03a0cfab",
-  "worldTree": "e2322b6b0701096186cafe9c9f3968b46eaa97b7",
-  "patchSHA256": "d52d1bd5c378e2959946a56a2585d4b57765b1b27bbed7149bf42d304d30f411",
+  "worldRevision": "9a005dfbf8451767064b43d665ad4107d953e553",
+  "worldTree": "5e4197a9d32bd888e85d59049702db85651b8a46",
+  "patchSHA256": "e323a9cee58c1486d97f16ff1b6b5a5e8848cde682df943493ee7a1d7ea53f4c",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -643,14 +643,14 @@
     {
       "path": "src/client/home-courtyard-puzzle.css",
       "action": "A",
-      "blob": "a05d62b5601069cdcc61eb9ff410eade8493f60c",
-      "sha256": "48c88dfe9a5f9a18e558a2308ff56d9902c5ea53df732a46a20daaf0f1ab3d90"
+      "blob": "a01bb71ac6e96d0c40b0858b9705c316dbbf7383",
+      "sha256": "8e63f00e55559556bba84ff0d14103a841184517b34490913e291ed91a123a91"
     },
     {
       "path": "src/client/home-courtyard-puzzle.ts",
       "action": "A",
-      "blob": "8945fb86e1de3ad22b0a806cd17ef699eeda79ec",
-      "sha256": "8829eadcc2c87c8f78e204de853154188a2315c0a4e2e23fae5909533deeeb42"
+      "blob": "40529d7bfa3a9c1745e73df5a693a140c9bf397b",
+      "sha256": "d96be69b7f51a07b1a68ee95e69af5223bf8798aae34652a49392d9b0dbd782e"
     },
     {
       "action": "A",
@@ -667,8 +667,8 @@
     {
       "action": "M",
       "path": "src/client/home-interior.ts",
-      "blob": "6c969a3006ae56d9c35a9ef7e467e8fe9fe2fb9d",
-      "sha256": "b2f259db81ff5ee1029b1a69e449b825fd87f37cbffbbe4c3edd8d0fa6803b93"
+      "blob": "1fc13b1a434ffa8c5ee3f6b4f59ae9a9614c2453",
+      "sha256": "5ebd8e1a27adb5ac1c54ef1047587eab3bda744d964abd1fe07d30fd8defdb13"
     },
     {
       "action": "A",
@@ -859,8 +859,8 @@
     {
       "action": "M",
       "path": "src/server/home.ts",
-      "blob": "dbc81f8e99c73cd9436560867ae68874d6b02090",
-      "sha256": "7d92705ea13ead721fba4243c090b583fc8cfee47674252dd038f5b2394943e4"
+      "blob": "f0c4f681c2e724ae8ce50727e1241cd2b9b60c08",
+      "sha256": "b89cb051436b8834a35977420bef20c6c29c552b041d4474b2a87dbf03a5336f"
     },
     {
       "action": "M",
@@ -907,8 +907,8 @@
     {
       "action": "M",
       "path": "src/shared/home.ts",
-      "blob": "6e5702f0649eaee503697d44d8b556933254e8a0",
-      "sha256": "5a0cd3ef91c96640bf8a65cb3124877020a71009343c705206fae8b31e51fce9"
+      "blob": "4bf486557b5742997934003a2b70a8ee0fc7f1c5",
+      "sha256": "2bf47b68b127aec7f5fbeb71c59020c703cc77b67edd19955d10b1cf52165e48"
     },
     {
       "action": "A",
