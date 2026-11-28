@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "12f92ff4ca18a1d8c2b92acbb57e914ef012a0bd",
-  "worldTree": "71c55e1e1f962e36e2e1282605efe041c5ee755c",
-  "patchSHA256": "66d1c3fe507a901a34d76efa7fd8529e70eb47cd432cc3a114e0464f39c077ff",
+  "worldRevision": "78f646fa0fd26f2a34c1140be551bd4c94045472",
+  "worldTree": "31332043fd0843de152d29135e323fcb2fc5add2",
+  "patchSHA256": "4105d63c4903f6f3f243e9795b2c8be0cfe550591aca171dba3e6be54b9fec03",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -629,6 +629,24 @@
       "sha256": "3d1419364cb0903b5d7083db5061dc1b4be7df3566e8291f68499274cd7b7590"
     },
     {
+      "path": "src/client/courtyard-stamp-api.ts",
+      "action": "A",
+      "blob": "e5d1ba31fbefeb773b7f88d152be2bd6c60fb372",
+      "sha256": "14cb574247c0a2cb50e2e5124130f3b3be7d3c9ee32760c68d42caca3976fa27"
+    },
+    {
+      "path": "src/client/courtyard-stamp-card.css",
+      "action": "A",
+      "blob": "19ea745d19755f68b53323da157a2d91dbeceb5a",
+      "sha256": "38d5941aa2121adafa4a9e1f1805c521e939bc6012135d185be06a0933a25de2"
+    },
+    {
+      "path": "src/client/courtyard-stamp-card.ts",
+      "action": "A",
+      "blob": "3eda55b57687d04fec18acbe837fab87d9ae64ee",
+      "sha256": "a8356e6e93c13fd5810f0628b8b5d9b38daeca4b73402633c4cf149c276a1852"
+    },
+    {
       "action": "M",
       "path": "src/client/flight.css",
       "blob": "044eb69124dbd394fcdf96bfbdd5145f969e5101",
@@ -673,8 +691,8 @@
     {
       "action": "M",
       "path": "src/client/home-interior.ts",
-      "blob": "2f150b83b99f9604f267e7afe3999b4ab070011d",
-      "sha256": "0be966db7a74c89568f3ed70880a7d5efd87e686ea1a940d2b5a930b47568f79"
+      "blob": "02cfff1b0c89934b422c7ced9386947683d8b59a",
+      "sha256": "4bb26a8d1f20ee37826c3806dba29d160d82f5356429988a9fba1c04f7eb047d"
     },
     {
       "path": "src/client/home-pottery-editor.css",
@@ -695,6 +713,18 @@
       "sha256": "79680c6bffb74188a2cd3ba92aa45e94fc3a750efcd7872e2d955a5305969ac8"
     },
     {
+      "path": "src/client/home-stamp-album.css",
+      "action": "A",
+      "blob": "8911e087a434ddfd0cd9e16cfdd50cca961dbc53",
+      "sha256": "ae16b7d1371584364b37e9111bd95bfb61cda40702c5d9c65ed42259712cb291"
+    },
+    {
+      "path": "src/client/home-stamp-album.ts",
+      "action": "A",
+      "blob": "e469f41255f730851592e08444969388ee37ced9",
+      "sha256": "4f0e877fbe1527909d38df056bec1f4426c9d9ca53bc623e8837d09684f8b125"
+    },
+    {
       "action": "M",
       "path": "src/client/i18n.ts",
       "blob": "bf706cd6fa139b03cabbd15bbdea1995a39b312b",
@@ -703,14 +733,14 @@
     {
       "action": "M",
       "path": "src/client/immersive.css",
-      "blob": "faf4192aa5083eaa2d78bc191a82f0b26ff815d3",
-      "sha256": "f1ce6bb0e3e9ea511440d67c9813c79794abfee06e7bc9c9cdd6f54cb2597bdf"
+      "blob": "38d6fdeb933b82976b7923270ce7fe3f87d369a2",
+      "sha256": "d41c1c46eaac4603f913171b0770d1f7e2a58140b8e0431a64a5d78d287f8e96"
     },
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "0bf4a942fbc49463247272fc839f4545ade4879a",
-      "sha256": "531d11c43a64cf492c337b4c1db19436c43ed2305ed1790e70852d0573747384"
+      "blob": "74efabc46d05380ddadf572d5b55f6525e7f9913",
+      "sha256": "c5662ab0a7b89da4a379335b2d318fabbd9d3a546bfd4cb8f1b8283bb6056ba8"
     },
     {
       "action": "M",
@@ -799,8 +829,8 @@
     {
       "action": "M",
       "path": "src/client/town-residents.ts",
-      "blob": "f17cf1cb912de18b4cd0c64f9a54106ab63f9909",
-      "sha256": "451fa0b3be3ccefe735eb6e9d496a8704bafb3bcbfeeed645f0d8c1f110f5757"
+      "blob": "77cecadbd44e92a39d20e86e9e33fd3fe12d5e3f",
+      "sha256": "2f7529da0e225512d5d3cd300bea2850764fed1249cdb664bd6592fc8a51d80f"
     },
     {
       "action": "A",
@@ -825,6 +855,18 @@
       "path": "src/client/village-polish.ts",
       "blob": "287c1a8548eab7ccc3c0faed110f0b452f8cadcc",
       "sha256": "43ae685fe54f0d878f03ae4edcd233ef5048ad25dd016bf1228ad25671532641"
+    },
+    {
+      "path": "src/client/visitor-watering.ts",
+      "action": "A",
+      "blob": "3c1b606eeb53158eda88d9ac41fc27f97ba14f4f",
+      "sha256": "bed1a5dc94d790f6533bf0dfec2209ea48cf067feffcb10d408ba44562a5ee25"
+    },
+    {
+      "path": "src/client/watering-tool.ts",
+      "action": "A",
+      "blob": "8fe52c246f811d6f5bcd1e9f04d1e5402f7969fb",
+      "sha256": "4b983f3f21ce68bec6ba4f2b0f70ea8e861be79a25322d78a93c0daf63cb9ee5"
     },
     {
       "action": "M",
@@ -859,14 +901,20 @@
     {
       "action": "M",
       "path": "src/server/business-log.ts",
-      "blob": "8f7e04e25c8d1c36fa3472e017e80ebf31261896",
-      "sha256": "93f5679f06bcfccb9b119fb2f6ff89e45dce5ededee3396b1a0992bd7a2882e3"
+      "blob": "99cc5b97992c5ca49a2f3ed4e98176b18297b72e",
+      "sha256": "5cb04d5524a3bc70c2f2d3468b7bf5438b96f6961fdffb9d4a408e9915649974"
     },
     {
       "path": "src/server/courtyard-pottery.ts",
       "action": "A",
       "blob": "ab99f104454fa05ddc9c3af0c9d4014729939a71",
       "sha256": "c2865faa54a0c2bb80b470adc23929a648e1c5e453c5da7acfc6dfb3f069e910"
+    },
+    {
+      "path": "src/server/courtyard-stamp-collection.ts",
+      "action": "A",
+      "blob": "ffb53475245a050e48a7e8ce344c3a852bfcce8d",
+      "sha256": "76a68301f6926f7896d327769dec468265fb03a35852d40bdde588e9de7e01e3"
     },
     {
       "action": "A",
@@ -889,8 +937,8 @@
     {
       "action": "M",
       "path": "src/server/index.ts",
-      "blob": "bb9f9a975eb30ab6fffdde4856593e69a77b6fa8",
-      "sha256": "0bb5c3a4b7907c5aec5c683034037fc2ba27ff5e87bb2c50aec4063febef9201"
+      "blob": "507dc536c6c43695f373b90cc13c76887e5f7f4d",
+      "sha256": "02188dbc2d73a8181febce45b7bb21396d71207ada3e5e416e1643f901c55d76"
     },
     {
       "action": "A",
@@ -927,6 +975,12 @@
       "path": "src/shared/courtyard-arrival.ts",
       "blob": "c3ff42a4c1edccdd15a868eeea00a4fc4bba1d93",
       "sha256": "43565b441e61e0077903d884d39ae6c122df58f85afe997c0a736e3260b39b07"
+    },
+    {
+      "path": "src/shared/courtyard-stamp-collection.ts",
+      "action": "A",
+      "blob": "5bb50ea82376d455c6c236ce47a0e3d2cc420517",
+      "sha256": "cd07badfabbdee958dc4d65af9a7a8c7f91d791767408465bb43767156de139c"
     },
     {
       "action": "M",
