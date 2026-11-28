@@ -11,14 +11,27 @@ export class CourtyardPairControls{
   private command?:PairCommand;
   private preview?:Group;
   private arrangement='';
+  private closeSession?:string;
   private pending?:{site?:PairSite;id?:string};
   private view?:PairView;
   site?:PairSite;
   ready=false;
+  onCloseViewOpen?:()=>void;
   constructor(host:HTMLElement){
     this.panel.id='courtyard-pair';this.panel.dataset.i18nVerbatim='';this.panel.hidden=true;
     host.append(this.panel);
+    window.addEventListener('keydown',event=>{
+      if(event.key!=='Escape'||!this.closeSession)return;
+      this.closePreview();
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    },{capture:true});
   }
+  get closeArrangement(){
+    return this.closeSession && this.closeSession===this.view?.id && this.view.phase==='active'
+      ? this.view.flowers : undefined;
+  }
+  closePreview(){ this.closeSession=undefined; }
   send(command:PairCommand){this.command=command;this.pending={site:this.site,id:this.view?.id};}
   pulse(){
     const command=this.command;this.command=undefined;
@@ -30,6 +43,8 @@ export class CourtyardPairControls{
     this.view=ready?view:undefined;
     const s=this.view,flowers=s?.flowers;
     const show=s?.phase==='active'&&flowers&&sameSite(site,s.site)&&bed;
+    if(!show||this.closeSession!==s?.id)this.closePreview();
+    const close=!!this.closeArrangement;
     const arrangement=show?flowers.main+flowers.accent:'';
     if(this.arrangement!==arrangement||this.preview&&this.preview.parent!==bed){
       if(this.preview)disposeObject3D(this.preview);
@@ -37,10 +52,12 @@ export class CourtyardPairControls{
       if(show){this.preview=makeBouquet(flowers);this.preview.scale.setScalar(1.45);
         this.preview.position.set(0,1,0);bed.add(this.preview);}
     }
+    if(this.preview)this.preview.visible=!close;
+    this.panel.toggleAttribute('data-close-view',close);
     const invite=ready&&!s&&!mine&&site&&peer;
     this.panel.hidden=!s&&!invite;
     const zh=document.documentElement.lang.startsWith('zh'),tr=(a:string,b:string)=>zh?a:b;
-    const key=JSON.stringify([s,!!invite,site?.id,peer,mine,zh]);
+    const key=JSON.stringify([s,!!invite,!!show,close,site?.id,peer,mine,zh]);
     if(key===this.key)return;this.key=key;
     const active=document.activeElement instanceof HTMLElement?document.activeElement.dataset.pairAction:undefined;
     this.panel.replaceChildren();
@@ -61,6 +78,10 @@ export class CourtyardPairControls{
       const name=(c:string)=>c==='gold'?tr('金色','Gold'):tr('珊瑚','Coral');
       line(tr('主花','Main')+' · '+name(flowers.main)+'　'+tr('配花','Accent')+' · '+name(flowers.accent));
       if(s.phase==='active'){
+        if(show)button('peek',close?tr('收起近景','Close view'):tr('近看配色','View colours up close'),()=>{
+          if(this.closeSession===s.id)this.closePreview();
+          else {this.onCloseViewOpen?.();this.closeSession=s.id;}
+        });
         for(const colour of ['gold','coral'] as const){
           const isCurrent=flowers[mine?'accent':'main']===colour;
           button(colour,(isCurrent?'✓ ':'')+name(colour)+(mine?tr('配花',' accent'):tr('主花',' main')),()=>this.send({...base,action:'colour',colour}));

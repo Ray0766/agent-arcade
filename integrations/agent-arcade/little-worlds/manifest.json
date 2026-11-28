@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "06a2cff91b85ead02a137ea20696b180fa6f4009",
-  "worldTree": "fa058ea96bcda275dcea5150384f89a60b8ea603",
-  "patchSHA256": "9bde398448ed908e813d5e1358ac7ff335554f81af9bba1d12b1af3253bf9c5b",
+  "worldRevision": "ad2617a7682f213802656677f3582ae66a9214e1",
+  "worldTree": "182f5d2fc9610162d95c0bc3ba654b706d0ee539",
+  "patchSHA256": "8d7bb86d321931037a4b3d7e800cc40e5329b04ccd60d238226bfd99de1010c4",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -655,14 +655,14 @@
     {
       "path": "src/client/courtyard-pair.css",
       "action": "A",
-      "blob": "24892c609bedf7f654c491849ebd3c7c73071482",
-      "sha256": "c6089d4e57ae862626c574b51dbc7d2412cdfaa38577c3db0392c7a1306254f8"
+      "blob": "18b78dcb4d24e3a0bf06c3e97cc1e769d596c63a",
+      "sha256": "50aa71d5d1eb1f58144ff083400b55dd6c7acdcddf92fbe9f48a0d608fe50cca"
     },
     {
       "path": "src/client/courtyard-pair.ts",
       "action": "A",
-      "blob": "b4caae26f7386849ebd693a0534b74a9b9f5534b",
-      "sha256": "80dd6dc316b8f7bcbb9469a50ad8cc62e853fab6f9daf0b34bc6e18fc8b28af3"
+      "blob": "f3817752beea6636bcc1d2147ff6c24108bb2d67",
+      "sha256": "92c1d80e2999fbd53ebeee44cfe28170a00844835cd9477f86a19f2c609f4772"
     },
     {
       "path": "src/client/courtyard-petal-material.ts",
@@ -787,8 +787,8 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "5527573e1a605ce3523c4a6ef0b2711899ed866d",
-      "sha256": "dae90bcb42cd4bc430637a61717f3389a2d532573aa8549a91dfc9b0109da5ec"
+      "blob": "996e90e535c184abfd6fcf302b8265626b98969a",
+      "sha256": "9ea5d0b6a916ab1fa4aec2614ec013bb0361e51d2fed0ec857b5ce2f0018a632"
     },
     {
       "action": "M",
@@ -801,6 +801,12 @@
       "path": "src/client/nature-art.ts",
       "blob": "ff51d6007084fa4a8ac030d73b9113f8ce8b58f3",
       "sha256": "29b0dd240448a1463c97d329100dd2db6bed90efa8d8fad8a75d796d6c810315"
+    },
+    {
+      "path": "src/client/pair-bouquet-close.ts",
+      "action": "A",
+      "blob": "71a4635c83ecebb35d1eb79a7a909b7c0bd52385",
+      "sha256": "733dbbba4fe2edcafd5c19439ecbe72c34eceda99f50dd964bc3635551045c25"
     },
     {
       "action": "M",
