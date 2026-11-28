@@ -1,0 +1,15 @@
+body:not(.in-space,.building,.home-interior-active) .interaction[data-seed-delivery] {
+  display: block !important;
+}
+.seed-delivery-controls:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+.seed-delivery-controls button { min-height: 44px; }
+#seed-delivery-cancel {
+  color: var(--ink);
+  background: var(--ui-panel);
+}
