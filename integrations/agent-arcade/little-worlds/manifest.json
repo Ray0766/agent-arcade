@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "506ac54ff836ab59c54bc93d888e9510d89669eb",
-  "worldTree": "a10bdf307477fae6210daa1d2d95866714efc731",
-  "patchSHA256": "7f547f5deb2e09f731741691f51149d0b326c044a14acb1e0bc12aedf8963692",
+  "worldRevision": "386535bcf744af75437f6c42a960e9d6dfaa2a57",
+  "worldTree": "c9c7b02f79a4bafa6b0e6b52f268809b08de4a29",
+  "patchSHA256": "82576bc7257fc3cdc3632adc8bd1bf0120cfcd6ca5731e393cf804f22d525db7",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -389,6 +389,18 @@
       "sha256": "ab5d438eaf23e6b3aa84922ab6f149782a46f7eedeac94bc09d0b09dd0954ba5"
     },
     {
+      "path": "src/assets/nell-seedling-coral.webp",
+      "action": "A",
+      "blob": "b1941060ebad56caadb1eb602f967b2b301e0bc6",
+      "sha256": "ea715442d3f4a24e6dba6c616ed63ff5a676cffd12469d39ddbec398183f0661"
+    },
+    {
+      "path": "src/assets/nell-seedling-gold.webp",
+      "action": "A",
+      "blob": "e7afaaafdf811cb137bfeda00d6924c440537160",
+      "sha256": "6ee5533397de8cfc0af0059600d6be1241292263b446eece6d1e166d85c8b7b5"
+    },
+    {
       "action": "A",
       "path": "src/assets/resident-face/README.md",
       "blob": "88dabbd960b29544b2ab62102f09f7405ac5854c",
@@ -527,6 +539,12 @@
       "sha256": "f993d1110ffb02fb0e947e269390c666b66c64b5b8bedc355f4e233f8205a71c"
     },
     {
+      "path": "src/client/bouquet-model.ts",
+      "action": "A",
+      "blob": "e0388eb552ee7b00bc303dcd95cc286a683cc873",
+      "sha256": "d39586cc0e14d307b5d950f2f49518ba217239d8943defc15c35af3609ec188a"
+    },
+    {
       "action": "M",
       "path": "src/client/build-art.ts",
       "blob": "434dca5f7d35749a931c1732c274edb757d23b15",
@@ -535,20 +553,26 @@
     {
       "action": "M",
       "path": "src/client/character-sample.ts",
-      "blob": "d621be9dcc697e99164dad8926c4dfa95db123c1",
-      "sha256": "17d7dcb7c152fdb1ce863b2b16540b767be6c3aa7632af2f3f57ce4826552ad1"
+      "blob": "2de821815f0778f87788a9483f0514676afeac70",
+      "sha256": "535e581a2ec433c6e37e52c18c9108bcdda32dd2ed06b4a5e10a6905b45f998d"
     },
     {
       "action": "M",
       "path": "src/client/character.ts",
-      "blob": "518a41790130ba41a6ad6ae44a698f27b3eb1f88",
-      "sha256": "d27e184368b6203473ede6504ab644e5289f87d7d84d24e23a997de8aad4663e"
+      "blob": "50002af99269d5f6e57e1f4320cf5e2339012a17",
+      "sha256": "a9b6db78ac303b751c4cf33c80cb92bc1d47463eb501738fb6bc0622c1d3156b"
     },
     {
       "action": "M",
       "path": "src/client/colony.ts",
-      "blob": "c87199f83150689967c763079550b8c63ae9a336",
-      "sha256": "e4bce38843b9f16d421377f8c3ed359c99bc95cb04782060207fcad1265403d1"
+      "blob": "775393f5b61364a46449658d8006a8068899e403",
+      "sha256": "2d09e4c75f653722e3dd9f969065572e64e92b6ed0411a27a4e5ad41fe7e6d63"
+    },
+    {
+      "path": "src/client/courtyard-bed-palette.css",
+      "action": "A",
+      "blob": "9248aeee7c07c0811e471a7893ef90fe1fe1440c",
+      "sha256": "cf418afe4f21d575795cf6ead9f10910f69dba7bc6d90b6b11eaeaa903d9df96"
     },
     {
       "action": "A",
@@ -563,6 +587,12 @@
       "sha256": "8106112730c4b091524a89d9be8f851921d3e4f53be5a86f19bf41351b83febe"
     },
     {
+      "path": "src/client/courtyard-petal-material.ts",
+      "action": "A",
+      "blob": "b91aafbeba21cec26e8f403e16f5a1886b1652eb",
+      "sha256": "053c4861b731f10e118a6193156f91cc50da54c6817a66b441180efe7f85ba3d"
+    },
+    {
       "action": "A",
       "path": "src/client/courtyard-placement-impact.ts",
       "blob": "bb64953e339854be4c5da50faaffc324c3921335",
@@ -571,8 +601,8 @@
     {
       "path": "src/client/courtyard-planting-art.ts",
       "action": "A",
-      "blob": "8b970e1affd7f27dc20086a00eb9db55e8b4b295",
-      "sha256": "b4e0c7b01df88fb5e87f1ff6a9120283173e2e5611a3b8cada8a52f744c02c76"
+      "blob": "d9cbec72bb2e25f8faea4eafd2db29d2995a4c8f",
+      "sha256": "f544ec492f65e1a1f989668ff195de6d74f9ee27cc8d2f194c6ce4199c7de0a6"
     },
     {
       "path": "src/client/courtyard-stamp-card.css",
@@ -619,8 +649,8 @@
     {
       "action": "M",
       "path": "src/client/home-interior.ts",
-      "blob": "8e164b713b68f9f65a0cb099e5918e27453f035e",
-      "sha256": "53f1a889d4f6d10afa8dd8f757965df78494db9098761b2d7cce5bf47f28f20e"
+      "blob": "50bd78d79a6d1ab3c83b3dfc2d017cfc6274e496",
+      "sha256": "6ccbe42fbc484a7f6184297f8764b4b5e9681fc2aa5b5791b065f9808157975a"
     },
     {
       "action": "M",
@@ -637,20 +667,26 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "d2673b6b4321b360a41e66ccf206c3ea83e09142",
-      "sha256": "e967466b7e9160e30b48ee583dfc384cae4ce68efb01a61c065c459acccd1c6a"
+      "blob": "c0547311e9bbfb15b33ce4569d604074368a9447",
+      "sha256": "69a850571baa770653d1b9230abe4ffdf86d7fd033d73ac26459884e51e69169"
     },
     {
       "action": "M",
       "path": "src/client/messages.ts",
-      "blob": "d98e8c21d17f2028cbf9de7e6ba1b1c7aa2d8678",
-      "sha256": "b7af9c15f973c350d925f3e44047843d66770c112d8b0d49c59d4168b22bb6e9"
+      "blob": "4a752a9bbf7250e4a689f816eb90cbe1f5bd9290",
+      "sha256": "cf91fea8ef0112f83ffaaebebba4b6dc75ebe53a37d16e64dc281c75d4cea0c5"
     },
     {
       "action": "A",
       "path": "src/client/nature-art.ts",
-      "blob": "404fe98ac5b8e8b5f80a1f8b5b796c6d55a7c76c",
-      "sha256": "061c4b4e2b7609074bb286172b96a0662561172c1e43679b23c8c8f5f602e474"
+      "blob": "860ec768c665dbc033e9a3d2c76c5b5ba1e67017",
+      "sha256": "842284285561bc174734a16e2318604d0394c08845d3a7f15fb552f9d60edae1"
+    },
+    {
+      "path": "src/client/nell-seedling-art.ts",
+      "action": "A",
+      "blob": "affb3e191fedb53d3d063b9ee1777a50b52aa951",
+      "sha256": "436d55f2bf265cec128bd6a242205026d8c36e55d0bf90caf5e74a083850159a"
     },
     {
       "action": "M",
@@ -719,6 +755,66 @@
       "sha256": "c947c3a83cd44de164dff24f023a4cc3851a84017ada0332e2184b03031ac54e"
     },
     {
+      "path": "src/client/town-nell-camera.ts",
+      "action": "A",
+      "blob": "9cdc1a296bd0d82778d7f58b1df79f3ecf420bc8",
+      "sha256": "b92c381c6f6395718404092eb473b3c52267263d7ec56aa450213e644e94cf7e"
+    },
+    {
+      "path": "src/client/town-nell-seedlings.css",
+      "action": "A",
+      "blob": "62c6afd2a0b92b04407d05564722b19f20c06d49",
+      "sha256": "c10f9b3160fabe4305fae3271981234261de5ad48767297e114a34cdc3655a9e"
+    },
+    {
+      "path": "src/client/town-nell-seedlings.ts",
+      "action": "A",
+      "blob": "5cbff8af5685fa0079659169776527f329d2ead6",
+      "sha256": "76cc086e8f9ecb3c57ede2a91f3e2e415bd390836e104ffd3cfd4b3c1c0fbf7e"
+    },
+    {
+      "path": "src/client/town-post-delivery.css",
+      "action": "A",
+      "blob": "5fe07613e5a6d50e85ba1cfdcc6fc4f274eccd0c",
+      "sha256": "e7664f7561ec4252576a3f33d162a08fe6ca477f039eac86c80fcce622bef5e2"
+    },
+    {
+      "path": "src/client/town-post-delivery.ts",
+      "action": "A",
+      "blob": "688a82f8a8dc93d5ebd0fc960365ac9eab1da9aa",
+      "sha256": "27041a183152a89f8fc683c542c228e28b302b89a44ea94e56bcf1551a6e1f7c"
+    },
+    {
+      "path": "src/client/town-post-sort.css",
+      "action": "A",
+      "blob": "8cea7883db2909c14cf1abbe81bf2e9c12161e69",
+      "sha256": "233103bf6cc9876ee1bf37b9ce647b0a0f010e10095db56f7540451bd6591af6"
+    },
+    {
+      "path": "src/client/town-post-sort.ts",
+      "action": "A",
+      "blob": "bf5fc3495d3b2d5d178bde0b43ee0f80776db66d",
+      "sha256": "4351a156b0d33fc160baf6da0baa098d54e5933ab1c94cf7c666b8a6caa96930"
+    },
+    {
+      "path": "src/client/town-quay-repair-prop.ts",
+      "action": "A",
+      "blob": "32ee888af1cc9a44ba0126aafa5604e5919bdee4",
+      "sha256": "0f9c293f004134ccfe6ea6d6b58ba04a3325a2551dc7f83207d3cff8d25ad2ef"
+    },
+    {
+      "path": "src/client/town-quay-repair.css",
+      "action": "A",
+      "blob": "d6c7ecf3e682c3d855dd0c2ee682fdb92a2e716d",
+      "sha256": "469aa294607c88735607f7f76428f63a8abe9b7154252e74cfae331ba3a81d11"
+    },
+    {
+      "path": "src/client/town-quay-repair.ts",
+      "action": "A",
+      "blob": "9f9d57a06435fb6e70aba58788d3678a87821d18",
+      "sha256": "73808da4ee3c9f44137103ad729b5cdaa28c355bebbe06755b9cded24cf5b059"
+    },
+    {
       "action": "A",
       "path": "src/client/town-resident-ledger.ts",
       "blob": "0f73c0cb703f44112c1865d69418a673de45900c",
@@ -727,8 +823,8 @@
     {
       "action": "M",
       "path": "src/client/town-residents.ts",
-      "blob": "77cecadbd44e92a39d20e86e9e33fd3fe12d5e3f",
-      "sha256": "2f7529da0e225512d5d3cd300bea2850764fed1249cdb664bd6592fc8a51d80f"
+      "blob": "bfcd0ef7ca4e223b75a86f563ad9791e2952221e",
+      "sha256": "39f93f0ac97168128cd2da8297bd519f6bcf42c6055466dde1358b8ac9bc0c7f"
     },
     {
       "action": "A",
@@ -753,6 +849,24 @@
       "path": "src/client/village-polish.ts",
       "blob": "287c1a8548eab7ccc3c0faed110f0b452f8cadcc",
       "sha256": "43ae685fe54f0d878f03ae4edcd233ef5048ad25dd016bf1228ad25671532641"
+    },
+    {
+      "path": "src/client/visitor-flower-bouquet.css",
+      "action": "A",
+      "blob": "1e88001e6d3e2adc8f43804435669a526006deb9",
+      "sha256": "d0fff102c95b8380af27bac0002eeb3ac5160dd2629a21580e0976070e07dd49"
+    },
+    {
+      "path": "src/client/visitor-flower-bouquet.ts",
+      "action": "A",
+      "blob": "59020f1b9f236941945e0fa7126ee84514ee8d11",
+      "sha256": "4090d34d06167afdf8ed9fcf68b5200f120974d49de59847d524fe276a30ada3"
+    },
+    {
+      "path": "src/client/visitor-prop-anchor.ts",
+      "action": "A",
+      "blob": "bdf500cbb6b72207ddeb8eebe2019ce7cb8b3615",
+      "sha256": "f060939001d025262aa8bf6bbebeaf259c5d8aa98799014b6ba0968510c066d8"
     },
     {
       "path": "src/client/visitor-watering.ts",
@@ -799,8 +913,14 @@
     {
       "action": "M",
       "path": "src/server/business-log.ts",
-      "blob": "56166825821eec9ea86ff97dbcf2675cffa4d4cd",
-      "sha256": "43ea05f6cdb0021b5426b270d2aa9e6c5ebef24fb689fa68cc1b9a17ed498bd2"
+      "blob": "7594673f17313d13784795c2c88717620fc83ef7",
+      "sha256": "6855ffd891c3594f439572730ec505d219024b98fae09aacaea93bb50b2bae78"
+    },
+    {
+      "path": "src/server/courtyard-bed-palettes.ts",
+      "action": "A",
+      "blob": "e5b5d3c47e697f34eecc22d5c094e4a04d98a46a",
+      "sha256": "aedaa0481d54ce6894cb6a0c46cbb7ed9e2529e6eca6593de1fae418b95c5b35"
     },
     {
       "action": "A",
@@ -817,8 +937,14 @@
     {
       "action": "M",
       "path": "src/server/index.ts",
-      "blob": "e4d054a91c00d77aa2a9c17b150fda8a06a15475",
-      "sha256": "014113509c49f6e2616d5904c4a9224a31abd54006a3853ccd79b236dc5fc697"
+      "blob": "2c0ca7878d6b7ca09d6fe5c4c4061d2ba91d99bd",
+      "sha256": "200569bc437149fa81f9e656c9491048a8dc7612f3f2c49d186a403326fecae7"
+    },
+    {
+      "path": "src/server/nell-seedlings.ts",
+      "action": "A",
+      "blob": "2ab367bf8c0151d25612d28d0876e7e485150cd5",
+      "sha256": "ca362f21e6fe3aa2cc501fe2d1388d0623139f64a1f693d27d5474a126322161"
     },
     {
       "action": "A",
@@ -847,8 +973,14 @@
     {
       "action": "M",
       "path": "src/server/store.ts",
-      "blob": "0a679fcba74b10ca6fedb33b0efb56c7e95afc92",
-      "sha256": "e2fac63f5ac814221f9436648a29afb6eb6f67585397fb6df1ce884328a18a71"
+      "blob": "c77b130bf06143055b5db2f2c370d16d33bdc47c",
+      "sha256": "9b2de57c54a054d6982c787e12349897080f6c8e0cb1f54c9aa8d7cd46bb0d48"
+    },
+    {
+      "path": "src/server/town-post.ts",
+      "action": "A",
+      "blob": "b31363d2be5bdb1c69acd5f6b135480bb11473ec",
+      "sha256": "5d14ed3e5ef0351b0a28edf0b304e09fca7ca51232a956612b3141e664888915"
     },
     {
       "action": "A",
@@ -859,8 +991,14 @@
     {
       "path": "src/shared/courtyard-plantings.ts",
       "action": "A",
-      "blob": "2cf0fe32a44b63470179bd492ada8ca03b30dd01",
-      "sha256": "7730d4f9aa1ba5a38470e3deb39d6666a89f03efe39681e1a1c756c7fd21472c"
+      "blob": "33643a7c799d22be01c24f58a2f2ed26126c7ee6",
+      "sha256": "b8dad265fe7b14304ad94e4c0b1b9c7216b9f1f9913966fa4cd2aeaad2c25745"
+    },
+    {
+      "path": "src/shared/nell-seedlings.ts",
+      "action": "A",
+      "blob": "7857ccba93a7a13ff6ff14ad3a9a2d1a1aa32887",
+      "sha256": "e33b60150a8a32c1d91bb9f3af693295b2263ae59a119e67d8f79914c3cbefb9"
     },
     {
       "action": "A",
@@ -871,14 +1009,20 @@
     {
       "action": "M",
       "path": "src/shared/planets.ts",
-      "blob": "289bee97e274cd249b0d48f3fa56855ec06e8e1a",
-      "sha256": "ee2337c3af7ec859ec1b66e90d9d407769484e8079b46b60c97b9282346d9af9"
+      "blob": "d88ddca62733bb6099a4895446ef484c27329aa9",
+      "sha256": "19d5fc57942192d33f948110729477668772541202b9221d25001035fbb5aaf0"
     },
     {
       "action": "A",
       "path": "src/shared/resident-portrait.ts",
       "blob": "9f6a08cdaf111ec2f3c4386ac53303138c7ac50f",
       "sha256": "24836ed60409e82b0d0d4eef34e86a3da691c09f98d1f8a6a9b0786cabd79d28"
+    },
+    {
+      "path": "src/shared/town-post.ts",
+      "action": "A",
+      "blob": "7e623a2b1268480ae898bef881fb1ec784f6b58a",
+      "sha256": "e252062746d856289cbd9d98ef226157d124eed66898350db9ceaa289b1d49b6"
     },
     {
       "action": "M",
