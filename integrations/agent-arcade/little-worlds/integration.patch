@@ -424,7 +424,7 @@ index 9e2e1f9978b075934705f6aaaf25981ddaa57039..d621be9dcc697e99164dad8926c4dfa9
 +  if(shadow)shadow.visible=grounded;if(!grounded&&!reduced){legs.forEach(l=>{l.hip.rotation.x=-.15;l.knee.rotation.x=.35;});}
    if(t<gestureUntil&&!reduced&&!parcel.visible){arms[1].upper.rotation.z=-2.25;arms[1].forearm.rotation.x=Math.sin(t*14)*.25;}
 diff --git a/src/client/colony.ts b/src/client/colony.ts
-index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..c87199f83150689967c763079550b8c63ae9a336 100644
+index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..28afee1096ddc9698b707112af3e784cf335e02b 100644
 --- a/src/client/colony.ts
 +++ b/src/client/colony.ts
 @@ -1,15 +1,24 @@
@@ -434,7 +434,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..c87199f83150689967c763079550b8c6
 +import { createCourtyardInspiration } from './courtyard-inspiration.ts';
 +import type { CourtyardChoice } from './courtyard-inspiration.ts';
 +import { COURTYARD_PLANTINGS, courtyardPlanting } from '../shared/courtyard-plantings.ts';
-+import { addCourtyardPlantingArt } from './courtyard-planting-art.ts';
++import { addCourtyardPlantingArt, courtyardTreeFooting } from './courtyard-planting-art.ts';
  import { PlacedObjectShadows } from './placed-shadows.ts';
  import * as T from 'three';
  import {fieldOf,objectSeat} from '../shared/terrain.ts';
@@ -632,7 +632,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..c87199f83150689967c763079550b8c6
    private problem(d:Draft){
      const planet=this.universe?.currentPlanet,field=fieldOf(planet?.environment,planet?.radius),blueprints={...planet?.blueprints,...(d.blueprintHash?{[d.blueprintHash]:this.parts(d.blueprintHash)}:{})};
      const spacing=placementProblem(d.kind,d.position,planet?.objects??[],d.id,d.radius,planet?.radius,d.assetVersion??1,{rotation:d.rotation,blueprintHash:d.blueprintHash,blueprints,field,terrainSeating:!!planet?.environment});
-@@ -269,13 +360,20 @@ export class Colony {
+@@ -269,13 +360,21 @@ export class Colony {
    }
    private renderObject(obj:PlacedObject,planet=this.universe!.currentPlanet,cameraCutaway=false){
      if(obj.kind!=='structure'){const group=builtObject(obj.kind,obj.assetVersion??1);this.locate(group,obj.position,obj.rotation,planet);if(planet.environment)group.position.set(...obj.position).multiplyScalar(objectSeat(fieldOf(planet.environment,planet.radius),obj,planet.blueprints).baseRadius+.015);return group;}
@@ -642,21 +642,22 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..c87199f83150689967c763079550b8c6
 +    const fit=structureFit(parts,obj.position,obj.rotation,fieldOf(planet.environment,planet.radius));
      const door=planet.homeDoor;
 -    const visibleParts=door?.buildingId===obj.id?parts.filter(part=>part.n!==door.partNumber):parts;
-+    const visibleParts=preset==='golden-tree'?parts.filter(part=>part.part!=='garden.tree'):
++    const footing=preset==='golden-tree'&&!fit.underwater?courtyardTreeFooting(parts,fit.foundationDepth):undefined;
++    const visibleParts=preset==='golden-tree'?parts.filter(part=>part.part!=='garden.tree'&&part!==footing):
 +      door?.buildingId===obj.id?parts.filter(part=>part.n!==door.partNumber):parts;
      const options={foundationDepth:fit.foundationDepth,pivot:pivotOf(parts)};
      const model=cameraCutaway?buildCameraBlueprintModel(visibleParts,worldMaterials(),'medium',{...options,identityParts:parts})
        :buildBlueprintModel(visibleParts,worldMaterials(),'medium',options);
 -    const finish=buildStructureFinish(parts,worldMaterials(),cameraCutaway?{cameraPartSlots:cameraPartSlots(parts)}:{});model.object.add(finish.object);
 +    const slots=cameraCutaway?cameraPartSlots(parts):undefined;
-+    const finish=buildStructureFinish(parts,worldMaterials(),{cameraPartSlots:slots});model.object.add(finish.object);
++    const finish=buildStructureFinish(footing?visibleParts:parts,worldMaterials(),{cameraPartSlots:slots});model.object.add(finish.object);
 +    const gardenStructure = planet.kind === 'garden' && !!planet.homeManifest?.objects?.some(original => original.id === obj.id);
 +    addTownExterior(model.object,parts,worldMaterials(),slots,gardenStructure);
-+    if(preset)addCourtyardPlantingArt(model.object,preset,parts);
++    if(preset)addCourtyardPlantingArt(model.object,preset,parts,footing);
      const transform=placedTransform({dir:obj.position,yaw:obj.rotation},fit);
      model.object.position.fromArray(transform.position);model.object.quaternion.fromArray(transform.quaternion);
      model.object.userData.disposeOwned=()=>{finish.dispose();model.dispose();};
-@@ -291,6 +389,11 @@ export class Colony {
+@@ -291,6 +390,11 @@ export class Colony {
    }
    private point(x:number,y:number){
      this.ray.setFromCamera(new T.Vector2(x/innerWidth*2-1,-y/innerHeight*2+1),this.bridge.camera);
@@ -668,7 +669,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..c87199f83150689967c763079550b8c6
      if(this.placing&&this.draft){const hit=this.ray.intersectObject(this.bridge.ground())[0];if(hit){this.draft.position=hit.point.normalize().toArray() as Vec3;this.preview();this.editor();}return;}
      const hit=this.ray.intersectObjects([...this.objects.values()],true)[0];
      const surface=this.ray.intersectObject(this.bridge.ground())[0];
-@@ -312,17 +415,66 @@ export class Colony {
+@@ -312,17 +416,66 @@ export class Colony {
      const body={planetId:this.universe.currentPlanet.id,objectId:d.id,position:d.position,rotation:d.rotation,...(d.version?{expectedVersion:d.version}:{kind:d.kind,...(d.blueprintHash?{blueprintHash:d.blueprintHash}:{})})};
      if(await this.command(route,body)){this.clearDraft();this.editor();this.bridge.notice('Saved. Everyone visiting can see your change.');}
    }
@@ -739,7 +740,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..c87199f83150689967c763079550b8c6
      for(const id of ['rotate-object','move-object','edit-structure','remove-object','cancel-object'])el<HTMLButtonElement>(id).disabled=this.busy||!this.syncing;
      document.querySelectorAll<HTMLButtonElement>('.catalogue-item').forEach(b=>{b.disabled=this.busy||!this.syncing;b.setAttribute('aria-pressed',String(b.dataset.kind===d?.kind));});
    }
-@@ -338,6 +490,10 @@ export class Colony {
+@@ -338,6 +491,10 @@ export class Colony {
      el<HTMLButtonElement>('claim-planet').disabled=this.busy||!this.syncing;
      el<HTMLButtonElement>('build-mode').hidden=!p.mine;setText(el('build-mode'), this.building?'Building…':'Build on my planet');
      el<HTMLButtonElement>('build-mode').disabled=this.busy||!this.syncing;

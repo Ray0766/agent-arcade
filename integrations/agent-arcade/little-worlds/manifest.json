@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "c38b5b5594c85857f5c783c9dedb6309662075c5",
-  "worldTree": "3c9c921603968f649c429d69a66bd8d9375bbe7a",
-  "patchSHA256": "1f6620b658951b72d0559c44aa72ff3236f7b3510212c8aefdc981951c7ac3eb",
+  "worldRevision": "5a3431cc2018348e0653ec3d7d7a77b23cd608b7",
+  "worldTree": "edee0ea09dd25f4eaec0efeb5b1af5f25d7b78d7",
+  "patchSHA256": "31f8967b179ab747a181351c5c6deb360efc50cc277d9055f5f556ab58a60109",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -547,8 +547,8 @@
     {
       "action": "M",
       "path": "src/client/colony.ts",
-      "blob": "c87199f83150689967c763079550b8c63ae9a336",
-      "sha256": "e4bce38843b9f16d421377f8c3ed359c99bc95cb04782060207fcad1265403d1"
+      "blob": "28afee1096ddc9698b707112af3e784cf335e02b",
+      "sha256": "b599fe81a2f1578b2fe159ddccc0d19bcba79f8461c00f2c3343c6fe52fba872"
     },
     {
       "action": "A",
@@ -571,8 +571,8 @@
     {
       "action": "A",
       "path": "src/client/courtyard-planting-art.ts",
-      "blob": "95909a2d2aec14d5e6e0cfc1347eba9012ba6dba",
-      "sha256": "9b1c711659270f976e32b2713e33d0dec4280088574ac66a926135819bb9b9aa"
+      "blob": "4d48d3df472a4c50dcde0cfbf6af2efb40b29c0f",
+      "sha256": "f2e42e8e8a7be3657b93983680b6e0c3c8360593b7c0e3e06d584e3b9efcb8c6"
     },
     {
       "action": "M",
