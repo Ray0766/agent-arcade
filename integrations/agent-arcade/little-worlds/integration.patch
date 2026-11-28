@@ -749,7 +749,7 @@ index 5e243b9ac17c704ab24ecf75238869f6006af5f8..353faeb78c3b1508899eece2aebc32ed
 +   addTownExterior(model.object,parts,worldMaterials());
     if(village){
 diff --git a/src/client/home-interior.ts b/src/client/home-interior.ts
-index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..1e12c5c24950a810dc920638f63d6732a823d045 100644
+index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..c3efdfbbd241e232abc0904de15497a348b63e00 100644
 --- a/src/client/home-interior.ts
 +++ b/src/client/home-interior.ts
 @@ -11,7 +11,7 @@ import { PartBuilder } from '../assets/claude-geometry/style/geometry.ts';
@@ -761,16 +761,19 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..1e12c5c24950a810dc920638f63d6732
  import type { HomeDescriptor, HomeInterior as InteriorData, HomeItem, HomeRoom } from '../shared/home.ts';
  import type { PlayerState, Vec3 } from '../shared/world.ts';
  import type { Universe } from '../shared/planets.ts';
-@@ -19,6 +19,8 @@ import type { PresenceSnapshot } from '../shared/presence.ts';
+@@ -19,6 +19,11 @@ import type { PresenceSnapshot } from '../shared/presence.ts';
  import { homeIndoorDoorOrigin } from '../shared/home-door.ts';
  import { createHomeDoor } from './home-door.ts';
  import { createHomeRoomArt, applyHomeRoomTheme } from './home-room-art.ts';
 +import { createHomeRug } from './home-rug-art.ts';
 +import {loadHomeFurniture} from './home-furniture-models.ts';
++import { HomeJournal } from './home-journal.ts';
++import { planHomeWalk } from './home-walk-route.ts';
++import { nearestHomeChair, type HomeChairSeat } from './home-chair-seat.ts';
  import {beginSceneLoading,yieldSceneFrame} from './loading-state.ts';
  import './home-interior.css';
  
-@@ -36,35 +38,73 @@ export interface HomeInteriorOptions {
+@@ -36,35 +41,82 @@ export interface HomeInteriorOptions {
  export {fitHomeCamera} from './room-camera.ts';
  import {fitHomeCamera} from './room-camera.ts';
  
@@ -793,6 +796,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..1e12c5c24950a810dc920638f63d6732
 +    homePositionAllowed(position, items, HOME_BODY_RADIUS, room, doorOpen, doorPartId);
  }
 +const FURNITURE_STEP = .25;
++const walkKeys = new Set(['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']);
 +
 +function firstVisibleHomeHit(ray: T.Raycaster, roots: T.Object3D[]) {
 +  for (const hit of ray.intersectObjects(roots)) {
@@ -820,9 +824,15 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..1e12c5c24950a810dc920638f63d6732
    openDoor: ['Open door', '开门'], closeDoor: ['Close door', '关门'], opened: ['Door open', '门已打开'], closed: ['Door closed · open it to leave', '门已关好 · 开门后可出门'],
    photo: ['Photo mode', '照片模式'],
 -  arrange: ['Arrange room', '布置房间'], save: ['Save changes', '保存布置'], cancel: ['Cancel', '取消'],
+-  move: ['MOVE', '移动'], hint: ['WASD / arrows · open the door, then E to leave', 'WASD / 方向键移动 · 门口开门后按 E 出门'],
+-  phoneHint: ['Use the thumbstick · open the door to go outside', '拖动摇杆走动 · 门口开门后选择出门'],
 +  arrange: ['Arrange room', '布置房间'], save: ['Save changes', '保存布置'], cancel: ['Cancel', '取消'], undo: ['Undo last change', '撤销上一步'],
-   move: ['MOVE', '移动'], hint: ['WASD / arrows · open the door, then E to leave', 'WASD / 方向键移动 · 门口开门后按 E 出门'],
-   phoneHint: ['Use the thumbstick · open the door to go outside', '拖动摇杆走动 · 门口开门后选择出门'],
++  move: ['MOVE', '移动'], hint: ['Click the floor or use WASD / arrows. At the open door, press E to leave.', '点地面或用 WASD / 方向键走动。门口开门后按 E 出门。'],
++  phoneHint: ['Tap the floor or use the thumbstick. Use the open door to leave.', '点地面或拖摇杆走动。走到门旁可以出门。'],
++  walking: ['Walking to the marked spot', '正在走向标记位置'],
++  walkArrived: ['Arrived', '已到达'],
++  walkManual: ['You’re walking manually', '已切换为手动移动'],
++  walkBlocked: ['Can’t reach that spot. Choose a clear patch of floor.', '走不到那里，请点一处空地。'],
    saved: ['Room saved', '房间已保存'], saving: ['Saving…', '正在保存…'], entering: ['Welcome home', '欢迎回家'],
    offline: ['Connection lost. Your saved room is safe.', '连接中断，已保存的房间仍然安全。'],
    retry: ['Reconnect', '重新连接'], pending: ['Opening the door…', '正在开门…'],
@@ -830,6 +840,10 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..1e12c5c24950a810dc920638f63d6732
 +  shelfStyle: ['Shelf style', '书架样式'],
 +  shelfDefault: ['Original display', '原有陈设'],
 +  shelfReading: ['Book collection', '藏书'],
++  readJournal: ['Open Courtyard Journal', '翻开《院落手记》'],
++  sitInChair: ['Sit in the chair', '在靠椅坐下'],
++  standFromChair: ['Stand up', '起身'],
++  seatedHint: ['Stand up to walk around the room.', '起身后可以继续在房间走动。'],
 +  shelfGreenery: ['Plant collection', '绿植'],
 +  replaceBlocked: ['This piece does not fit here. Move it or choose another.', '这里放不下这件家具，请先移动或换一种。'],
    material: ['Wall colour', '墙面颜色'], furniture: ['Furniture', '家具'], rotate: ['Turn', '旋转'],
@@ -853,7 +867,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..1e12c5c24950a810dc920638f63d6732
    edited: ['Preview · save to keep your changes', '布置预览 · 保存后保留修改'],
    blocked: ['Leave the doorway and a walking route clear.', '请给门口和行走路线留出空间。'],
    readonly: ['You can explore; the owner arranges this room.', '可以自由参观，房间由主人布置。'],
-@@ -84,6 +124,7 @@ export class HomeInterior {
+@@ -84,6 +136,7 @@ export class HomeInterior {
    private readonly fill = new T.HemisphereLight();
    private readonly sun = new T.DirectionalLight();
    private furniture = new T.Group();
@@ -861,11 +875,13 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..1e12c5c24950a810dc920638f63d6732
    private avatar = courier('clay');
    private selection = new T.Mesh(new T.RingGeometry(.45, .49, 4, 1, Math.PI / 4), new T.MeshBasicMaterial({ color: '#dcad5c', transparent: true, opacity: .85, depthWrite: false, side: T.DoubleSide }));
    private guests = new Map<string, ReturnType<typeof courier>>();
-@@ -100,9 +141,13 @@ export class HomeInterior {
+@@ -100,9 +153,20 @@ export class HomeInterior {
    private pendingAction = false;
    private online = true;
    private editing = false;
 -  private dirty = false;
++  private journal?: HomeJournal;
++  private chairSeat: HomeChairSeat | null = null;
 +  private readonly undoHistory: InteriorData[] = [];
    private draftVersion = 0;
    private selected = '';
@@ -873,14 +889,31 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..1e12c5c24950a810dc920638f63d6732
 +  private editorDetails = false;
 +  private furniturePress: { pointerId: number; x: number; y: number; group: T.Group; moving: boolean } | null = null;
 +  private readonly furnitureRay = new T.Raycaster();
++  private walkPress: { pointerId: number; x: number; y: number } | null = null;
++  private walkPath: Vec3[] = [];
++  private walkFeedback: 'walking' | 'walkArrived' | 'walkManual' | 'walkBlocked' | null = null;
++  private readonly walkMarker = new T.Mesh(new T.RingGeometry(.11, .15, 24),
++    new T.MeshBasicMaterial({ color: '#f9db87', side: T.DoubleSide, transparent: true, opacity: .92, depthWrite: false }));
    private lastSend = 0;
    private lastViewport = '';
    private locale = '';
-@@ -128,7 +173,23 @@ export class HomeInterior {
+@@ -120,6 +184,9 @@ export class HomeInterior {
+     this.drawing=createVillageDrawing(options.renderer,this.scene,this.camera);
+     this.scene.add(this.room, this.furniture, this.avatar.root, this.selection, this.doorView.root);
+     this.selection.rotation.x = -Math.PI / 2; this.selection.visible = false;
++    this.walkMarker.rotation.x = -Math.PI / 2;
++    this.walkMarker.visible = false;
++    this.scene.add(this.walkMarker);
+     configureHomeLighting(this.scene,this.fill,this.sun,HOME_ROOM.width,HOME_ROOM.depth,HOME_ROOM.height);
+     onQualityChange(()=>configureQualityShadow(this.sun),{signal:this.abort.signal});
+     this.scene.add(this.fill,this.sun,this.sun.target);
+@@ -127,34 +194,137 @@ export class HomeInterior {
+     this.ui.className = 'home-interior-ui'; this.ui.hidden = true;
      this.ui.dataset.i18nVerbatim = ''; this.ui.setAttribute('aria-label', 'Home interior');
      this.ui.innerHTML = `<header class="home-room-header"><div><span class="home-room-eyebrow">HOME / 小屋</span><h2 data-home-text="title"></h2><p id="home-room-status" role="status" aria-live="polite"></p></div><nav class="home-door-actions"><button id="home-toggle-door"></button><button id="home-exit" data-home-text="leave"></button></nav></header>
-       <div class="home-room-tools"><button id="home-photo" data-home-text="photo"></button><button id="home-arrange" data-home-text="arrange"></button><button id="home-retry" data-home-text="retry" hidden></button><p id="home-room-hint"></p></div>
+-      <div class="home-room-tools"><button id="home-photo" data-home-text="photo"></button><button id="home-arrange" data-home-text="arrange"></button><button id="home-retry" data-home-text="retry" hidden></button><p id="home-room-hint"></p></div>
 -      <section id="home-room-editor" class="home-room-editor" hidden aria-label="Arrange room"><div class="home-material-row"><span data-home-text="material"></span><button id="home-material-warm" data-material="warm" data-home-text="warm"></button><button id="home-material-sage" data-material="sage" data-home-text="sage"></button><button id="home-material-blue" data-material="blue" data-home-text="blue"></button></div><label><span data-home-text="furniture"></span> <select id="home-item-select"></select></label><div class="home-item-moves"><button id="home-item-left">←</button><button id="home-item-forward">↑</button><button id="home-item-back">↓</button><button id="home-item-right">→</button><button id="home-item-rotate" data-home-text="rotate"></button></div><div class="home-save-row"><button id="home-cancel" data-home-text="cancel"></button><button id="home-save" data-home-text="save"></button></div></section>
++      <div class="home-room-tools"><button id="home-chair-seat" hidden></button><button id="home-read-journal" data-home-text="readJournal" hidden></button><button id="home-photo" data-home-text="photo"></button><button id="home-arrange" data-home-text="arrange"></button><button id="home-retry" data-home-text="retry" hidden></button><p id="home-room-hint"></p></div>
 +      <section id="home-room-editor" class="home-room-editor" hidden aria-label="Arrange room">
 +        <div class="home-editor-toolbar">
 +          <span id="home-editor-selection" class="home-editor-selection" aria-live="polite"></span>
@@ -901,10 +934,17 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..1e12c5c24950a810dc920638f63d6732
        <div id="home-joystick" class="home-joystick" role="group" aria-label="Move around the room"><span id="home-stick"></span><small data-home-text="move"></small></div>`;
      document.body.append(this.ui);
      const on = (id: string, fn: () => void) => this.get(id).addEventListener('click', fn, { signal: this.abort.signal });
-@@ -136,21 +197,88 @@ export class HomeInterior {
+     on('home-exit', () => { if (this.nearExit()) void this.leave(); });
      on('home-toggle-door', () => void this.toggleDoor());
      on('home-photo',()=>{if(!this.pendingAction&&!this.preparing)window.dispatchEvent(new Event('open-photo-mode'));});
-     on('home-arrange', () => this.beginEditing());
+-    on('home-arrange', () => this.beginEditing());
++    on('home-read-journal', () => {
++      if (!this.canReadJournal() || document.querySelector('dialog[open]')) return;
++      this.clearInput();
++      (this.journal ??= new HomeJournal()).open();
++    });
++    on('home-chair-seat', () => this.toggleChairSeat());
++    on('home-arrange', () => { if (!this.chairSeat) this.beginEditing(); });
 +    on('home-room-undo', () => this.undoDraft());
 +    on('home-rug', () => this.changeRug());
 +    on('home-add-item', () => this.beginFurnitureAdd());
@@ -955,16 +995,29 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..1e12c5c24950a810dc920638f63d6732
 +    const canvas = options.renderer.domElement;
 +    const pointerOptions = { signal: this.abort.signal };
 +    canvas.addEventListener('pointerdown', event => {
-+      if (!event.isPrimary || event.button !== 0 || !this.canPickFurniture()) return;
++      if (!event.isPrimary || event.button !== 0) return;
++      if (this.canClickWalk() && !this.keys.size && this.stickPointer === null) {
++        this.walkPress = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
++        return;
++      }
++      if (!this.canPickFurniture()) return;
 +      this.furniturePress = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, group: this.furniture, moving: !!this.floorMove };
 +    }, pointerOptions);
 +    canvas.addEventListener('pointermove', event => {
++      const walk = this.walkPress;
++      if (walk?.pointerId === event.pointerId && Math.hypot(event.clientX - walk.x, event.clientY - walk.y) > 7) this.walkPress = null;
 +      const press = this.furniturePress;
 +      if (press?.pointerId === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 7) {
 +        this.furniturePress = null;
 +      }
 +    }, pointerOptions);
 +    canvas.addEventListener('pointerup', event => {
++      const walk = this.walkPress;
++      if (walk?.pointerId === event.pointerId) {
++        this.walkPress = null;
++        if (this.canClickWalk() && Math.hypot(event.clientX - walk.x, event.clientY - walk.y) <= 7) this.walkToFloor(event.clientX, event.clientY);
++        return;
++      }
 +      const press = this.furniturePress;
 +      if (press?.pointerId !== event.pointerId) return;
 +      this.furniturePress = null;
@@ -974,6 +1027,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..1e12c5c24950a810dc920638f63d6732
 +    }, pointerOptions);
 +    for (const type of ['pointerleave', 'pointercancel', 'lostpointercapture'] as const) {
 +      canvas.addEventListener(type, event => {
++        if (this.walkPress?.pointerId === event.pointerId) this.walkPress = null;
 +        if (this.furniturePress?.pointerId === event.pointerId) this.furniturePress = null;
 +      }, pointerOptions);
 +    }
@@ -997,7 +1051,12 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..1e12c5c24950a810dc920638f63d6732
      document.addEventListener('visibilitychange', () => { if (document.hidden) { this.clearInput(); if(!this.photoMode)void this.flush(); } }, { signal: this.abort.signal });
      const joystick = this.get('home-joystick');
      const drag = (e: PointerEvent) => { const rect = joystick.getBoundingClientRect(); this.stick.set((e.clientX - rect.left - rect.width / 2) / 34, (e.clientY - rect.top - rect.height / 2) / 34).clampLength(0, 1); this.get('home-stick').style.transform = `translate(${this.stick.x * 25}px,${this.stick.y * 25}px)`; };
-@@ -166,10 +294,24 @@ export class HomeInterior {
+-    joystick.addEventListener('pointerdown', e => { if (this.preparing || this.editing || !this.online || this.pendingAction || document.body.classList.contains('world-guide-talking')) return; e.preventDefault(); this.stickPointer = e.pointerId; joystick.setPointerCapture(e.pointerId); drag(e); }, { signal: this.abort.signal });
++    joystick.addEventListener('pointerdown', e => { if (this.preparing || this.editing || this.chairSeat || this.journal?.active || !this.online || this.pendingAction || document.body.classList.contains('world-guide-talking')) return; e.preventDefault(); this.takeOverWalk(); this.stickPointer = e.pointerId; joystick.setPointerCapture(e.pointerId); drag(e); }, { signal: this.abort.signal });
+     joystick.addEventListener('pointermove', e => { if (this.stickPointer === e.pointerId) drag(e); }, { signal: this.abort.signal });
+     for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) joystick.addEventListener(name, () => { this.stickPointer = null; this.stick.set(0, 0); this.get('home-stick').style.transform = ''; }, { signal: this.abort.signal });
+     this.localize();
+@@ -166,16 +336,34 @@ export class HomeInterior {
      this.locale = document.documentElement.lang;
      this.ui.querySelectorAll<HTMLElement>('[data-home-text]').forEach(el => { el.textContent = this.text(el.dataset.homeText!); });
      for (const direction of ['left', 'right', 'forward', 'back']) this.get(`home-item-${direction}`).setAttribute('aria-label', this.text(direction));
@@ -1019,14 +1078,35 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..1e12c5c24950a810dc920638f63d6732
 +  }
    private setStatus(key: string) { this.statusKey = key; this.get('home-room-status').textContent = this.text(key); }
 -  private clearInput() { this.keys.clear(); this.stick.set(0, 0); this.moving = 0; this.get('home-stick').style.transform = ''; }
-+  private clearInput() { this.furniturePress = null; this.keys.clear(); this.stick.set(0, 0); this.moving = 0; this.get('home-stick').style.transform = ''; }
++  private clearInput() { this.stopWalk(); this.furniturePress = null; this.keys.clear(); this.stick.set(0, 0); this.moving = 0; this.get('home-stick').style.transform = ''; }
    private keyDown = (event: KeyboardEvent) => {
-     if (!this.active || this.preparing || this.photoMode || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
-     if (document.body.classList.contains('world-guide-talking') || (event.target as Element)?.closest('input,select,textarea,button,a,[contenteditable]')) return;
-@@ -198,18 +340,19 @@ export class HomeInterior {
+-    if (!this.active || this.preparing || this.photoMode || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
+-    if (document.body.classList.contains('world-guide-talking') || (event.target as Element)?.closest('input,select,textarea,button,a,[contenteditable]')) return;
++    if (!this.active || this.preparing || this.photoMode || this.journal?.active || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
++    const target = event.target as Element | null;
++    if (document.body.classList.contains('world-guide-talking') ||
++        (target?.id !== 'home-read-journal' && target?.id !== 'home-chair-seat' && target?.closest('input,select,textarea,button,a,[contenteditable]'))) return;
+     const key = event.key.toLowerCase();
+-    if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'e'].includes(key)) {
++    if (walkKeys.has(key) || key === 'e') {
+       event.preventDefault(); event.stopImmediatePropagation();
++      if (this.chairSeat) return;
++      if (walkKeys.has(key)) this.takeOverWalk();
+       if (key === 'e' && !event.repeat && this.nearExit()) void this.leave();
+       else this.keys.add(key);
+     }
+@@ -197,19 +385,27 @@ export class HomeInterior {
+     if (!player.home || location?.kind !== 'interior') { if (this.active || this.preparing) this.close(); return true; }
      const visit = `${location.interiorId}:${location.visitEpoch}`;
      const arriving = restoring || visit !== this.currentVisit;
++    if (arriving || !player.home.canEdit || player.home.interior.version !== this.home?.interior.version ||
++        player.home.interior.doorVersion !== this.home?.interior.doorVersion) this.chairSeat = null;
++    if (this.walkPath.length && (!player.home.canEdit || player.home.interior.version !== this.home?.interior.version ||
++        player.home.interior.doorVersion !== this.home?.interior.doorVersion || player.home.door.partId !== this.home?.door.partId)) {
++      this.stopWalk('walkBlocked');
++    }
      this.home = player.home;
++    if (this.journal?.active && (arriving || !this.canReadJournal())) this.journal.close();
 +    if (!this.home.canEdit && this.clearFloorMove()) this.setStatus('readonly');
      if (arriving) {
        this.lastViewport = '';
@@ -1045,16 +1125,16 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..1e12c5c24950a810dc920638f63d6732
        if(this.preparation?.key!==sourceKey||this.preparation.visit!==visit)void this.prepareRoom(sourceKey,visit);
        if (!homePositionAllowed(this.position, player.home.interior.items, HOME_BODY_RADIUS, player.home.interior.room, player.home.interior.doorOpen, player.home.door.partId)) this.position = [...location.position];
      }
-@@ -223,7 +366,7 @@ export class HomeInterior {
+@@ -223,7 +419,7 @@ export class HomeInterior {
      if(online&&!this.online&&this.acknowledged?.location?.kind==='interior'){
        this.position=[...this.acknowledged.location.position];this.yaw=this.acknowledged.location.yaw;this.clearInput();this.setStatus('entering');
      }
 -    this.online = online; if (!online) { this.clearInput(); this.setStatus('offline'); } this.updateControls();
-+    this.online = online; if (!online) { this.clearFloorMove(); this.clearInput(); this.setStatus('offline'); } this.updateControls();
++    this.online = online; if (!online) { this.chairSeat = null; this.journal?.close(); this.clearFloorMove(); this.clearInput(); this.setStatus('offline'); } this.updateControls();
    }
  
    /** Only scoped indoor visitors belong here. Position is planar, never normalized. */
-@@ -241,6 +384,7 @@ export class HomeInterior {
+@@ -241,6 +437,7 @@ export class HomeInterior {
    private async prepareRoom(key:string,visit:string) {
      this.cancelPreparation();
      const preparation={key,visit,controller:new AbortController(),task:beginSceneLoading('Preparing your room…')};
@@ -1062,7 +1142,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..1e12c5c24950a810dc920638f63d6732
      this.preparation=preparation;this.clearInput();this.updateControls();
      const {signal}=preparation.controller,interior=copy(this.draft??this.home!.interior);
      let room:T.Group|null=null,furniture:T.Group|null=new T.Group();
-@@ -250,9 +394,13 @@ export class HomeInterior {
+@@ -250,9 +447,13 @@ export class HomeInterior {
        await next();await next();
        preparation.task.update('Preparing the room…');
        room=this.createRoom(interior);await next();
@@ -1077,7 +1157,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..1e12c5c24950a810dc920638f63d6732
        }
        this.applyTheme(interior.material,room,furniture);
        preparation.task.update('Finishing the view…');await next();
-@@ -263,6 +411,7 @@ export class HomeInterior {
+@@ -263,6 +464,7 @@ export class HomeInterior {
        try{await this.options.renderer.compileAsync(staging,this.camera);}finally{sun.shadow.dispose();}
        await next();
        disposeGeometry(this.room);disposeGeometry(this.furniture);
@@ -1085,7 +1165,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..1e12c5c24950a810dc920638f63d6732
        this.room=room;this.furniture=furniture;room=null;furniture=null;this.scene.add(this.room,this.furniture);
        const {width,depth,height}=interior.room;configureHomeLighting(this.scene,this.fill,this.sun,width,depth,height);
        this.doorView.root.position.fromArray(homeIndoorDoorOrigin(interior.room,this.home?.door.partId));this.lastViewport='';this.sourceKey=key;
-@@ -297,16 +446,29 @@ export class HomeInterior {
+@@ -297,16 +499,29 @@ export class HomeInterior {
      disposeGeometry(this.furniture); this.furniture = new T.Group(); this.scene.add(this.furniture);
      for (const item of (this.draft ?? this.home!.interior).items)this.furniture.add(this.createFurnitureItem(item));
    }
@@ -1125,7 +1205,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..1e12c5c24950a810dc920638f63d6732
    }
  
    private applyTheme(material: InteriorData['material'],room=this.room,furniture=this.furniture) {
-@@ -322,21 +484,230 @@ export class HomeInterior {
+@@ -322,23 +537,298 @@ export class HomeInterior {
    }
  
    private canChange() { return this.active && !this.preparing && this.online && this.home?.canEdit && this.editing && !this.pendingAction; }
@@ -1143,6 +1223,49 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..1e12c5c24950a810dc920638f63d6732
 +    this.selected = id;
 +    this.get<HTMLSelectElement>('home-item-select').value = id;
 +    this.updateControls();
++  }
++  private canClickWalk() {
++    return this.active && !this.preparing && this.online && !!this.home?.canEdit && !this.editing &&
++      !this.pendingAction && !this.photoMode && !this.chairSeat && !document.hidden &&
++      !document.body.classList.contains('world-guide-talking') && !document.querySelector('dialog[open]');
++  }
++  private stopWalk(feedback: typeof this.walkFeedback = null) {
++    this.walkPress = null;
++    this.walkPath = [];
++    this.walkMarker.visible = false;
++    this.walkFeedback = feedback;
++  }
++  private takeOverWalk() {
++    if (this.walkPath.length) this.stopWalk('walkManual');
++    else {
++      this.walkPress = null;
++      if (this.walkFeedback !== 'walkManual') this.walkFeedback = null;
++    }
++  }
++  private walkToFloor(x: number, y: number) {
++    if (!this.home) return;
++    const rect = this.options.renderer.domElement.getBoundingClientRect();
++    if (!rect.width || !rect.height || x < rect.left || x >= rect.right || y < rect.top || y >= rect.bottom) return;
++    const pointer = new T.Vector2((x - rect.left) / rect.width * 2 - 1, 1 - (y - rect.top) / rect.height * 2);
++    this.scene.updateMatrixWorld(true);
++    this.camera.updateMatrixWorld(true);
++    this.furnitureRay.setFromCamera(pointer, this.camera);
++    const hit = firstVisibleHomeHit(this.furnitureRay, [this.room, this.doorView.root, this.furniture, this.avatar.root,
++      ...Array.from(this.guests.values(), guest => guest.root)]);
++    let surface = hit?.object;
++    while (surface?.parent && surface.parent !== this.scene) surface = surface.parent;
++    if (!hit || (surface !== this.room && !hit.object.userData.homeRug) || Math.abs(hit.point.y) > .025) {
++      this.stopWalk('walkBlocked');
++      return;
++    }
++
++    const goal: Vec3 = [hit.point.x, 0, hit.point.z];
++    const path = planHomeWalk(this.home, this.position, goal);
++    if (!path) { this.stopWalk('walkBlocked'); return; }
++    this.walkPath = path;
++    this.walkMarker.position.set(goal[0], .036, goal[2]);
++    this.walkMarker.visible = true;
++    this.walkFeedback = 'walking';
 +  }
 +  private pickRoom(x: number, y: number) {
 +    const bounds = this.options.renderer.domElement.getBoundingClientRect();
@@ -1268,7 +1391,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..1e12c5c24950a810dc920638f63d6732
 +    this.undoHistory.push(this.draft);
 +    this.previewDraft({ ...this.draft, items: this.draft.items.filter(other => other !== item) });
 +  }
-+  private beginEditing() { if (this.preparing || !this.home?.canEdit || !this.online || this.pendingAction) return; this.clearInput(); this.editing = true; this.editorDetails = false; this.draft = copy(this.home.interior); this.draftVersion = this.draft.version; this.selected ||= this.draft.items[0]?.id ?? ''; this.populateItems(); this.updateControls(); }
++  private beginEditing() { if (this.chairSeat || this.preparing || !this.home?.canEdit || !this.online || this.pendingAction) return; this.clearInput(); this.editing = true; this.editorDetails = false; this.draft = copy(this.home.interior); this.draftVersion = this.draft.version; this.selected ||= this.draft.items[0]?.id ?? ''; this.populateItems(); this.updateControls(); }
 +  private cancelEditing() { if (this.preparing || this.pendingAction || !this.home) return; this.clearFloorMove(); this.clearInput(); this.editing = false; this.undoHistory.length = 0; this.draft = copy(this.home.interior); this.buildFurniture(); this.applyTheme(this.draft.material); this.populateItems(); this.setStatus('saved'); this.updateControls(); }
    private populateItems() {
      const select = this.get<HTMLSelectElement>('home-item-select'), items = this.draft?.items ?? [];
@@ -1361,14 +1484,47 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..1e12c5c24950a810dc920638f63d6732
 +    this.applyTheme(next.material);
 +    this.setStatus(this.undoHistory.length ? 'edited' : 'saved');
 +    this.updateControls();
++  }
++  private chairOffer() {
++    if (!this.active || this.preparing || !this.online || !this.home?.canEdit || this.editing || this.photoMode ||
++        this.pendingAction || this.journal?.active || !this.furnitureModels.get('chair') ||
++        document.body.classList.contains('world-guide-talking')) return null;
++    return nearestHomeChair(this.home, this.position);
++  }
++  private toggleChairSeat() {
++    if (document.querySelector('dialog[open]')) return;
++    if (this.chairSeat) this.chairSeat = null;
++    else this.chairSeat = this.chairOffer();
++    this.clearInput();
++    this.updateControls();
++  }
++  private nearExit() { return !this.chairSeat && this.active && !this.preparing && !!this.home && homeNearDoor(this.position, this.home.interior.room, this.home.door.partId); }
++  private canReadJournal() {
++    if (!this.active || this.preparing || !this.online || !this.home?.canEdit || this.editing || this.photoMode ||
++        this.pendingAction || document.body.classList.contains('world-guide-talking')) return false;
++    const [x, , z] = this.chairSeat?.position ?? this.position;
++    return this.home.interior.items.some(item => {
++      if (item.kind !== 'shelf' || item.shelfStyle !== 'reading') return false;
++      const box = homeItemBounds(item);
++      return Math.hypot(x - T.MathUtils.clamp(x, box.minX, box.maxX), z - T.MathUtils.clamp(z, box.minZ, box.maxZ)) <= 1.05;
++    });
    }
-   private nearExit() { return this.active && !this.preparing && !!this.home && homeNearDoor(this.position, this.home.interior.room, this.home.door.partId); }
+-  private nearExit() { return this.active && !this.preparing && !!this.home && homeNearDoor(this.position, this.home.interior.room, this.home.door.partId); }
    private updateControls() {
-@@ -350,17 +721,70 @@ export class HomeInterior {
+     const enabled = this.online && !this.pendingAction && !this.preparing;
+     this.get<HTMLButtonElement>('home-photo').disabled=!enabled;
+@@ -349,18 +839,77 @@ export class HomeInterior {
+     doorButton.setAttribute('aria-pressed', String(this.home?.interior.doorOpen ?? false));
      this.get('home-exit').title = this.text('door');
      this.get('home-arrange').hidden = !this.home?.canEdit || this.editing;
-     this.get<HTMLButtonElement>('home-arrange').disabled = !enabled;
+-    this.get<HTMLButtonElement>('home-arrange').disabled = !enabled;
 -    this.get('home-room-editor').hidden = !this.editing;
++    this.get('home-read-journal').hidden = !this.canReadJournal();
++    const chairButton = this.get<HTMLButtonElement>('home-chair-seat');
++    chairButton.hidden = !this.chairSeat && !this.chairOffer();
++    const chairLabel = this.text(this.chairSeat ? 'standFromChair' : 'sitInChair');
++    if (chairButton.textContent !== chairLabel) chairButton.textContent = chairLabel;
++    this.get<HTMLButtonElement>('home-arrange').disabled = !enabled || !!this.chairSeat;
 +    const editor = this.get('home-room-editor');
 +    editor.hidden = !this.editing;
 +    const details = this.editing && this.editorDetails && !this.floorMove;
@@ -1378,8 +1534,9 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..1e12c5c24950a810dc920638f63d6732
 +    options.disabled = !this.canChange();
 +    options.setAttribute('aria-expanded', String(details));
      this.get('home-retry').hidden = this.online;
-     this.get('home-joystick').hidden = this.editing;
+-    this.get('home-joystick').hidden = this.editing;
 -    this.get<HTMLButtonElement>('home-save').disabled = !enabled || !this.dirty;
++    this.get('home-joystick').hidden = this.editing || !!this.chairSeat;
 +    this.get<HTMLButtonElement>('home-save').disabled = !!this.floorMove || !enabled || !this.undoHistory.length;
 +    this.get<HTMLButtonElement>('home-room-undo').disabled = !!this.floorMove || !this.canChange() || !this.undoHistory.length;
      this.get<HTMLButtonElement>('home-cancel').disabled = this.pendingAction;
@@ -1387,7 +1544,8 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..1e12c5c24950a810dc920638f63d6732
 -    const selected = this.draft?.items.find(item => item.id === this.selected);
 +    const roomHint = this.get('home-room-hint');
 +    roomHint.hidden = !!this.floorMove;
-+    roomHint.textContent = this.editing ? this.text('pickFurniture') : this.text(innerWidth < 700 ? 'phoneHint' : 'hint');
++    const hint = this.text(this.editing ? 'pickFurniture' : this.chairSeat ? 'seatedHint' : this.walkFeedback ?? (innerWidth < 700 ? 'phoneHint' : 'hint'));
++    if (roomHint.textContent !== hint) roomHint.textContent = hint;
 +    const adding = this.floorMove?.adding;
 +    const selected = this.floorMove?.preview ?? (adding ? undefined : this.selectedItem);
 +    const floorOpen = this.get<HTMLButtonElement>('home-floor-open');
@@ -1440,7 +1598,65 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..1e12c5c24950a810dc920638f63d6732
    }
  
    frame(delta: number, nowSeconds: number, preparingFrame=false) {
-@@ -422,12 +846,12 @@ export class HomeInterior {
+@@ -369,30 +918,44 @@ export class HomeInterior {
+     const dt = Math.min(.05, Math.max(0, delta));
+     this.moving = 0;
+     if(document.body.classList.contains('world-guide-talking'))this.clearInput();
+-    if (this.online && !this.preparing && !this.pendingAction && !this.editing && !document.hidden && !document.body.classList.contains('world-guide-talking')) {
+-      const input = new T.Vector2(this.stick.x + Number(this.keys.has('d') || this.keys.has('arrowright')) - Number(this.keys.has('a') || this.keys.has('arrowleft')), this.stick.y + Number(this.keys.has('s') || this.keys.has('arrowdown')) - Number(this.keys.has('w') || this.keys.has('arrowup'))).clampLength(0, 1);
++    if (this.walkPath.length && !this.canClickWalk()) this.stopWalk();
++    if (this.online && !this.preparing && !this.pendingAction && !this.editing && !this.journal?.active &&
++        !document.hidden && !document.body.classList.contains('world-guide-talking')) {
++      const input = this.chairSeat ? new T.Vector2() : new T.Vector2(this.stick.x + Number(this.keys.has('d') || this.keys.has('arrowright')) - Number(this.keys.has('a') || this.keys.has('arrowleft')), this.stick.y + Number(this.keys.has('s') || this.keys.has('arrowdown')) - Number(this.keys.has('w') || this.keys.has('arrowup'))).clampLength(0, 1);
+       // Screen-space controls against the fixed indoor camera.
+       const right = new T.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0); right.y = 0; right.normalize();
+       const forward = new T.Vector3().crossVectors(new T.Vector3(0, 1, 0), right).normalize();
+       const direction = right.multiplyScalar(input.x).addScaledVector(forward, -input.y);
++      const waypoint = this.walkPath[0];
++      if (waypoint) direction.set(waypoint[0] - this.position[0], 0, waypoint[2] - this.position[2]).clampLength(0, 2.5 * dt);
++      else direction.multiplyScalar(2.5 * dt);
+       const before: Vec3 = [...this.position], room = this.home.interior,doorPartId=this.home.door.partId;
+       const acknowledged = this.acknowledged?.location;
+       const canMove = (candidate: Vec3) => homePositionAllowed(candidate, room.items, HOME_BODY_RADIUS, room.room, room.doorOpen, doorPartId) && (acknowledged?.kind !== 'interior' || homePathAllowed(acknowledged.position, candidate, room.items, room.room, room.doorOpen, doorPartId));
+-      const steps = Math.max(1, Math.ceil(direction.length() * 2.5 * dt / .04));
++      const steps = Math.max(1, Math.ceil(direction.length() / .04));
+       for (let i = 0; i < steps; i++) {
+-        const next: Vec3 = [this.position[0] + direction.x * 2.5 * dt / steps, 0, this.position[2] + direction.z * 2.5 * dt / steps];
++        const next: Vec3 = [this.position[0] + direction.x / steps, 0, this.position[2] + direction.z / steps];
+         if (canMove(next)) this.position = next;
++        // At a bend the last acknowledged step can still be on the previous
++        // segment. Wait for the ordinary movement acknowledgement before turning.
++        else if (waypoint) break;
+         else {
+           const x: Vec3 = [next[0], 0, this.position[2]], z: Vec3 = [this.position[0], 0, next[2]];
+           if (canMove(x)) this.position = x; else if (canMove(z)) this.position = z;
+         }
+       }
++      if (waypoint && distance(this.position, waypoint) < .001) {
++        this.walkPath.shift();
++        if (!this.walkPath.length) this.stopWalk('walkArrived');
++      }
+       this.moving = distance(before, this.position) / Math.max(dt, .001);
+       if (this.moving > .01) this.yaw = (Math.atan2(this.position[0] - before[0], this.position[2] - before[2]) + Math.PI * 2) % (Math.PI * 2);
+       if (nowSeconds - this.lastSend > .14) { this.lastSend = nowSeconds; void this.flush(); }
+     }
+-    this.avatar.root.position.fromArray(this.position); this.avatar.root.rotation.y = this.yaw;
++    this.avatar.root.position.fromArray(this.chairSeat?.position ?? this.position);
++    this.avatar.root.rotation.y = this.chairSeat?.yaw ?? this.yaw;
+     this.avatar.animate(nowSeconds, this.moving, matchMedia('(prefers-reduced-motion: reduce)').matches);
++    if (this.chairSeat) this.avatar.sit();
+     for (const guest of this.guests.values()) guest.animate(nowSeconds, 0, true);
+     const viewport = `${innerWidth}:${innerHeight}:${this.home.interior.room.width}:${this.home.interior.room.depth}`;
+     if (viewport !== this.lastViewport) { const r = this.home.interior.room; fitHomeCamera(this.camera, r.width, r.depth, r.height, innerWidth / innerHeight, innerWidth < 700); this.lastViewport = viewport; }
+@@ -403,6 +966,7 @@ export class HomeInterior {
+     const canvas = this.options.renderer.domElement;
+     canvas.dataset.indoorView = '2.5d';canvas.dataset.appearance=JSON.stringify(this.avatar.root.userData.appearance);
+     canvas.dataset.homeInterior = this.home.interiorId; canvas.dataset.homePosition = JSON.stringify(this.position); canvas.dataset.homeVersion = String(this.home.interior.version);
++    canvas.dataset.homeChairSeat = this.chairSeat?.item.id ?? '';
+     canvas.dataset.homeDoorOpen = String(this.home.interior.doorOpen); canvas.dataset.homeArea = String(this.home.interior.room.width * this.home.interior.room.depth);
+     canvas.dataset.homePending = String(this.pendingAction || !!this.pendingMove); canvas.dataset.homeDrawCalls = String(this.options.renderer.info.render.calls);
+     this.updateControls();
+@@ -422,12 +986,12 @@ export class HomeInterior {
      await this.pendingMove;
    }
    private async saveDraft() {
@@ -1455,22 +1671,36 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..1e12c5c24950a810dc920638f63d6732
      } catch (error) { this.get('home-room-status').textContent = error instanceof Error ? error.message : this.text('offline'); }
      finally { this.pendingAction = false; this.updateControls(); }
    }
-@@ -469,7 +893,8 @@ export class HomeInterior {
+@@ -468,15 +1032,18 @@ export class HomeInterior {
+   }
    private close() {
      this.cancelPreparation();
++    this.journal?.close();
++    this.chairSeat = null;
      this.photoMode=false;
 -    this._active = false; this.ui.hidden = true; this.currentVisit = ''; this.sourceKey = ''; this.clearInput(); this.editing = false; this.dirty = false;
 +    this.clearFloorMove();
 +    this._active = false; this.ui.hidden = true; this.currentVisit = ''; this.sourceKey = ''; this.clearInput(); this.editing = false; this.undoHistory.length = 0;
      document.body.classList.remove('home-interior-active');
      for (const guest of this.guests.values()) disposeGeometry(guest.root); this.guests.clear();
-     for (const key of ['homeInterior', 'homePosition', 'homeVersion', 'homePending', 'homeDrawCalls', 'homeDoorOpen', 'homeArea']) delete this.options.renderer.domElement.dataset[key];
-@@ -488,7 +913,13 @@ export class HomeInterior {
+-    for (const key of ['homeInterior', 'homePosition', 'homeVersion', 'homePending', 'homeDrawCalls', 'homeDoorOpen', 'homeArea']) delete this.options.renderer.domElement.dataset[key];
++    for (const key of ['homeInterior', 'homePosition', 'homeVersion', 'homePending', 'homeDrawCalls', 'homeDoorOpen', 'homeArea', 'homeChairSeat']) delete this.options.renderer.domElement.dataset[key];
+   }
+   dispose() {
+-    this.close(); this.abort.abort(); this.ui.remove();this.drawing.dispose();
+-    disposeGeometry(this.room); disposeGeometry(this.furniture); disposeGeometry(this.avatar.root); disposeGeometry(this.selection); this.doorView.dispose(); this.library.dispose();this.sun.shadow.dispose();
++    this.close(); this.journal?.dispose(); this.abort.abort(); this.ui.remove();this.drawing.dispose();
++    disposeGeometry(this.room); disposeGeometry(this.furniture); disposeGeometry(this.avatar.root); disposeGeometry(this.selection); disposeGeometry(this.walkMarker); this.doorView.dispose(); this.library.dispose();this.sun.shadow.dispose();
+   }
+ 
+   /** Read-only local scene placement for the stationary guide; no saved actor or collider. */
+@@ -488,7 +1055,14 @@ export class HomeInterior {
    }
  
    /** The host flushes acknowledged movement before entering photo mode. */
 -  setPhotoMode(active:boolean){this.photoMode=active;this.clearInput();}
 +  setPhotoMode(active:boolean){
++    if(active)this.journal?.close();
 +    this.photoMode=active;this.clearInput();
 +    if(active && this.clearFloorMove()) {
 +      this.setStatus(this.undoHistory.length ? 'edited' : 'saved');
@@ -1501,31 +1731,51 @@ index 7a870819b29ebed6159a71a69de0600400265e76..bf706cd6fa139b03cabbd15bbdea1995
 +  language = saved === 'en' || saved === 'zh' ? saved : fallback;
    document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'en';
 diff --git a/src/client/main.ts b/src/client/main.ts
-index 0639a7b2e636be2963ca2599618308f12632025a..f7368c90eda65556eb7bed04944b36756a62dfa6 100644
+index 0639a7b2e636be2963ca2599618308f12632025a..a2a751e036f8246b4f4f05d1a9a85bff069973c4 100644
 --- a/src/client/main.ts
 +++ b/src/client/main.ts
-@@ -32,2 +32,3 @@ import { createVillagePolish } from './village-polish.ts';
+@@ -30,6 +30,7 @@ import { createTutorialRoute } from './tutorial-route.ts';
+ import { canWalkTutorialConnector,tutorialStationApproaches } from '../shared/tutorial-navigation.ts';
+ import { createVillagePolish } from './village-polish.ts';
  import { BOARD_RADIUS, portPoint } from '../shared/ports.ts';
 +import { BothouseResidents } from './bothouse-residents.ts';
  import { GroundPresence } from './presence.ts';
-@@ -77,2 +78,3 @@ import {buildCameraFrame} from './build-camera.ts';
+ import { PresenceVisitGate } from './presence-visit.ts';
+ import { canAcceptPlayer, isDoorOnlyRevision } from './sync.ts';
+@@ -75,6 +76,7 @@ import type {TownResidentDefinition} from '../shared/town-residents.ts';
+ import {createVillageDrawing} from './village-drawing.ts';
+ import {buildCameraFrame} from './build-camera.ts';
  import {arrivalViewScore} from './arrival-camera.ts';
 +import { benchSeat, type BenchSeat } from './bench-rest.ts';
  import { HomeSetup } from './home-setup.ts';
-@@ -146,2 +148,6 @@ const helpDialog = $<HTMLDialogElement>('help-dialog');
+ import { TeleportStations } from './teleport-station.ts';
+ import { SaveProgress } from './save-progress.ts';
+@@ -144,6 +146,10 @@ let residentConversationKey='';
+ let queue: Promise<unknown> = Promise.resolve();
+ const helpDialog = $<HTMLDialogElement>('help-dialog');
  const action = $<HTMLButtonElement>('interact');
 +const interaction = action.parentElement!;
 +const benchChoice = $<HTMLButtonElement>('visitor-bench-choice');
 +let benchRest: { id: string; model: T.Object3D; seat: BenchSeat; footing: T.Vector3 } | null = null;
 +let visitorWave: { id: string; until: number } | null = null;
  function status(message: string, error = false) { setText($('save-status'), message); $('save-status').classList.toggle('error', error); }
-@@ -270,3 +276,4 @@ function accept(next: PlayerState) {
+ function renderSaveProgress(){
+   if(!state||physicsMismatch)return;
+@@ -264,20 +270,24 @@ function accept(next: PlayerState) {
+     walker.facing.copy(walker.north);started=false;
+   }
+   if(previousPlanet!==state.planetId||previousMode!==state.flight.mode||locationChanged)presence.clear();
+-  if(state.location?.kind==='interior')document.querySelectorAll<HTMLDialogElement>('dialog[open]:not(.scene-loading-overlay):not(#welcome-panel)').forEach(dialog=>dialog.close());
++  if(state.location?.kind==='interior')document.querySelectorAll<HTMLDialogElement>('dialog[open]:not(.scene-loading-overlay,#welcome-panel,#home-journal)').forEach(dialog=>dialog.close());
+   const design=(state.ship??defaultShip()).design;world.parked.setDesign(design);flight?.setDesign(design);renderer.domElement.dataset.shipDesign=world.parked.document;
+   flight?.receive(state.flight,reconnecting);
    if(previousMode==='ground'&&state.flight.mode==='space'&&activePlanet==='hub'&&!reduced&&flight){departure={time:0,base:world.parked.root.position.clone(),start:camera.position.clone(),rotation:camera.quaternion.clone()};flight.presentation=true;document.body.classList.add('departing');notice('Departure clearance granted · Sunseed Harbour',4200);}
 -  physicsMismatch=false;online = navigator.onLine; renderSaveProgress(); renderTask();
 +  // An accepted world response proves this server is reachable, even on a local-only network.
 +  physicsMismatch=false;online=true;renderSaveProgress();renderTask();
    homeInterior?.receive(state);homeInterior?.setOnline(online);homeControls?.receivePlayer(state);
-@@ -275,7 +282,10 @@ function accept(next: PlayerState) {
+   placeHomeDoor(exteriorHomeDoor,state.flight.mode==='ground'?state.home:null);
+   return true;
  }
 -function failed(error: unknown) {
 -  clearGroundMotion();
@@ -1540,11 +1790,19 @@ index 0639a7b2e636be2963ca2599618308f12632025a..f7368c90eda65556eb7bed04944b3675
 +function failed(error: unknown) {
 +  worldUnavailable();
    notice(error instanceof Error ? error.message : 'Could not save. Reconnecting…');
-@@ -319,2 +329,3 @@ worldMaterials().attachRenderer(renderer,textureFormat());
+ }
+ function renderTask() {
+@@ -317,6 +327,7 @@ renderer.domElement.addEventListener('webglcontextlost',event=>{
+ setAttribute(renderer.domElement, 'aria-label', 'Little Worlds planet. Use WASD or arrows to walk, hold Shift to run; board your ship to fly between worlds.');
+ worldMaterials().attachRenderer(renderer,textureFormat());
  const scene = new T.Scene();
 +const bothouseResidents=new BothouseResidents(scene,reduced);
  const exteriorHomeDoor=createHomeDoor();scene.add(exteriorHomeDoor.root);exteriorHomeDoor.root.visible=false;
-@@ -351,7 +362,9 @@ function tutorialContext(){
+ const practical=createWorldPracticalLights();scene.add(practical.group);
+ const camera = new T.PerspectiveCamera(52, innerWidth / innerHeight, .08, 2400);
+@@ -349,11 +360,13 @@ function tutorialContext(){
+     paused:photoPaused||!!colony?.paused||!!document.querySelector('dialog[open]'),touch:matchMedia('(pointer: coarse)').matches||navigator.maxTouchPoints>0,route:guideRouteFeedback,fixedIndoor:!!indoorRoomView.room||!!homeInterior?.active};
+ }
  function frameVillageGuide(){
 -  tutorial?.frame(tutorialContext());
 +  const context=tutorialContext(),planet=colony?.universe?.currentPlanet;
@@ -1558,30 +1816,48 @@ index 0639a7b2e636be2963ca2599618308f12632025a..f7368c90eda65556eb7bed04944b3675
 +    ? {planet,world:groundWorld} : undefined;
 +  villagePolish.frame({planetId:activePlanet,radius:activeRadius,quality:getQualityProfile().id,home:state?.home,visible,reducedMotion:reduced,time:elapsed,courtyard});
    tutorialRoute.frame({position:walker?walker.up.toArray() as Vec3:SPAWN,target:guideTarget,planetId:activePlanet,radius:activeRadius,
-@@ -364,2 +377,5 @@ function frameVillageGuide(){
+     visible:visible&&!!context?.ready&&!worldGuide.active,paused:photoPaused||!!context?.paused,reducedMotion:reduced,time:elapsed,
+     homeRoutes:planet?.homeManifest?.routes,routeRevision:planet?.revision,stationApproaches:guideStationApproaches,
+@@ -362,12 +375,15 @@ function frameVillageGuide(){
+   if(context&&planet&&groundWorld&&walker){
+     const room=homeInterior?.guideContext(),indoor=!!room||!!indoorRoomView.room,feet=room?.feet??walker.up.clone().multiplyScalar(standing?.radius??groundRadius());
      const guideState=worldGuide.frame({universe:context.universe,position:walker.up.toArray() as Vec3,world:groundWorld,
 +      approvedCourtyard:!!courtyard,
 +      residentRoster:context.online&&context.ready&&!indoor&&state?.flight.mode==='ground'
 +        ? bothouseResidents.guideRoster(groundWorld,state.location?.visitEpoch??0) : [],
        visible:context.ready&&!photoPaused&&!colony?.paused&&!flight?.active&&!departure&&(!homeInterior?.active||!!room),enabled:context.ready&&online&&!photoPaused&&!colony?.paused&&!document.querySelector('dialog[open]'),
-@@ -369,3 +385,3 @@ function frameVillageGuide(){
+       scene:room?.scene??scene,camera:room?.camera??renderCamera(),feet,up:room?new T.Vector3(0,1,0):walker.up.clone(),forward:room?.forward??walker.north.clone(),
+       roomKey:room?.key??indoorRoomView.room?.id??activePlanet,indoor,online,time:elapsed,reducedMotion:reduced,
+       stand:room?.stand??(point=>{const normal=point.clone().normalize().toArray() as Vec3,support=groundWorld!.support(normal,feet.length()+.2),pose={position:normal,radius:support.radius,verticalSpeed:0,grounded:true};return Math.abs(support.radius-feet.length())<.28&&!groundWorld!.blocked(pose)?new T.Vector3(...normal).multiplyScalar(support.radius):null;})});
      renderer.domElement.dataset.worldGuide=JSON.stringify(guideState);
 -  }
 +  } else worldGuide.clearResidentVisit();
    renderer.domElement.dataset.tutorialStep=tutorial?.step?.kind??'';
-@@ -546,2 +562,6 @@ window.addEventListener('keydown',event=> {
+   renderer.domElement.dataset.tutorialRoute=JSON.stringify(tutorialRoute.diagnostics);
+   renderer.domElement.dataset.villagePolish=JSON.stringify(villagePolish.diagnostics);
+@@ -544,6 +560,10 @@ window.addEventListener('keydown',event=> {
+   if(event.isComposing||event.ctrlKey||event.metaKey||event.altKey||flight?.active||document.querySelector('dialog[open]')||colony?.paused||(event.target instanceof Element&&event.target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"])')))return;
+   const key=event.key.toLowerCase();
    if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright','e','shift'].includes(key)) {
 +    if (benchRest && key !== 'shift') {
 +      benchRest = null;
 +      if (key === 'e') { event.preventDefault(); return; }
 +    }
      event.preventDefault();keys.add(key);target=null;
-@@ -599,3 +619,3 @@ renderer.domElement.addEventListener('pointerup',e=> {
+     if(key==='e' && !event.repeat){if(homeControls?.canEnter)void homeControls.enter();else if(nearDock)flight?.openLaunch();else if(teleportStations?.canUse){clearInput();void teleportStations.use();}else void interact();}
+   }
+@@ -597,7 +617,7 @@ renderer.domElement.addEventListener('pointercancel',()=>pointerStart=null);
+ renderer.domElement.addEventListener('lostpointercapture',()=>pointerStart=null);
+ renderer.domElement.addEventListener('pointerup',e=> {
    const released=pointerStart;pointerStart=null;
 -  if(flight?.active || !canSceneInput() || !released || released.dragged || Math.hypot(e.clientX-released.x,e.clientY-released.y)>10) return;
 +  if(benchRest || flight?.active || !canSceneInput() || !released || released.dragged || Math.hypot(e.clientX-released.x,e.clientY-released.y)>10) return;
    raycaster.setFromCamera(new T.Vector2(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1),renderCamera());
-@@ -700,3 +720,53 @@ async function interact() {
+   const hit=raycaster.intersectObject(world.globe)[0];
+   if(hit) {target=logicalNormal(hit.point.normalize());destinationRing.position.copy(surfacePoint(target,.05));destinationRing.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),surfaceNormal(target));}
+@@ -698,7 +718,57 @@ async function interact() {
+     player.greet(elapsed);
+   }catch(error){failed(error);}finally{busy=false;action.disabled=false;}
  }
 -action.onclick=()=>void interact();
 +function stopVisitorWave() {
@@ -1636,17 +1912,23 @@ index 0639a7b2e636be2963ca2599618308f12632025a..f7368c90eda65556eb7bed04944b3675
 +  }
 +};
  setInterval(()=>void savePosition(),350);
-@@ -723,3 +793,3 @@ setInterval(async()=>{
+ setInterval(async()=>{
+   if(!online||!walker||state?.appearanceRequired||state?.flight.mode!=='ground'||document.hidden)return;
+@@ -721,17 +791,35 @@ setInterval(async()=>{
+   if(online || busy || physicsMismatch || stateLoader.pending) return;
+   if(!state&&(arrival.stopped||Date.now()<arrival.next))return;
    try {
 -    const next=await serial(()=>stateLoader.read());if(!accept(next))return;
 +    const next=await serial(()=>stateLoader.read());if(online||!accept(next))return;
      walker=new SurfaceWalker(next.position);lastSaved.copy(walker.up);clearInput();rebaseGroundCamera();ensureColony();notice('Back at your last saved spot. Welcome home.');
-@@ -727,4 +797,2 @@ setInterval(async()=>{
+   }catch(error){if(!arrivalRefused(error))status('Offline · retrying',true);else if(!arrival.stopped)notice(error instanceof Error?error.message:'Please try again.');}
  },2500);
 -window.addEventListener('online',()=>notice('Reconnecting to your worlds…'));
 -window.addEventListener('offline',()=>{presence.clear();online=false;homeInterior?.setOnline(false);clearGroundMotion();clearInput();flight?.clear();status('Offline · retrying',true);});
-
-@@ -734,2 +802,22 @@ function animate(now:number) {
+ 
+ let previous=performance.now(),elapsed=0,uiTick=0,started=false;
+ function animate(now:number) {
+   requestAnimationFrame(animate);
    mouseLook?.sync();lookButton.hidden=!canLook()||overview;paintLookHint();
 +  const garden=colony?.universe?.currentPlanet;
 +  const visitVisible=online&&colony?.syncing&&!document.hidden&&!graphicsLost&&!worldPending&&!state?.appearanceRequired&&state?.flight.mode==='ground'&&state.location?.kind!=='interior'&&!homeTransition&&garden?.id===activePlanet&&garden.claimed&&garden.kind==='garden';
@@ -1669,12 +1951,20 @@ index 0639a7b2e636be2963ca2599618308f12632025a..f7368c90eda65556eb7bed04944b3675
 +    benchChoice.hidden=true;
 +  }
    if(graphicsLost)return;
-@@ -781,3 +869,3 @@ function animate(now:number) {
+   if(qualityApplyPending&&!photoMode?.capturing)resize();
+   observeQualityFrame(now-previous,{ready:!!walker&&!worldPending&&!homeInterior?.preparing,foreground:!document.hidden,paused:photoPaused||homeTransition||!!document.querySelector('dialog[open]')||document.body.matches('.workshop-open,.shipyard-open,.history-open,.terrain-workshop-open')});
+@@ -779,7 +867,7 @@ function animate(now:number) {
+   // A rejected isolated pose must not let unrendered motion reach the save
+   // timer. Only this synchronous frame's new movement can be rolled back.
    if(groundWorld&&standing){
 -    if(paused){clearInput();walker.velocity.set(0,0,0);physicsClock=0;}else{
 +    if(paused||benchRest){if(paused)clearInput();walker.velocity.set(0,0,0);physicsClock=0;}else{
        physicsClock=Math.min(.05,physicsClock+dt);
-@@ -800,3 +888,14 @@ function animate(now:number) {
+       while(physicsClock>=FIXED_STEP&&motionPending.length<MAX_PATH_STEPS){
+         physicsClock-=FIXED_STEP;const before=standing;
+@@ -798,7 +886,18 @@ function animate(now:number) {
+   }
+   destinationRing.visible=!!target;
    const feet=walker.up.clone().multiplyScalar(standing?.radius??groundPose(walker.up.toArray() as Vec3,groundField()).radius);
 -  player.root.position.copy(feet).addScaledVector(walker.up,.018);player.root.quaternion.copy(surfaceOrientation(walker.up,walker.facing));player.animate(elapsed,walker.velocity.length()*(standing?.radius??groundRadius())/RADIUS,reduced,0,standing?.grounded??true);
 +  const waveDirection = visitorWave && elapsed < visitorWave.until && !paused && !benchRest && !x && !y
@@ -1690,25 +1980,43 @@ index 0639a7b2e636be2963ca2599618308f12632025a..f7368c90eda65556eb7bed04944b3675
 +    player.sit();
 +  }
    const fov=activeRadius>20&&!overview?(innerWidth<600?62:54):activePlanet==='hub'?(innerWidth<600?65:55):(innerWidth<600&&!overview?58:48);if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix();}
-@@ -873,3 +972,3 @@ function animate(now:number) {
+   const renderUp=surfaceNormal(walker.up);
+   const hub=activePlanet==='hub',phone=innerWidth<600;
+@@ -871,7 +970,7 @@ function animate(now:number) {
+     }else{
+       const probe=(start:T.Vector3,end:T.Vector3)=>groundWorld?.cameraDistance(start,end,.06)??start.distanceTo(end);
        const pose=legacyOutdoorCameraPose(walker,phone,groundRadius(),feet,renderUp,cameraPitch,probe);
 -      player.root.visible=pose.playerVisible;
 +      player.root.visible=pose.playerVisible||!!benchRest;
        // Retain the baseline hub/craft geometry checks alongside static proxies.
-@@ -910,2 +1009,4 @@ function animate(now:number) {
+       const shortenAgainst=(root:T.Object3D)=>{
+         const offset=pose.position.clone().sub(headPoint),length=offset.length();
+@@ -908,11 +1007,14 @@ function animate(now:number) {
+   fitGroundSunShadowDepth(sun);
+   if('setSunDirection' in world)world.setSunDirection(sun.position.clone().sub(sun.target.position).normalize().toArray() as Vec3);
    const cutawayFrame=cameraLocalExceptionB&&!overview?committedCutawayFrame:activeTownCutaway&&groundWorld?activeTownCutaway.update({world:groundWorld,camera,feet,up:renderUp,dt,enabled:cameraCutawayB&&!overview,diagnostics:measureCamera}):null;
 +  bothouseResidents.animate(dt,walker.up.toArray() as Vec3,renderCamera(),!scenePaused,'exploration',
 +    {usedByPlayer:benchRest?.id,getModel:id=>colony?.savedObjectModel(id)});
    residents?.update({dt,time:elapsed,viewer:walker.up.toArray() as Vec3,camera:renderCamera(),reducedMotion:reduced,enabled:!scenePaused});
-@@ -915,2 +1016,3 @@ function animate(now:number) {
+   world.npcs.forEach(n=>{n.avatar.animate(elapsed,0,reduced);if(near===n.id){const local=n.anchor.worldToLocal(player.root.position.clone());const yaw=Math.atan2(local.x,local.z);const diff=Math.atan2(Math.sin(yaw-n.avatar.root.rotation.y),Math.cos(yaw-n.avatar.root.rotation.y));n.avatar.root.rotation.y+=diff*(1-Math.exp(-4*dt));}n.beacon.position.y=2.0+(reduced?0:Math.sin(elapsed*2)*.06);n.beacon.visible=state.quest!=='delivered'&&n.id===(state.quest==='available'?'mica':'sol');});
+   presence.frame(now,dt,walker.up,reduced);
+   colony?.updateShadows(feet);
    practical.update(scene,renderCamera(),dt);if(indoorRoomView.room)indoorRoomView.render();else drawing.render(new T.Vector3(),overview);readyWelcome();
 +  if(measureCamera)renderer.domElement.dataset.companions=JSON.stringify(bothouseResidents.snapshot(renderCamera()));
    // Opt-in, atomic evidence from this rendered frame. Reading this snapshot can
-@@ -923,2 +1025,3 @@ function animate(now:number) {
+   // never move the player, steer the camera, or write a saved position.
+   if(measureCamera)renderer.domElement.dataset.cameraFrame=JSON.stringify({
+@@ -921,6 +1023,7 @@ function animate(now:number) {
+     head:headPoint.toArray(),eye:camera.position.toArray(),heading:walker.north.toArray(),pitch:cameraPitch,
+     up:camera.up.toArray(),forward:camera.getWorldDirection(new T.Vector3()).toArray(),quaternion:camera.quaternion.toArray(),
      facing:walker.facing.toArray(),smoothedHeading,smoothedPitch,arm:resolvedCameraArm,playerVisible:player.root.visible,avatarOpacity,
 +    visitorWave:visitorWave&&playerWaving ? {id:visitorWave.id,rotation:player.root.quaternion.toArray()} : null,
      cameraStrategy:renderer.domElement.dataset.cameraRoom==='outdoors'?'4f0d596-wall-fix':'indoor-2.5d',cutaway:cutawayFrame,
-@@ -966,3 +1069,14 @@ function animate(now:number) {
+     collision:frameCollision,renderGeometry:frameRenderEvidence,collisionAccepted:frameCollision?true:null,rawEyeClear,exceptionsExplicit,
+     avatarBounds:cameraAvatar?.bounds??null,avatarMeshes:cameraAvatar?.meshes??null,
+@@ -964,7 +1067,18 @@ function animate(now:number) {
+     nearResident=!scenePaused&&standing?.grounded&&!near&&!nearDock&&!homeControls?.canEnter&&!teleportStations?.canUse?residents?.nearest(walker.up.toArray() as Vec3,standing.radius)??null:null;
+     renderer.domElement.dataset.nearResident=nearResident?.id??'';
      if(speakingResident){if(scenePaused||nearResident?.id!==speakingResident.id)closeResidentConversation();else renderResidentConversation();}
 -    action.hidden=(!near&&!nearResident)||paused||nearDock||!!teleportStations?.canUse;
 +    const greeting = bothouseResidents.greetingPrompt(walker.up,renderCamera(),!benchRest && !paused && canGreetVisitor());
@@ -1724,7 +2032,11 @@ index 0639a7b2e636be2963ca2599618308f12632025a..f7368c90eda65556eb7bed04944b3675
 +    delete action.dataset.benchRest;
 +    action.hidden=interactionPaused||(!near&&!nearResident&&(!greeting||greeting.greeted)&&(!bench||offerBenchChoice));
      if(near){delete action.dataset.residentPrompt;setHTML(action, (state.quest==='available'&&near==='mica'?'Collect the parcel':state.quest==='carrying'&&near==='sol'?'Deliver to Sol':`Talk to ${NPCS[near].name}`)+' <kbd>E</kbd>');setText($('nearby'), near==='mica'?'A little sunshine, ready to go.':'Something’s waiting to grow.');}
-@@ -978,2 +1092,20 @@ function animate(now:number) {
+     else if(nearResident){
+       const language=document.documentElement.lang.startsWith('zh')?'zh':'en';
+@@ -976,6 +1090,24 @@ function animate(now:number) {
+         setText($('nearby'),`${language==='zh'?'小镇居民':'Village resident'} · ${nearResident.role[language]} · ${nearResident.place[language]}`,true);
+       }
      }
 +    else if(greeting){
 +      delete action.dataset.residentPrompt;
@@ -1745,7 +2057,11 @@ index 0639a7b2e636be2963ca2599618308f12632025a..f7368c90eda65556eb7bed04944b3675
 +      setText($('nearby'),'');
 +    }
      else{delete action.dataset.residentPrompt;setText($('nearby'), '');}
-@@ -1032,5 +1164,6 @@ function ensureColony() {
+     if(state.quest!=='delivered') {
+       const destination=new T.Vector3(...NPCS[state.quest==='available'?'mica':'sol'].position);
+@@ -1030,15 +1162,17 @@ function ensureColony() {
+     confirm:body=>serial(()=>request<Universe>('teleport/station/confirm',body)),
+     ghost:addition=>{colony?.previewHome(addition);if(addition){overview=true;setAttribute($('view-mode'),'aria-label','Walking view');setHTML($('view-mode'),'↗ <span>Walking view</span>');}},
      apply:next=>{if(colony?.universe!==next)colony?.accept(next);},notice});
 -  flight=new SpaceFlight({progress:saveProgress,canvas:renderer.domElement,renderer,online:()=>online,player:()=>state,checkpoint:body=>serial(()=>request('flight/checkpoint',body)),command:changeVisit,apply:accept,applyUniverse:u=>{if(colony?.universe!==u)colony?.accept(u);},flushGround:async()=>{await savePosition(true);await queue;},clearGround:()=>{clearInput();colony?.stopBuilding();},canBoard:()=>!sceneLoadingActive()&&!homeTransition&&state.location?.kind!=='interior'&&!!walker&&!!standing?.grounded&&!colony?.building&&distance(walker.up.toArray() as Vec3,portPoint(activePlanet),groundRadius())<BOARD_RADIUS-.12,failed,notice});
 +  flight=new SpaceFlight({progress:saveProgress,canvas:renderer.domElement,renderer,online:()=>online,player:()=>state,checkpoint:body=>serial(()=>request('flight/checkpoint',body)),command:changeVisit,findShip:()=>worldGuide.findShip(),apply:accept,applyUniverse:u=>{if(colony?.universe!==u)colony?.accept(u);},flushGround:async()=>{await savePosition(true);await queue;},clearGround:()=>{clearInput();colony?.stopBuilding();},canBoard:()=>!sceneLoadingActive()&&!homeTransition&&state.location?.kind!=='interior'&&!!walker&&!!standing?.grounded&&!colony?.building&&distance(walker.up.toArray() as Vec3,portPoint(activePlanet),groundRadius())<BOARD_RADIUS-.12,failed,notice});
@@ -1753,13 +2069,19 @@ index 0639a7b2e636be2963ca2599618308f12632025a..f7368c90eda65556eb7bed04944b3675
    colony = new Colony({canvas:renderer.domElement,camera,scene,ground:()=>world.globe,deferObjects:true,cameraCutaway:cameraCutawayB,
 +    ownerRosterSize:(planet,epoch)=>online&&!worldPending?bothouseResidents.ownerRosterSize(planet,epoch):null,
      applyPlayer:accept,
-@@ -1040,3 +1173,4 @@ function ensureColony() {
+     universe:u=>{guideStationApproaches=tutorialStationApproaches(u.currentPlanet);homeSetup?.receive(u);teleportStations?.receive(u);homeControls?.receive(u);flight?.universe(u);tutorial?.receive(u);prepareSurface(u.currentPlanet);},bearing:id=>flight?.mark(id),
+     obstacles:blocks=>{placedObstacles=blocks;if(activePlanet!=='hub')world.blocks.splice(0,world.blocks.length,...blocks);},
+     pause:building=>{clearInput();overview=building;setAttribute($('view-mode'), 'aria-label', overview?'Walking view':'View planet');setHTML($('view-mode'), overview?'↗ <span>Walking view</span>':'◉ <span>Planet view</span>');},
      libraryRead:()=>request<import('../shared/blueprints.ts').LibraryEntry[]>('blueprints'),librarySave:body=>serial(()=>request<import('../shared/blueprints.ts').LibraryEntry>('blueprints/save',body)),
 -    read:()=>request<Universe>('universe'),write:(route,body)=>serial(()=>request<Universe>(route,body)),flush:async()=>{await savePosition(true);await queue;},notice,
 +    read:()=>request<Universe>('universe'),onReadFailure:()=>{if(online)worldUnavailable();},
 +    write:(route,body)=>serial(()=>request<Universe>(route,body)),flush:async()=>{await savePosition(true);await queue;},notice,
    });
-@@ -1061,3 +1195,8 @@ photoMode=new PhotoMode({renderer,
+   mountOnboarding({findShip:()=>worldGuide.findShip(),read:()=>colony?.universe?{universe:colony.universe,mode:state.flight.mode,building:colony.building,nearDock,online:online&&colony.syncing}:null});
+   tutorial=mountTutorial({read:tutorialContext,retryHome:async()=>{const next=await serial(()=>request<PlayerState>('arrival/retry',{}));accept(next);tutorial?.frame(tutorialContext());}});
+@@ -1059,12 +1193,36 @@ photoMode=new PhotoMode({renderer,
+       const bearing=camera.position.clone().normalize();view.position.copy(bearing.multiplyScalar(distance));view.up.copy(walker.north);view.lookAt(target);
+     }
      view.updateProjectionMatrix();view.updateMatrixWorld(true);
 -    return {scene,camera:view,target,prepare:photo=>{updateGroundFog(scene,activePlanet,activeRadius,photo.position.length());world.animate(elapsed,true,photo.position,walker.up,mode==='overview');residents?.update({dt:0,time:elapsed,viewer:walker.up.toArray() as Vec3,camera:photo,reducedMotion:reduced,enabled:false});}};
 +    return {scene,camera:view,target,residentNames:true,prepare:(photo,showResidentNames)=>{
@@ -1769,7 +2091,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..f7368c90eda65556eb7bed04944b3675
 +      residents?.update({dt:0,time:elapsed,viewer:walker.up.toArray() as Vec3,camera:photo,reducedMotion:reduced,enabled:false});
 +    }};
    },notice,
-@@ -1065,4 +1204,23 @@ photoMode=new PhotoMode({renderer,
+ });
  const photoButton=document.createElement('button');photoButton.id='open-photo';setText(photoButton,'Photo mode');
 -$('view-mode').after(photoButton);photoButton.onclick=()=>void photoMode?.open();
 -window.addEventListener('open-photo-mode',()=>void photoMode?.open());
@@ -1795,21 +2117,33 @@ index 0639a7b2e636be2963ca2599618308f12632025a..f7368c90eda65556eb7bed04944b3675
 +visitPhotoButton.onclick=()=>openWorldPhoto('follow');
 +window.addEventListener('open-photo-mode',()=>openWorldPhoto('overview'));
  requestAnimationFrame(animate);
+ async function startInitialVisit(){
+   initialStateReady=false;welcomeCommitted=false;welcome.stage('connecting');
 diff --git a/src/client/messages.ts b/src/client/messages.ts
-index d70699bd82d9f5a8977872996503a0f5100d8343..992cafe704edc69412e8a22d704386db99b6f449 100644
+index d70699bd82d9f5a8977872996503a0f5100d8343..97ad8cce6a8bb533919d6f9a6ef7c21de7a90135 100644
 --- a/src/client/messages.ts
 +++ b/src/client/messages.ts
-@@ -3,2 +3,4 @@
+@@ -1,6 +1,8 @@
+ // Host-owned UI translations. English source strings are the stable fallback.
+ // Saved names, IDs, resource snapshots and server payloads are not translated.
  export const messages: Record<string, string> = {
 +  'This friend’s planet is unavailable.': '暂时无法拜访这位好友的星球。',
 +  'You are on your friend’s planet.': '已到达好友的星球。',
    'Show kit': '展开建造工具',
-@@ -221,2 +223,4 @@ export const messages: Record<string, string> = {
+   'Hide kit': '收起建造工具',
+   "Your traveller": "我的旅人",
+@@ -219,6 +221,8 @@ export const messages: Record<string, string> = {
+   "Your home is ready. Walk to its door to enter.": "家已经准备好了，走到门口即可进入。",
+   "Could not set up this home.": "暂时无法设置家园。",
    "Photo mode": "照片模式",
 +  "Show resident names": "显示居民姓名",
 +  "Photograph this view": "拍下当前画面",
    "Back to exploring": "返回探索",
-@@ -234,2 +238,9 @@ export const messages: Record<string, string> = {
+   "Current view": "当前视角",
+   "Whole scene": "全景",
+@@ -232,6 +236,13 @@ export const messages: Record<string, string> = {
+   "Drag to orbit. Your world stays as you left it.": "拖动环绕取景，世界保持原样。",
+   "Rendering your photo\u2026": "正在生成照片…",
    "Photo saved. Keep exploring or try another view.": "照片已保存，可以继续探索或换个角度。",
 +  "Bring back to chat": "带回私聊",
 +  "This photo is too large for chat. Choose 2K or save the PNG locally.": "照片太大，无法带回私聊。请选择 2K 或把 PNG 保存到本机。",
@@ -1819,12 +2153,25 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..992cafe704edc69412e8a22d704386db
 +  "Preparing the photo for your chat…": "正在准备把照片带回私聊…",
 +  "Returning to your chat…": "正在返回原私聊…",
    "Could not open photo mode.": "暂时无法进入照片模式。",
-@@ -1033,2 +1044,13 @@ export const messages: Record<string, string> = {
+   "Photo export is unavailable.": "当前无法导出照片。",
+   "Photo export failed.": "照片导出失败。",
+@@ -1031,6 +1042,26 @@ export const messages: Record<string, string> = {
+   "A little world awaits": "一颗小星球在等你",
+   "Find a blank planet, make it yours, and invite the world in.": "找一颗空白星球，安个家，欢迎大家来做客。",
    "Make this my planet": "认领这颗星球",
 +  "Place a courtyard flower pot": "在院落放花盆",
 +  "Rest on the bench": "坐下休息",
 +  "Stand up": "起身",
 +  "Courtyard inspiration": "院落布置灵感",
++  "Courtyard examples": "院落布置样例",
++  "Pathside welcome": "路边迎客",
++  "Flower-viewing corner": "观花角",
++  "Two pots at different heights on the grass beside the open stone path, with a lantern set back.": "石板路留空，路边草地的两盆花高低错落，灯放在花盆后侧。",
++  "Front flower pot": "近处花盆",
++  "Place it on lower grass beside the path, near the entrance.": "在靠入口的路边找一处较低的草地摆放。",
++  "Raised flower pot": "高处花盆",
++  "Place the same pot on higher grass, a little farther from the path.": "同款花盆摆在更高的草地上，离路边稍远一些。",
++  "Set the lantern behind the pots. Leave the stone path clear from end to end.": "灯放在两盆花后侧，整条石板路留空通行。",
 +  "Close courtyard inspiration": "关闭院落布置灵感",
 +  "Leave the stone path clear. Choose one object to preview it before placing it.": "留出石板路。点一件物品，先预览再放置。",
 +  "A flower pot and lantern beside the stone path, with a bench across the path.": "花盆和灯在石板路一侧，长椅在另一侧。",
@@ -1833,7 +2180,11 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..992cafe704edc69412e8a22d704386db
 +  "Set it farther along the same side, leaving room to walk.": "沿同一侧往里放，留出行走空间。",
 +  "Set it opposite the lantern, facing the path.": "放在灯的对面，朝向石板路。",
    "Build on my planet": "在我的星球建造",
-@@ -1174,2 +1196,21 @@ export const messages: Record<string, string> = {
+   "Mark my planet ↗": "标记我的星球 ↗",
+   "Try a delivery": "体验投递任务",
+@@ -1172,6 +1203,25 @@ export const messages: Record<string, string> = {
+   "Saving your change…": "正在保存改动…",
+   "Connection lost. Building is paused.": "连接已断开，建造已暂停。",
    "Tap an open spot on the planet, then save.": "点击星球上的空地，然后保存。",
 +  "An idle resident may stop to admire this pot.": "居民空闲时可能会停下来欣赏这盆花。",
 +  "With this layout, residents won’t stop to admire this pot.": "按当前布置，居民不会欣赏这盆花。",
@@ -1855,11 +2206,19 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..992cafe704edc69412e8a22d704386db
 +  "Leave room for the courtyard landmark beside the walking route.": "请在步道旁留出地标的位置。",
 +  "The current layout is incomplete. Reload before choosing an arrival point.": "当前布局资料不完整，请重新加载后再指定到达点。",
    "Object selected. Move, rotate or remove it.": "已选中物件，可以移动、旋转或移除。",
-@@ -1235,2 +1276,3 @@ export const messages: Record<string, string> = {
+   "Saving…": "正在保存…",
+   "Save changes": "保存改动",
+@@ -1233,6 +1283,7 @@ export const messages: Record<string, string> = {
+ 
+ // Third tuple item lists system-term slots. Other slots, including user names, stay verbatim.
  export const patterns: readonly (readonly [string, string, (readonly number[])?])[] = [
 +  ['Visit friend · {0}', '拜访好友 · {0}'],
    ["Fly to {0}? Your current trip stays unchanged until you confirm.","飞往 {0}？确认前不会改变当前旅程。"],
-@@ -1295,2 +1337,7 @@ export const patterns: readonly (readonly [string, string, (readonly number[])?]
+   ["Main planet · {0}","主星球 · {0}"], ["My planet · {0}","我的星球 · {0}"], ["Neighbour · {0}","邻居星球 · {0}"], ["Unclaimed · {0}","未认领 · {0}"],
+   ["{0} · Your saved home","{0} · 你保存的家园"], ["{0} · Public starport","{0} · 公共星港"], ["{0} · Visit only · building belongs to its owner","{0} · 可参观，建筑由主人管理"], ["{0} · An unclaimed world to explore","{0} · 可探索的未认领星球"],
+@@ -1293,6 +1344,11 @@ export const patterns: readonly (readonly [string, string, (readonly number[])?]
+     "Turn: {0}°",
+     "朝向：{0}°"
    ],
 +  [
 +    "Turn: {0}° · {1}",
@@ -1867,6 +2226,8 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..992cafe704edc69412e8a22d704386db
 +    [1]
 +  ],
    [
+     "{0} / {1} objects",
+     "{0} / {1} 个物件"
 diff --git a/src/client/public-town-art.ts b/src/client/public-town-art.ts
 index e31b823b5a69a8875885e1cde20d0b3ecb36b77b..2c01445b7080b652b279186f4250be714ecedaf0 100644
 --- a/src/client/public-town-art.ts
