@@ -1,0 +1,17 @@
+#nell-home-garden {
+  box-sizing: border-box;
+  inline-size: min(22rem, calc(100vw - 2rem));
+  padding: .7rem .8rem;
+  color: var(--ink);
+  background: var(--ui-panel);
+  border: 1px solid var(--ui-dialog-border);
+  border-radius: .55rem;
+  font: 14px/1.45 system-ui,sans-serif;
+  pointer-events: auto;
+}
+#nell-home-garden h2 { margin: 0; font-size: 1rem; }
+#nell-home-garden p { margin: .25rem 0; }
+#nell-home-garden p:empty { display: none; }
+#nell-home-garden > div { display: flex; gap: .45rem; flex-wrap: wrap; margin-top: .4rem; }
+#nell-home-garden button { min-block-size: 42px; }
+#nell-home-garden button:focus-visible { outline: 2px solid var(--ui-teal); outline-offset: 2px; }

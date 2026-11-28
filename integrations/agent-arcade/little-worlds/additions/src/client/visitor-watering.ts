@@ -2,12 +2,14 @@ import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { objectHeight, objectRadius, type PlacedObject } from '../shared/planets.ts';
 import { COURTYARD_PLANTINGS } from '../shared/courtyard-plantings.ts';
+import { NELL_GARDEN_POUR_MS } from '../shared/nell-home-garden.ts';
 import { STONE_BED } from '../assets/claude-geometry/blueprint/parts/home/bed.ts';
 import type { GroundWorld, GroundPose } from '../shared/physics/world.ts';
 import { aimWaterStream, buildWateringCan, WATER_COLOR, wateringCanMouth } from './watering-tool.ts';
 
 const POUR_MS = 1650;
-type Flower = { key: string; kind: 'pot' | 'cell'; object: PlacedObject; model: T.Object3D; anchor: T.Object3D };
+export type WateringBedCell = { objectId: string; objectVersion: number; cell: number };
+type Flower = { key: string; kind: 'pot' | 'cell'; object: PlacedObject; model: T.Object3D; anchor: T.Object3D; cell?: number };
 type Scene = { world: GroundWorld; pose: GroundPose; objects: readonly PlacedObject[];
   getModel(id: string): T.Object3D | undefined };
 const potHeight = (flower: Flower) => objectHeight(flower.object) * .42;
@@ -41,6 +43,8 @@ function wetBedRim() {
 export class VisitorWatering {
   readonly button = document.createElement('button');
   private scope: string | null = null;
+  private owner = false;
+  private ownerPour?: { lastFrame: number; elapsed: number; finish: () => void };
   private candidates: Flower[] = [];
   private selected: Flower | null = null;
   private choosing = false;
@@ -73,7 +77,7 @@ export class VisitorWatering {
   });
   private readonly wetMaterial = new T.MeshStandardMaterial({ color: '#392b26', roughness: .32 });
 
-  constructor(private readonly scene: T.Scene, private readonly panel: HTMLElement, leaveMouseLook: () => void,
+  constructor(private readonly scene: T.Scene, private readonly panel: HTMLElement, private readonly leaveMouseLook: () => void,
     private readonly onWatered?: (scope: string) => void) {
     this.button.type = 'button';
     this.button.id = 'visitor-watering';
@@ -85,7 +89,7 @@ export class VisitorWatering {
       if (this.started !== null || (this.choosing && !this.selected)) this.cancel();
       else if (this.selected) this.started = performance.now();
       else {
-        leaveMouseLook();
+        this.leaveMouseLook();
         this.choosing = true;
       }
       this.paint();
@@ -96,6 +100,32 @@ export class VisitorWatering {
 
   get canWaterPotHere() { return this.candidates.some(flower => flower.kind === 'pot'); }
   get picking() { return this.choosing && this.started === null; }
+  get canChooseOwnBed() { return this.owner && this.candidates.some(flower => flower.kind === 'cell'); }
+  get ownBedCell(): WateringBedCell | null {
+    const flower = this.selected;
+    return this.owner && flower?.cell !== undefined
+      ? {objectId: flower.object.id, objectVersion: flower.object.version, cell: flower.cell} : null;
+  }
+
+  chooseOwnBed() {
+    if (!this.canChooseOwnBed || this.started !== null) return false;
+    this.cancel();
+    this.leaveMouseLook();
+    this.choosing = true;
+    return true;
+  }
+
+  pourOwnBed(cell: WateringBedCell, finish: () => void) {
+    const chosen = this.ownBedCell;
+    if (this.started !== null || !chosen || chosen.objectId !== cell.objectId ||
+        chosen.objectVersion !== cell.objectVersion || chosen.cell !== cell.cell) return false;
+    const now = performance.now();
+    this.ownerPour = {lastFrame: now, elapsed: 0, finish};
+    this.started = now;
+    return true;
+  }
+
+  clearOwnBed() { if (this.owner) this.cancel(); }
 
   pick(x: number, y: number, camera: T.Camera, canvas: HTMLCanvasElement, world: GroundWorld,
     globe: T.Object3D, objects: readonly PlacedObject[], getModel: Scene['getModel']) {
@@ -126,14 +156,18 @@ export class VisitorWatering {
     // physics ray short of the pot so its collision margin cannot mask the hit.
     const margin = flower.kind === 'cell' ? STONE_BED.half + .10 : objectRadius(flower.object);
     const end = hit.point.clone().addScaledVector(this.ray.ray.direction, -margin);
-    if (world.cameraDistance(eye, end, .02) + .065 >= eye.distanceTo(end)) this.selected = flower;
+    if (world.cameraDistance(eye, end, .02) + .065 >= eye.distanceTo(end)) {
+      this.selected = flower;
+      if (this.owner) this.choosing = false;
+    }
   }
 
-  setScope(scope: string | null, ready: boolean) {
-    if (scope !== this.scope) {
+  setScope(scope: string | null, ready: boolean, owner = false) {
+    if (scope !== this.scope || owner !== this.owner) {
       for (const { mesh } of this.wet.values()) mesh.removeFromParent();
       this.wet.clear();
       this.scope = scope;
+      this.owner = owner;
       this.candidates = [];
       this.cancel();
     }
@@ -158,7 +192,7 @@ export class VisitorWatering {
     const near = (position: T.Vector3) => up.angleTo(position) * world.baseRadius;
     const eye = up.clone().multiplyScalar(pose.radius + .9);
     this.candidates = moving || !pose.grounded || world.blocked(pose) ? [] : context.objects.flatMap(object => {
-      const pot = object.kind === 'flowers';
+      const pot = !this.owner && object.kind === 'flowers';
       const bed = object.kind === 'structure' && object.blueprintHash === COURTYARD_PLANTINGS.bed.hash;
       if ((!pot && !bed) || near(new T.Vector3(...object.position)) > (pot ? 1.75 : 2.55)) return [];
       const model = context.getModel(object.id);
@@ -175,7 +209,7 @@ export class VisitorWatering {
         if (anchor?.userData.part !== part.part) return [];
         const distance = near(anchor.getWorldPosition(new T.Vector3()));
         if (distance < .65 || distance > 1.75) return [];
-        const flower: Flower = { key: `${object.id}:bed:${part.n}`, kind: 'cell', object, model, anchor };
+        const flower: Flower = { key: `${object.id}:bed:${part.n}`, kind: 'cell', object, model, anchor, cell: part.n };
         const landing = aboveSoil(flower);
         return world.cameraDistance(eye, landing, .02) + .05 >= eye.distanceTo(landing) ? [flower] : [];
       });
@@ -195,8 +229,23 @@ export class VisitorWatering {
         // Use the same shoulder and forearm mounts as the existing courier.
         const arm = player.head.parent?.children.find(node => node instanceof T.Group && node.position.x === -.225 && node.position.y === .16);
         const forearm = arm?.children.find(node => node instanceof T.Group && node.position.y === -.22);
+        const ownPour = this.ownerPour;
+        if (ownPour) {
+          // Real rendered time drives a planted cell. A stalled or hidden tab
+          // cannot supply the missing part of the visible pour.
+          ownPour.elapsed += Math.max(0, Math.min(150, now - ownPour.lastFrame));
+          ownPour.lastFrame = now;
+        }
+        const elapsed = ownPour?.elapsed ?? now - this.started;
         if (!arm || !forearm) this.cancel();
-        else if (now - this.started >= POUR_MS) {
+        else if (elapsed >= (ownPour ? NELL_GARDEN_POUR_MS : POUR_MS)) {
+          if (ownPour) {
+            this.cancel();
+            this.selected = flower;
+            ownPour.finish();
+            this.paint();
+            return;
+          }
           if (!this.wet.has(flower.key)) {
             const mesh = new T.Mesh(bed ? this.wetBedGeometry : this.wetGeometry, bed ? this.wetBedMaterial : this.wetMaterial);
             alignWithFlower(mesh, flower, bed ? STONE_BED.soil + .006 : potHeight(flower) * .9 + .008,
@@ -211,7 +260,7 @@ export class VisitorWatering {
           const aim = end.clone().sub(player.root.position).projectOnPlane(up).normalize();
           const right = new T.Vector3().crossVectors(up, aim);
           player.root.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(right, up, aim));
-          const lift = reduced ? 1 : T.MathUtils.clamp((now - this.started) / 180, 0, 1);
+          const lift = reduced ? 1 : T.MathUtils.clamp(elapsed / 180, 0, 1);
           arm.rotation.set(-.88 * lift, 0, -.09);
           forearm.rotation.x = -.62 * lift;
           forearm.add(this.can);
@@ -236,13 +285,14 @@ export class VisitorWatering {
     this.choosing = false;
     this.selected = null;
     this.started = null;
+    this.ownerPour = undefined;
     this.streamPoints = null;
     this.can.removeFromParent();
     this.stream.visible = this.ring.visible = false;
   }
 
   private paint() {
-    this.button.hidden = !this.scope || !this.candidates.length;
+    this.button.hidden = this.owner || !this.scope || !this.candidates.length;
     this.panel.toggleAttribute('data-visitor-watering', !this.button.hidden);
     const zh = document.documentElement.lang.startsWith('zh');
     const text = this.started !== null ? (zh ? '停止浇水' : 'Stop watering')
