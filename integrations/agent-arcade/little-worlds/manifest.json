@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "4f386632ff4609dd01fec5aa567c3ac8643b7c80",
-  "worldTree": "8250dc82df6618138e1f6ee7b4ea12b8a73e1804",
-  "patchSHA256": "af6e434c127b5f1ac6902c2744969b19f03667e093703fd0d9e7a5ef9f058e25",
+  "worldRevision": "4a029df7250a2be539455acf1c59a557bbbf04a0",
+  "worldTree": "d7004ff285f56170cbdd0aa242b1cdef09130a3c",
+  "patchSHA256": "5b676b32937d9f149d30a7ab0d2b018bb642b8f80e418166b5d6d792f704c09b",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -229,8 +229,8 @@
     {
       "path": "spec/panel-loading.test.ts",
       "action": "M",
-      "blob": "232cb8799c6b414935d61709184535f8aed4b832",
-      "sha256": "97bdbc4b2ceb79cf002539a85c47b26f27aa1beb6e8f72361d5aa7c2248dccc8"
+      "blob": "c97ef006a4c6ef35c3d37f21c2f4d6217adadad7",
+      "sha256": "c4126fb428eec2b1c959e4d649d3a5e00a67e8273651c1d6cc16a7a6ddbea8a6"
     },
     {
       "path": "spec/presence.test.ts",
@@ -751,14 +751,14 @@
     {
       "action": "M",
       "path": "src/client/home-interior.css",
-      "blob": "c57dcc85ea6ad6384fc29899bcc9746f245519d5",
-      "sha256": "04aebb56bff9a5467a535c3f74d16b717cac62effdc7b73bcc87dd31935dfa7f"
+      "blob": "9bee7764359d1f9c6400bcb6ed83066a3bc26601",
+      "sha256": "de0aff71de62694513c80024eef7afeb75dcf42eab115f96dba48e696eee188e"
     },
     {
       "action": "M",
       "path": "src/client/home-interior.ts",
-      "blob": "83cdc865ccd6b524af16ba6a89f16b30d7cb572b",
-      "sha256": "9a822042c7ec8307355a74bbf476c642b1f766d2f1e7f956d0b6feeee716a3bd"
+      "blob": "10c229f64e6b168ef40c88de2c9bf04dad699567",
+      "sha256": "a05c4fef82c8f549b93f38636d6f8815e93adc4009af529c373ce73c25e9f046"
     },
     {
       "path": "src/client/home-journal.css",
@@ -943,8 +943,8 @@
     {
       "path": "src/client/scene-shortcuts.ts",
       "action": "M",
-      "blob": "b38b0a271fb34bdef0ff35d478e1335100fce7cb",
-      "sha256": "b9d753c476b28697c9e8c00fa00263d53d22bbb19d547be83e99d498f78ff390"
+      "blob": "9784dd510320d3e5891e9ec11fa92ba78f3ac19b",
+      "sha256": "21086adcedb3f607865cabcef01401e5745048cab481135b79103cb9a99a1a56"
     },
     {
       "path": "src/client/seed-delivery-controls.css",
