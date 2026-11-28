@@ -101,6 +101,7 @@ export class CourtyardReading {
 
   private get zh() { return document.documentElement.lang.startsWith('zh'); }
   get active() { return this.reader !== null; }
+  get residentId() { return this.reader?.id; }
 
   private choose(key: keyof typeof endings) {
     if (!this.reader || !this.story.hidden || this.actions.status() !== 'reading') return;
