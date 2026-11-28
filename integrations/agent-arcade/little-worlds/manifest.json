@@ -2,8 +2,8 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "9648f810cae65b37818fa472117f2858b9d977ac",
-  "worldTree": "037f4ccce91b092caa5cfa072abe5ccbae3f8363",
+  "worldRevision": "cf299492658535caaaf9c4147af0b7f0e20b2ce0",
+  "worldTree": "f641bbf96e8d5002cb5f4a2975f0ed48d2ab974c",
   "patchSHA256": "06e15c9ac01367cdd869f0d509631fe8969607afc50d301b1d3c7ff45814bf8b",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
@@ -559,8 +559,8 @@
     {
       "action": "A",
       "path": "src/client/bothouse-residents.ts",
-      "blob": "95e724ec08ac409f41ff60c22b8cff74a65476f0",
-      "sha256": "537fe813cb536b9cd20e1dc2510e2c077d36c748ac82e335ac2bcee14ff3e6a8"
+      "blob": "5fbf92b95ab268bec143d5f5f113dddcc56e4280",
+      "sha256": "27216dab8b47c45c2ff72c3502dcae11900f7894eda0321685ead95892e27869"
     },
     {
       "action": "A",

@@ -35,6 +35,8 @@ const RESIDENT_ACTIVITY_REACH = 18;
 const BENCH_REST_SECONDS = 4.2;
 const COOPERATIVE_REACH = 4.5;
 const COOPERATIVE_LEAVE = 9;
+const RESIDENT_POUR_SECONDS = 2.65;
+const STATIC_COOPERATIVE_THANKS_MS = 4500;
 type BenchModels = { usedByPlayer?: string; getModel(id: string): T.Object3D | undefined };
 type WateringPots = { pots: PlanetView['objects']; getModel: BenchModels['getModel']; busy: boolean };
 
@@ -235,7 +237,7 @@ class ResidentFigure {
     if(!action)return;
     if(action.bend&&distance(this.motion.pose.position,action.bend,this.world.baseRadius)<.13)action.bend=undefined;
     if(action.pouring!==undefined){
-      if(this.elapsed-action.pouring>=2.65){
+      if(this.elapsed-action.pouring>=RESIDENT_POUR_SECONDS){
         this.finishedCooperativePour = action.cooperative === true;
         this.stopWatering();
       }
@@ -499,7 +501,7 @@ export class BothouseResidents {
     round.acceptedAt = now;
     round.deadline = now + 45000;
     round.resident = plan;
-    round.figure.startCooperativePour(plan);
+    if (!this.reduced) round.figure.startCooperativePour(plan);
     return true;
   }
 
@@ -555,21 +557,25 @@ export class BothouseResidents {
         return;
       }
       if (round.status.phase !== 'watering') return;
-      if (!round.status.residentDone && round.figure.takeCooperativePourCompletion()) {
+      // Keep the same pour time while the resident stays in a static pose.
+      const residentFinished = !round.status.residentDone && (this.reduced
+        ? now - round.acceptedAt >= RESIDENT_POUR_SECONDS * 1000
+        : round.figure.takeCooperativePourCompletion());
+      if (residentFinished) {
         round.status.residentDone = true;
         round.markers.showWetSoil(round.resident);
       }
-      if (!round.status.residentDone && !round.figure.cooperativePourRunning) {
+      if (!round.status.residentDone && !this.reduced && !round.figure.cooperativePourRunning) {
         this.cancelCooperativeWatering();
       } else if (round.status.residentDone && round.status.visitorDone) {
         round.status.phase = 'completed';
-        round.deadline = now + WAVE_MS;
-        round.figure.greet(now);
+        round.deadline = now + (this.reduced ? STATIC_COOPERATIVE_THANKS_MS : WAVE_MS);
+        if (!this.reduced) round.figure.greet(now);
       }
       return;
     }
     const epoch = this.visitorEpoch, offerVisit = world.planetId + '/' + epoch;
-    if (this.reduced || this.cooperativeOfferVisit === offerVisit || this.cooperativeBusy() ||
+    if (this.cooperativeOfferVisit === offerVisit || this.cooperativeBusy() ||
         !this.hasCurrentFriendVisit(world, epoch) || now < this.nextCooperativeSearch) return;
     this.nextCooperativeSearch = now + 800;
     const radius = world.baseRadius;
