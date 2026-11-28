@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "47254de538926bcb8607958318787eded08558d8",
-  "worldTree": "85437ed6bb4f5a867f6200f13e4b026852c84e52",
-  "patchSHA256": "1eccf59b2237171e371ec4b154cdc9d55c2963e7cbe0f33bdf5b2f08f5bb5420",
+  "worldRevision": "6fcfad656e4aa43f76677c872c633b545ef22c2e",
+  "worldTree": "343dac868bc8b13b9fda2cdb8396a0aee4ad0296",
+  "patchSHA256": "4f4ce79584dad6856cef6c39922c2e6b18e5382a02738f144271f6022e1406b6",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -625,8 +625,8 @@
     {
       "action": "A",
       "path": "src/client/home-furniture-models.ts",
-      "blob": "744112358c9bde70352b60d9b71e13cf59549567",
-      "sha256": "eed9af0b95de72dc698b3e273967fe91603c31bd7fc5baf3e866bbebc088c12b"
+      "blob": "b3fcc5c5c9c42737298584cda663f96f39be202d",
+      "sha256": "46a3c91e45320e355b81621a84f446288bab73a7d31caf45e320eb7bf382d477"
     },
     {
       "action": "M",
@@ -637,8 +637,20 @@
     {
       "action": "M",
       "path": "src/client/home-interior.ts",
-      "blob": "6310a7ccdec8f79384919eff9f3798deb29bd5cf",
-      "sha256": "22a86dde03473428438b766affedf5f30139721cf0e77a117abea71f57495430"
+      "blob": "2f150b83b99f9604f267e7afe3999b4ab070011d",
+      "sha256": "0be966db7a74c89568f3ed70880a7d5efd87e686ea1a940d2b5a930b47568f79"
+    },
+    {
+      "path": "src/client/home-pottery-editor.css",
+      "action": "A",
+      "blob": "bb55573d2398750125d0cf37e60085b0b9032851",
+      "sha256": "24d5d00d5e5b9eae4f549207d8ffa355b2a554132a25c68de3dd4979b2dd6c2a"
+    },
+    {
+      "path": "src/client/home-pottery-editor.ts",
+      "action": "A",
+      "blob": "14521f0bedc4420192b446a92961067ba9555585",
+      "sha256": "035ff824f54660fec7a764079752284efa843b578830925f4a00b4552d5ddbfd"
     },
     {
       "action": "M",
@@ -655,8 +667,8 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "f7368c90eda65556eb7bed04944b36756a62dfa6",
-      "sha256": "9564264fc3de5aa0aff15af912ffb1d3c791e9aeef26d1a8deb3a663c06db12f"
+      "blob": "3aad85a80d31c17100998518c9c632da0867a534",
+      "sha256": "03fcdc17e6f8816714bce82805a47b757a4a20c2264496bf2f57bdd2320065ff"
     },
     {
       "action": "M",
@@ -817,8 +829,8 @@
     {
       "action": "M",
       "path": "src/server/home.ts",
-      "blob": "dbc81f8e99c73cd9436560867ae68874d6b02090",
-      "sha256": "7d92705ea13ead721fba4243c090b583fc8cfee47674252dd038f5b2394943e4"
+      "blob": "b47fb86f8913735c166f495f3f1e14ec5f733b69",
+      "sha256": "3c4a24ad8c84a52b2a28be2d3a5aa4715da829eddfb093bc009f70dab963a831"
     },
     {
       "action": "M",
@@ -865,8 +877,8 @@
     {
       "action": "M",
       "path": "src/shared/home.ts",
-      "blob": "6e5702f0649eaee503697d44d8b556933254e8a0",
-      "sha256": "5a0cd3ef91c96640bf8a65cb3124877020a71009343c705206fae8b31e51fce9"
+      "blob": "a08b8b09fba2e6fcd6b5900fa040596a62c6793c",
+      "sha256": "00c159354e63cc0299eb0ee8124c980066e8eff8605bdcf31773464a51245166"
     },
     {
       "action": "A",
