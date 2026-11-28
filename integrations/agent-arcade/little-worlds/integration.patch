@@ -2942,3 +2942,167 @@ index d278b7997d1a0d93aee240860913b8a73f16fb6a..17521eef977a179cab5891569819ee83
 -#world-guide-close{position:absolute;top:4px;right:4px;width:44px;font-size:22px}#world-guide-topics{display:flex;flex-wrap:wrap;gap:5px}#world-guide-topics button[aria-pressed=true]{outline:2px solid #378f79}
 +#world-guide-close{position:absolute;top:4px;right:4px;width:44px;font-size:22px}#world-guide-topics,#world-guide-residents{display:flex;flex-wrap:wrap;gap:5px}#world-guide-topics button[aria-pressed=true],#world-guide-residents button[aria-pressed=true]{outline:2px solid #378f79}
  #world-guide-dialog button,#world-guide-hud button,#world-guide-home{min-height:44px;border-radius:10px;border:1px solid #acbcaa;padding:7px 10px;cursor:pointer;background:#f5f1e2;color:#293c38;font:13px system-ui}
+diff --git a/src/client/home-room-art.ts b/src/client/home-room-art.ts
+index 604edf429a75aa681abf22b98e2808677b3b0ed6..add4db6795e63b2c34e515afe94c008d42412ee1 100644
+--- a/src/client/home-room-art.ts
++++ b/src/client/home-room-art.ts
+@@ -1,11 +1,34 @@
+ import type { HomeDoorPartId } from '../shared/home-door.ts';
+ import { isWideDoor, WIDE_DOOR } from '../shared/wide-door.ts';
+ import * as T from 'three';
++import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+ import { PartBuilder } from '../assets/claude-geometry/style/geometry.ts';
+ import type { StyleLibrary } from '../assets/claude-geometry/style/materials.ts';
+ import { libraryMaterials, makeKit } from '../assets/claude-geometry/blueprint/parts/kit.ts';
+ import type { HomeMaterial, HomeRoom } from '../shared/home.ts';
+ import { HOME_ART_THEMES } from './art-profile.ts';
++import bushLeafUrl from '../assets/nature/leaves-twistedtree-c.webp';
++
++let windowLeafAtlas: T.Texture | undefined;
++
++function roomWindowMaterial(color: string, name: string, atlas?: T.Texture) {
++  const material = new T.MeshBasicMaterial({
++    color, side: T.DoubleSide, ...(atlas ? { map: atlas, alphaTest: .48 } : {}),
++  });
++  material.name = 'home:window-' + name;
++  material.userData.ownedResource = true;
++  return material;
++}
++
++function nearWindowLeafAtlas() {
++  if (!windowLeafAtlas) {
++    windowLeafAtlas = new T.TextureLoader().load(bushLeafUrl);
++    windowLeafAtlas.colorSpace = T.SRGBColorSpace;
++    windowLeafAtlas.userData.sharedResource = true;
++  }
++  return windowLeafAtlas;
++}
++
+ 
+ /** Room finishes are derived visuals, never furniture or collision geometry. */
+ export function createHomeRoomArt(room: HomeRoom, library: StyleLibrary, doorPartId: HomeDoorPartId = 'wall.door.open') {
+@@ -29,10 +52,14 @@ export function createHomeRoomArt(room: HomeRoom, library: StyleLibrary, doorPar
+   const plaster = kit.m('skinInner'), wood = kit.m('post');
+   const panelling = own(kit.m('leaf') as T.MeshStandardMaterial, 'home:panelling');
+   const trim = own(kit.m('skinInner') as T.MeshStandardMaterial, 'home:trim');
+-  const glass = new T.MeshBasicMaterial({ color: '#b9d1c7', side: T.DoubleSide });
+-  glass.name = 'home:window-daylight'; glass.userData.ownedResource = true;
+-  const distant = new T.MeshBasicMaterial({ color: '#8eab9b', side: T.DoubleSide });
+-  distant.name = 'home:window-horizon'; distant.userData.ownedResource = true;
++  const glass = roomWindowMaterial('#d7e4db', 'daylight');
++  const haze = roomWindowMaterial('#bacfc2', 'haze');
++  const distant = roomWindowMaterial('#9eb6a5', 'distant-trees');
++  const twig = roomWindowMaterial('#756c52', 'branch');
++  const leaves = roomWindowMaterial('#adc498', 'near-leaves', nearWindowLeafAtlas());
++  const litLeaves = roomWindowMaterial('#d3d6a2', 'lit-near-leaves', nearWindowLeafAtlas());
++  const windowMaterials = new Set<T.Material>([glass, haze, distant, twig]);
++  const sideWindowLeaves = new Map<T.Material, T.BufferGeometry[]>([[leaves, []], [litLeaves, []]]);
+ 
+   b.box(wood, [width, .16, depth], { position: [0, -.08, 0] }, 0);
+   // 25 cm boards, staggered joints and slight tonal changes give a human scale
+@@ -48,8 +75,60 @@ export function createHomeRoomArt(room: HomeRoom, library: StyleLibrary, doorPar
+     }
+   }
+ 
++  function landscape(left: number, sill: number, span: number, rise: number, view: 'near' | 'rear') {
++    const x = (u: number) => left + u * span;
++    const y = (v: number) => sill + v * rise;
++    const layers = view === 'rear' ? [
++      { material: haze, ridge: [.25, .31, .29, .39, .40, .30, .26, .27, .22] },
++      { material: distant, ridge: [.13, .19, .17, .22, .20, .26, .23, .16, .17] },
++    ] : [
++      { material: haze, ridge: [.10, .20, .23, .18, .15, .21, .19, .12, .16] },
++    ];
++    layers.forEach(({ material, ridge }, layer) => {
++      const low = new T.Shape();
++      low.moveTo(x(0), y(0));
++      low.lineTo(x(0), y(ridge[0]));
++      for (let i = 1; i < ridge.length; i++) {
++        const at = i / (ridge.length - 1), before = (i - 1) / (ridge.length - 1);
++        low.quadraticCurveTo(x((before + at) / 2), y(Math.max(ridge[i - 1], ridge[i]) + .04), x(at), y(ridge[i]));
++      }
++      low.lineTo(x(1), y(0));
++      low.closePath();
++      b.geometry(material, new T.ShapeGeometry(low), { position: [0, 0, -.075 + .002 * layer] });
++    });
++    if (view === 'rear') return;
++
++    const stem = (path: readonly [number, number, number][]) => {
++      const contour = new T.Shape();
++      path.forEach(([u, v, half], i) => {
++        if (i === 0) contour.moveTo(x(u), y(v + half));
++        else contour.lineTo(x(u), y(v + half));
++      });
++      for (const [u, v, half] of [...path].reverse()) contour.lineTo(x(u), y(v - half));
++      contour.closePath();
++      b.geometry(twig, new T.ShapeGeometry(contour), { position: [0, 0, -.069] });
++    };
++    stem([[.13, .04, .024], [.25, .28, .020], [.39, .49, .013], [.59, .65, .009], [.79, .75, .002]]);
++    stem([[.38, .48, .009], [.37, .65, .007], [.28, .81, .002]]);
++    stem([[.59, .65, .008], [.66, .54, .006], [.83, .48, .002]]);
++    const sprig = [
++      [.30, .76, -.57, .20], [.40, .69, .70, .21], [.27, .55, -.80, .18],
++      [.46, .55, .64, .21], [.60, .72, .46, .22], [.72, .80, .57, .20],
++      [.83, .77, .94, .18], [.69, .54, -1.14, .17], [.82, .47, 1.48, .19],
++    ];
++    sprig.forEach(([u, v, angle, size], index) => {
++      const leaf = new T.PlaneGeometry(rise * size, rise * size * 1.2);
++      const uv = leaf.getAttribute('uv');
++      // Bush_Common top-left leaf. Three.js UVs start at the bottom of the atlas.
++      for (let i = 0; i < uv.count; i++) uv.setXY(i, (39 + 30 * uv.getX(i)) / 256, (183 + 31 * uv.getY(i)) / 256);
++      // Unlike room surfaces, these cards retain the source atlas crop.
++      leaf.rotateZ(-angle).translate(x(u), y(v), -.065 + .0003 * index);
++      sideWindowLeaves.get(index % 3 === 1 ? litLeaves : leaves)!.push(leaf);
++    });
++  }
++
+   /** Each wall is a continuous surface with a genuine opening and deep reveal. */
+-  const wall = (span: number, opening: { center: number; width: number }) => {
++  const wall = (span: number, opening: { center: number; width: number }, view: 'near' | 'rear') => {
+     const left = opening.center - opening.width / 2, right = opening.center + opening.width / 2;
+     const sill = 1, top = Math.min(height - .38, 2.18), panelHeight = .72;
+     b.extrude(plaster, [[-span / 2, 0], [span / 2, 0], [span / 2, height], [-span / 2, height]], .18,
+@@ -64,18 +143,13 @@ export function createHomeRoomArt(room: HomeRoom, library: StyleLibrary, doorPar
+     b.box(trim, [opening.width + .16, .09, .34], { position: [opening.center, sill - .035, .03] }, .014);
+     for (const x of [left - .025, right + .025]) b.box(trim, [.05, top - sill + .07, .21], { position: [x, (top + sill) / 2, .005] }, .006);
+     b.box(trim, [opening.width + .15, .065, .23], { position: [opening.center, top + .03, .014] }, .009);
+-    b.geometry(glass, new T.PlaneGeometry(opening.width, top - sill), { position: [opening.center, (top + sill) / 2, -.078] });
+-    // Frosted, low-contrast distant foliage has no reflection pass or light.
+-    const horizon = new T.Shape();
+-    horizon.moveTo(left, sill); horizon.lineTo(right, sill); horizon.lineTo(right, sill + .27);
+-    horizon.lineTo(opening.center + opening.width * .23, sill + .35);
+-    horizon.lineTo(opening.center - opening.width * .18, sill + .18); horizon.lineTo(left, sill + .29); horizon.closePath();
+-    b.geometry(distant, new T.ShapeGeometry(horizon), { position: [0, 0, -.075] });
++    b.geometry(glass, new T.PlaneGeometry(opening.width, top - sill), { position: [opening.center, (top + sill) / 2, -.082] });
++    landscape(left, sill, opening.width, top - sill, view);
+     for (const x of [left + .028, opening.center, right - .028]) b.box(trim, [.045, top - sill, .065], { position: [x, (top + sill) / 2, -.025] }, 0);
+     for (const y of [sill + .027, top - .027]) b.box(trim, [opening.width, .05, .065], { position: [opening.center, y, -.025] }, 0);
+   };
+-  b.within({ position: [0, 0, -depth / 2] }, () => wall(width, { center: .65, width: Math.min(2.65, width * .37) }));
+-  b.within({ position: [-width / 2, 0, 0], rotation: [0, Math.PI / 2, 0] }, () => wall(depth, { center: 1.3, width: Math.min(1.8, depth * .3) }));
++  b.within({ position: [0, 0, -depth / 2] }, () => wall(width, { center: .65, width: Math.min(2.65, width * .37) }, 'rear'));
++  b.within({ position: [-width / 2, 0, 0], rotation: [0, Math.PI / 2, 0] }, () => wall(depth, { center: 1.3, width: Math.min(1.8, depth * .3) }, 'near'));
+   // Narrow corner posts, and the low cutaway edge, make the room a complete
+   // volume while keeping the front/right walls out of the player's view.
+   for (const [x, z] of [[-width / 2, -depth / 2], [width / 2, -depth / 2], [-width / 2, depth / 2]]) {
+@@ -87,8 +161,19 @@ export function createHomeRoomArt(room: HomeRoom, library: StyleLibrary, doorPar
+   const built = b.build('home-room-finish');
+   // Opaque daylight panes must not cast a second shadow over their openings.
+   built.group.traverse(object => {
+-    if (object instanceof T.Mesh && (object.material === glass || object.material === distant)) object.castShadow = false;
++    if (object instanceof T.Mesh && windowMaterials.has(object.material as T.Material)) object.castShadow = false;
+   });
++  for (const [material, cards] of sideWindowLeaves) {
++    const geometry = mergeGeometries(cards);
++    for (const card of cards) card.dispose();
++    const mesh = new T.Mesh(geometry, material);
++    mesh.name = material.name;
++    mesh.rotation.y = Math.PI / 2;
++    mesh.position.x = -width / 2;
++    built.group.add(mesh);
++    built.triangles += geometry.index!.count / 3;
++    built.drawCalls++;
++  }
+   built.group.userData.roomDimensions = { ...room };
+   built.group.userData.doorOpeningWidth = opening;
+   return built;
