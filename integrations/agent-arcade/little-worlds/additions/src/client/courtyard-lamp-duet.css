@@ -1,0 +1,36 @@
+#courtyard-lamp-duet {
+  width: min(250px, calc(100vw - 28px));
+  box-sizing: border-box;
+  margin-top: 6px;
+  padding: 9px 10px;
+  border: 1px solid #a29671;
+  border-radius: 7px;
+  color: #233c30;
+  background: #f4ebd7;
+  pointer-events: auto;
+}
+#courtyard-lamp-duet p { margin: 6px 0 0; font-size: 13px; }
+#courtyard-lamp-duet .lamp-duet-station { margin-inline-start: 8px; font-size: 12px; }
+#courtyard-lamp-duet .lamp-duet-order { display: flex; gap: 5px; margin-top: 6px; }
+#courtyard-lamp-duet .lamp-duet-order span {
+  width: 36px;
+  padding: 2px 0;
+  border: 1px solid #ada185;
+  border-radius: 4px;
+  background: #fff7e8;
+  text-align: center;
+  font-weight: 650;
+}
+#courtyard-lamp-duet .lamp-duet-order [data-phase='next'] { border-color: #315e4b; background: #315e4b; color: #fff8e7; }
+#courtyard-lamp-duet .lamp-duet-order [data-phase='done'] { border-color: #73896d; background: #deead9; }
+#courtyard-lamp-duet .lamp-duet-feedback { color: #773e26; }
+#courtyard-lamp-duet button {
+  min-height: 44px;
+  margin-top: 7px;
+  padding: 5px 10px;
+  border: 1px solid #818c6c;
+  border-radius: 5px;
+  background: #fff7e8;
+  color: #233c30;
+}
+#courtyard-lamp-duet button:focus-visible { outline: 2px solid #315e4b; outline-offset: 2px; }

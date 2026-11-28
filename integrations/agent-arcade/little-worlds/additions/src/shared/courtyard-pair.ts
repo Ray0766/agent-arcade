@@ -4,6 +4,7 @@ export type PairRole='guest'|'owner';
 export type PairSite={kind:'flowers'|'lamps';id:string;version:number};
 export interface PairView {
   id:string;site:PairSite;phase:'invited'|'active'|'done';role:PairRole;revision:number;
+  progress?:import("./courtyard-lamp-duet.ts").LampDuetProgress;
   flowers?:HeldBouquet;confirmed:PairRole[];
 }
 export type PairCommand =

@@ -1,10 +1,13 @@
+import {advanceLampDuet} from './courtyard-lamp-duet.ts';
+import {courtyardLandmark} from '../shared/courtyard-arrival.ts';
+import type {LampPuzzle} from '../shared/courtyard-lamp-sequence.ts';
 import {randomUUID} from 'node:crypto';
 import {courtyardBedFlowers,COURTYARD_PLANTINGS} from '../shared/courtyard-plantings.ts';
 import {sameSite,type PairView,type PairSite,type PairCommand,type PairRole} from '../shared/courtyard-pair.ts';
 import type {PlanetView} from '../shared/planets.ts';
 import type {GroundWorld} from '../shared/physics/world.ts';
 import {distance,type PlayerState} from '../shared/world.ts';
-export interface PairGarden {planet:PlanetView;world:GroundWorld;bedPalette:(id:string)=>import('../shared/courtyard-plantings.ts').CourtyardBedPalette|undefined}
+export interface PairGarden {planet:PlanetView;world:GroundWorld;bedPalette:(id:string)=>import('../shared/courtyard-plantings.ts').CourtyardBedPalette|undefined;puzzle:()=>LampPuzzle|null}
 type Party={publicId:string;pairSite?:PairSite};
 type Round=Omit<PairView,'role'>&{guest:string;owner:string;expires:number};
 export class CourtyardPairs {
@@ -29,18 +32,28 @@ export class CourtyardPairs {
       if(command?.action==='confirm'&&actor==='guest'&&command.id===s.id&&command.revision===s.revision)this.clear(self.publicId);
       return;
     }
-    const {planet,world,bedPalette}=garden();
+    const {planet,world,bedPalette,puzzle}=garden();
+    const lamps=site.kind==="lamps"?puzzle():null;
     const nearby=sameSite(site,guest.pairSite)&&sameSite(site,owner.pairSite);
     const bed=site.kind==='flowers'&&planet.objects.find(o=>o.id===site.id&&o.version===site.version&&o.kind==='structure'&&o.blueprintHash===COURTYARD_PLANTINGS.bed.hash);
-    const valid=bed&&nearby&&[g,h].every(p=>distance(p.position,bed.position,world.baseRadius)<=2.55&&!world.blocked(world.pose(p.position)));
+    const sign=lamps&&courtyardLandmark({...planet,mine:false},world);
+    const activeLamp=s&&s.phase!=='invited';
+    const valid=site.kind==='lamps'?lamps?.id===site.id&&!!sign&&(activeLamp||nearby&&
+      [g,h].every(p=>distance(p.position,sign.position,world.baseRadius)<2.55)):bed&&nearby&&[g,h].every(p=>distance(p.position,bed.position,world.baseRadius)<=2.55&&!world.blocked(world.pose(p.position)));
     if(!valid){if(s)this.clear(self.publicId);return;}
     if(!s){
       s={id:randomUUID(),site,revision:0,phase:'invited',confirmed:[],guest:guest.publicId,owner:owner.publicId,expires:now+20000};
-      s.flowers={id:s.id,...courtyardBedFlowers(bedPalette(site.id))};
+      if(bed)s.flowers={id:s.id,...courtyardBedFlowers(bedPalette(site.id))};
       this.rounds.set(s.owner,s);this.rounds.set(s.guest,s);return;
     }
     if(!command||command.action==='invite'||command.id!==s.id||command.revision!==s.revision)return;
-    if(command.action==='accept'&&actor==='owner'&&s.phase==='invited'){s.phase='active';s.revision++;s.expires=now+120000;return;}
+    if(command.action==='accept'&&actor==='owner'&&s.phase==='invited'){if(lamps)s.progress=advanceLampDuet(lamps,null,actor,null,planet,world,world.pose(h.position)).progress;
+      s.phase='active';s.revision++;s.expires=now+120000;return;}
+    if(s.phase==='active'&&lamps&&s.progress&&command.action==='station'){
+      const at=actor==='guest'?g:h;
+      const next=advanceLampDuet(lamps,s.progress,actor,command.lampId,planet,world,world.pose(at.position));
+      s.progress=next.progress;s.revision++;if(next.done)s.phase='done';return;
+    }
     if(s.phase!=='active'||!s.flowers)return;
     if(command.action==='colour'){
       const key=actor==='guest'?'main':'accent';
