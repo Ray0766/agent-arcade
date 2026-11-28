@@ -2,7 +2,7 @@ import sampleImage from '../assets/courtyard-inspiration.webp';
 import flowerCornerImage from '../assets/courtyard-flower-corner.webp';
 import type { BuildKind } from '../shared/planets.ts';
 import { COURTYARD_PLANTINGS, type CourtyardPlanting } from '../shared/courtyard-plantings.ts';
-import { localizeTree, setAttribute, setText } from './i18n.ts';
+import { localizedOption, localizeTree, setAttribute, setText } from './i18n.ts';
 import './courtyard-inspiration.css';
 
 const examples = [{
@@ -26,7 +26,13 @@ const examples = [{
 
 export type CourtyardChoice = BuildKind | CourtyardPlanting;
 
-export function createCourtyardInspiration(after: HTMLElement, choose: (kind: CourtyardChoice, another?: boolean) => void) {
+export type CourtyardBedChoice = { id: string; distance: number };
+
+export function createCourtyardInspiration(
+  after: HTMLElement,
+  choose: (kind: CourtyardChoice, another?: boolean) => void,
+  previewBedPath: (id: string) => void,
+) {
   const open = document.createElement('button');
   open.type = 'button';
   open.id = 'open-courtyard-inspiration';
@@ -60,7 +66,31 @@ export function createCourtyardInspiration(after: HTMLElement, choose: (kind: Co
   const selector = dialog.querySelector('.courtyard-inspiration-examples')!;
   let options: HTMLButtonElement[] = [];
   let available = false;
-  let hasBed = false;
+  let beds: readonly CourtyardBedChoice[] = [];
+  const path = document.createElement('section');
+  path.className = 'courtyard-inspiration-path';
+  const pathLabel = document.createElement('label');
+  const bed = document.createElement('select');
+  bed.id = 'courtyard-bed-path-bed';
+  pathLabel.htmlFor = bed.id;
+  setText(pathLabel, 'Flower bed to connect');
+  const preview = document.createElement('button');
+  preview.type = 'button';
+  preview.id = 'preview-courtyard-bed-path';
+  setText(preview, 'Preview a stone branch');
+  preview.onclick = () => { if (bed.value) previewBedPath(bed.value); };
+  path.append(pathLabel, bed, preview);
+
+  function updateBedChoices(next: readonly CourtyardBedChoice[]) {
+    const chosen = bed.value;
+    const chinese = document.documentElement.lang.startsWith('zh');
+    const options = next.map(({ id, distance }, index) => localizedOption(
+      chinese ? `白石花圃 ${index + 1}（约 ${distance} 米）` : `White stone flower bed ${index + 1} (about ${distance} m)`,
+      id, false, false, true,
+    ));
+    bed.replaceChildren(...options);
+    if (next.some(entry => entry.id === chosen)) bed.value = chosen;
+  }
   let shown: typeof examples[number] = examples[0];
   const selectors = examples.map(example => {
     const button = document.createElement('button');
@@ -81,13 +111,13 @@ export function createCourtyardInspiration(after: HTMLElement, choose: (kind: Co
       button.disabled = !available;
       const label = document.createElement('strong');
       setText(label, kind === 'bed'
-        ? hasBed ? 'View saved white stone flower bed' : 'Preview white stone flower bed'
+        ? beds.length ? 'View saved white stone flower bed' : 'Preview white stone flower bed'
         : title);
       const description = document.createElement('span');
       setText(description, tip);
       button.append(label, description);
       button.onclick = () => choose(kind);
-      if (kind !== 'bed' || !hasBed) return [button];
+      if (kind !== 'bed' || !beds.length) return [button];
       const another = document.createElement('button');
       another.type = 'button';
       another.dataset.kind = 'another-bed';
@@ -98,6 +128,10 @@ export function createCourtyardInspiration(after: HTMLElement, choose: (kind: Co
       return [button, another];
     });
     items.replaceChildren(...options);
+    if (example === examples[1] && beds.length) {
+      items.append(path);
+      bed.disabled = preview.disabled = !available;
+    }
   }
   selector.append(...selectors);
   show(examples[0]);
@@ -105,16 +139,23 @@ export function createCourtyardInspiration(after: HTMLElement, choose: (kind: Co
   open.onclick = () => { if (!open.hidden && !open.disabled && !dialog.open) dialog.showModal(); };
   return {
     close: () => dialog.close(),
-    update(visible: boolean, canPlace: boolean, savedBed: boolean) {
+    update(visible: boolean, canPlace: boolean, savedBeds: readonly CourtyardBedChoice[], canPreview: boolean) {
       available = canPlace;
-      if (hasBed !== savedBed) {
-        const focusedKind = options.find(option => option === document.activeElement)?.dataset.kind;
-        hasBed = savedBed;
-        show(shown);
-        if (focusedKind) options.find(option => option.dataset.kind === focusedKind)?.focus();
+      const hadBeds = beds.length > 0;
+      const key = JSON.stringify(savedBeds);
+      if (JSON.stringify(beds) !== key || (path.hidden === canPreview)) {
+        beds = savedBeds;
+        updateBedChoices(savedBeds);
+        path.hidden = !canPreview;
+        if (hadBeds !== !!beds.length) {
+          const focusedKind = options.find(option => option === document.activeElement)?.dataset.kind;
+          show(shown);
+          if (focusedKind) options.find(option => option.dataset.kind === focusedKind)?.focus();
+        }
       }
       open.hidden = !visible;
       open.disabled = !available;
+      bed.disabled = preview.disabled = !available;
       for (const option of options) option.disabled = !available;
       if (!visible && dialog.open) dialog.close();
     },
