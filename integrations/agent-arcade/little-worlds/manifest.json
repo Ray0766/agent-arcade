@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "6fcfad656e4aa43f76677c872c633b545ef22c2e",
-  "worldTree": "343dac868bc8b13b9fda2cdb8396a0aee4ad0296",
-  "patchSHA256": "4f4ce79584dad6856cef6c39922c2e6b18e5382a02738f144271f6022e1406b6",
+  "worldRevision": "9cd1f72bb64b569afce319b0ff89c21e24c93c4a",
+  "worldTree": "c5f507ae7aa9e6e899c913b95ab3ba9d2189ef90",
+  "patchSHA256": "5dab7d7eac5141ff40af6420a6d3c737b69b25638c9de45e62c520601cc36102",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -553,8 +553,8 @@
     {
       "action": "A",
       "path": "src/client/bothouse-residents.ts",
-      "blob": "c82eb022be1dc62767abe6df9a3ecadd7725af59",
-      "sha256": "e9ea1ee4f75c08a59644692d4efcaa43342d8cb30a06abdced7d232241250794"
+      "blob": "5e281f2b9783b35a3ad72c73208096c81e1e2f0e",
+      "sha256": "cd06c7ddb437b70f00c26ee708ba8a17210bca2c3f6735a163d393ef31090f3c"
     },
     {
       "action": "A",
@@ -567,6 +567,12 @@
       "path": "src/client/build-art.ts",
       "blob": "434dca5f7d35749a931c1732c274edb757d23b15",
       "sha256": "790fa64210032ccead148275a13e47ca879d99110b0b56e152391e8c38849cdd"
+    },
+    {
+      "path": "src/client/camera-blueprint-model.ts",
+      "action": "M",
+      "blob": "bbd0b0a77f800b9f6d90588d8a22f6787baf3f0b",
+      "sha256": "16dea1f567fac62cc27a34ea0de390a2ef2db141e79f2cd0e4771ea857ab4f23"
     },
     {
       "action": "M",
@@ -583,8 +589,8 @@
     {
       "action": "M",
       "path": "src/client/colony.ts",
-      "blob": "01cf312f46a7f0ac7795a8146c05f1955aa0a0f2",
-      "sha256": "99e131d1d2f437f3712a7b9216af132d21b100eb91e3e91b2c1efd4aea6279a2"
+      "blob": "b8a50c52cddcf05a91ee528051c91eeccc7d39b6",
+      "sha256": "9a5554e6b93284fd44d1393c6ac947bb448ad820682a4462c344101cfaf9c124"
     },
     {
       "action": "A",
@@ -623,6 +629,18 @@
       "sha256": "1d85ad5104bc1b6f40aaa5d2f7238278d181c59c59bdffc1cbd7b3d47e2f59e5"
     },
     {
+      "path": "src/client/home-controls.css",
+      "action": "M",
+      "blob": "4c0912d498c3b2df98813591ac96214bf13c4ac2",
+      "sha256": "9b6c0d0301e0af2de1852da74c1a8de907829fd6e53b1eaed8d24296d98e163a"
+    },
+    {
+      "path": "src/client/home-controls.ts",
+      "action": "M",
+      "blob": "c804d9f212290ff509cff086fe280f7fc84ed7bd",
+      "sha256": "758a4e38e23311c9e66670e11e3e5ead6f7f6135c6e4f07e998506eb08804025"
+    },
+    {
       "action": "A",
       "path": "src/client/home-furniture-models.ts",
       "blob": "b3fcc5c5c9c42737298584cda663f96f39be202d",
@@ -653,6 +671,12 @@
       "sha256": "035ff824f54660fec7a764079752284efa843b578830925f4a00b4552d5ddbfd"
     },
     {
+      "path": "src/client/home-roof-appearance.ts",
+      "action": "A",
+      "blob": "6b4620ec45819e85d8dc21cc0a124d7e8a27c4e0",
+      "sha256": "79680c6bffb74188a2cd3ba92aa45e94fc3a750efcd7872e2d955a5305969ac8"
+    },
+    {
       "action": "M",
       "path": "src/client/i18n.ts",
       "blob": "bf706cd6fa139b03cabbd15bbdea1995a39b312b",
@@ -667,14 +691,14 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "3aad85a80d31c17100998518c9c632da0867a534",
-      "sha256": "03fcdc17e6f8816714bce82805a47b757a4a20c2264496bf2f57bdd2320065ff"
+      "blob": "88be9985ef152fe4d96e168c3eb00c53da405030",
+      "sha256": "567aa89e8c912ecfad4edfc17193628a874ae322242179b059249548601813f3"
     },
     {
       "action": "M",
       "path": "src/client/messages.ts",
-      "blob": "992cafe704edc69412e8a22d704386db99b6f449",
-      "sha256": "46428718fd216b2e9ace2a49ebe4772e0c3dfafd785737db0beb1123a0a4556d"
+      "blob": "1ae591bd4570a999ee498aa898c974f84a2dbd08",
+      "sha256": "88ce2079cd6e2b03b8e8252210f355ace7d50db73a653fb01b307f2f011580fe"
     },
     {
       "action": "A",
@@ -745,8 +769,8 @@
     {
       "action": "A",
       "path": "src/client/town-exterior.ts",
-      "blob": "fe277442fe5d23039b362d745c4d122b4942d28c",
-      "sha256": "c947c3a83cd44de164dff24f023a4cc3851a84017ada0332e2184b03031ac54e"
+      "blob": "e29b21e72b06bde454ea10614ed443a649bb809e",
+      "sha256": "dd242b801ff0f1631ef7b9cff25be2f01de15426796d283a3a6af40726f80e4e"
     },
     {
       "action": "A",
@@ -781,8 +805,8 @@
     {
       "action": "M",
       "path": "src/client/village-polish.ts",
-      "blob": "bf4d8e88fe0c25f7f3003c3c214d217801d7039f",
-      "sha256": "7c0c17219dd76923d05b5e11f75224f471ef2b2c624519140f0a007e76e86d2b"
+      "blob": "287c1a8548eab7ccc3c0faed110f0b452f8cadcc",
+      "sha256": "43ae685fe54f0d878f03ae4edcd233ef5048ad25dd016bf1228ad25671532641"
     },
     {
       "action": "M",
@@ -793,8 +817,14 @@
     {
       "action": "M",
       "path": "src/client/world-guide.ts",
-      "blob": "612dcf308581b61e009081819d9a602fa42a3484",
-      "sha256": "c1b27aa995a373b0a27d4372ad13e948a5794132d32075ebda5b61650696b7d4"
+      "blob": "b2f910cb3413fffcd474039911b91dd8f961cce6",
+      "sha256": "b9cbe539a539486ed5534fb16c3eb370cf004bc78c2db2f19eea7a2e5fbdadc1"
+    },
+    {
+      "path": "src/client/world-visual-signature.ts",
+      "action": "M",
+      "blob": "ab62c2dbb150beb9ec5a9b7e2f3cdd5b6b6fb899",
+      "sha256": "783b5ef14dc443509b7b64d5c04cb0a284df22c8525c6dff9202299003a0eef7"
     },
     {
       "action": "A",
@@ -805,8 +835,8 @@
     {
       "action": "M",
       "path": "src/server/arrival-homes.ts",
-      "blob": "137d9ff162d8b02451631755f60574e48bfc52e7",
-      "sha256": "83571b2b112fb39bad10f2c129f8dc33de50e72d6c7b14acec1a7999167f686d"
+      "blob": "fa4a78dd8461ae117ae23de6bcd097f7531be4fb",
+      "sha256": "0f72e13de6dfbd4fb96d205c174f023cde6c5388c3f62221451f9d94617ad5d8"
     },
     {
       "action": "M",
@@ -829,14 +859,14 @@
     {
       "action": "M",
       "path": "src/server/home.ts",
-      "blob": "b47fb86f8913735c166f495f3f1e14ec5f733b69",
-      "sha256": "3c4a24ad8c84a52b2a28be2d3a5aa4715da829eddfb093bc009f70dab963a831"
+      "blob": "3f15b87c7bc32fb125c7791eff6c2323eb53233d",
+      "sha256": "08378510e82af1a0923fff11e42158ed55fe797f514d09fd4a7bcf27d491c34d"
     },
     {
       "action": "M",
       "path": "src/server/index.ts",
-      "blob": "e4d054a91c00d77aa2a9c17b150fda8a06a15475",
-      "sha256": "014113509c49f6e2616d5904c4a9224a31abd54006a3853ccd79b236dc5fc697"
+      "blob": "35cb2d1df1903d548e1e1cff0dfd073cb0d2ae14",
+      "sha256": "b939f9ada74a1aac2a3c58264b8b8cddf3b041efc5c8aaf097e9d6841e484d96"
     },
     {
       "action": "A",
@@ -865,8 +895,8 @@
     {
       "action": "M",
       "path": "src/server/store.ts",
-      "blob": "0a679fcba74b10ca6fedb33b0efb56c7e95afc92",
-      "sha256": "e2fac63f5ac814221f9436648a29afb6eb6f67585397fb6df1ce884328a18a71"
+      "blob": "44e3570b6d153688b0f0c2df3ce221a201c241d4",
+      "sha256": "2f83c6cb64abebcbd3070a31d95bd4d341822e780879d0ffa84689e79042e851"
     },
     {
       "action": "A",
@@ -877,8 +907,8 @@
     {
       "action": "M",
       "path": "src/shared/home.ts",
-      "blob": "a08b8b09fba2e6fcd6b5900fa040596a62c6793c",
-      "sha256": "00c159354e63cc0299eb0ee8124c980066e8eff8605bdcf31773464a51245166"
+      "blob": "27b28f0b4364a9dcc8491d26f3ed6832d481b263",
+      "sha256": "6bf4587db810aeea964a8999df95a315fdd5274ddb9a92975a70f6b4ed6906b9"
     },
     {
       "action": "A",
@@ -889,8 +919,8 @@
     {
       "action": "M",
       "path": "src/shared/planets.ts",
-      "blob": "289bee97e274cd249b0d48f3fa56855ec06e8e1a",
-      "sha256": "ee2337c3af7ec859ec1b66e90d9d407769484e8079b46b60c97b9282346d9af9"
+      "blob": "57104bb8553bf4cedb471fcf6272dc77f1719bc4",
+      "sha256": "0647d5953e730cb0b32e9290f4b4a69ea747b29d2423528d65997809d7466e6b"
     },
     {
       "action": "A",
