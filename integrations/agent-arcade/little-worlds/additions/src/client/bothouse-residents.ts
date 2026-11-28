@@ -443,6 +443,17 @@ export class BothouseResidents {
     return [...this.figures.values()].map(figure=>figure.model.root).filter(root=>root!==subject&&root.visible).map(root=>root.position);
   }
   nearbyPhotoResidents(world:GroundWorld,viewer:T.Vector3,camera:T.Camera) {
+    return this.nearbyVisibleResidents(world,viewer,camera,.8,3.4);
+  }
+  nearbyChatResidents(world:GroundWorld,epoch:number,viewer:T.Vector3,camera:T.Camera) {
+    const roster=this.guideRoster(world,epoch);
+    if(!roster.length)return [];
+    return this.nearbyVisibleResidents(world,viewer,camera,0,GREETING_REACH)
+      .filter(peer=>roster.some(row=>row.id===peer.id&&row.pose&&/^bh_[a-f0-9]{21}$/.test(row.id)))
+      .sort((a,b)=>a.screenX-b.screenX||a.id.localeCompare(b.id))
+      .map(({id,name})=>({id,name}));
+  }
+  private nearbyVisibleResidents(world:GroundWorld,viewer:T.Vector3,camera:T.Camera,min:number,max:number) {
     if(!this.hasApprovedVisit(world)||!this.closure.hidden)return [];
     const direction=viewer.toArray() as Vec3;
     const eye=viewer.clone().multiplyScalar(world.support(direction,world.radius(direction)+.45).radius+1.1);
@@ -450,12 +461,12 @@ export class BothouseResidents {
       if(figure.role.id===this.hideSeek.activeId)return [];
       const root=figure.model.root;
       const distance=viewer.angleTo(root.position)*world.baseRadius;
-      if(!root.visible||!figure.motion.valid||distance<.8||distance>3.4)return [];
+      if(!root.visible||!figure.motion.valid||distance<min||distance>max)return [];
       const point=root.position.clone().addScaledVector(root.position.clone().normalize(),1.35);
       if(world.cameraDistance(eye,point,.06)+.05<eye.distanceTo(point))return [];
       const screen=point.project(camera);
       if(Math.abs(screen.x)>.96||Math.abs(screen.y)>.94||screen.z>=1)return [];
-      return [{id:figure.role.id,name:figure.role.displayName,root,rank:Math.abs(screen.x)+distance*.08}];
+      return [{id:figure.role.id,name:figure.role.displayName,root,screenX:screen.x,rank:Math.abs(screen.x)+distance*.08}];
     }).sort((a,b)=>a.rank-b.rank);
   }
   guideRoster(world: GroundWorld, epoch: number): ResidentGuideRow[] {

@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "7e5bb76841d235689ff54eb881bacc9816ea4960",
-  "worldTree": "786440d919f87229b622f18fdb67a1c04b1c605c",
-  "patchSHA256": "1ebb1835b6e626db85f4bb128d9a9c8d40f7d5b95d4e320c0f51f5f8dc8f07c8",
+  "worldRevision": "3186548cb50e4124bdb980dace44ca840dcd4f74",
+  "worldTree": "f62ca32bd512424a85f85fda0845aa7c1cae037f",
+  "patchSHA256": "89787900b9398be8a3cf3f093814e94b55402bc45ee9323a89d52e2a1021c380",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -559,8 +559,8 @@
     {
       "action": "A",
       "path": "src/client/bothouse-residents.ts",
-      "blob": "637a9261d45fd6d8fa31e5c0abc67073c930723b",
-      "sha256": "d7f230572bede4a91eee15b07d3b20a79d1e5401db06db7aa63b18209ddfb895"
+      "blob": "7de3008169cfbc83a10dbe9730c5fa841b4cd53b",
+      "sha256": "222169768841c21f290efbb5c44baf826e0a1d8bbc847e4da4902c118c03edd5"
     },
     {
       "action": "A",
@@ -691,8 +691,8 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "deb947762c6b4650a84d259f69eac71443c425ef",
-      "sha256": "75fa317756c61b744f32a8826d88f4be5f0d70e13f23d8491b34e60b12af782d"
+      "blob": "3873f45120f633381d4a05f2ad43e9796667c200",
+      "sha256": "e964c19ca87fb2740a9545ac5cd348f04e4861bed35cefd83a789485ad4f9a2a"
     },
     {
       "action": "M",
@@ -885,6 +885,18 @@
       "path": "src/client/village-polish.ts",
       "blob": "287c1a8548eab7ccc3c0faed110f0b452f8cadcc",
       "sha256": "43ae685fe54f0d878f03ae4edcd233ef5048ad25dd016bf1228ad25671532641"
+    },
+    {
+      "path": "src/client/visit-resident-chat.css",
+      "action": "A",
+      "blob": "9bf09b2f47c70d288be8a9d95d4f490229ed82fe",
+      "sha256": "c0d3118af8575a7eac0a25faead6589ef81b23a8df1be69044b0d7c4348b6acb"
+    },
+    {
+      "path": "src/client/visit-resident-chat.ts",
+      "action": "A",
+      "blob": "f8988cfdd7cd8479a68d4d5e6e6bff0605df8604",
+      "sha256": "bd8eaef735f5044a9e713beedbe90f7d47c25b0775ce6b54c2d5295a515717ab"
     },
     {
       "path": "src/client/visitor-flower-bouquet.css",
