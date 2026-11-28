@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "ed90164c20c336f0bc78d304c39f7e69f2ce10dc",
-  "worldTree": "87f57ba2cb640b9299bb0a5caa34e05b8693bc0f",
-  "patchSHA256": "f17d3971b841c6940737d1b936333d58079d43998ee30fed858ea79abb896ffe",
+  "worldRevision": "d8fa6d6cd6fa60f4b8ea829dd1f5be166fa94038",
+  "worldTree": "cec2d11609e0667b9328f48ba7370bc77e14488d",
+  "patchSHA256": "49266c691a33d10b6ba92f53485afbaff4a2ad9b39b3cbc1d9f77898e6d7f3fd",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -601,8 +601,8 @@
     {
       "path": "src/client/bouquet-model.ts",
       "action": "A",
-      "blob": "b7f1281317725dc9103740be83fa542d9315d2fc",
-      "sha256": "7f9580cf827096d7c641c1465b9d4e3eb8ccbe1764e4e4fd68b371aead100f29"
+      "blob": "4b6c2cc3071f8a41d1ef87dfe938db0953ba6251",
+      "sha256": "5ca09e16ade17fb9604cb6e9b1b6c2aefc02ee0c6fa0a13531af8b4739716d9c"
     },
     {
       "action": "M",
@@ -787,8 +787,8 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "d514bfd9462c1aa5ab1300032799dc5769eed6d5",
-      "sha256": "2844dfb9273718ae0ff08d886dfcaa106ab92e7909bc07361af7e6df1d2cdc83"
+      "blob": "13e7acab7c6e29755a05e3adcbf949183864887c",
+      "sha256": "bd3a11a8214df762aa73b79243f11f298ea4f4301ff64ee270a16ad369c22bda"
     },
     {
       "action": "M",
@@ -853,8 +853,8 @@
     {
       "path": "src/client/presence.ts",
       "action": "M",
-      "blob": "d80727e02c5a0db3d2e42511cc15327951bc17e7",
-      "sha256": "80b3bc41d4de52e4d8ecfcf392c48e3246d3eed390a05583e35f1d26a8821a56"
+      "blob": "e46b038e9cfd61f770e71c2c3bc13934a3278923",
+      "sha256": "3a223d63a31d11abb5b65c76aa48fdf9986d9fcf64cb5b063813a7fb9d333e18"
     },
     {
       "action": "M",
@@ -997,8 +997,8 @@
     {
       "path": "src/client/visitor-flower-bouquet.ts",
       "action": "A",
-      "blob": "35b418378aaf36d82b0a2edd271e94ea3ead9dd3",
-      "sha256": "83f294531192a38d952ff083035f77ac1e58e79e40ab75cf16ec18dfa902b27d"
+      "blob": "92ea6d12e5421cfa15d2833194c476c51c5fe74b",
+      "sha256": "208918003de4d6b747cc1c8504ffcf7a744a2eb9f1a7b9dda4750727308499e8"
     },
     {
       "path": "src/client/visitor-hand-slot.ts",
@@ -1135,8 +1135,8 @@
     {
       "path": "src/server/presence-bouquet.ts",
       "action": "A",
-      "blob": "aa53032bf7cc15dad2cbe07ba2c5772e24418c95",
-      "sha256": "5e44c1bb5b7cf571026b37d54a5973fea1bea591ecb112148e52a52c040ae6c5"
+      "blob": "c3156e50bc20fe101aee3177612d4eef1da189a8",
+      "sha256": "e84552e3efff428dbc7ef8f793bbb533bbbf9f72438263caf361898ebe648e97"
     },
     {
       "path": "src/server/presence-photo.ts",
@@ -1147,8 +1147,8 @@
     {
       "path": "src/server/presence.ts",
       "action": "M",
-      "blob": "1d57926cdd541bdc17f1907fe070944c06052318",
-      "sha256": "94042ed0865365600e7300cb8edeca2b163318056057c726f161d4b1bf4c731a"
+      "blob": "6e4c69f4fa34606d694e6026759242526b86cea6",
+      "sha256": "7437edec27e242c21148bac3d1de03bdd6e3b0201df2efd32fcd46fe0f503a7f"
     },
     {
       "action": "A",
@@ -1171,8 +1171,8 @@
     {
       "path": "src/shared/bouquet-handoff.ts",
       "action": "A",
-      "blob": "d92dd7d6554aecfc811ca5338e0a967acbf0d8e8",
-      "sha256": "2a574a2740a25b2bdb55fe34b0298d595ec45a1280d54f078fc6e475c5c86763"
+      "blob": "b35d2a1061303f1c29b5ff1b42a69d9e8b843000",
+      "sha256": "b157ba368794a999bc4117b5186f95a7e384b88432af22fcecaa0a6e844d4e23"
     },
     {
       "action": "A",

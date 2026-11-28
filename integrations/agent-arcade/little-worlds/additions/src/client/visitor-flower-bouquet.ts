@@ -179,7 +179,10 @@ export class VisitorFlowerBouquet {
       this.refreshLeaf();
       this.hands().clear();
       this.committed = true;
-      this.shared = { id: crypto.randomUUID(), ...this.arrangement() };
+      this.shared = {
+        id: crypto.randomUUID(), ...this.arrangement(),
+        ...(this.goldenLeaf ? { goldenLeaf: true } : {}),
+      };
       this.source = null;
       this.sourceLeaf = null;
       this.dialog.close();
@@ -268,6 +271,10 @@ export class VisitorFlowerBouquet {
     this.mount.visible = visible && this.holding && !this.vaseTrial;
     if (!this.mount.visible) return;
     alignVisitorHandProp(this.mount, this.mount.parent!, parcel, this.rootRotation);
+  }
+
+  get renderedGoldenLeaf() {
+    return this.mount.visible && !!this.model?.getObjectByName('bouquet-golden-leaf');
   }
 
   snapshot() {
