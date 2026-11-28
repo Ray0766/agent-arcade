@@ -23,6 +23,7 @@ export class VisitorCourtyardRadio {
   private readonly trackSelect = document.createElement('select');
   private readonly tracks = new Map<string, CourtyardRadioTrack>();
   private scope: string | null = null;
+  private guestActivities = true;
   private nearby: Radio | null = null;
   private active: Radio | null = null;
   private readonly phrase: RadioPhrase;
@@ -30,7 +31,7 @@ export class VisitorCourtyardRadio {
   private indicator: RadioAudioStatus = 'off';
 
   constructor(private readonly panel: HTMLElement, private readonly audio: CourtyardRadioAudio,
-    private readonly canInteract: () => boolean) {
+    private readonly canInteract: (trackSelect?: HTMLSelectElement) => boolean) {
     this.button.id = 'visitor-courtyard-radio';
     this.button.className = 'primary';
     this.button.type = 'button';
@@ -49,7 +50,7 @@ export class VisitorCourtyardRadio {
       if (this.phraseRadio) setCourtyardRadioIndicator(this.phraseRadio.model, on ? 'playing' : 'quiet');
     }, () => this.stopPhrase(true));
     this.phrase.startButton.onclick = () => {
-      if (!this.scope || !this.nearby || !this.canInteract() || this.phrase.active) return;
+      if (!this.guestActivities || !this.scope || !this.nearby || !this.canInteract() || this.phrase.active) return;
       this.stop();
       this.phraseRadio = this.nearby;
       this.phrase.begin(this.track(this.nearby));
@@ -61,7 +62,9 @@ export class VisitorCourtyardRadio {
     });
   }
 
-  setVisit(scope: string | null, canOffer: boolean) {
+  get trackControl() { return this.trackSelect; }
+
+  setVisit(scope: string | null, canOffer: boolean, guestActivities = true) {
     if (scope !== this.scope) {
       this.stopPhrase();
       this.stop();
@@ -69,6 +72,7 @@ export class VisitorCourtyardRadio {
       this.tracks.clear();
       this.scope = scope;
     }
+    this.guestActivities = guestActivities;
     if (!canOffer) { this.nearby = null; this.stopPhrase(); }
     this.paint();
   }
@@ -145,7 +149,7 @@ export class VisitorCourtyardRadio {
   private selectTrack() {
     const next = this.nearby;
     const track = this.trackSelect.value as CourtyardRadioTrack;
-    if (this.scope && next && !this.phrase.active && this.canInteract() && Object.hasOwn(COURTYARD_RADIO_TRACKS, track)) {
+    if (this.scope && next && !this.phrase.active && this.canInteract(this.trackSelect) && Object.hasOwn(COURTYARD_RADIO_TRACKS, track)) {
       this.tracks.set(next.object.id, track);
       if (next.object.id === this.active?.object.id) this.audio.setRadioTrack(track);
     }
@@ -167,7 +171,7 @@ export class VisitorCourtyardRadio {
       setCourtyardRadioIndicator(this.active.model, status === 'playing' ? 'playing' : 'quiet');
     }
     const offer = !!this.scope && !!this.nearby;
-    this.phrase.startButton.hidden = !offer || this.phrase.active;
+    this.phrase.startButton.hidden = !this.guestActivities || !offer || this.phrase.active;
     this.button.disabled = this.trackSelect.disabled = this.phrase.active;
     this.button.hidden = !offer;
     this.trackLabel.hidden = !offer;
