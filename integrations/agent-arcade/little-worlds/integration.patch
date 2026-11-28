@@ -6595,3 +6595,20 @@ index 7acf7ab78586dc6d5837ce1f7c70b5a7420044c9..b38b0a271fb34bdef0ff35d478e13351
     // Native pointer-lock Escape may arrive as only pointerlockchange. If a key
     // event is delivered, never let it close a dialog or invoke older handlers.
     event.preventDefault();event.stopImmediatePropagation();options.releaseMouse();return;
+diff --git a/spec/panel-loading.test.ts b/spec/panel-loading.test.ts
+index c591809d4be69c985eb5228c2660613230eb3647..232cb8799c6b414935d61709184535f8aed4b832 100644
+--- a/spec/panel-loading.test.ts
++++ b/spec/panel-loading.test.ts
+@@ -124,6 +124,12 @@ function saved(name:string):LibraryEntry{const blueprint=industrialCabin();bluep
+ function button(id:string){return document.getElementById(id) as HTMLButtonElement;}
+ 
+ describe('home preparation lifecycle',()=>{
++  it('mounts the registered stamp album and workshop photo buttons',()=>{
++    interior();
++    for(const id of ['home-stamp-album-open','home-workshop-photo-open'])
++      expect(document.querySelectorAll(`button#${id}`)).toHaveLength(1);
++  });
++
+   it('guards unsaved room layouts on refresh through failed and pending saves, then releases the guard',async()=>{
+     const{home,options}=interior();home.receive(player());await advanceUntil(()=>!home.preparing);
+     const unload=()=>{const event=new Event('beforeunload',{cancelable:true});window.dispatchEvent(event);return event.defaultPrevented;};
