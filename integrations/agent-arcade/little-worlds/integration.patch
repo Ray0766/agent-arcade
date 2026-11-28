@@ -362,7 +362,7 @@ index 4ac5126e36616101ce4acd38b28bcf638c114fd2..434dca5f7d35749a931c1732c274edb7
 +    return handle.object;
    }
 diff --git a/src/client/character-sample.ts b/src/client/character-sample.ts
-index 9e2e1f9978b075934705f6aaaf25981ddaa57039..65eb036530dba7e7948c51c559674cade0324161 100644
+index 9e2e1f9978b075934705f6aaaf25981ddaa57039..c8e50f2111fe75c0c8446436796792be566b52d4 100644
 --- a/src/client/character-sample.ts
 +++ b/src/client/character-sample.ts
 @@ -12,21 +12,24 @@ const sphere=()=>shared('sphere',()=>new T.SphereGeometry(1,12,8));
@@ -431,7 +431,7 @@ index 9e2e1f9978b075934705f6aaaf25981ddaa57039..65eb036530dba7e7948c51c559674cad
   if(options.hair==='swept'){
    for(const [x,y,z,sx,sy,sz,rotation] of [[-.115,.148,.147,.117,.087,.062,-.58],[.008,.185,.145,.118,.068,.061,-.4],[.12,.19,.102,.105,.068,.071,.20]]){const lock=ellipsoid(head,hair,[x,y,z],[sx,sy,sz]);lock.rotation.z=rotation;}
    for(const side of [-1,1]){const lock=ellipsoid(head,hair,[side*.196,.042,-.025],[.055,.145,.115]);lock.rotation.z=-side*.12;}
-@@ -65,20 +70,36 @@ export function sampleCourier(identity:Character,options:Appearance={...defaultA
+@@ -65,20 +70,37 @@ export function sampleCourier(identity:Character,options:Appearance={...defaultA
    for(const side of [-1,1]){const lock=ellipsoid(head,hair,[side*.194,-.055,-.025],[.067,.205,.126]);lock.rotation.z=-side*.08;const fringe=ellipsoid(head,hair,[side*.113,.137,.155],[.112,.075,.05]);fringe.rotation.z=side*.38;}
   }
   // Articulated limbs reuse shared low-resolution geometry and existing game API.
@@ -449,13 +449,14 @@ index 9e2e1f9978b075934705f6aaaf25981ddaa57039..65eb036530dba7e7948c51c559674cad
 + const shadow=compact?null:new T.Mesh(shared('shadow',()=>new T.CircleGeometry(.29,20)),new T.MeshBasicMaterial({color:'#2f3d3a',transparent:true,opacity:.20,depthWrite:false}));
 + if(shadow){shadow.material.userData.ownedResource=true;shadow.rotation.x=-Math.PI/2;shadow.position.y=.02;root.add(shadow);}
 + let gait=0,lastTime=0,gestureUntil=0,greetingOutward=false;
-+ return{root,parcel,head,torso,arms,legs,setColor(c:Character){tinted.forEach(m=>m.material=material(COURIER_LOOK.coats[c]));},greet(t:number,outward=false){greetingOutward=outward;return gestureUntil=t+1.5;},stopGreeting(){gestureUntil=0;},sit(weight=1){
++ return{root,parcel,head,torso,arms,legs,setColor(c:Character){tinted.forEach(m=>m.material=material(COURIER_LOOK.coats[c]));},greet(t:number,outward=false){greetingOutward=outward;return gestureUntil=t+1.5;},stopGreeting(){gestureUntil=0;},sit(weight=1,keepWaveArm=false){
 +  const blend=(from:number,to:number)=>T.MathUtils.lerp(from,to,weight);
 +  rig.position.y=blend(rig.position.y,0);
 +  torso.rotation.set(blend(torso.rotation.x,.07),blend(torso.rotation.y,0),blend(torso.rotation.z,0));
 +  head.rotation.set(blend(head.rotation.x,0),blend(head.rotation.y,0),blend(head.rotation.z,0));
 +  legs.forEach(({hip,knee})=>{hip.rotation.x=blend(hip.rotation.x,-Math.PI/2);knee.rotation.x=blend(knee.rotation.x,Math.PI/2);});
 +  arms.forEach(({upper,forearm},i)=>{
++    if(i===1&&keepWaveArm)return; // animate() already posed the waving arm.
 +    upper.rotation.set(blend(upper.rotation.x,-.32),blend(upper.rotation.y,0),blend(upper.rotation.z,(i?1:-1)*.08));
 +    forearm.rotation.x=blend(forearm.rotation.x,-.72);
 +  });
@@ -1317,7 +1318,7 @@ index 7a870819b29ebed6159a71a69de0600400265e76..bf706cd6fa139b03cabbd15bbdea1995
 +  language = saved === 'en' || saved === 'zh' ? saved : fallback;
    document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'en';
 diff --git a/src/client/main.ts b/src/client/main.ts
-index 0639a7b2e636be2963ca2599618308f12632025a..40cf981787d62f65f77d44235a9d38097691b392 100644
+index 0639a7b2e636be2963ca2599618308f12632025a..bee3dab94ac91a877160bae7ba32bbc24aed7b27 100644
 --- a/src/client/main.ts
 +++ b/src/client/main.ts
 @@ -26,16 +26,20 @@ import { mountOnboarding } from './onboarding.ts';
@@ -1382,9 +1383,9 @@ index 0639a7b2e636be2963ca2599618308f12632025a..40cf981787d62f65f77d44235a9d3809
 +playerWaveButton.hidden=true;
 +interaction.append(playerWaveButton);
 +const waveClient=Array.from(crypto.getRandomValues(new Uint8Array(16)), n=>n.toString(16).padStart(2,'0')).join('');
-+let pendingPlayerWave:string|null=null;
++let pendingPlayerWave:{id:string;seat:OutdoorRest|null}|null=null;
 +let playerWaveInFlight=false;
-+let humanWave:{id:string;until:number}|null=null;
++let humanWave:{id:string;until:number;seat:OutdoorRest|null}|null=null;
 +let clearCourtyardWalkArrows: (() => void) | null = null;
 +type OutdoorRest = { id: string; part?: number; version: number; key: string; model: T.Object3D; seat: BenchSeat; footing: T.Vector3; companion?: SeatedBenchCompanion };
 +let benchRest: OutdoorRest | null = null;
@@ -1656,7 +1657,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..40cf981787d62f65f77d44235a9d3809
 +  if (session.seated ? seatedPlayerPhotoPair(session.peerId) : !benchRest) return command;
 +}
 +function canWaveWithPlayer(){
-+  return waveVisitAllowed()&&canSceneInput()&&!!standing?.grounded&&!overview&&!nearDock&&!benchRest&&
++  return waveVisitAllowed()&&canSceneInput()&&!!standing?.grounded&&!overview&&!nearDock&&
 +    !visitorWave&&!bothouseResidents.courtyardCompanion&&!watering.picking&&!watering.snapshot().active;
 +}
 +function paintPlayerWave(){
@@ -1672,7 +1673,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..40cf981787d62f65f77d44235a9d3809
 +playerWaveButton.onclick=()=>{
 +  if(playerWaveButton.hidden||playerWaveButton.disabled||!canWaveWithPlayer())return;
 +  const peer=presence.wavePeer(walker.up);
-+  if(peer)pendingPlayerWave=peer.id;
++  if(peer)pendingPlayerWave={id:peer.id,seat:benchRest};
 +};
 +function courtyardWalkInvitation() {
 +  const garden = colony?.universe?.currentPlanet;
@@ -1789,7 +1790,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..40cf981787d62f65f77d44235a9d3809
 +  try{
 +    const snapshot=await presenceVisit.heartbeat(()=>{
 +      const waveAllowed=!interior&&waveVisitAllowed();
-+      requestedWave=waveAllowed&&canWaveWithPlayer()?pendingPlayerWave:null;
++      requestedWave=waveAllowed&&canWaveWithPlayer()&&pendingPlayerWave?.seat===benchRest?pendingPlayerWave.id:null;
 +      pendingPlayerWave=null;
 +      playerWaveInFlight=!!requestedWave;
 +      reportedBench=waveAllowed&&standing?.grounded?benchRest:null;
@@ -1805,11 +1806,11 @@ index 0639a7b2e636be2963ca2599618308f12632025a..40cf981787d62f65f77d44235a9d3809
 +    if(interior)homeInterior?.receivePresence(snapshot);
 +    else if(presence.receive(snapshot,performance.now(),ticket)){
 +      if(snapshot.benchPartAccepted===false && reportedBench===benchRest)benchRest=null;
-+      if(!requestedWave||!snapshot.waveSent||!canWaveWithPlayer())return;
++      if(!requestedWave||!snapshot.waveSent||reportedBench!==benchRest||!canWaveWithPlayer())return;
 +      notice(document.documentElement.lang.startsWith('zh')?'已向玩家挥手':'You waved to the other player');
 +      if(!reduced){
 +        player.greet(elapsed,true);
-+        humanWave={id:requestedWave,until:elapsed+Math.min(PLAYER_WAVE_MS,snapshot.waveSent.remainingMs)/1000};
++        humanWave={id:requestedWave,seat:benchRest,until:elapsed+Math.min(PLAYER_WAVE_MS,snapshot.waveSent.remainingMs)/1000};
 +      }
 +    }
 +  }catch{/* Presence is ephemeral; a failed heartbeat must not alter durable saves. */}
@@ -1899,7 +1900,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..40cf981787d62f65f77d44235a9d3809
 +  const waveDirection = visitorWave && elapsed < visitorWave.until && !paused && !benchRest && !x && !y
 +    ? bothouseResidents.visitorGreetingDirection(visitorWave.id) : null;
 +  if (!waveDirection) stopVisitorWave();
-+  const peer=humanWave&&elapsed<humanWave.until&&!reduced&&!x&&!y&&!target&&canWaveWithPlayer()
++  const peer=humanWave&&humanWave.seat===benchRest&&elapsed<humanWave.until&&!reduced&&!x&&!y&&!target&&canWaveWithPlayer()
 +    ?presence.wavePeer(walker.up,humanWave.id):null;
 +  if(humanWave&&!peer){humanWave=null;player.stopGreeting();}
 +  const renderFacing = peer?peer.position.clone().projectOnPlane(walker.up):
@@ -1915,7 +1916,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..40cf981787d62f65f77d44235a9d3809
 +  if (benchRest) {
 +    player.root.position.copy(benchRest.seat.position);
 +    player.root.quaternion.copy(benchRest.seat.rotation);
-+    player.sit();
++    player.sit(1,!!peer&&playerWaving);
 +  }
    const fov=activeRadius>20&&!overview?(innerWidth<600?62:54):activePlanet==='hub'?(innerWidth<600?65:55):(innerWidth<600&&!overview?58:48);if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix();}
    const renderUp=surfaceNormal(walker.up);
@@ -4128,7 +4129,7 @@ index e9dd7aaeec28c2f759fa14694cf7e45f543b203f..6ac0d6292aa3429bbaa3e9cf5750c806
 +#player-photo-prompt p{margin:0 0 8px}
 +#player-photo-prompt button{min-height:44px;margin-inline:3px}
 diff --git a/src/client/character.ts b/src/client/character.ts
-index 2397a4bbd91144e845c1c8a6d9112c5559508622..aaa244d299619657e9e2d1426e41338c31bde8f6 100644
+index 2397a4bbd91144e845c1c8a6d9112c5559508622..64102329d2d0c57e90f95d03ed90dcce323620e2 100644
 --- a/src/client/character.ts
 +++ b/src/client/character.ts
 @@ -13,6 +13,6 @@ export function courier(identity:Character|'mica'|'sol',initial?:Appearance){
@@ -4136,7 +4137,7 @@ index 2397a4bbd91144e845c1c8a6d9112c5559508622..aaa244d299619657e9e2d1426e41338c
   return{root,get head(){return body.head;},get parcel(){return body.parcel;},
    setAppearance(next:Appearance){next={...next,model:'sample'};if(named||appearanceKey(next)===appearanceKey(options))return false;const carrying=body.parcel.visible;disposeGeometry(body.root);options={...next};body=make();body.parcel.visible=carrying;root.add(body.root);publish();return true;},
 -  setColor(coat:Character){options={...options,coat};body.setColor(coat);publish();},greet(t:number){body.greet(t);},animate(t:number,speed:number,reduced:boolean,turn=0,grounded=true){body.animate(t,speed,reduced,turn,grounded);}
-+  setColor(coat:Character){options={...options,coat};body.setColor(coat);publish();},greet(t:number,outward=false){return body.greet(t,outward);},stopGreeting(){body.stopGreeting();},sit(weight=1){body.sit(weight);},animate(t:number,speed:number,reduced:boolean,turn=0,grounded=true){return body.animate(t,speed,reduced,turn,grounded);}
++  setColor(coat:Character){options={...options,coat};body.setColor(coat);publish();},greet(t:number,outward=false){return body.greet(t,outward);},stopGreeting(){body.stopGreeting();},sit(weight=1,keepWaveArm=false){body.sit(weight,keepWaveArm);},animate(t:number,speed:number,reduced:boolean,turn=0,grounded=true){return body.animate(t,speed,reduced,turn,grounded);}
   };
  }
 diff --git a/src/client/photo-mode.ts b/src/client/photo-mode.ts
@@ -4661,7 +4662,7 @@ index 2d9db89cef799a6eb2825d3dc785a47c72aa7296..ac77442cbb33884f647252b05e911659
 +  }finally{s.close();}
 +});
 diff --git a/src/client/presence.ts b/src/client/presence.ts
-index 1187765030e0e3a2d9971395814fd059c7280402..76032c61cda15bfa6f0a28263cc7843c7e480335 100644
+index 1187765030e0e3a2d9971395814fd059c7280402..a58db784f8d7d018de7c05fa7734db9d0901f659 100644
 --- a/src/client/presence.ts
 +++ b/src/client/presence.ts
 @@ -5,21 +5,104 @@ import * as T from 'three';
@@ -4694,7 +4695,7 @@ index 1187765030e0e3a2d9971395814fd059c7280402..76032c61cda15bfa6f0a28263cc7843c
 +}
 +const BENCH_BLEND_SECONDS=.22;
 +
-+interface Remote {visitor:Visitor;root:T.Group;low:T.Group;body:T.MeshStandardMaterial;avatar:ReturnType<typeof courier>|null;position:T.Vector3;from:T.Vector3;facing:T.Vector3;at:number;speed:number;radius:number;fromRadius:number;waveId?:string;waveUntil?:number;replyUntil?:number;seat?:RemoteSeat}
++interface Remote {visitor:Visitor;root:T.Group;low:T.Group;body:T.MeshStandardMaterial;avatar:ReturnType<typeof courier>|null;position:T.Vector3;from:T.Vector3;facing:T.Vector3;at:number;speed:number;radius:number;fromRadius:number;waveId?:string;waveSeat?:PlayerBenchPose;waveUntil?:number;replyUntil?:number;seat?:RemoteSeat}
  export interface PresenceTicket {readonly epoch:number;readonly request:number;readonly planetId:string}
  export class GroundPresence {
    private people=new Map<string,Remote>();private planet='';private receivedAt=0;
@@ -4781,7 +4782,7 @@ index 1187765030e0e3a2d9971395814fd059c7280402..76032c61cda15bfa6f0a28263cc7843c
      for(const[id,r]of this.people)if(!ids.has(id)){disposeGeometry(r.root);this.people.delete(id);}
      for(const visitor of snapshot.visitors.slice(0,MAX_NEIGHBOURS)){
        let r=this.people.get(visitor.id);
-@@ -36,30 +119,81 @@ export class GroundPresence {
+@@ -36,30 +119,86 @@ export class GroundPresence {
          const body=applyArtMaterial(new T.MeshStandardMaterial({color:PALETTES[visitor.character],...COURIER_LOOK.surface}));body.userData.ownedResource=true;
          const torso=new T.Mesh(new T.CapsuleGeometry(.19,.64,3,6),body);torso.position.y=.74;low.add(torso);
          const helmet=new T.Mesh(new T.IcosahedronGeometry(.24,1),new T.MeshBasicMaterial({color:'#f3ecdb'}));helmet.position.y=1.39;low.add(helmet);
@@ -4791,6 +4792,7 @@ index 1187765030e0e3a2d9971395814fd059c7280402..76032c61cda15bfa6f0a28263cc7843c
        }
 +      if(visitor.wavePeer&&visitor.wave&&visitor.wave.id!==r.waveId&&visitor.wave.remainingMs>0){
 +        r.waveId=visitor.wave.id;
++        r.waveSeat=visitor.benchPose;
 +        r.waveUntil=now+Math.min(PLAYER_WAVE_MS,visitor.wave.remainingMs);
 +        r.replyUntil=now+4500;
 +      }
@@ -4817,7 +4819,11 @@ index 1187765030e0e3a2d9971395814fd059c7280402..76032c61cda15bfa6f0a28263cc7843c
 +      const seat=detail&&waveAllowed&&r.visitor.wavePeer&&now-this.receivedAt<PLAYER_BENCH_PRESENCE_MS&&benches
 +        ?this.updateSeat(r,benches,dt,reduced):undefined;
 +      if(!seat)r.seat=undefined;
-+      const waving=!seat&&waveAllowed&&!reduced&&!!r.visitor.wavePeer&&(r.waveUntil??0)>now&&near<=PLAYER_WAVE_REACH;
++      const pose=r.visitor.benchPose;
++      const sameWaveSeat=r.waveSeat
++        ? !!seat && !!pose && pose.version===r.waveSeat.version && benchPoseKey(pose)===benchPoseKey(r.waveSeat)
++        : !pose && !seat;
++      const waving=sameWaveSeat&&waveAllowed&&!reduced&&!!r.visitor.wavePeer&&(r.waveUntil??0)>now&&near<=PLAYER_WAVE_REACH;
 +      if(waving)r.avatar?.greet(now/1000,true);
 +      else r.avatar?.stopGreeting();
 +      if(r.avatar?.animate(now/1000,!seat&&t<1?r.speed:0,reduced,0,r.visitor.grounded??true)&&measure)visibleWaves.push(r.visitor.id);
@@ -4825,14 +4831,14 @@ index 1187765030e0e3a2d9971395814fd059c7280402..76032c61cda15bfa6f0a28263cc7843c
        r.facing.lerp(new T.Vector3(...r.visitor.facing),reduced?1:1-Math.exp(-8*dt)).projectOnPlane(r.position);
        if(r.facing.lengthSq()<.01)r.facing.set(0,0,1).projectOnPlane(r.position);r.facing.normalize();
 -      r.root.quaternion.copy(surfaceOrientation(r.position,r.facing));r.root.position.copy(r.visitor.radius===undefined?surfacePoint(r.position,.02):r.position.clone().multiplyScalar(r.radius+.02));
-+      const waveFacing=waving?self.clone().projectOnPlane(r.position):null;
++      const waveFacing=waving&&!seat?self.clone().projectOnPlane(r.position):null;
 +      r.root.quaternion.copy(surfaceOrientation(r.position,waveFacing&&waveFacing.lengthSq()>1e-8?waveFacing.normalize():r.facing));r.root.position.copy(r.visitor.radius===undefined?surfacePoint(r.position,.02):r.position.clone().multiplyScalar(r.radius+.02));
 +      const ring=r.root.getObjectByName('player-presence-ring');
 +      if(ring)ring.visible=!seat;
 +      if(seat){
 +        r.root.position.lerp(seat.seat.position,seat.weight);
 +        r.root.quaternion.slerp(seat.seat.rotation,seat.weight);
-+        r.avatar?.sit(seat.weight);
++        r.avatar?.sit(seat.weight,waving);
 +        if(measure)visibleSeats.push({id:r.visitor.id,benchId:seat.pose.benchId,...(seat.pose.part!==undefined&&{part:seat.pose.part}),
 +          pose:!r.visitor.benchPose?'rising':seat.weight===1?'seated':'sitting'});
 +      }
