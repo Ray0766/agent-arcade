@@ -1,5 +1,5 @@
 import * as T from 'three';
-import type { HomeItemKind, HomeShelfStyle } from '../shared/home.ts';
+import type { HOME_FURNITURE_KINDS, HomeShelfStyle } from '../shared/home.ts';
 import table from '../assets/kenney-furniture/tableRound.glb?url';
 import chair from '../assets/kenney-furniture/chairCushion.glb?url';
 import shelf from '../assets/kenney-furniture/bookcaseOpen.glb?url';
@@ -9,9 +9,10 @@ import shelfPlant from '../assets/kenney-furniture/plantSmall2.glb?url';
 import radio from '../assets/kenney-furniture/radio.glb?url';
 import plant from '../assets/kenney-furniture/pottedPlant.glb?url';
 
+type FurnitureKind = typeof HOME_FURNITURE_KINDS[number];
 type FurnitureModel = { url: string; size: [number, number, number]; turn?: number };
 
-const models: Record<HomeItemKind, FurnitureModel> = {
+const models: Record<FurnitureKind, FurnitureModel> = {
   table: { url: table, size: [.60, .75, .60] },
   chair: { url: chair, size: [.40, .78, .40], turn: Math.PI },
   shelf: { url: shelf, size: [.68, 1.815, .33], turn: Math.PI },
@@ -100,9 +101,9 @@ async function makeShelfContents(): Promise<ShelfContents> {
   return { default: classic, reading, greenery };
 }
 
-const templates = new Map<HomeItemKind, Promise<FurnitureTemplate | null>>();
+const templates = new Map<FurnitureKind, Promise<FurnitureTemplate | null>>();
 
-function loadModel(kind: HomeItemKind) {
+function loadModel(kind: FurnitureKind) {
   const cached = templates.get(kind);
   if (cached) return cached;
   const loading = (async () => {
@@ -126,7 +127,7 @@ function loadModel(kind: HomeItemKind) {
   return loading;
 }
 
-export async function loadHomeFurniture(kinds: Iterable<HomeItemKind>) {
+export async function loadHomeFurniture(kinds: Iterable<FurnitureKind>) {
   const entries = await Promise.all([...new Set(kinds)].map(async kind => [kind, await loadModel(kind)] as const));
   return new Map(entries);
 }
