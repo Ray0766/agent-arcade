@@ -44,6 +44,31 @@ export function homeWorkshopPhotos(db: DatabaseSync) {
   };
 }
 
+function workshopPhotoSnapshot(db: DatabaseSync, table: 'workshop_puzzle_photos' | 'workshop_frame_photos') {
+  migrateWorkshopPhotoSlot(db);
+  db.exec(`CREATE TABLE IF NOT EXISTS ${table} (
+    player_id TEXT PRIMARY KEY NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    digest TEXT NOT NULL,
+    png BLOB NOT NULL CHECK(length(png) BETWEEN 1 AND ${HOME_WORKSHOP_PHOTO_LIMIT})
+  )`);
+  const read = db.prepare(`SELECT png FROM ${table} WHERE player_id=? AND digest=?`);
+  const has = db.prepare(`SELECT 1 FROM ${table} WHERE player_id=? AND digest=?`);
+  const current = db.prepare('SELECT png FROM home_workshop_photos WHERE player_id=? AND digest=?');
+  const remove = db.prepare(`DELETE FROM ${table} WHERE player_id=?`);
+  const keep = db.prepare(`INSERT INTO ${table}(player_id,digest,png) VALUES (?,?,?)
+    ON CONFLICT(player_id) DO UPDATE SET digest=excluded.digest,png=excluded.png`);
+  return {
+    read(player: string, digest: string) { return read.get(player,digest)?.png as Uint8Array | undefined; },
+    sync(player: string, digest: string | undefined, stalePhoto: string, capture?: Buffer) {
+      if (!digest) { remove.run(player); return; }
+      if (has.get(player,digest)) return;
+      const photo = capture ?? (current.get(player,digest)?.png as Uint8Array | undefined);
+      if (!photo) throw new RequestError(409, stalePhoto);
+      keep.run(player,digest,photo);
+    },
+  };
+}
+
 export function roomPuzzleDigest(png: Buffer) {
   checkPng(png,{limit:HOME_WORKSHOP_PHOTO_LIMIT,browserColorChunks:true,
     error:()=>new RequestError(400,'Choose a still room PNG up to 1024 pixels.')});
@@ -51,29 +76,24 @@ export function roomPuzzleDigest(png: Buffer) {
 }
 
 export function workshopPuzzlePhotos(db: DatabaseSync) {
-  migrateWorkshopPhotoSlot(db);
-  db.exec(`CREATE TABLE IF NOT EXISTS workshop_puzzle_photos (
-    player_id TEXT PRIMARY KEY NOT NULL REFERENCES players(id) ON DELETE CASCADE,
-    digest TEXT NOT NULL,
-    png BLOB NOT NULL CHECK(length(png) BETWEEN 1 AND ${HOME_WORKSHOP_PHOTO_LIMIT})
-  )`);
-  const read = db.prepare('SELECT png FROM workshop_puzzle_photos WHERE player_id=? AND digest=?');
-  const has = db.prepare('SELECT 1 FROM workshop_puzzle_photos WHERE player_id=? AND digest=?');
-  const current = db.prepare('SELECT png FROM home_workshop_photos WHERE player_id=? AND digest=?');
-  const remove = db.prepare('DELETE FROM workshop_puzzle_photos WHERE player_id=?');
-  const keep = db.prepare(`INSERT INTO workshop_puzzle_photos(player_id,digest,png) VALUES (?,?,?)
-    ON CONFLICT(player_id) DO UPDATE SET digest=excluded.digest,png=excluded.png`);
+  const snapshot=workshopPhotoSnapshot(db,'workshop_puzzle_photos');
   return {
-    read(player: string, digest: string) { return read.get(player,digest)?.png as Uint8Array | undefined; },
+    read:snapshot.read,
     sync(player: string, items: readonly HomeItem[], capture?: Buffer) {
       const digests = new Set(items.flatMap(item => item.puzzlePhoto ? [item.puzzlePhoto] : []));
       if (digests.size > 1) throw new RequestError(409, 'Clear the existing photo puzzle before keeping a different photo.');
-      const digest = digests.values().next().value;
-      if (!digest) { remove.run(player); return; }
-      if (has.get(player,digest)) return;
-      const photo = capture ?? (current.get(player,digest)?.png as Uint8Array | undefined);
-      if (!photo) throw new RequestError(409, 'Your study photo changed before you left this puzzle on the table.');
-      keep.run(player,digest,photo);
+      snapshot.sync(player,digests.values().next().value,'Your study photo changed before you left this puzzle on the table.',capture);
+    },
+  };
+}
+
+/** A home has one private framed print, independent of any table puzzle. */
+export function workshopFramePhotos(db: DatabaseSync) {
+  const snapshot=workshopPhotoSnapshot(db,'workshop_frame_photos');
+  return {
+    read:snapshot.read,
+    sync(player: string, digest: string | undefined) {
+      snapshot.sync(player,digest,'Your study photo changed. Choose the current photo again.');
     },
   };
 }
