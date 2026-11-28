@@ -1,6 +1,7 @@
 import dock from '../assets/home-journal-dock.webp';
 import courtyard from '../assets/courtyard-inspiration.webp';
 import flowers from '../assets/home-journal-flower-corner.webp';
+import { HomeWorkshopPhoto } from './home-workshop-photo.ts';
 import './home-journal.css';
 
 const pages = [
@@ -44,6 +45,10 @@ export class HomeJournal {
   private readonly closeButton = document.createElement('button');
   private readonly previous = document.createElement('button');
   private readonly next = document.createElement('button');
+  private readonly spread = document.createElement('div');
+  private readonly controls = document.createElement('div');
+  private readonly studyPhoto = new HomeWorkshopPhoto();
+  private readonly photoPage = document.createElement('button');
   private page = 0;
   private locale: 'zh' | 'en' = 'en';
 
@@ -60,18 +65,22 @@ export class HomeJournal {
     this.image.alt = ''; // The adjacent caption describes each game view.
     this.pageNumber.setAttribute('aria-live', 'polite');
     const header = document.createElement('header');
-    const spread = document.createElement('div');
+    const spread = this.spread;
     spread.className = 'home-journal-spread';
     const figure = document.createElement('figure');
     const entry = document.createElement('article');
-    const controls = document.createElement('div');
+    const controls = this.controls;
     controls.className = 'home-journal-controls';
     header.append(this.title, this.closeButton);
     figure.append(this.image, this.caption);
     entry.append(this.heading, this.prose);
     spread.append(figure, entry);
     controls.append(this.previous, this.pageNumber, this.next);
-    this.dialog.append(header, spread, controls);
+    this.photoPage.id = 'home-journal-photo';
+    this.photoPage.type = 'button';
+    this.photoPage.onclick = () => this.togglePhoto();
+    this.dialog.append(header, spread, controls, this.photoPage, this.studyPhoto.root);
+    this.dialog.addEventListener('close', () => { if (!this.active) this.studyPhoto.close(); });
     this.closeButton.onclick = () => this.close();
     this.previous.onclick = () => this.turn(-1);
     this.next.onclick = () => this.turn(1);
@@ -90,6 +99,9 @@ export class HomeJournal {
     if (this.active) return;
     this.locale = document.documentElement.lang.startsWith('zh') ? 'zh' : 'en';
     const zh = this.locale === 'zh';
+    this.studyPhoto.close();
+    this.spread.hidden = this.controls.hidden = this.photoPage.hidden = false;
+    this.photoPage.textContent = zh ? '我的工坊照片' : 'My workshop photo';
     this.title.textContent = zh ? '院落手记' : 'Courtyard Journal';
     this.closeButton.textContent = zh ? '合上' : 'Close book';
     this.previous.textContent = zh ? '上一页' : 'Previous page';
@@ -99,12 +111,30 @@ export class HomeJournal {
     this.dialog.showModal();
   }
 
-  close() { if (this.active) this.dialog.close(); }
+  get inStudyPhoto() { return this.active && !this.studyPhoto.root.hidden; }
+
+  openStudyPhoto() {
+    if (this.active) return;
+    this.open();
+    this.togglePhoto();
+    this.photoPage.hidden = true;
+  }
+
+  close() { this.studyPhoto.close(); if (this.active) this.dialog.close(); }
   dispose() { this.close(); this.dialog.remove(); }
+
+  private togglePhoto() {
+    const zh = this.locale === 'zh';
+    const viewing = this.studyPhoto.root.hidden;
+    this.spread.hidden = this.controls.hidden = viewing;
+    this.title.textContent = viewing ? (zh ? '我的工坊照片' : 'My workshop photo') : (zh ? '院落手记' : 'Courtyard Journal');
+    this.photoPage.textContent = viewing ? (zh ? '返回手记' : 'Back to journal') : (zh ? '我的工坊照片' : 'My workshop photo');
+    if (viewing) void this.studyPhoto.open(zh); else this.studyPhoto.close();
+  }
 
   private turn(step: number) {
     const index = this.page + step;
-    if (!this.active || index < 0 || index >= pages.length) return;
+    if (!this.active || this.inStudyPhoto || index < 0 || index >= pages.length) return;
     this.page = index;
     this.render();
   }

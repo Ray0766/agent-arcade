@@ -24,36 +24,38 @@ function descriptor(value:unknown):ResidentPortrait|null {
 
 // Same essential pixel chunks as prepare-resident-art and the Friends static-image
 // canonicalizer. The publisher strips other chunks before transport; reject them here.
-function checkPng(bytes:Buffer) {
-  if(bytes.length>limit||bytes.length<45||bytes.subarray(0,8).toString('hex')!=='89504e470d0a1a0a')throw bad();
+export function checkPng(bytes:Buffer, options?: { limit: number; error: () => RequestError; browserColorChunks?: boolean }) {
+  const badPng=options?.error??bad;
+  if(bytes.length>(options?.limit??limit)||bytes.length<45||bytes.subarray(0,8).toString('hex')!=='89504e470d0a1a0a')throw badPng();
   const compressed:Buffer[]=[];
   let rowBytes=0,height=0;
   for(let i=8;i+12<=bytes.length;){
     const size=bytes.readUInt32BE(i),end=i+size+12,kind=bytes.toString('latin1',i+4,i+8);
-    if(end>bytes.length||crc32(bytes.subarray(i+4,end-4))!==bytes.readUInt32BE(end-4))throw bad();
+    if(end>bytes.length||crc32(bytes.subarray(i+4,end-4))!==bytes.readUInt32BE(end-4))throw badPng();
     if(i===8){
-      if(kind!=='IHDR'||size!==13)throw bad();
-      for(const n of [bytes.readUInt32BE(16),bytes.readUInt32BE(20)])if(!n||n>1024)throw bad();
+      if(kind!=='IHDR'||size!==13)throw badPng();
+      for(const n of [bytes.readUInt32BE(16),bytes.readUInt32BE(20)])if(!n||n>1024)throw badPng();
       const depth=bytes[24],color=bytes[25];
       const channels:Record<number,number>={0:1,2:3,3:1,4:2,6:4};
       const depths:Record<number,number[]>={0:[1,2,4,8,16],2:[8,16],3:[1,2,4,8],4:[8,16],6:[8,16]};
       // A bounded, non-interlaced still. Reject unsupported encodings without decoding them.
-      if(!depths[color]?.includes(depth)||bytes[26]||bytes[27]||bytes[28])throw bad();
+      if(!depths[color]?.includes(depth)||bytes[26]||bytes[27]||bytes[28])throw badPng();
       rowBytes=Math.ceil(bytes.readUInt32BE(16)*channels[color]*depth/8)+1;
       height=bytes.readUInt32BE(20);
     }else if(kind==='IEND'){
-      if(!compressed.length||size!==0||end!==bytes.length)throw bad();
+      if(!compressed.length||size!==0||end!==bytes.length)throw badPng();
       const expected=rowBytes*height;
       let raw:Buffer;
-      try{raw=inflateSync(Buffer.concat(compressed),{maxOutputLength:expected});}catch{throw bad();}
-      if(raw.length!==expected)throw bad();
-      for(let pos=0;pos<expected;pos+=rowBytes)if(raw[pos]>4)throw bad();
+      try{raw=inflateSync(Buffer.concat(compressed),{maxOutputLength:expected});}catch{throw badPng();}
+      if(raw.length!==expected)throw badPng();
+      for(let pos=0;pos<expected;pos+=rowBytes)if(raw[pos]>4)throw badPng();
       return;
-    }else if(!['IDAT','PLTE','tRNS'].includes(kind))throw bad();
+    }else if(!['IDAT','PLTE','tRNS'].includes(kind) && !(options?.browserColorChunks &&
+      ((kind==='sRGB'&&size===1&&bytes[i+8]<=3)||(kind==='pHYs'&&size===9&&bytes[i+16]<=1))))throw badPng();
     if(kind==='IDAT'&&size)compressed.push(bytes.subarray(i+8,end-4));
     i=end;
   }
-  throw bad();
+  throw badPng();
 }
 
 export function withResidentArt(db:DatabaseSync, base:ReturnType<typeof planetResidents>){

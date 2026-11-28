@@ -92,3 +92,25 @@ body:not(.in-space,.building,.home-interior-active) .interaction:has(#workshop-r
   margin-inline: auto;
   border-radius: .3rem;
 }
+
+#workshop-photo-viewer img { max-height: calc(100dvh - 156px); }
+
+#workshop-photo-viewer .workshop-photo-actions {
+  position: static;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: .45rem;
+  margin-top: .65rem;
+}
+
+#workshop-photo-viewer .workshop-photo-actions p {
+  margin: 0 auto 0 0;
+  color: var(--ink);
+}
+
+#workshop-photo-viewer :is(#workshop-photo-keep, #workshop-photo-replace) {
+  background: #31594d;
+  color: #fff9eb;
+}

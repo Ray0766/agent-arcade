@@ -1,4 +1,5 @@
 import { workshopPhotoCommission, type WorkshopPhotoClue } from './workshop-photo-commission.ts';
+import { workshopPhotoSlot } from './home-workshop-photo.ts';
 import './workshop-resident-task.css';
 
 type Resident = { id: string; name: string };
@@ -23,7 +24,13 @@ export class WorkshopResidentTask {
   private readonly reminder = document.createElement('section');
   private readonly note = document.createElement('p');
   private readonly cancel = document.createElement('button');
-  private displayed: { url: string; until: number; task: Task } | null = null;
+  private readonly keep = document.createElement('button');
+  private readonly replace = document.createElement('button');
+  private readonly keepOld = document.createElement('button');
+  private readonly photoStatus = document.createElement('p');
+  private photoRequest: AbortController | null = null;
+  private replaceVersion: string | null = null;
+  private displayed: { url: string; photo: Blob; until: number; task: Task } | null = null;
   private lastPaint = '';
 
   constructor(host: HTMLElement, cameraEntry: HTMLElement, private readonly actions: {
@@ -62,12 +69,29 @@ export class WorkshopResidentTask {
     this.viewerClose.setAttribute('autofocus', '');
     const header = document.createElement('header');
     header.append(this.viewerTitle, this.viewerClose);
-    this.viewer.append(header, this.viewerPicture);
+    const photoActions = document.createElement('div');
+    photoActions.className = 'workshop-photo-actions';
+    this.keep.id = 'workshop-photo-keep';
+    this.replace.id = 'workshop-photo-replace';
+    this.keepOld.id = 'workshop-photo-keep-old';
+    for (const button of [this.keep,this.replace,this.keepOld]) button.type = 'button';
+    this.replace.hidden = this.keepOld.hidden = true;
+    this.photoStatus.setAttribute('role','status');
+    photoActions.append(this.photoStatus,this.keep,this.replace,this.keepOld);
+    this.viewer.append(header, this.viewerPicture, photoActions);
+    this.keep.onclick = () => void this.retainPhoto();
+    this.replace.onclick = () => void this.retainPhoto(this.replaceVersion);
+    this.keepOld.onclick = () => {
+      this.showReplacement(null);
+      this.photoStatus.textContent = this.zh ? '已保留书房原照。' : 'The original study photo is still there.';
+      this.keep.focus({preventScroll:true});
+    };
     document.body.append(this.viewer);
     this.preview.onclick = () => this.openViewer();
     this.viewerClose.onclick = () => this.viewer.close();
     this.viewer.addEventListener('close', () => {
       if (this.viewer.open) return;
+      this.resetPhotoControls();
       this.viewerPicture.removeAttribute('src');
       if (!this.displayed) return;
       if (performance.now() < this.displayed.until) this.preview.focus({ preventScroll: true });
@@ -107,8 +131,82 @@ export class WorkshopResidentTask {
     this.viewerClose.textContent = this.zh ? '关闭照片' : 'Close photo';
     this.viewerPicture.alt = this.zh ? '工坊二楼木栏杆的照片' : 'Photo of the upper wooden workshop railing';
     this.viewerPicture.src = displayed.url;
+    this.resetPhotoControls();
+    this.keep.textContent = this.zh ? '留在我的书房' : 'Keep in my study';
+    this.replace.textContent = this.zh ? '确认替换' : 'Replace photo';
+    this.keepOld.textContent = this.zh ? '取消替换' : 'Keep the original';
     this.viewer.showModal();
     this.viewerClose.focus({ preventScroll: true });
+  }
+
+  private showReplacement(version: string | null) {
+    this.replaceVersion = version;
+    this.replace.hidden = this.keepOld.hidden = version === null;
+    this.keep.hidden = version !== null;
+  }
+
+  private resetPhotoControls() {
+    this.photoRequest?.abort();
+    this.photoRequest = null;
+    this.showReplacement(null);
+    this.keep.disabled = this.replace.disabled = this.keepOld.disabled = false;
+    this.photoStatus.textContent = '';
+  }
+
+  private async retainPhoto(confirmed: string | null = null) {
+    const displayed = this.displayed;
+    const authorized = () => {
+      const visit = this.actions.visit();
+      return !!displayed && this.displayed === displayed && this.viewer.open && visit?.scope === displayed.task.scope &&
+        visit.targetId === displayed.task.targetId && this.actions.keepsClue(displayed.task.residentId);
+    };
+    if (!displayed || this.photoRequest || !authorized()) return;
+    const request = this.photoRequest = new AbortController();
+    this.keep.disabled = this.replace.disabled = this.keepOld.disabled = true;
+    const slot = workshopPhotoSlot(displayed.task.scope);
+    this.photoStatus.textContent = this.zh ? '正在查看书房照片位…' : 'Checking your study photo…';
+    try {
+      let expected = confirmed;
+      if (!expected) {
+        const reply = await fetch(slot, {cache:'no-store',signal:request.signal});
+        if (!reply.ok) throw Error('Photo slot unavailable');
+        const {version} = await reply.json();
+        if (this.photoRequest !== request || !authorized()) return;
+        if (typeof version !== 'string' || !/^(?:empty|[a-f0-9]{64})$/.test(version)) throw Error('Invalid photo slot');
+        if (version !== 'empty') {
+          this.showReplacement(version);
+          this.photoStatus.textContent = this.zh ? '书房已有一张照片。用眼前这张替换吗？'
+            : 'Your study already has a photo. Replace it with this one?';
+          return;
+        }
+        expected = version;
+      }
+      if (!expected || !authorized()) return;
+      this.photoStatus.textContent = this.zh ? '正在留存…' : 'Keeping the photo…';
+      const reply = await fetch(slot, {method:'POST', headers:{'Content-Type':'image/png','X-Workshop-Photo-Version':expected},
+        body:displayed.photo,signal:request.signal});
+      if (this.photoRequest !== request || !authorized()) return;
+      if (reply.status === 409) {
+        this.showReplacement(null);
+        this.photoStatus.textContent = this.zh ? '书房的照片刚有变化。请重新确认。' : 'Your study photo changed. Please check again.';
+        return;
+      }
+      if (!reply.ok) throw Error('Photo was not saved');
+      this.showReplacement(null);
+      this.keep.hidden = true;
+      this.photoStatus.textContent = this.zh ? '已留在你的书房。回家后可打开「我的工坊照片」。'
+        : 'Kept in your study. Look for My workshop photo when you get home.';
+      this.viewerClose.focus({preventScroll:true});
+    } catch {
+      if (this.photoRequest === request && authorized())
+        this.photoStatus.textContent = this.zh ? '暂时留不下这张照片，可以重试。' : 'Could not keep the photo. You can try again.';
+    } finally {
+      if (this.photoRequest === request) {
+        this.photoRequest = null;
+        this.keep.disabled = this.replace.disabled = this.keepOld.disabled = false;
+        if (this.replaceVersion) this.keepOld.focus({preventScroll:true});
+      }
+    }
   }
 
   private clearThanks() {
@@ -116,6 +214,7 @@ export class WorkshopResidentTask {
     const { url } = this.displayed;
     const restoreFocus = this.viewer.open || document.activeElement === this.preview;
     this.displayed = null;
+    this.resetPhotoControls();
     this.thanks.hidden = true;
     if (this.viewer.open) this.viewer.close();
     this.viewerPicture.removeAttribute('src');
@@ -148,7 +247,7 @@ export class WorkshopResidentTask {
     this.task = null;
     this.completedVisit = task.scope;
     const url = URL.createObjectURL(photo);
-    this.displayed = { url, until: performance.now() + 5500, task };
+    this.displayed = { url, photo, until: performance.now() + 5500, task };
     this.picture.src = url;
     this.picture.alt = '';
     this.previewLabel.textContent = this.zh ? '查看大图' : 'View full photo';

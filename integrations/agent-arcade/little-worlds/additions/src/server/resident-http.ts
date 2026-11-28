@@ -2,14 +2,17 @@ import type {IncomingMessage,ServerResponse} from 'node:http';
 import type {planetResidents} from './planet-residents.ts';
 import {RequestError} from './errors.ts';
 
-export async function readBody(req:IncomingMessage,limit:number){
+export async function readBinaryBody(req:IncomingMessage,limit:number){
   const chunks:Buffer[]=[];let size=0;
   for await(const chunk of req){
     const bytes=Buffer.from(chunk);size+=bytes.length;
     if(size>limit)throw new RequestError(413,'Request too large.');
     chunks.push(bytes);
   }
-  return Buffer.concat(chunks).toString('utf8');
+  return Buffer.concat(chunks);
+}
+export async function readBody(req:IncomingMessage,limit:number){
+  return (await readBinaryBody(req,limit)).toString('utf8');
 }
 export async function jsonBody(req:IncomingMessage,limit:number){
   const text=await readBody(req,limit);
