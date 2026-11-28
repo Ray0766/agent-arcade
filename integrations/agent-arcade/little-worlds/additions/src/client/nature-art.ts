@@ -157,6 +157,22 @@ export function courtyardFoliage(kind: 'flowers' | 'tree' | 'bush', golden: bool
   return group;
 }
 
+/** One leaf from the existing Bush_Common atlas, with the canopy's gold tint. */
+export function goldenTreeLeaf() {
+  const geometry = new T.PlaneGeometry(.34, .39);
+  const uv = geometry.getAttribute('uv');
+  for (let index = 0; index < uv.count; index++) {
+    // The isolated top-left leaf in the 256px cutout texture.
+    uv.setXY(index, (39 + 30 * uv.getX(index)) / 256, (73 - 31 * uv.getY(index)) / 256);
+  }
+  const mesh = new T.Mesh(geometry, goldenFoliage(materialFor('leaves-twistedtree-c', true)));
+  mesh.name = 'golden-leaf';
+  // Let the same leaf sit in the visitor's grip and lie flat on the ground.
+  mesh.position.y = .105;
+  const leaf = new T.Group();
+  leaf.add(mesh);
+  return { leaf, dispose() { leaf.removeFromParent(); geometry.dispose(); } };
+}
 function flowerPot() {
   return pot ??= markShared(new T.LatheGeometry([
     [0, 0], [.64, 0], [.79, .91], [.94, .91], [.94, 1], [.76, 1], [.75, .90], [0, .90],

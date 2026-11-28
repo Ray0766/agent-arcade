@@ -5,6 +5,7 @@ import type { GroundPose, GroundWorld } from '../shared/physics/world.ts';
 import type { PlanetView, PlacedObject } from '../shared/planets.ts';
 import { courtyardPetalMaterial } from './courtyard-petal-material.ts';
 import { flowerFoliage } from './nature-art.ts';
+import { alignVisitorHandProp } from './visitor-hand-slot.ts';
 import './visitor-flower-bouquet.css';
 
 type Flower = 'coral' | 'gold';
@@ -91,7 +92,7 @@ export class VisitorFlowerBouquet {
   private model: T.Group | null = null;
   private language = '';
 
-  constructor(private readonly host: HTMLElement, root: T.Group, releaseView: () => void) {
+  constructor(private readonly host: HTMLElement, root: T.Group, releaseView: () => void, onStart: () => void) {
     this.mount.name = 'visitor-flower-bouquet';
     this.mount.visible = false;
     root.add(this.mount);
@@ -143,6 +144,7 @@ export class VisitorFlowerBouquet {
       if (this.button.hidden || !this.scope) return;
       if (this.committed) { this.clear(); return; }
       if (!this.offer) return;
+      onStart();
       releaseView();
       this.source = this.offer;
       this.main.value = this.source.arrangement.main;
@@ -182,11 +184,7 @@ export class VisitorFlowerBouquet {
   attach(parcel: T.Object3D, visible: boolean) {
     this.mount.visible = visible && this.holding;
     if (!this.mount.visible) return;
-    const root = this.mount.parent!;
-    parcel.localToWorld(this.mount.position.set(0, .025, .07));
-    root.worldToLocal(this.mount.position);
-    root.getWorldQuaternion(this.rootRotation).invert();
-    parcel.getWorldQuaternion(this.mount.quaternion).premultiply(this.rootRotation);
+    alignVisitorHandProp(this.mount, this.mount.parent!, parcel, this.rootRotation);
   }
 
   snapshot() {

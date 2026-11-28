@@ -31,6 +31,7 @@ export function addCourtyardPlantingArt(root: Object3D, kind: CourtyardPlanting,
       tree.position.set(x, y, z);
       tree.scale.set(1.07, 2.12, 1);
       const crown = courtyardFoliage('bush', true);
+      crown.name = 'golden-tree-crown';
       crown.position.set(x, y + 1.15, z);
       // Fit the wider shrub within the original crown's height and footprint.
       crown.scale.set(.50, .93, .41);

@@ -1,0 +1,13 @@
+body:not(.in-space,.building,.home-interior-active) .interaction[data-visitor-leaf] { display: block !important; }
+.visitor-leaf-controls { margin-top: 5px; text-align: center; }
+.visitor-leaf-controls:not([hidden]) { display: block; }
+.visitor-leaf-controls p:not([hidden]) {
+  width: fit-content;
+  max-width: calc(100vw - 36px);
+  margin: 0 auto 5px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--ui-panel);
+  color: var(--ink);
+}
+.visitor-leaf-controls button { min-height: 44px; margin-inline: 3px; }
