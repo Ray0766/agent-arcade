@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "fbb9bb628243e881d3fdd8990e8a1b08d57cc4fb",
-  "worldTree": "c87ccd8987c1cd79aaef04888c7bf069e943e481",
-  "patchSHA256": "575713bf398ea547df3ac9825a12244a8e045305b2f7a919846a2e4264124cec",
+  "worldRevision": "4985605b37bba8dc046244a0c3e3f10034cc4dfc",
+  "worldTree": "8b9f193bf9af09976eb2345ea4033ab8af1afd22",
+  "patchSHA256": "64786567717e48e5ad1154f9fe4b9f161b3a0212055ecf2af99a980f3204597d",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -565,8 +565,8 @@
     {
       "action": "A",
       "path": "src/client/bothouse-resident-model.ts",
-      "blob": "0f94a90bdf4dc9c6ec9e8bef119453cf1ddb03f8",
-      "sha256": "2bb5e8f140604e45a342662d220522839b241949676239cce13ed7cbbc470094"
+      "blob": "13efc3ca29b983261d90ac955cf469762dedd72d",
+      "sha256": "e1e119d46a8db471cb673dcca5987b35028370bb29db225c7d578a64d7402c7f"
     },
     {
       "action": "A",
@@ -635,6 +635,12 @@
       "sha256": "cf418afe4f21d575795cf6ead9f10910f69dba7bc6d90b6b11eaeaa903d9df96"
     },
     {
+      "path": "src/client/courtyard-book-illustration.ts",
+      "action": "A",
+      "blob": "608fa1da6a5780b726b0c1ab7bb9733b5f7ee128",
+      "sha256": "8cd8899fc63b0fe7a42e134c586aebf49f22108ec081402d1b084b84c0b9d263"
+    },
+    {
       "action": "A",
       "path": "src/client/courtyard-inspiration.css",
       "blob": "7dc31333cbd3dd9923646ca2d3355b149b664e2d",
@@ -679,8 +685,8 @@
     {
       "path": "src/client/courtyard-reading.ts",
       "action": "A",
-      "blob": "84393a808abc00fc0c46209f95bc485d7c2d7e8b",
-      "sha256": "614c6519841f960c61219834fb83179e53621a99efc9487e22b54a0cb16cffe4"
+      "blob": "07dbf02774b33e6115089eefad79b79bd7f5bc89",
+      "sha256": "04ec05fc79f2610865e1ef26921096bcf0984ce6b1155eaabfddb2151ed5ce7c"
     },
     {
       "path": "src/client/courtyard-stamp-card.css",
@@ -763,8 +769,8 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "9d374905080d3d09470345191aaa41848023432a",
-      "sha256": "9cf1429cc2366eca303242aa0344a4258f3ae9d1ab5534321ed5c70ffbc0af41"
+      "blob": "67e6254a6f046046b4d751cd847408648a8db0ec",
+      "sha256": "deb5fcf7802f2a20ffb122c3e4e47788aa22227405daa066251e81325c3677d2"
     },
     {
       "action": "M",

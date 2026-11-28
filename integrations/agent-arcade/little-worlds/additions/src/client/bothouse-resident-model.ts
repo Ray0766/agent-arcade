@@ -5,6 +5,7 @@ import {clothing,costumes,hairAndHeadwear,type Look} from './bothouse-costume-mo
 
 import {attachResidentFace} from './bothouse-face-model.ts';
 import {townResidentLedger} from './town-resident-ledger.ts';
+import {attachCourtyardBookIllustration} from './courtyard-book-illustration.ts';
 
 type Activity=PlanetResident['activity'];
 const cream='#f6ead3',skin='#f0ceac',ink='#42353f';
@@ -95,6 +96,7 @@ export function createBothouseResidentModel(appearanceKey:string){
   const body=get('body'),rig=get('rig'),head=get('head');
   const ledger=get('work-ledger');
   const storyBook=get('courtyard-story-book');
+  const releaseStoryBook=attachCourtyardBookIllustration(storyBook);
   const face=root.getObjectByName('authored-face') as T.Mesh|undefined;
   const limbs=[-1,1].map(side=>({side,arm:get('upper'+side),elbow:get('elbow'+side),hip:get('hip'+side),knee:get('knee'+side),eye:get('eye'+side)}));
   const badge=new T.Mesh(new T.CircleGeometry(.082,32),new T.MeshStandardMaterial({color:0xffffff,roughness:.86,metalness:0}));
@@ -172,7 +174,7 @@ export function createBothouseResidentModel(appearanceKey:string){
     },
     dispose(){
       if(disposed)return;disposed=true;root.removeFromParent();
-      badge.material.map=null;badge.material.dispose();badge.geometry.dispose();
+      badge.material.map=null;badge.material.dispose();badge.geometry.dispose();releaseStoryBook();
       if(--asset.users===0){
         asset.root.traverse(node=>{if(node instanceof T.Mesh)node.geometry.dispose();});
         asset.releaseFace?.();asset.material.dispose();templates.delete(look);

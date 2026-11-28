@@ -1,6 +1,7 @@
 import dockImage from '../assets/home-journal-dock.webp';
 import benchImage from '../assets/courtyard-inspiration.webp';
 import type { NearbyResidentAction } from './nearby-resident-actions.ts';
+import type { CourtyardIllustration } from './courtyard-book-illustration.ts';
 import './courtyard-reading.css';
 
 type Resident = Pick<NearbyResidentAction, 'id' | 'name'>;
@@ -44,6 +45,7 @@ export class CourtyardReading {
   private readonly prose = document.createElement('p');
   private offered: Resident | null = null;
   private reader: Resident | null = null;
+  private page: CourtyardIllustration = 'fork';
 
   constructor(private readonly actions: {
     offer: () => Resident | null;
@@ -77,6 +79,7 @@ export class CourtyardReading {
       const candidate = this.actions.offer();
       if (this.reader || !candidate || candidate.id !== this.offered?.id || !this.actions.start(candidate.id)) return;
       this.reader = candidate;
+      this.page = 'fork';
       const zh = this.zh;
       this.heading.textContent = zh ? '和' + candidate.name + '共读' : 'Reading with ' + candidate.name;
       this.closeButton.textContent = zh ? '合上书' : 'Close book';
@@ -101,10 +104,12 @@ export class CourtyardReading {
 
   private get zh() { return document.documentElement.lang.startsWith('zh'); }
   get active() { return this.reader !== null; }
+  get illustration() { return this.page; }
   get residentId() { return this.reader?.id; }
 
   private choose(key: keyof typeof endings) {
     if (!this.reader || !this.story.hidden || this.actions.status() !== 'reading') return;
+    this.page = key;
     const ending = endings[key];
     const copy = this.zh ? ending.zh : ending.en;
     this.title.textContent = copy.title;
