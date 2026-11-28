@@ -46,6 +46,7 @@ export function createCourtyardPotteryDisplay(scene: T.Scene, surfacePoint: (up:
         root.add(vessel);
       }
     },
+    vase() { return root.visible && vessel && shown ? { model: vessel, pottery: shown } : null; },
     snapshot() {
       return site ? { position: site.position, pottery: shown ?? null } : null;
     },

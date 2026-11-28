@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "45b56dadd8e4efa5464dbb7c08e5fcc6f1c84ebe",
-  "worldTree": "8489bd2e775a832c7c1681e34b94c939febc49c3",
-  "patchSHA256": "790a9582de274a16fcea15d3d47a8ca93fd637c42519c5a300e996be83222a9d",
+  "worldRevision": "a699dc66bf2911ccbb873629ef90de053673bb3c",
+  "worldTree": "8f9eb12a85fd4212dae2f3ae5f96a83ff521788c",
+  "patchSHA256": "579ee18d710de5f00729a8c137c6a8f69c5e36bd27d533a67e58fc8a21a5ab06",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -655,8 +655,8 @@
     {
       "path": "src/client/courtyard-pottery-display.ts",
       "action": "A",
-      "blob": "54771c8fa0d9d8ff0397e6786ee89f6be7f6e4e2",
-      "sha256": "3d1419364cb0903b5d7083db5061dc1b4be7df3566e8291f68499274cd7b7590"
+      "blob": "5505ff9bcc1f8f1a09fd975c91d317caeef57725",
+      "sha256": "b81c5cb026393aadfb3454271601385b3c0556714ca236cb7d7c381530dea203"
     },
     {
       "action": "M",
@@ -739,8 +739,8 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "dc3f2aff3d217d572d8b21d139befb93daa64fa9",
-      "sha256": "27df24d319a9f65bdf2e74c3391a5abb34695ca9465248a713c95b148971b32c"
+      "blob": "61a88a61675abb3a69da052eff4afe112e6c7450",
+      "sha256": "5543d52c2dacdce1bb6679bd6152c1070b3de9a94c4f50320db2cb2d7d07b069"
     },
     {
       "action": "M",
@@ -877,8 +877,8 @@
     {
       "path": "src/client/visitor-flower-bouquet.ts",
       "action": "A",
-      "blob": "99d767e2d53be85aa4f5d82e0215f1a5aed5c09a",
-      "sha256": "a47604d01d563cc0bd92ff36cf5118e191b73dce75f253d3eac484d5735f1bdb"
+      "blob": "b4797022fe63d21e28a2c3f46894dde7d4ac8635",
+      "sha256": "d1a83d129fa53564afba08e186a632fc324e59c565241d482aa0e3ddb51e3d82"
     },
     {
       "action": "M",
