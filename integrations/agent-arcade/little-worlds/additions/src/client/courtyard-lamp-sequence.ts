@@ -4,6 +4,7 @@ import { COURTYARD_LAMP_REACH, isPlacedCourtyardLamp, objectHeight, type PlanetV
 import type { GroundPose, GroundWorld } from '../shared/physics/world.ts';
 import { distance, type Vec3 } from '../shared/world.ts';
 import './courtyard-lamp-sequence.css';
+import type {PreparationPair} from './courtyard-lamp-preparation.ts';
 
 interface Site {
   planet: PlanetView;
@@ -41,7 +42,7 @@ function badge(letter:LampLetter){
   return sprite;
 }
 
-export function createCourtyardLampSequence(host:HTMLElement,scene:T.Scene,report:(message:string)=>void,flush:()=>Promise<void>){
+export function createCourtyardLampSequence(host:HTMLElement,scene:T.Scene,report:(message:string)=>void,flush:()=>Promise<void>,openPreparation:()=>void){
   const panel=document.createElement('section'),title=document.createElement('strong'),note=document.createElement('p');
   panel.id='courtyard-lamp-sequence';panel.dataset.i18nVerbatim='';panel.hidden=true;
   note.setAttribute('role','status');
@@ -63,6 +64,7 @@ export function createCourtyardLampSequence(host:HTMLElement,scene:T.Scene,repor
   const markers=letters.map(letter=>badge(letter));scene.add(...markers);
   let site:Site|null=null, scope='', puzzle:LampPuzzle|null=null;
   let draft:[LampRef|null,LampRef|null]=[null,null];
+  let suggested:PreparationPair|null=null;
   let selected=false, nextPoll=0, busy=false, load:AbortController|undefined;
   let active=false, step=0,last:LampLetter|null=null,message='';
   selects.forEach(select=>select.onchange=()=>{selected=true;});
@@ -124,6 +126,7 @@ export function createCourtyardLampSequence(host:HTMLElement,scene:T.Scene,repor
     const other=index===0?1:0;
     if(draft[other]?.id===lamp.id)draft[other]=null;
     draft[index]={id:lamp.id,version:lamp.version}; selected=true;
+    if(suggested&&(suggested[index].id!==lamp.id||draft.every(Boolean)))suggested=null;
   }
   function check(){
     if(!site?.interactive||!active||!puzzle||step>=3)return;
@@ -137,15 +140,17 @@ export function createCourtyardLampSequence(host:HTMLElement,scene:T.Scene,repor
     message=''; last=letter; step++;
   }
   const assignA=button('mark-a',()=>assign(0)), assignB=button('mark-b',()=>assign(1));
+  const prepare=button('prepare',openPreparation);
+  const unpin=button('unpin',()=>{suggested=null;});
   const publish=button('publish',()=>void save()), remove=button('remove',()=>void save(true));
   const start=button('start',()=>{if(atSign()&&puzzle){active=true;step=0;last=null;message='';}});
   const confirm=button('confirm',check);
   const stop=button('stop',()=>{active=false;step=0;last=null;message='';});
-  return { frame(view:Site|null,now=performance.now()){
+  return {showPreparedLamps(pair:PreparationPair){suggested=pair;},frame(view:Site|null,now=performance.now()){
     site=view;
     const key=view?view.planet.id+'/'+view.epoch+'/'+view.mine:'';
     if(key!==scope){
-      scope=key; load?.abort();load=undefined;draft=[null,null];selected=false;accept(null);nextPoll=0;
+      scope=key; load?.abort();load=undefined;draft=[null,null];suggested=null;selected=false;accept(null);nextPoll=0;
       selects.forEach((node,i)=>node.value=initial[i]);
     }
     if(view&&!busy&&!load&&now>=nextPoll){nextPoll=now+1500;void poll(view);}
@@ -156,7 +161,8 @@ export function createCourtyardLampSequence(host:HTMLElement,scene:T.Scene,repor
       const previous=puzzleLamps(view.planet,puzzle.lamps)[letters.indexOf(last)];
       if(!previous||distance(view.pose.position,previous.position,view.world.baseRadius)>COURTYARD_LAMP_REACH+.14)last=null;
     }
-    const knownRefs=mine?draft:puzzle?.lamps;
+    if(view&&suggested&&puzzleLamps(view.planet,suggested).some(lamp=>!lamp))suggested=null;
+    const knownRefs=mine?(suggested??draft):puzzle?.lamps;
     markers.forEach((marker,index)=>{
       const ref=knownRefs?.[index];
       const lamp=view&&ref?puzzleLamps(view.planet,[ref])[0]:null;
@@ -166,13 +172,16 @@ export function createCourtyardLampSequence(host:HTMLElement,scene:T.Scene,repor
         marker.position.fromArray(lamp.position).multiplyScalar(radius);
       }
     });
-    panel.hidden=!interact||!(mine?(nearBoard||!!currentLamp):!!puzzle&&(nearBoard||active));
+    panel.hidden=!interact||!(mine?(nearBoard||!!currentLamp||!!suggested):!!puzzle&&(nearBoard||active));
     order.hidden=!mine||!nearBoard;
     selects.forEach((node,index)=>{node.setAttribute('aria-label',(document.documentElement.lang.startsWith('zh')?'灯序第 ':'Lamp step ')+(index+1));});
     const show=(node:HTMLButtonElement, visible:boolean, text:string)=>{
       node.hidden=!visible;node.disabled=busy;
       if(node.textContent!==text)node.textContent=text;
     };
+    const zh=document.documentElement.lang.startsWith('zh');
+    show(prepare,mine&&nearBoard,zh?'布置双灯传讯':'Prepare the lamp relay');
+    show(unpin,mine&&!!suggested,zh?'收起找灯提示':'Hide lamp hints');
     show(assignA,mine&&!!currentLamp,w.mark+' A');
     show(assignB,mine&&!!currentLamp,w.mark+' B');
     show(publish,mine&&nearBoard&&!!draft[0]&&!!draft[1],w.publish);
@@ -182,7 +191,7 @@ export function createCourtyardLampSequence(host:HTMLElement,scene:T.Scene,repor
     show(stop,!mine&&active,w.stop);
     const name=puzzle&&!mine?w.title+' · '+puzzle.sequence.join(' → '):w.title;
     if(title.textContent!==name)title.textContent=name;
-    const status=mine?w.choose:step===3?w.done:active&&puzzle?message||w.next(puzzle.sequence[step]) :'';
+    const status=mine?(suggested?(zh?'走到灯标 A、B 旁，分别用原按钮标记。':'Walk to the A and B markers and mark each nearby lamp.'):w.choose):step===3?w.done:active&&puzzle?message||w.next(puzzle.sequence[step]) :'';
     if(note.textContent!==status)note.textContent=status;
   }};
 }
