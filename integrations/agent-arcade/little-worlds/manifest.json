@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "a7c1b97fd744ccf1a5deae6fa7c40cb5a5ec5e63",
-  "worldTree": "670f898e352cb0536d2b94a4465b76287e9ac319",
-  "patchSHA256": "f4a8ffa190ea90c5210e38b8a57e6d9263b3bbc88503cfe8c2e0b11beeedd4ae",
+  "worldRevision": "5d4beb7df140e4c2413a92a860239ada4d269970",
+  "worldTree": "cf645e1e688fd53625a9fe745452c6893195a0f3",
+  "patchSHA256": "8873d130052705cae1b706646e10988e4867050c98547f63b03e03ffcba393d2",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -559,8 +559,8 @@
     {
       "action": "A",
       "path": "src/client/bothouse-residents.ts",
-      "blob": "e61232bc30a2b2d4359abb3f5fd409ede1f04bf3",
-      "sha256": "fc1a70ef9ac522b03bdb05ca35ebdec268cd1a9cebb4493ec8def20d761cb417"
+      "blob": "8631432a6051d7eb38f501b8cef2baddd6b3de50",
+      "sha256": "90979b0364696c53c18ab017399953f89ae35342840460052f61f05fa11164f8"
     },
     {
       "action": "A",
@@ -635,6 +635,18 @@
       "sha256": "5c10dc369f614c2616a940683ce59fd909e28dd531d0afc1ef5c8e20d882c521"
     },
     {
+      "path": "src/client/courtyard-stamp-card.css",
+      "action": "A",
+      "blob": "3ec20cb042fca76b6ab243977535cf38a4bf18c2",
+      "sha256": "10bca9d73754e32d171e024d9fa58388f12365b1fa3ff6e30b29b08e295bb299"
+    },
+    {
+      "path": "src/client/courtyard-stamp-card.ts",
+      "action": "A",
+      "blob": "c694fe36af53bbbf717f63614355c1415e197674",
+      "sha256": "4c0c1183b256d4549e624fdbb4f43153decbcde3599a6d2af431213d48d480be"
+    },
+    {
       "action": "M",
       "path": "src/client/flight.css",
       "blob": "044eb69124dbd394fcdf96bfbdd5145f969e5101",
@@ -685,8 +697,8 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "d727ad6c15054d7be71d3e51d885b165dec877fd",
-      "sha256": "09000c60bd6c8816f9cffdb53dc874728e1e55ee4d08301b570c9deee647f535"
+      "blob": "4a2a3995871bb828a12cf1c13de852850e9c9e36",
+      "sha256": "b474131978fedfcefd6126d0ea2fe62cc49cce005a489b3fb1674152c1cd78b8"
     },
     {
       "action": "M",
@@ -799,8 +811,8 @@
     {
       "path": "src/client/resident-watering.ts",
       "action": "A",
-      "blob": "32751e79f95a9fdc97f38f85fe020ffb683c5790",
-      "sha256": "469f3ebc46ce9fb973188cae5490c7afcaeaad9f316328638be49ea95273a071"
+      "blob": "310801ab8e10149576ffc0fc1807036c866e1960",
+      "sha256": "b913a33a7766d05ea47304d3b82fd8c73856d9bf000faf3b6e7a49643bcc2221"
     },
     {
       "path": "src/client/seed-delivery-controls.css",
@@ -919,14 +931,14 @@
     {
       "path": "src/client/visitor-watering.ts",
       "action": "A",
-      "blob": "96901f699a1cb8d159f062333358a1eedbf37310",
-      "sha256": "01253efda59f570357d2dbe729c0c3d26ea969f9a0688070c366633433b994dc"
+      "blob": "446b6989cc15d3395de6976594b72dca1ee2a1b9",
+      "sha256": "bb0cdb0e1d8af91c50a2dfa3b4b36f271aff41e007061b3b628d5826b21e6303"
     },
     {
       "path": "src/client/watering-tool.ts",
       "action": "A",
-      "blob": "8fe52c246f811d6f5bcd1e9f04d1e5402f7969fb",
-      "sha256": "4b983f3f21ce68bec6ba4f2b0f70ea8e861be79a25322d78a93c0daf63cb9ee5"
+      "blob": "1bf7de63dd4f2a6eec043108ff6ba000e156c72a",
+      "sha256": "678a5f413e603d901792ee882d5aaa04de2e0da8ae21362476340e7edce6d926"
     },
     {
       "action": "M",

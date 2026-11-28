@@ -31,6 +31,7 @@ const zh=()=>document.documentElement.lang.startsWith('zh');
 const noObjects:PlanetView['objects']=[];
 const WAVE_MS = 1800;
 const GREETING_REACH = 2.6;
+const RESIDENT_ACTIVITY_REACH = 18;
 const BENCH_REST_SECONDS = 4.2;
 type BenchModels = { usedByPlayer?: string; getModel(id: string): T.Object3D | undefined };
 type WateringPots = { pots: PlanetView['objects']; getModel: BenchModels['getModel']; busy: boolean };
@@ -59,6 +60,8 @@ class ResidentFigure {
   private wateringTool?: ResidentWateringTool;
   private nextWatering:number;
   get wateringPot() { return this.watering?.plan.pot.id; }
+  get hasLocalActivity() { return this.motion.moving || !!this.watering || !!this.bench || this.flowerPause > 0; }
+  get activityElapsed() { return this.elapsed; }
   get wateringSnapshot() {
     return this.watering && {potId:this.watering.plan.pot.id,phase:this.watering.pouring===undefined?'approach':'pour',
       approach:this.watering.plan.approach,stream:this.wateringTool?.endpoints??null};
@@ -116,6 +119,8 @@ class ResidentFigure {
     const changed = role.activity !== this.role.activity;
     this.role=role;
     if(role.activity!=='idle'){
+      this.motion.moving=false;
+      this.step=0;
       this.waveStart=-Infinity;
       this.flowerPause=0;
       this.stopWatering();
@@ -169,7 +174,7 @@ class ResidentFigure {
     this.motion.blockedSeconds=0;
     this.nextWatering=this.elapsed+21;
   }
-  private wateringFrame(allowed:boolean, context:WateringPots) {
+  private wateringFrame(allowed:boolean, canStart:boolean, context:WateringPots) {
     if(this.watering){
       const {pot,model}=this.watering.plan;
       const current=context.pots.find(item=>item.id===pot.id);
@@ -177,7 +182,7 @@ class ResidentFigure {
         this.stopWatering();
     }
     if(!allowed)return;
-    if(!this.watering&&!context.busy&&!this.flowerPause&&this.elapsed>=this.nextWatering){
+    if(canStart&&!this.watering&&!context.busy&&!this.flowerPause&&this.elapsed>=this.nextWatering){
       this.nextWatering=this.elapsed+6;
       const plan=planResidentWatering(this.world,this.motion.pose,context.pots,context.getModel);
       if(plan){
@@ -208,12 +213,12 @@ class ResidentFigure {
     this.motion.blockedSeconds=0;
     this.nextBenchPause=this.elapsed+14;
   }
-  private benchFrame(allowed:boolean, findBench:()=>ResidentBenchPlan|null, getModel:(id:string)=>T.Object3D|undefined) {
+  private benchFrame(allowed:boolean, canStart:boolean, findBench:()=>ResidentBenchPlan|null, getModel:(id:string)=>T.Object3D|undefined) {
     if(this.bench && (!allowed || getModel(this.bench.plan.id)!==this.bench.plan.model || this.world.blocked(this.motion.pose))) {
       this.finishBench();
     }
     if(!allowed)return 0;
-    if(!this.bench && !this.flowerPause && this.elapsed>=this.nextBenchPause){
+    if(canStart && !this.bench && !this.flowerPause && this.elapsed>=this.nextBenchPause){
       this.nextBenchPause=this.elapsed+7;
       const plan=findBench();
       if(plan)this.bench={plan,started:this.elapsed};
@@ -237,11 +242,12 @@ class ResidentFigure {
     const greeting=!seedHandoff&&!walk&&wave<1&&!reduced&&activity==='idle';
     if(!reduced&&live)this.elapsed+=dt;
     const idle=!seedHandoff&&!walk&&!reduced&&!greeting&&activity==='idle';
-    const water=this.wateringFrame(idle&&!this.bench,pots);
-    const sitting=this.benchFrame(idle&&!water&&!seedRecipient,findBench,getModel);
+    const visible=this.model.root.visible;
+    const water=this.wateringFrame(idle&&!this.bench,visible,pots);
+    const sitting=this.benchFrame(idle&&!water&&!seedRecipient,visible,findBench,getModel);
     if(idle&&!water&&!this.bench&&this.flower){
       if(this.flowerPause>0)this.flowerPause=Math.max(0,this.flowerPause-dt);
-      else if(this.elapsed>=this.nextFlowerPause){
+      else if(visible&&this.elapsed>=this.nextFlowerPause){
         this.flowerPause=2.6;
         this.nextFlowerPause=this.elapsed+15;
       }
@@ -249,7 +255,8 @@ class ResidentFigure {
     const looking=idle&&!water&&this.flowerPause>0;
     const pouring=water?.pouring!==undefined;
     // A short walk between rests uses the same capsule, slope and neighbour checks as town residents.
-    if(!seedHandoff&&activity==='idle'&&(walk ? !!walk.destination : !reduced&&!looking&&!greeting&&!water?.atPot&&this.bench?.sat===undefined)){
+    const continueWalking=visible||this.motion.moving||!!water||!!this.bench;
+    if(!seedHandoff&&activity==='idle'&&(walk ? !!walk.destination : continueWalking&&!reduced&&!looking&&!greeting&&!water?.atPot&&this.bench?.sat===undefined)){
       this.step+=dt;
       if(this.step>=.05){
         const pose=this.motion.pose;
@@ -266,6 +273,7 @@ class ResidentFigure {
       this.model.root.quaternion.slerp(this.bench.plan.seat.rotation,sitting);
       this.label.position.copy(this.model.root.position).addScaledVector(this.up,1.99);
     }
+    if(!visible)return;
     const lean=looking?T.MathUtils.smoothstep(Math.min(this.flowerPause,2.6-this.flowerPause),0,.5):0;
     this.model.animate(activity,this.elapsed+this.phase,reduced||!live,Number(this.motion.moving),greeting?wave:0,lean,sitting);
     if(pouring){
@@ -312,6 +320,7 @@ class ResidentFigure {
   }
   setVisible(visible:boolean,labelStyle:'exploration'|'photo'|'hidden') {
     this.model.root.visible=visible;
+    if(!visible)this.wateringTool?.hide();
     this.label.visible=visible&&labelStyle==='exploration';
     if(this.photoName)this.photoName.sprite.visible=false;
     if(visible&&labelStyle==='photo'){
@@ -600,6 +609,8 @@ export class BothouseResidents {
     camera.updateMatrixWorld();
     this.frustum.setFromProjectionMatrix(this.projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
     const near:ResidentFigure[]=[];
+    let visibleNearby=false;
+    let dockGreeter:ResidentFigure|undefined;
     for(const f of this.figures.values()){
       const pose=f.motion.pose;
       this.center.fromArray(pose.position);
@@ -607,17 +618,33 @@ export class BothouseResidents {
       const visible=f.motion.valid&&this.frustum.intersectsSphere(this.bounds)&&
         this.bounds.center.dot(camera.position)>=pose.radius**2-2.8*camera.position.length();
       f.setVisible(visible,f===hider?'hidden':labelStyle);
-      if(enabled&&visible&&this.bounds.center.distanceTo(camera.position)<18)near.push(f);
-      else f.stopWatering();
+      const inView=visible&&this.bounds.center.distanceToSquared(camera.position)<RESIDENT_ACTIVITY_REACH**2;
+      // A glance only culls drawing. Already active neighbours keep their existing
+      // physics step and timers, bounded by the player's ground distance.
+      const continuing=!visible&&f.motion.valid&&f.hasLocalActivity&&
+        distance(viewer,pose.position,pose.radius)<RESIDENT_ACTIVITY_REACH;
+      if(enabled&&(inView||continuing)){
+        near.push(f);
+        if(inView){
+          visibleNearby=true;
+          if(!dockGreeter&&f!==hider&&f.role.activity==='idle')dockGreeter=f;
+        }
+      }else f.stopWatering();
     }
     if(enabled&&hider&&!near.includes(hider))near.push(hider);
     const walkFrame=enabled ? this.courtyardWalkFrame(viewer) : undefined;
     const walkingFigure=walkFrame && this.courtyardWalk?.figure;
-    if(walkingFigure&&!near.includes(walkingFigure))near.push(walkingFigure);
-    if(this.arrivalWorld&&near.length){
+    if(walkingFigure&&!near.includes(walkingFigure)){
+      near.push(walkingFigure);
+      if(walkingFigure.model.root.visible){
+        visibleNearby=true;
+        if(!dockGreeter&&walkingFigure.role.activity==='idle')dockGreeter=walkingFigure;
+      }
+    }
+    if(this.arrivalWorld&&visibleNearby){
       // Consume this arrival even if all the visible residents are busy.
       if(!this.reduced&&canBoard(this.arrivalWorld.planetId,viewer,this.arrivalWorld.baseRadius)){
-        near.find(f=>f!==hider&&f.role.activity==='idle')?.greet(now);
+        dockGreeter?.greet(now);
       }
       this.greetingTarget=null;
       this.arrivalWorld=null;
@@ -655,7 +682,7 @@ export class BothouseResidents {
       const badgeImage=badge?.visible?badge.material.map?.image as HTMLImageElement|undefined:undefined;
       return {id:f.role.id,model:root.name,body:root.uuid,badge:badgeImage?.getAttribute('src')??null,look:f.key,activity:f.role.activity,position:root.position.toArray(),
         rotation:root.quaternion.toArray(),armAngle:root.getObjectByName('upper1')!.rotation.z,
-        moving:f.motion.moving,meshes,sprites,center:center.toArray(),benchPose:f.benchPose,occupiedBench:f.occupiedBench?.id??null,
+        moving:f.motion.moving,activityElapsed:f.activityElapsed,meshes,sprites,center:center.toArray(),benchPose:f.benchPose,occupiedBench:f.occupiedBench?.id??null,
         watering:f.wateringSnapshot,
         seedParcel:f.role.id===this.seedTask.participant&&this.seedTask.parcelOnResident,
         kneeAngle:root.getObjectByName('knee1')!.rotation.x,ledgerVisible:root.getObjectByName('work-ledger')!.visible,

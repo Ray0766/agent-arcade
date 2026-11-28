@@ -1537,10 +1537,10 @@ index 7a870819b29ebed6159a71a69de0600400265e76..bf706cd6fa139b03cabbd15bbdea1995
 +  language = saved === 'en' || saved === 'zh' ? saved : fallback;
    document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'en';
 diff --git a/src/client/main.ts b/src/client/main.ts
-index 0639a7b2e636be2963ca2599618308f12632025a..d727ad6c15054d7be71d3e51d885b165dec877fd 100644
+index 0639a7b2e636be2963ca2599618308f12632025a..4a2a3995871bb828a12cf1c13de852850e9c9e36 100644
 --- a/src/client/main.ts
 +++ b/src/client/main.ts
-@@ -26,14 +26,23 @@ import { mountOnboarding } from './onboarding.ts';
+@@ -26,14 +26,24 @@ import { mountOnboarding } from './onboarding.ts';
  import { mountTutorial } from './tutorial.ts';
  import type {TutorialRouteFeedback} from './tutorial.ts';
  import { createWorldGuide } from './world-guide.ts';
@@ -1555,6 +1555,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..d727ad6c15054d7be71d3e51d885b165
 +import type { CreateVisitorLeafPickup } from './visitor-leaf-pickup-contract.ts';
 +import { VisitorFlowerBouquet } from './visitor-flower-bouquet.ts';
 +import { BothouseResidents } from './bothouse-residents.ts';
++import { CourtyardStampCard } from './courtyard-stamp-card.ts';
 +import { VisitorWatering } from './visitor-watering.ts';
 +import { SeedDeliveryControls } from './seed-delivery-controls.ts';
  import { GroundPresence } from './presence.ts';
@@ -1565,7 +1566,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..d727ad6c15054d7be71d3e51d885b165
  import { arrivalRetryDelay } from './arrival-retry.ts';
  import type { PresenceSnapshot } from '../shared/presence.ts';
  import { SpaceFlight } from './flight.ts';
-@@ -75,6 +84,7 @@ import type {TownResidentDefinition} from '../shared/town-residents.ts';
+@@ -75,6 +85,7 @@ import type {TownResidentDefinition} from '../shared/town-residents.ts';
  import {createVillageDrawing} from './village-drawing.ts';
  import {buildCameraFrame} from './build-camera.ts';
  import {arrivalViewScore} from './arrival-camera.ts';
@@ -1573,7 +1574,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..d727ad6c15054d7be71d3e51d885b165
  import { HomeSetup } from './home-setup.ts';
  import { TeleportStations } from './teleport-station.ts';
  import { SaveProgress } from './save-progress.ts';
-@@ -144,6 +154,27 @@ let residentConversationKey='';
+@@ -144,6 +155,27 @@ let residentConversationKey='';
  let queue: Promise<unknown> = Promise.resolve();
  const helpDialog = $<HTMLDialogElement>('help-dialog');
  const action = $<HTMLButtonElement>('interact');
@@ -1601,7 +1602,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..d727ad6c15054d7be71d3e51d885b165
  function status(message: string, error = false) { setText($('save-status'), message); $('save-status').classList.toggle('error', error); }
  function renderSaveProgress(){
    if(!state||physicsMismatch)return;
-@@ -268,16 +299,20 @@ function accept(next: PlayerState) {
+@@ -268,16 +300,20 @@ function accept(next: PlayerState) {
    const design=(state.ship??defaultShip()).design;world.parked.setDesign(design);flight?.setDesign(design);renderer.domElement.dataset.shipDesign=world.parked.document;
    flight?.receive(state.flight,reconnecting);
    if(previousMode==='ground'&&state.flight.mode==='space'&&activePlanet==='hub'&&!reduced&&flight){departure={time:0,base:world.parked.root.position.clone(),start:camera.position.clone(),rotation:camera.quaternion.clone()};flight.presentation=true;document.body.classList.add('departing');notice('Departure clearance granted · Sunseed Harbour',4200);}
@@ -1627,7 +1628,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..d727ad6c15054d7be71d3e51d885b165
    notice(error instanceof Error ? error.message : 'Could not save. Reconnecting…');
  }
  function renderTask() {
-@@ -317,6 +352,7 @@ renderer.domElement.addEventListener('webglcontextlost',event=>{
+@@ -317,6 +353,7 @@ renderer.domElement.addEventListener('webglcontextlost',event=>{
  setAttribute(renderer.domElement, 'aria-label', 'Little Worlds planet. Use WASD or arrows to walk, hold Shift to run; board your ship to fly between worlds.');
  worldMaterials().attachRenderer(renderer,textureFormat());
  const scene = new T.Scene();
@@ -1635,7 +1636,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..d727ad6c15054d7be71d3e51d885b165
  const exteriorHomeDoor=createHomeDoor();scene.add(exteriorHomeDoor.root);exteriorHomeDoor.root.visible=false;
  const practical=createWorldPracticalLights();scene.add(practical.group);
  const camera = new T.PerspectiveCamera(52, innerWidth / innerHeight, .08, 2400);
-@@ -341,7 +377,56 @@ const tutorialRoute=createTutorialRoute(scene,{surfacePoint:(normal,offset=0)=>{
+@@ -341,7 +378,56 @@ const tutorialRoute=createTutorialRoute(scene,{surfacePoint:(normal,offset=0)=>{
    return point;
  }});
  const villagePolish=createVillagePolish(scene,{surfacePoint});
@@ -1693,7 +1694,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..d727ad6c15054d7be71d3e51d885b165
  function tutorialContext(){
    const u=colony?.universe;if(!u||!state||u.currentPlanet.id!==state.planetId)return null;
    return {universe:u.player===state?u:{...u,player:state},online:online&&colony!.syncing,
-@@ -349,11 +434,15 @@ function tutorialContext(){
+@@ -349,11 +435,15 @@ function tutorialContext(){
      paused:photoPaused||!!colony?.paused||!!document.querySelector('dialog[open]'),touch:matchMedia('(pointer: coarse)').matches||navigator.maxTouchPoints>0,route:guideRouteFeedback,fixedIndoor:!!indoorRoomView.room||!!homeInterior?.active};
  }
  function frameVillageGuide(){
@@ -1713,7 +1714,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..d727ad6c15054d7be71d3e51d885b165
    tutorialRoute.frame({position:walker?walker.up.toArray() as Vec3:SPAWN,target:guideTarget,planetId:activePlanet,radius:activeRadius,
      visible:visible&&!!context?.ready&&!worldGuide.active,paused:photoPaused||!!context?.paused,reducedMotion:reduced,time:elapsed,
      homeRoutes:planet?.homeManifest?.routes,routeRevision:planet?.revision,stationApproaches:guideStationApproaches,
-@@ -362,12 +451,17 @@ function frameVillageGuide(){
+@@ -362,12 +452,17 @@ function frameVillageGuide(){
    if(context&&planet&&groundWorld&&walker){
      const room=homeInterior?.guideContext(),indoor=!!room||!!indoorRoomView.room,feet=room?.feet??walker.up.clone().multiplyScalar(standing?.radius??groundRadius());
      const guideState=worldGuide.frame({universe:context.universe,position:walker.up.toArray() as Vec3,world:groundWorld,
@@ -1732,11 +1733,13 @@ index 0639a7b2e636be2963ca2599618308f12632025a..d727ad6c15054d7be71d3e51d885b165
    renderer.domElement.dataset.tutorialStep=tutorial?.step?.kind??'';
    renderer.domElement.dataset.tutorialRoute=JSON.stringify(tutorialRoute.diagnostics);
    renderer.domElement.dataset.villagePolish=JSON.stringify(villagePolish.diagnostics);
-@@ -470,6 +564,11 @@ function prepareSurface(planet:PlanetView){
+@@ -470,6 +565,13 @@ function prepareSurface(planet:PlanetView){
  }
  configureGround();
  const player = courier('clay');scene.add(player.root);
-+const watering = new VisitorWatering(scene, interaction, () => { mouseLook?.release(); clearInput(); });
++const courtyardStampCard = new CourtyardStampCard(() => { mouseLook?.release(); clearInput(); });
++const watering = new VisitorWatering(scene, interaction, () => { mouseLook?.release(); clearInput(); },
++  scope => courtyardStampCard.watered(scope));
 +const releaseVisitorView = () => { mouseLook?.release(); clearInput(); };
 +const bouquet = new VisitorFlowerBouquet(interaction, player.root, releaseVisitorView, () => leafHands.clear());
 +let bouquetClose: { world: GroundWorld; aspect: number; preview: boolean; pose: BouquetClosePose | null } | null = null;
@@ -1744,7 +1747,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..d727ad6c15054d7be71d3e51d885b165
  // The same head/coat/shoulder/satchel/parcel set as the independent upper-body
  // framing contract. Bounds follow the actual current animation, including yaw.
  const cameraUpperMeshes:T.Mesh[]=[];
-@@ -538,12 +637,21 @@ function resize() { if(photoMode?.capturing)return;qualityApplyPending=false;ren
+@@ -538,12 +640,21 @@ function resize() { if(photoMode?.capturing)return;qualityApplyPending=false;ren
  window.addEventListener('resize',resize);resize();
  function clearInput() { keys.clear();joy.set(0,0);$('stick').style.transform='';target=null;pointerStart=null;mouseLook?.release(); }
  window.addEventListener('blur',clearInput);
@@ -1767,7 +1770,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..d727ad6c15054d7be71d3e51d885b165
      event.preventDefault();keys.add(key);target=null;
      if(key==='e' && !event.repeat){if(homeControls?.canEnter)void homeControls.enter();else if(nearDock)flight?.openLaunch();else if(teleportStations?.canUse){clearInput();void teleportStations.use();}else void interact();}
    }
-@@ -575,7 +683,7 @@ const lookButton=$<HTMLButtonElement>('mouse-look');let lookMode='ready',lookHin
+@@ -575,7 +686,7 @@ const lookButton=$<HTMLButtonElement>('mouse-look');let lookMode='ready',lookHin
  function paintLookHint(){const hint=lookMode==='locked'?'Mouse to look · Esc for cursor':lookMode==='pending'?'Starting mouse look…':lookMode==='drag'?'Drag to look · click here to retry mouse look':'Click to look · WASD to walk';if(hint!==lookHint){lookHint=hint;setText(lookButton,hint);}}
  function canSceneInput(){return !state?.appearanceRequired&&!worldGuide.talking&&!!walker&&online&&!sceneLoadingActive()&&!worldPending&&!homeInterior?.active&&!homeTransition&&!photoPaused&&!flight?.active&&!speakingResident&&!document.querySelector('dialog[open]')&&!colony?.paused&&!document.activeElement?.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"])');}
  function canLook(){return canSceneInput()&&!indoorRoomView.room;}
@@ -1776,7 +1779,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..d727ad6c15054d7be71d3e51d885b165
  const mouseLook=createMouseLook({element:renderer.domElement,canLook:()=>canLook()&&!overview,move:turnLook,released:()=>{clearInput();flight?.clear();},changed:mode=>{
    renderer.domElement.dataset.mouseLook=mode;
    lookMode=mode;paintLookHint();
-@@ -584,7 +692,7 @@ lookButton.onclick=()=>{clearInput();mouseLook?.request();lookButton.blur();};
+@@ -584,7 +695,7 @@ lookButton.onclick=()=>{clearInput();mouseLook?.request();lookButton.blur();};
  renderer.domElement.addEventListener('pointerdown',e=> {
    if(!canSceneInput()||e.button!==0)return;
    if(mouseLook.locked())return;
@@ -1785,7 +1788,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..d727ad6c15054d7be71d3e51d885b165
    pointerStart={x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY,dragged:false};renderer.domElement.setPointerCapture(e.pointerId);
  });
  renderer.domElement.addEventListener('pointermove',e=>{
-@@ -597,7 +705,12 @@ renderer.domElement.addEventListener('pointercancel',()=>pointerStart=null);
+@@ -597,7 +708,12 @@ renderer.domElement.addEventListener('pointercancel',()=>pointerStart=null);
  renderer.domElement.addEventListener('lostpointercapture',()=>pointerStart=null);
  renderer.domElement.addEventListener('pointerup',e=> {
    const released=pointerStart;pointerStart=null;
@@ -1799,7 +1802,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..d727ad6c15054d7be71d3e51d885b165
    raycaster.setFromCamera(new T.Vector2(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1),renderCamera());
    const hit=raycaster.intersectObject(world.globe)[0];
    if(hit) {target=logicalNormal(hit.point.normalize());destinationRing.position.copy(surfacePoint(target,.05));destinationRing.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),surfaceNormal(target));}
-@@ -698,15 +811,225 @@ async function interact() {
+@@ -698,15 +814,225 @@ async function interact() {
      player.greet(elapsed);
    }catch(error){failed(error);}finally{busy=false;action.disabled=false;}
  }
@@ -2029,7 +2032,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..d727ad6c15054d7be71d3e51d885b165
  },PRESENCE_INTERVAL);
  // A first visit the server could not prepare yet is retried a few times, then left to the player.
  const arrival={failures:0,next:0,stopped:false};
-@@ -721,18 +1044,71 @@ setInterval(async()=>{
+@@ -721,18 +1047,79 @@ setInterval(async()=>{
    if(online || busy || physicsMismatch || stateLoader.pending) return;
    if(!state&&(arrival.stopped||Date.now()<arrival.next))return;
    try {
@@ -2064,6 +2067,14 @@ index 0639a7b2e636be2963ca2599618308f12632025a..d727ad6c15054d7be71d3e51d885b165
 +  const wateringReady = !hideSeekActive() && !!wateringScope && !bouquet.holding && !bothouseResidents.courtyardCompanion && !benchRest && !visitorWave && !humanWave && !photoPaused && canGreetVisitor();
 +  watering.setScope(wateringScope, wateringReady);
 +  if (measureCamera) renderer.domElement.dataset.visitorWatering = JSON.stringify(watering.snapshot());
++  const stampScope = wateringScope && state.location?.kind === 'exterior' &&
++    document.querySelector('#friend-visit-closure:not([hidden])') === null
++    ? state.planetId + '/' + visitEpoch : null;
++  const stampVisible = !!stampScope && !flight?.active && !photoPaused && !overview && !colony?.paused &&
++    !worldGuide.talking && !document.querySelector('dialog[open]') && !homeInterior?.active && !homeInterior?.preparing;
++  courtyardStampCard.frame(stampScope, stampVisible && garden && groundWorld && standing ? {
++    planet: garden, world: groundWorld, pose: standing, waterScope: wateringScope, waterHere: watering.canWaterPotHere,
++  } : null);
 +  const seedVisible = !!wateringScope && !nearDock && !overview && !benchRest && canSceneInput();
 +  const seedPrompt = seedVisible && groundWorld && seedInteractionReady()
 +    ? bothouseResidents.seedDeliveryPrompt(groundWorld, visitEpoch, walker.up, renderCamera()) : null;
@@ -2105,7 +2116,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..d727ad6c15054d7be71d3e51d885b165
    if(qualityApplyPending&&!photoMode?.capturing)resize();
    observeQualityFrame(now-previous,{ready:!!walker&&!worldPending&&!homeInterior?.preparing,foreground:!document.hidden,paused:photoPaused||homeTransition||!!document.querySelector('dialog[open]')||document.body.matches('.workshop-open,.shipyard-open,.history-open,.terrain-workshop-open')});
    const dt=Math.min((now-previous)/1000,.05);previous=now;elapsed+=dt;
-@@ -767,7 +1143,8 @@ function animate(now:number) {
+@@ -767,7 +1154,8 @@ function animate(now:number) {
      if(t>=1){ship.position.copy(departure.base);world.parked.animate(0,false);departure=null;flight.presentation=false;void flight.startTravel();document.body.classList.remove('departing');delete renderer.domElement.dataset.departure;}return;
    }
    if(flight?.active){$('boarding-prompt').hidden=true;flight.frame(dt,now,renderer);readyWelcome();if(now>noticeUntil)$('notice').hidden=true;return;}
@@ -2115,7 +2126,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..d727ad6c15054d7be71d3e51d885b165
    const paused=scenePaused||!!document.activeElement?.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"])');
    homeControls?.frame(walker.up.toArray() as Vec3,groundRadius(),!paused);
    let x=joy.x+Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'));
-@@ -779,7 +1156,7 @@ function animate(now:number) {
+@@ -779,7 +1167,7 @@ function animate(now:number) {
    // A rejected isolated pose must not let unrendered motion reach the save
    // timer. Only this synchronous frame's new movement can be rolled back.
    if(groundWorld&&standing){
@@ -2124,7 +2135,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..d727ad6c15054d7be71d3e51d885b165
        physicsClock=Math.min(.05,physicsClock+dt);
        while(physicsClock>=FIXED_STEP&&motionPending.length<MAX_PATH_STEPS){
          physicsClock-=FIXED_STEP;const before=standing;
-@@ -798,8 +1175,47 @@ function animate(now:number) {
+@@ -798,8 +1186,47 @@ function animate(now:number) {
    }
    destinationRing.visible=!!target;
    const feet=walker.up.clone().multiplyScalar(standing?.radius??groundPose(walker.up.toArray() as Vec3,groundField()).radius);
@@ -2174,7 +2185,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..d727ad6c15054d7be71d3e51d885b165
    const renderUp=surfaceNormal(walker.up);
    const hub=activePlanet==='hub',phone=innerWidth<600;
    const headPoint=feet.clone().addScaledVector(renderUp,1.35);
-@@ -854,6 +1270,7 @@ function animate(now:number) {
+@@ -854,6 +1281,7 @@ function animate(now:number) {
    const frameCollision:CameraFrameCertificate['diagnostics']|null=null,rawEyeClear:boolean|null=null,exceptionsExplicit=false;
    const frameRenderEvidence:CameraRenderFrame|null=null;
    if(overview){
@@ -2182,7 +2193,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..d727ad6c15054d7be71d3e51d885b165
      avatarOcclusion.restore();
      const buildFrame=colony?.building?buildCameraFrame(renderUp,walker.north,groundRadius(),camera.fov,innerWidth,innerHeight,$('builder').getBoundingClientRect()):null;
      const pose=buildFrame??cameraPose(walker,phone,true,groundRadius());
-@@ -866,12 +1283,13 @@ function animate(now:number) {
+@@ -866,12 +1294,13 @@ function animate(now:number) {
      const room=indoorRoomView.room;
      renderer.domElement.dataset.cameraRoom=room?.id??'outdoors';
      if(room){
@@ -2197,7 +2208,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..d727ad6c15054d7be71d3e51d885b165
        // Retain the baseline hub/craft geometry checks alongside static proxies.
        const shortenAgainst=(root:T.Object3D)=>{
          const offset=pose.position.clone().sub(headPoint),length=offset.length();
-@@ -882,8 +1300,24 @@ function animate(now:number) {
+@@ -882,8 +1311,24 @@ function animate(now:number) {
          raycaster.far=Infinity;
        };
        if(hub)shortenAgainst(world.scenery);shortenAgainst(world.parked.root);
@@ -2223,7 +2234,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..d727ad6c15054d7be71d3e51d885b165
        camera.up.copy(renderUp);camera.position.lerp(pose.position,reduced?1:1-Math.exp(-7*dt));camera.quaternion.slerp(poseCamera.quaternion,reduced?1:1-Math.exp(-8*dt));
        // Recheck the interpolated eye as in 4f0d596, preserving its view quaternion.
        camera.position.copy(clipLegacyCameraBoom(headPoint,camera.position,probe));
-@@ -908,11 +1342,21 @@ function animate(now:number) {
+@@ -908,11 +1353,21 @@ function animate(now:number) {
    fitGroundSunShadowDepth(sun);
    if('setSunDirection' in world)world.setSunDirection(sun.position.clone().sub(sun.target.position).normalize().toArray() as Vec3);
    const cutawayFrame=cameraLocalExceptionB&&!overview?committedCutawayFrame:activeTownCutaway&&groundWorld?activeTownCutaway.update({world:groundWorld,camera,feet,up:renderUp,dt,enabled:cameraCutawayB&&!overview,diagnostics:measureCamera}):null;
@@ -2246,7 +2257,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..d727ad6c15054d7be71d3e51d885b165
    // Opt-in, atomic evidence from this rendered frame. Reading this snapshot can
    // never move the player, steer the camera, or write a saved position.
    if(measureCamera)renderer.domElement.dataset.cameraFrame=JSON.stringify({
-@@ -921,6 +1365,7 @@ function animate(now:number) {
+@@ -921,6 +1376,7 @@ function animate(now:number) {
      head:headPoint.toArray(),eye:camera.position.toArray(),heading:walker.north.toArray(),pitch:cameraPitch,
      up:camera.up.toArray(),forward:camera.getWorldDirection(new T.Vector3()).toArray(),quaternion:camera.quaternion.toArray(),
      facing:walker.facing.toArray(),smoothedHeading,smoothedPitch,arm:resolvedCameraArm,playerVisible:player.root.visible,avatarOpacity,
@@ -2254,7 +2265,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..d727ad6c15054d7be71d3e51d885b165
      cameraStrategy:renderer.domElement.dataset.cameraRoom==='outdoors'?'4f0d596-wall-fix':'indoor-2.5d',cutaway:cutawayFrame,
      collision:frameCollision,renderGeometry:frameRenderEvidence,collisionAccepted:frameCollision?true:null,rawEyeClear,exceptionsExplicit,
      avatarBounds:cameraAvatar?.bounds??null,avatarMeshes:cameraAvatar?.meshes??null,
-@@ -928,6 +1373,8 @@ function animate(now:number) {
+@@ -928,6 +1384,8 @@ function animate(now:number) {
    });
    uiTick+=dt;
    if(uiTick>.1) {
@@ -2263,7 +2274,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..d727ad6c15054d7be71d3e51d885b165
      renderer.domElement.dataset.publicCounts=JSON.stringify(world.scenery.userData.publicCounts??null);renderer.domElement.dataset.townStats=JSON.stringify(world.scenery.userData.townStats??null);renderer.domElement.dataset.practical=JSON.stringify(practical.stats());if(renderer.domElement.dataset.renderCpuMs!==undefined)renderer.domElement.dataset.lightLevels=JSON.stringify(practical.group.children.filter((o):o is T.Light=>o instanceof T.Light).map(o=>o.userData.fullIntensity?o.intensity/o.userData.fullIntensity:0));renderer.domElement.dataset.textureFormat=worldMaterials().textureFormat;renderer.domElement.dataset.scanFormats=JSON.stringify(worldMaterials().scanStats().map(s=>s.format));
      safeGround.hidden=state?.flight.mode!=='ground'||state?.location?.kind==='interior';safeGround.disabled=!online||sceneLoadingActive();
      renderer.domElement.dataset.appearanceRequired=String(!!state.appearanceRequired);renderer.domElement.dataset.characterVariant=String(player.root.userData.characterVariant);renderer.domElement.dataset.appearance=JSON.stringify(player.root.userData.appearance);
-@@ -964,7 +1411,25 @@ function animate(now:number) {
+@@ -964,7 +1422,25 @@ function animate(now:number) {
      nearResident=!scenePaused&&standing?.grounded&&!near&&!nearDock&&!homeControls?.canEnter&&!teleportStations?.canUse?residents?.nearest(walker.up.toArray() as Vec3,standing.radius)??null:null;
      renderer.domElement.dataset.nearResident=nearResident?.id??'';
      if(speakingResident){if(scenePaused||nearResident?.id!==speakingResident.id)closeResidentConversation();else renderResidentConversation();}
@@ -2290,7 +2301,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..d727ad6c15054d7be71d3e51d885b165
      if(near){delete action.dataset.residentPrompt;setHTML(action, (state.quest==='available'&&near==='mica'?'Collect the parcel':state.quest==='carrying'&&near==='sol'?'Deliver to Sol':`Talk to ${NPCS[near].name}`)+' <kbd>E</kbd>');setText($('nearby'), near==='mica'?'A little sunshine, ready to go.':'Something’s waiting to grow.');}
      else if(nearResident){
        const language=document.documentElement.lang.startsWith('zh')?'zh':'en';
-@@ -976,6 +1441,26 @@ function animate(now:number) {
+@@ -976,6 +1452,26 @@ function animate(now:number) {
          setText($('nearby'),`${language==='zh'?'小镇居民':'Village resident'} · ${nearResident.role[language]} · ${nearResident.place[language]}`,true);
        }
      }
@@ -2317,7 +2328,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..d727ad6c15054d7be71d3e51d885b165
      else{delete action.dataset.residentPrompt;setText($('nearby'), '');}
      if(state.quest!=='delivered') {
        const destination=new T.Vector3(...NPCS[state.quest==='available'?'mica':'sol'].position);
-@@ -1030,15 +1515,17 @@ function ensureColony() {
+@@ -1030,15 +1526,17 @@ function ensureColony() {
      confirm:body=>serial(()=>request<Universe>('teleport/station/confirm',body)),
      ghost:addition=>{colony?.previewHome(addition);if(addition){overview=true;setAttribute($('view-mode'),'aria-label','Walking view');setHTML($('view-mode'),'↗ <span>Walking view</span>');}},
      apply:next=>{if(colony?.universe!==next)colony?.accept(next);},notice});
@@ -2337,7 +2348,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..d727ad6c15054d7be71d3e51d885b165
    });
    mountOnboarding({findShip:()=>worldGuide.findShip(),read:()=>colony?.universe?{universe:colony.universe,mode:state.flight.mode,building:colony.building,nearDock,online:online&&colony.syncing}:null});
    tutorial=mountTutorial({read:tutorialContext,retryHome:async()=>{const next=await serial(()=>request<PlayerState>('arrival/retry',{}));accept(next);tutorial?.frame(tutorialContext());}});
-@@ -1059,12 +1546,36 @@ photoMode=new PhotoMode({renderer,
+@@ -1059,12 +1557,36 @@ photoMode=new PhotoMode({renderer,
        const bearing=camera.position.clone().normalize();view.position.copy(bearing.multiplyScalar(distance));view.up.copy(walker.north);view.lookAt(target);
      }
      view.updateProjectionMatrix();view.updateMatrixWorld(true);
