@@ -9,7 +9,8 @@ function glaze(value: HomePottery['glaze']) {
   return value === 'terracotta' ? 'Terracotta' : value === 'celadon' ? 'Celadon' : 'Original glaze';
 }
 
-export function createCourtyardPotteryControls(anchor: HTMLElement, save: (body: Record<string, unknown>) => Promise<void>) {
+export function createCourtyardPotteryControls(anchor: HTMLElement, save: (body: Record<string, unknown>) => Promise<void>,
+  offerSample: (body: Record<string, unknown>) => Promise<void>) {
   const details = document.createElement('details'), title = document.createElement('summary');
   details.id = 'courtyard-pottery-tools';
   details.hidden = true;
@@ -28,7 +29,12 @@ export function createCourtyardPotteryControls(anchor: HTMLElement, save: (body:
   publish.id = 'courtyard-pottery-publish';
   clear.id = 'courtyard-pottery-clear';
   setText(clear, 'Remove exhibit');
-  actions.append(publish, clear);
+  const sample = document.createElement('button');
+  sample.id = 'courtyard-pottery-offer-sample';
+  sample.type = 'button';
+  sample.className = 'quiet';
+  sample.dataset.i18nVerbatim = '';
+  actions.append(publish, clear, sample);
   details.append(title, status, list, actions);
   anchor.after(details);
 
@@ -40,6 +46,12 @@ export function createCourtyardPotteryControls(anchor: HTMLElement, save: (body:
     publish.disabled = !writable || !picked || !!(displayed && sameHomePottery(displayed, picked));
     clear.disabled = !writable || !displayed;
     clear.hidden = !displayed;
+    const offering = !!current?.currentPlanet.courtyardPotterySample;
+    sample.hidden = !displayed;
+    sample.disabled = !writable || !displayed;
+    const zh = document.documentElement.lang.startsWith('zh');
+    const sampleLabel = offering ? (zh?'撤下样题':'Withdraw sample') : (zh?'用这只罐出样':'Offer as pottery sample');
+    if(sample.textContent!==sampleLabel)sample.textContent=sampleLabel;
     setText(publish, displayed ? 'Replace exhibit' : 'Exhibit pottery');
     setText(status, !choices.length ? 'Save a pottery piece on a greenery shelf first.'
       : displayed ? 'One saved pottery piece is on display.' : 'No pottery on display.');
@@ -54,6 +66,13 @@ export function createCourtyardPotteryControls(anchor: HTMLElement, save: (body:
   list.onchange = paint;
   publish.onclick = () => { if (list.value) commit(list.value); };
   clear.onclick = () => commit(null);
+  sample.onclick = () => {
+    const exhibit=current?.currentPlanet.courtyardPottery;
+    if(!current || !writable || !exhibit)return;
+    const version=current.currentPlanet.courtyardPotterySample ?? null;
+    void offerSample({planetId:current.currentPlanet.id,visitEpoch:current.player.location?.visitEpoch ?? 0,
+      expectedPottery:exhibit,expectedVersion:version,offer:version===null});
+  };
   return {
     frame(universe: Universe | null, available: boolean, enabled: boolean) {
       const home = universe?.player.home;

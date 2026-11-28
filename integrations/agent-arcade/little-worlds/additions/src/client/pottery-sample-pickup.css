@@ -1,0 +1,10 @@
+#travel-guidance > #courtyard-pottery-sample-pickup {
+  min-height: 42px;
+  border-radius: 9px;
+  border: 1px solid #8a9982;
+  background: #f3eddb;
+  padding: .45rem .7rem;
+  color: #263e38;
+  font: inherit;
+}
+#courtyard-pottery-sample-pickup:focus-visible { outline: 2px solid var(--ui-preview-focus); outline-offset: 2px; }
