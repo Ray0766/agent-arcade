@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "b90dd7e70459799b539e5b753aa6139c86a1373d",
-  "worldTree": "a649371d39105999a92ca4ccd8291c6f19c8351d",
-  "patchSHA256": "ae0b72d1b55f0529cf820c1db40087287a7b5bd69d294ee8295d8e5f06b7116b",
+  "worldRevision": "e46ab57a31c7c4441828d7098b005e99365f158e",
+  "worldTree": "9a056f511a0b1136137439985b48b1f32cb8d105",
+  "patchSHA256": "2d4fe9e8b9c70494a7ea62af8c4c1ae7378c1f7658108a2692f00a844f600ad4",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -713,6 +713,12 @@
       "sha256": "1d85ad5104bc1b6f40aaa5d2f7238278d181c59c59bdffc1cbd7b3d47e2f59e5"
     },
     {
+      "path": "src/client/home-chair-puzzle.ts",
+      "action": "A",
+      "blob": "24c1ad4cdcd86931ea59566dfc76f61a724bb47c",
+      "sha256": "2756da1c50cbbc023325a00d0b811987ed4e51c70da6b1f33591c01cf96266c8"
+    },
+    {
       "path": "src/client/home-chair-seat.ts",
       "action": "A",
       "blob": "a0413122c466e377406b952aea643ad6ff463b5a",
@@ -727,8 +733,8 @@
     {
       "path": "src/client/home-courtyard-puzzle.ts",
       "action": "A",
-      "blob": "97885429bef9ae9da8cc78c68fd93f25633fe566",
-      "sha256": "328e77d9ab509394308e6331ac13c0a6e49601bb1daed644883103d4deb5160a"
+      "blob": "f4124a76f507824ddd70a409b8ed58899abb9640",
+      "sha256": "95db87f6ece3788637004ca5b7861a48399fa53200da4d4fb8be8ef4334c487e"
     },
     {
       "action": "A",
@@ -745,8 +751,8 @@
     {
       "action": "M",
       "path": "src/client/home-interior.ts",
-      "blob": "6ce4b059407b980c27c0ae7499008888ab8ad360",
-      "sha256": "f53b6133660d24921fdd97ae4a86db67e313df48b914c7a7b3e36276f290040f"
+      "blob": "53ca032cc82415dd8ca38077fec98f6d65a91f80",
+      "sha256": "bd0446d3a1a844c37342723079225aedeb2c9c68bd08db607c6b9eb8ec620e76"
     },
     {
       "path": "src/client/home-journal.css",

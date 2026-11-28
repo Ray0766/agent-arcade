@@ -1016,16 +1016,17 @@ index 5e243b9ac17c704ab24ecf75238869f6006af5f8..353faeb78c3b1508899eece2aebc32ed
 +   addTownExterior(model.object,parts,worldMaterials());
     if(village){
 diff --git a/src/client/home-interior.ts b/src/client/home-interior.ts
-index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6ce4b059407b980c27c0ae7499008888ab8ad360 100644
+index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..53ca032cc82415dd8ca38077fec98f6d65a91f80 100644
 --- a/src/client/home-interior.ts
 +++ b/src/client/home-interior.ts
-@@ -1,3 +1,5 @@
+@@ -1,3 +1,6 @@
++import { seatedPhotoPuzzleTable } from './home-chair-puzzle.ts';
 +import { reachablePuzzleTable, type RoomPhotoPuzzleSave } from '../shared/home-room-puzzle.ts';
 +import { HomeStampAlbum } from './home-stamp-album.ts';
  import {appearanceOf} from '../shared/appearance.ts';
  import type { HomeDoorPartId } from '../shared/home-door.ts';
  import * as T from 'three';
-@@ -11,18 +13,28 @@ import { PartBuilder } from '../assets/claude-geometry/style/geometry.ts';
+@@ -11,18 +14,28 @@ import { PartBuilder } from '../assets/claude-geometry/style/geometry.ts';
  import { libraryMaterials, makeKit } from '../assets/claude-geometry/blueprint/parts/kit.ts';
  import { emitPart } from '../shared/blueprint-parts.ts';
  import type { PartId } from '../shared/blueprint-parts.ts';
@@ -1056,7 +1057,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6ce4b059407b980c27c0ae7499008888
    renderer: T.WebGLRenderer;
    move(body: { buildingId: string; visitEpoch: number; sequence: number; position: Vec3; yaw: number }): Promise<PlayerState>;
    save(body: { buildingId: string; expectedVersion: number; material: InteriorData['material']; items: HomeItem[] }): Promise<Universe>;
-@@ -36,35 +48,103 @@ export interface HomeInteriorOptions {
+@@ -36,35 +49,103 @@ export interface HomeInteriorOptions {
  export {fitHomeCamera} from './room-camera.ts';
  import {fitHomeCamera} from './room-camera.ts';
  
@@ -1171,7 +1172,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6ce4b059407b980c27c0ae7499008888
    edited: ['Preview · save to keep your changes', '布置预览 · 保存后保留修改'],
    blocked: ['Leave the doorway and a walking route clear.', '请给门口和行走路线留出空间。'],
    readonly: ['You can explore; the owner arranges this room.', '可以自由参观，房间由主人布置。'],
-@@ -73,6 +153,10 @@ const translation: Record<string, [string, string]> = {
+@@ -73,6 +154,10 @@ const translation: Record<string, [string, string]> = {
  
  /** One room in the designated home; no extra canvas, identity, timer or API owner. */
  export class HomeInterior {
@@ -1182,7 +1183,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6ce4b059407b980c27c0ae7499008888
    readonly scene = new T.Scene();
    readonly camera = new T.OrthographicCamera(-5, 5, 5, -5, .05, 100);
    private drawing:ReturnType<typeof createVillageDrawing>;
-@@ -84,6 +168,7 @@ export class HomeInterior {
+@@ -84,6 +169,7 @@ export class HomeInterior {
    private readonly fill = new T.HemisphereLight();
    private readonly sun = new T.DirectionalLight();
    private furniture = new T.Group();
@@ -1190,7 +1191,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6ce4b059407b980c27c0ae7499008888
    private avatar = courier('clay');
    private selection = new T.Mesh(new T.RingGeometry(.45, .49, 4, 1, Math.PI / 4), new T.MeshBasicMaterial({ color: '#dcad5c', transparent: true, opacity: .85, depthWrite: false, side: T.DoubleSide }));
    private guests = new Map<string, ReturnType<typeof courier>>();
-@@ -100,14 +185,28 @@ export class HomeInterior {
+@@ -100,14 +186,29 @@ export class HomeInterior {
    private pendingAction = false;
    private online = true;
    private editing = false;
@@ -1215,12 +1216,13 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6ce4b059407b980c27c0ae7499008888
    private lastViewport = '';
    private locale = '';
    private statusKey = 'entering';
++  private seatedPuzzleSave?: { visit: string; seat: HomeChairSeat; table: string; expected: InteriorData };
    private sourceKey = '';
 +  private chairSave?: {visit: string; draft: InteriorData; id: string};
    private currentVisit = '';
    private abort = new AbortController();
    private _active = false;
-@@ -120,6 +219,9 @@ export class HomeInterior {
+@@ -120,6 +221,9 @@ export class HomeInterior {
      this.drawing=createVillageDrawing(options.renderer,this.scene,this.camera);
      this.scene.add(this.room, this.furniture, this.avatar.root, this.selection, this.doorView.root);
      this.selection.rotation.x = -Math.PI / 2; this.selection.visible = false;
@@ -1230,7 +1232,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6ce4b059407b980c27c0ae7499008888
      configureHomeLighting(this.scene,this.fill,this.sun,HOME_ROOM.width,HOME_ROOM.depth,HOME_ROOM.height);
      onQualityChange(()=>configureQualityShadow(this.sun),{signal:this.abort.signal});
      this.scene.add(this.fill,this.sun,this.sun.target);
-@@ -127,34 +229,170 @@ export class HomeInterior {
+@@ -127,34 +231,170 @@ export class HomeInterior {
      this.ui.className = 'home-interior-ui'; this.ui.hidden = true;
      this.ui.dataset.i18nVerbatim = ''; this.ui.setAttribute('aria-label', 'Home interior');
      this.ui.innerHTML = `<header class="home-room-header"><div><span class="home-room-eyebrow">HOME / 小屋</span><h2 data-home-text="title"></h2><p id="home-room-status" role="status" aria-live="polite"></p></div><nav class="home-door-actions"><button id="home-toggle-door"></button><button id="home-exit" data-home-text="leave"></button></nav></header>
@@ -1412,7 +1414,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6ce4b059407b980c27c0ae7499008888
      joystick.addEventListener('pointermove', e => { if (this.stickPointer === e.pointerId) drag(e); }, { signal: this.abort.signal });
      for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) joystick.addEventListener(name, () => { this.stickPointer = null; this.stick.set(0, 0); this.get('home-stick').style.transform = ''; }, { signal: this.abort.signal });
      this.localize();
-@@ -166,16 +404,34 @@ export class HomeInterior {
+@@ -166,16 +406,34 @@ export class HomeInterior {
      this.locale = document.documentElement.lang;
      this.ui.querySelectorAll<HTMLElement>('[data-home-text]').forEach(el => { el.textContent = this.text(el.dataset.homeText!); });
      for (const direction of ['left', 'right', 'forward', 'back']) this.get(`home-item-${direction}`).setAttribute('aria-label', this.text(direction));
@@ -1451,23 +1453,31 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6ce4b059407b980c27c0ae7499008888
        if (key === 'e' && !event.repeat && this.nearExit()) void this.leave();
        else this.keys.add(key);
      }
-@@ -197,20 +453,51 @@ export class HomeInterior {
+@@ -197,20 +455,59 @@ export class HomeInterior {
      if (!player.home || location?.kind !== 'interior') { if (this.active || this.preparing) this.close(); return true; }
      const visit = `${location.interiorId}:${location.visitEpoch}`;
      const arriving = restoring || visit !== this.currentVisit;
-+    if (arriving || !player.home.canEdit || player.home.interior.version !== this.home?.interior.version ||
-+        player.home.interior.doorVersion !== this.home?.interior.doorVersion) this.chairSeat = null;
++    const previousSeat = this.chairSeat;
++    const seatedSave = this.seatedPuzzleSave;
++    const differentLayout = player.home.interior.version !== this.home?.interior.version ||
++      player.home.interior.doorVersion !== this.home?.interior.doorVersion;
++    // A poll can deliver the saved pieces before the save response returns.
++    const keepSeat = previousSeat && seatedSave?.seat === previousSeat && seatedSave.visit === visit &&
++      player.home.buildingId === this.home?.buildingId && player.home.door.partId === this.home.door.partId &&
++      seatedPhotoPuzzleTable(player.home, previousSeat, seatedSave.table) === seatedSave.table &&
++      JSON.stringify(player.home.interior) === JSON.stringify(seatedSave.expected);
++    if (arriving || !player.home.canEdit || differentLayout && !keepSeat) this.chairSeat = null;
 +    if (this.walkPath.length && (!player.home.canEdit || player.home.interior.version !== this.home?.interior.version ||
 +        player.home.interior.doorVersion !== this.home?.interior.doorVersion || player.home.door.partId !== this.home?.door.partId)) {
 +      this.stopWalk('walkBlocked');
 +    }
 +    const previousHome = this.home;
      this.home = player.home;
-+    if (arriving) this.puzzleLoad?.abort();
++    if (arriving || previousSeat && this.chairSeat !== previousSeat) this.puzzleLoad?.abort();
 +    if (arriving && this.albumDialog.open) this.albumDialog.close();
 +    if (this.journal?.active && (arriving || !(this.journal.inStudyPhoto ? this.canReadStampAlbum() : this.canReadJournal())))
 +      this.journal.close();
-+    if (this.puzzle?.tableId && (arriving || !this.puzzleTable(this.puzzle.tableId))) this.puzzle.close();
++    if (this.puzzle?.tableId && (arriving || previousSeat && this.chairSeat !== previousSeat || !this.puzzleTable(this.puzzle.tableId))) this.puzzle.close();
 +    if (!this.home.canEdit && this.clearFloorMove()) this.setStatus('readonly');
      if (arriving) {
        this.lastViewport = '';
@@ -1506,7 +1516,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6ce4b059407b980c27c0ae7499008888
        if (!homePositionAllowed(this.position, player.home.interior.items, HOME_BODY_RADIUS, player.home.interior.room, player.home.interior.doorOpen, player.home.door.partId)) this.position = [...location.position];
      }
      this.doorView.setPart(player.home.door.partId);
-@@ -223,7 +510,7 @@ export class HomeInterior {
+@@ -223,7 +520,7 @@ export class HomeInterior {
      if(online&&!this.online&&this.acknowledged?.location?.kind==='interior'){
        this.position=[...this.acknowledged.location.position];this.yaw=this.acknowledged.location.yaw;this.clearInput();this.setStatus('entering');
      }
@@ -1515,7 +1525,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6ce4b059407b980c27c0ae7499008888
    }
  
    /** Only scoped indoor visitors belong here. Position is planar, never normalized. */
-@@ -241,6 +528,7 @@ export class HomeInterior {
+@@ -241,6 +538,7 @@ export class HomeInterior {
    private async prepareRoom(key:string,visit:string) {
      this.cancelPreparation();
      const preparation={key,visit,controller:new AbortController(),task:beginSceneLoading('Preparing your room…')};
@@ -1523,7 +1533,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6ce4b059407b980c27c0ae7499008888
      this.preparation=preparation;this.clearInput();this.updateControls();
      const {signal}=preparation.controller,interior=copy(this.draft??this.home!.interior);
      let room:T.Group|null=null,furniture:T.Group|null=new T.Group();
-@@ -250,9 +538,13 @@ export class HomeInterior {
+@@ -250,9 +548,13 @@ export class HomeInterior {
        await next();await next();
        preparation.task.update('Preparing the room…');
        room=this.createRoom(interior);await next();
@@ -1538,7 +1548,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6ce4b059407b980c27c0ae7499008888
        }
        this.applyTheme(interior.material,room,furniture);
        preparation.task.update('Finishing the view…');await next();
-@@ -263,6 +555,7 @@ export class HomeInterior {
+@@ -263,6 +565,7 @@ export class HomeInterior {
        try{await this.options.renderer.compileAsync(staging,this.camera);}finally{sun.shadow.dispose();}
        await next();
        disposeGeometry(this.room);disposeGeometry(this.furniture);
@@ -1546,7 +1556,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6ce4b059407b980c27c0ae7499008888
        this.room=room;this.furniture=furniture;room=null;furniture=null;this.scene.add(this.room,this.furniture);
        const {width,depth,height}=interior.room;configureHomeLighting(this.scene,this.fill,this.sun,width,depth,height);
        this.doorView.root.position.fromArray(homeIndoorDoorOrigin(interior.room,this.home?.door.partId));this.lastViewport='';this.sourceKey=key;
-@@ -297,16 +590,40 @@ export class HomeInterior {
+@@ -297,16 +600,40 @@ export class HomeInterior {
      disposeGeometry(this.furniture); this.furniture = new T.Group(); this.scene.add(this.furniture);
      for (const item of (this.draft ?? this.home!.interior).items)this.furniture.add(this.createFurnitureItem(item));
    }
@@ -1597,7 +1607,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6ce4b059407b980c27c0ae7499008888
    }
  
    private applyTheme(material: InteriorData['material'],room=this.room,furniture=this.furniture) {
-@@ -322,24 +639,316 @@ export class HomeInterior {
+@@ -322,24 +649,319 @@ export class HomeInterior {
    }
  
    private canChange() { return this.active && !this.preparing && this.online && this.home?.canEdit && this.editing && !this.pendingAction; }
@@ -1886,15 +1896,18 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6ce4b059407b980c27c0ae7499008888
 +  }
 +  private toggleChairSeat() {
 +    if (document.querySelector('dialog[open]')) return;
-+    if (this.chairSeat) this.chairSeat = null;
-+    else this.chairSeat = this.chairOffer();
++    if (this.chairSeat) {
++      this.puzzleLoad?.abort();
++      this.chairSeat = null;
++    } else this.chairSeat = this.chairOffer();
 +    this.clearInput();
 +    this.updateControls();
 +  }
 +  private nearExit() { return !this.chairSeat && this.active && !this.preparing && !!this.home && homeNearDoor(this.position, this.home.interior.room, this.home.door.partId); }
 +  private puzzleTable(activeTable?: string) {
 +    if (!this.active || this.preparing || !this.online || !this.home?.canEdit || this.editing || this.photoMode ||
-+        (!activeTable && this.pendingAction) || this.chairSeat || this.journal?.active || document.body.classList.contains('world-guide-talking')) return null;
++        (!activeTable && this.pendingAction) || this.journal?.active || document.body.classList.contains('world-guide-talking')) return null;
++    if (this.chairSeat) return seatedPhotoPuzzleTable(this.home, this.chairSeat, activeTable);
 +    return reachablePuzzleTable(this.position,this.home.interior,this.home.door.partId,activeTable);
 +  }
 +  private canReadStampAlbum() {
@@ -1923,7 +1936,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6ce4b059407b980c27c0ae7499008888
      const enabled = this.online && !this.pendingAction && !this.preparing;
      this.get<HTMLButtonElement>('home-photo').disabled=!enabled;
      this.get<HTMLButtonElement>('home-exit').disabled = !enabled || !this.nearExit() || this.editing || !this.home?.interior.doorOpen;
-@@ -349,18 +958,89 @@ export class HomeInterior {
+@@ -349,18 +971,89 @@ export class HomeInterior {
      doorButton.setAttribute('aria-pressed', String(this.home?.interior.doorOpen ?? false));
      this.get('home-exit').title = this.text('door');
      this.get('home-arrange').hidden = !this.home?.canEdit || this.editing;
@@ -1938,7 +1951,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6ce4b059407b980c27c0ae7499008888
 +    openPuzzle.hidden=!puzzleTable;
 +    const puzzleLabel=this.text(puzzleItem?.puzzlePhoto ? 'resumePhotoPuzzle' : 'openPuzzle');
 +    if(openPuzzle.textContent!==puzzleLabel)openPuzzle.textContent=puzzleLabel;
-+    photoPuzzle.hidden=!puzzleTable||!!puzzleItem?.puzzle;
++    photoPuzzle.hidden=!!this.chairSeat||!puzzleTable||!!puzzleItem?.puzzle;
 +    const roomPhoto=this.get<HTMLButtonElement>('home-room-photo-puzzle');
 +    roomPhoto.hidden=photoPuzzle.hidden || !this.options.roomPuzzle;
 +    roomPhoto.disabled=openPuzzle.disabled=photoPuzzle.disabled=!!this.puzzleLoad;
@@ -2020,7 +2033,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6ce4b059407b980c27c0ae7499008888
    }
  
    frame(delta: number, nowSeconds: number, preparingFrame=false) {
-@@ -369,30 +1049,44 @@ export class HomeInterior {
+@@ -369,30 +1062,44 @@ export class HomeInterior {
      const dt = Math.min(.05, Math.max(0, delta));
      this.moving = 0;
      if(document.body.classList.contains('world-guide-talking'))this.clearInput();
@@ -2070,7 +2083,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6ce4b059407b980c27c0ae7499008888
      for (const guest of this.guests.values()) guest.animate(nowSeconds, 0, true);
      const viewport = `${innerWidth}:${innerHeight}:${this.home.interior.room.width}:${this.home.interior.room.depth}`;
      if (viewport !== this.lastViewport) { const r = this.home.interior.room; fitHomeCamera(this.camera, r.width, r.depth, r.height, innerWidth / innerHeight, innerWidth < 700); this.lastViewport = viewport; }
-@@ -403,6 +1097,7 @@ export class HomeInterior {
+@@ -403,6 +1110,7 @@ export class HomeInterior {
      const canvas = this.options.renderer.domElement;
      canvas.dataset.indoorView = '2.5d';canvas.dataset.appearance=JSON.stringify(this.avatar.root.userData.appearance);
      canvas.dataset.homeInterior = this.home.interiorId; canvas.dataset.homePosition = JSON.stringify(this.position); canvas.dataset.homeVersion = String(this.home.interior.version);
@@ -2078,7 +2091,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6ce4b059407b980c27c0ae7499008888
      canvas.dataset.homeDoorOpen = String(this.home.interior.doorOpen); canvas.dataset.homeArea = String(this.home.interior.room.width * this.home.interior.room.depth);
      canvas.dataset.homePending = String(this.pendingAction || !!this.pendingMove); canvas.dataset.homeDrawCalls = String(this.options.renderer.info.render.calls);
      this.updateControls();
-@@ -422,14 +1117,117 @@ export class HomeInterior {
+@@ -422,14 +1130,125 @@ export class HomeInterior {
      await this.pendingMove;
    }
    private async saveDraft() {
@@ -2103,7 +2116,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6ce4b059407b980c27c0ae7499008888
 +  }
 +  private async openRoomPhotoPuzzle() {
 +    const capture=this.options.roomPuzzle, home=this.home, table=this.puzzleTable();
-+    if (!capture || !home || !table || this.puzzleLoad || document.querySelector('dialog[open]') ||
++    if (this.chairSeat || !capture || !home || !table || this.puzzleLoad || document.querySelector('dialog[open]') ||
 +        home.interior.items.find(item=>item.id===table)?.puzzle) return;
 +    const visit=this.currentVisit, version=home.interior.version;
 +    const request=this.puzzleLoad=new AbortController();
@@ -2132,10 +2145,10 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6ce4b059407b980c27c0ae7499008888
 +
 +  private async openPuzzle(useStudyPhoto: boolean) {
 +    if (this.puzzleLoad || document.querySelector('dialog[open]')) return;
-+    const table=this.puzzleTable(), home=this.home;
++    const table=this.puzzleTable(), home=this.home, seat=this.chairSeat;
 +    if (!table || !home) return;
 +    const item=home.interior.items.find(item=>item.id===table);
-+    if (!item || (useStudyPhoto && item.puzzle)) return;
++    if (!item || (useStudyPhoto && item.puzzle) || (seat && (useStudyPhoto || !item.puzzlePhoto || !item.puzzle))) return;
 +    this.clearInput();
 +    const {version}=home.interior, visit=this.currentVisit;
 +    if (!useStudyPhoto && !item.puzzlePhoto) {
@@ -2146,22 +2159,25 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6ce4b059407b980c27c0ae7499008888
 +    this.updateControls();
 +    try {
 +      const photo=await loadWorkshopPuzzlePhoto(item.puzzlePhoto ? savedWorkshopPuzzleUrl(table,item.puzzlePhoto) : '/api/home/workshop-photo',request.signal);
-+      if (request.signal.aborted || this.currentVisit!==visit || this.home?.interior.version!==version || this.puzzleTable()!==table ||
++      if (request.signal.aborted || this.currentVisit!==visit || this.home?.interior.version!==version || this.chairSeat!==seat ||
++          (seat ? this.puzzleTable(table) : this.puzzleTable())!==table ||
 +          document.querySelector('dialog[open]')) return;
 +      if (!photo) {
 +        this.get('home-room-status').textContent=this.text(item.puzzlePhoto ? 'unavailablePuzzlePhoto' : 'missingPuzzlePhoto');
 +        return;
 +      }
-+      (this.puzzle??=new HomeCourtyardPuzzle()).open(table,item.puzzle,pieces=>this.savePuzzle(table,version,pieces,photo.digest),photo);
++      (this.puzzle??=new HomeCourtyardPuzzle()).open(table,item.puzzle,
++        pieces=>this.savePuzzle(table,version,pieces,photo.digest,undefined,seat??undefined),photo,false,!seat);
 +    } catch {
 +      if(!request.signal.aborted && this.currentVisit===visit)this.get('home-room-status').textContent=this.text('unavailablePuzzlePhoto');
 +    } finally {
-+      this.puzzleLoad=null;
++      if(this.puzzleLoad===request)this.puzzleLoad=null;
 +      this.updateControls();
 +    }
 +  }
 +
-+  private async savePuzzle(table: string, version: number, pieces: HomePuzzlePieces | null, photo?: string, roomPhoto?: Blob) {
++  private async savePuzzle(table: string, version: number, pieces: HomePuzzlePieces | null, photo?: string, roomPhoto?: Blob,
++      seat?: HomeChairSeat) {
 +    if (this.pendingAction) throw new Error('Another room action is pending.');
 +    const visit = this.currentVisit;
 +    this.clearInput();
@@ -2170,7 +2186,9 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6ce4b059407b980c27c0ae7499008888
 +    try {
 +      await this.flush(); await this.flush();
 +      const home = this.home;
-+      if (!home || home.interior.version !== version || this.currentVisit !== visit || !this.puzzleTable(table)) {
++      const item = home?.interior.items.find(item => item.id === table);
++      if (!home || home.interior.version !== version || this.currentVisit !== visit || this.puzzleTable(table)!==table ||
++          (seat ? this.chairSeat!==seat || !pieces || !item?.puzzle || !photo || item.puzzlePhoto!==photo : !!this.chairSeat)) {
 +        throw new Error('The table is no longer available.');
 +      }
 +      if(roomPhoto && pieces){
@@ -2190,18 +2208,21 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6ce4b059407b980c27c0ae7499008888
 +        else delete next.puzzlePhoto;
 +        return next;
 +      });
++      if (seat) this.seatedPuzzleSave={visit,seat,table,expected:{...home.interior,items:nextItems,version:version+1}};
 +      const next = await this.options.save({ buildingId: home.buildingId, expectedVersion: version, material, items: nextItems });
-+      this.receive(next.player);
++      if (seat && (this.currentVisit!==visit || this.chairSeat!==seat || !this.online || !this.home?.canEdit)) return;
++      if (!this.receive(next.player) && seat) return;
 +      this.options.applyUniverse(next);
 +      this.setStatus('saved');
 +    } finally {
++      if (seat && this.seatedPuzzleSave?.seat===seat) this.seatedPuzzleSave=undefined;
 +      this.pendingAction = false;
 +      this.updateControls();
 +    }
    }
    private async toggleDoor() {
      const location = this.acknowledged?.location;
-@@ -467,16 +1265,22 @@ export class HomeInterior {
+@@ -467,16 +1286,22 @@ export class HomeInterior {
      finally { this.pendingAction = false; this.updateControls(); }
    }
    private close() {
@@ -2228,7 +2249,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..6ce4b059407b980c27c0ae7499008888
    }
  
    /** Read-only local scene placement for the stationary guide; no saved actor or collider. */
-@@ -488,7 +1292,14 @@ export class HomeInterior {
+@@ -488,7 +1313,14 @@ export class HomeInterior {
    }
  
    /** The host flushes acknowledged movement before entering photo mode. */
