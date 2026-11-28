@@ -1,0 +1,35 @@
+#home-nell-sprig-preview {
+  background: var(--ui-ground-paper);
+  border: 1px solid var(--ui-dialog-border);
+  border-radius: 12px;
+  margin: 4px auto 0;
+  padding: 10px 12px;
+  max-width: 22rem;
+}
+
+#home-nell-sprig-caption, #home-nell-sprig-status {
+  margin: 0;
+  font-size: .85rem;
+  line-height: 1.4;
+}
+
+#home-nell-sprig-preview > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+#home-nell-sprig-confirm {
+  background: var(--ui-teal);
+  color: var(--ui-secondary-ink);
+  border-color: var(--ui-teal);
+}
+
+#home-nell-sprig-status {
+  display: inline-block;
+  padding: 5px 10px;
+  background: var(--ui-ground-paper);
+  border-radius: 8px;
+}

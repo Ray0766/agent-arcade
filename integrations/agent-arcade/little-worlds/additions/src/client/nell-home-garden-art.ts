@@ -52,7 +52,7 @@ export function createNellBedGrowth({color,stage}:NellBedGrowth) {
   return plant;
 }
 
-function createNellCutSprig(color:NellFlower) {
+export function createNellCutSprig(color:NellFlower) {
   const branch=new Group(), floweringTip=foliage(color,true);
   floweringTip.scale.set(.27,.40,.28);
   floweringTip.position.y=.16;

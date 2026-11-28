@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "8d85256f4387f3515fd01d47382ba76ab5c58030",
-  "worldTree": "9116d13258d0b670ce38b3a73f43500b4c4eabd4",
-  "patchSHA256": "d71963fab0a30f2ccffac690630331862ed13cdeb2221e933c298001cc2345d6",
+  "worldRevision": "9408abd38e5bfa78912470e56dbdb54a5bcabf66",
+  "worldTree": "3aacd137c6d8e66618143ba3907a32e84e0ac2c5",
+  "patchSHA256": "c719caf734837311c0edb16b55dfde906bc1d75d81db34a8807b681b32eee7ab",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -649,8 +649,26 @@
     {
       "action": "M",
       "path": "src/client/home-interior.ts",
-      "blob": "50bd78d79a6d1ab3c83b3dfc2d017cfc6274e496",
-      "sha256": "6ccbe42fbc484a7f6184297f8764b4b5e9681fc2aa5b5791b065f9808157975a"
+      "blob": "45f3dfda66e66abf46a526eb2de1cd88fbe7838c",
+      "sha256": "482560a7469cd6e17d54b1de4a789a0aaf678dc33186ebee9f2ff65a61b401e3"
+    },
+    {
+      "path": "src/client/home-nell-sprig-controls.css",
+      "action": "A",
+      "blob": "e7f203ce2bbbd1ccc7ff598a3a23e4633472882e",
+      "sha256": "4a53298084d5b5340b6edb985dbc5bcb08c4e44b2d235833b9d152e04b9a7280"
+    },
+    {
+      "path": "src/client/home-nell-sprig-controls.ts",
+      "action": "A",
+      "blob": "6a6dda5da8e6375af4ca6517b1368c43b23129fb",
+      "sha256": "f17756985b75f1911b9cc9b937e32d9c43ff6f35d5c64e601a1a0d90109f5cfa"
+    },
+    {
+      "path": "src/client/home-nell-sprig-display.ts",
+      "action": "A",
+      "blob": "7d6c49b992e0a0d5eb5e45e876b0a058095951bd",
+      "sha256": "d7558460a6517f577154839f1d70f97b3ef7adbbf87a6a0701e702d07833ee9b"
     },
     {
       "action": "M",
@@ -667,8 +685,8 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "1d14316c8c422837bb1ab890f7d712047c9ed8a4",
-      "sha256": "02131d65de64fc4dc1d87e56131c429d783200ca4d8db338f41347066cf83459"
+      "blob": "c54f1f6eb592af2f0e8c00c8208ecea4bede02c1",
+      "sha256": "d0d5ee3cb7af08bc848c97554e165e5c85c125ef2de28afd0ea89e7f53062c4e"
     },
     {
       "action": "M",
@@ -685,8 +703,8 @@
     {
       "path": "src/client/nell-home-garden-art.ts",
       "action": "A",
-      "blob": "46ca2b94d5932c37de3e7dceb8b51d4b23097087",
-      "sha256": "32053cf3c1981565d1250efe2bb305517585b0f53dc9dfc45e3a3cb869db53fa"
+      "blob": "c86e4d749c9ec6bd5c8ea005efdaf5e8c56fd7db",
+      "sha256": "82fbd65980029b03514eb621052cd373ffca74c6771025adc793f12cac734eb5"
     },
     {
       "path": "src/client/nell-home-garden-controls.css",
@@ -697,14 +715,14 @@
     {
       "path": "src/client/nell-home-garden-controls.ts",
       "action": "A",
-      "blob": "0f98d8bb4630db6a0daf414d7bf8a921ea34ae3e",
-      "sha256": "583f36d6a5764600d160a1b2fcd2d09d81d76e17d5c75451c39e3fa204420d60"
+      "blob": "b9481c0504006237981af9088a76d7f7708dfd5f",
+      "sha256": "8f95b0f998ce74d00a630ca2f2c67fbcbfcf0d3bbbcf9bb480e6ae073793d2e9"
     },
     {
       "path": "src/client/nell-seedling-art.ts",
       "action": "A",
-      "blob": "affb3e191fedb53d3d063b9ee1777a50b52aa951",
-      "sha256": "436d55f2bf265cec128bd6a242205026d8c36e55d0bf90caf5e74a083850159a"
+      "blob": "4ea6a0ea68e380b8978766e80e980c201add5293",
+      "sha256": "8600ca063f2ce20d14e4fe7f41e6784a7d9d6f23d61b216637338018a7847e06"
     },
     {
       "action": "M",
@@ -955,14 +973,20 @@
     {
       "action": "M",
       "path": "src/server/index.ts",
-      "blob": "1b2956ccd074733432d8a005d2adc5a71ba38e52",
-      "sha256": "19731a56c7e6fc5cc32882ec19a171df285009fd687b1b359e19f0aae37beb9c"
+      "blob": "0302aa5caea787b16e5c3e4bdb94e7abb0d7a062",
+      "sha256": "8ed96bdf025d28e3bc78e96cdb92c864c552a848aa57d01d3a14b344e12cb2a3"
+    },
+    {
+      "path": "src/server/nell-cut-sprig.ts",
+      "action": "A",
+      "blob": "f82be516df09087368f76388c0e7e622b460dfae",
+      "sha256": "8bdeefbabb2b08191292d726ab1340fbeaef1500630ea1e23151d2a439e93d0d"
     },
     {
       "path": "src/server/nell-home-garden.ts",
       "action": "A",
-      "blob": "d065e1fdef9906855afc4e5239d6394a8b55cb2d",
-      "sha256": "703b9c52b243d38a96f00960c5e3553e3fe497f1567be61f6027903f9a248f09"
+      "blob": "312cf0518260ffc4f63c4965d766e079a3cb6e40",
+      "sha256": "6d1e214e91cc92bae11b7f604585a2de99f70d94a5a78a9e59869e6346a3131c"
     },
     {
       "path": "src/server/nell-seedlings.ts",
@@ -997,8 +1021,8 @@
     {
       "action": "M",
       "path": "src/server/store.ts",
-      "blob": "21eb8e2ed07ce264fbb36cedb512129650a7c557",
-      "sha256": "f28235cb0f5f9d0285ca1f25580b43cd079389eb7db329d2c9d8bcb73c516176"
+      "blob": "709a4190200b62c0b1a743418ea160dc1ccb17ec",
+      "sha256": "0f55e8e34811c8e3e9eafcbae0006a1d942cd4d241059551f0f50c93103ebcbe"
     },
     {
       "path": "src/server/town-post.ts",
@@ -1017,6 +1041,12 @@
       "action": "A",
       "blob": "33643a7c799d22be01c24f58a2f2ed26126c7ee6",
       "sha256": "b8dad265fe7b14304ad94e4c0b1b9c7216b9f1f9913966fa4cd2aeaad2c25745"
+    },
+    {
+      "path": "src/shared/nell-cut-sprig.ts",
+      "action": "A",
+      "blob": "f85168505d2ed008f299ba25a8ac7e2774425959",
+      "sha256": "e4559c47f5066eefccd395ed1511023d102df9175799499659856857e782812c"
     },
     {
       "path": "src/shared/nell-home-garden.ts",

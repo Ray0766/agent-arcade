@@ -8,6 +8,7 @@ import { structureFit } from '../shared/blueprints.ts';
 import { COURTYARD_PLANTINGS } from '../shared/courtyard-plantings.ts';
 import { NELL_GARDEN_POUR_MS, type NellGardenCell, type NellGardenPlant } from '../shared/nell-home-garden.ts';
 import { isNellFlower, type NellFlower } from '../shared/nell-seedlings.ts';
+import type { NellCutSprigRecord } from '../shared/nell-cut-sprig.ts';
 import type { GroundWorld } from '../shared/physics/world.ts';
 import type { PlacedObject, PlanetView } from '../shared/planets.ts';
 import type { PlayerState } from '../shared/world.ts';
@@ -39,7 +40,8 @@ function requireCell(player: PlayerState, world: GroundWorld, obj: PlacedObject,
 
 type Owner = {planet:PlanetView;player:PlayerState};
 export function nellHomeGardenStore(db:DatabaseSync,owner:(id:string)=>Owner,
-  terrain:(planetId:string)=>GroundWorld,colors:(id:string)=>NellFlower[]) {
+  terrain:(planetId:string)=>GroundWorld,colors:(id:string)=>NellFlower[],
+  harvest:(id:string,planetId:string,plant:NellGardenPlant)=>NellCutSprigRecord) {
   db.exec(`CREATE TABLE IF NOT EXISTS nell_garden_plants (
     object_id TEXT NOT NULL REFERENCES planet_objects(id) ON DELETE CASCADE,
     cell INTEGER NOT NULL CHECK(cell IN (1,2)),
@@ -83,7 +85,7 @@ export function nellHomeGardenStore(db:DatabaseSync,owner:(id:string)=>Owner,
         const seq=requireCell(player,terrain(planet.id),obj,cell);
         const current=list(planetId).find(p=>p.objectId===objectId&&p.cell===cell);
         if ((current?.revision??0)!==expectedRevision) throw new RequestError(409,'This plant changed. Look at it again.');
-        let cut:NellFlower|undefined, nextPour:Pour|undefined;
+        let sprig:NellCutSprigRecord|undefined, nextPour:Pour|undefined;
         if (action==='plant') {
           if (!isNellFlower(color) || !colors(id).includes(color)) throw new RequestError(403,'Keep that colour from Nell first.');
           if (current) throw new RequestError(409,'This bed cell already has a plant.');
@@ -102,7 +104,7 @@ export function nellHomeGardenStore(db:DatabaseSync,owner:(id:string)=>Owner,
             advance.run('bloom',objectId,cell,current.revision);
           } else {
             advance.run('root',objectId,cell,current.revision);
-            cut=current.color;
+            sprig=harvest(id,planetId,current);
           }
         }
         if (!nextPour) bump.run(planetId);
@@ -112,7 +114,7 @@ export function nellHomeGardenStore(db:DatabaseSync,owner:(id:string)=>Owner,
           for(const [key,old] of pours) if(now-old.started>20000) pours.delete(key);
           pours.set(id,nextPour);
         } else pours.delete(id);
-        return {plants,...(cut && {cut}),...(nextPour && {roundId:nextPour.id})};
+        return {plants,...(sprig && {cut:sprig.color,harvest:sprig}),...(nextPour && {roundId:nextPour.id})};
       } catch(error) {
         if (db.isTransaction) db.exec('ROLLBACK');
         throw error;
