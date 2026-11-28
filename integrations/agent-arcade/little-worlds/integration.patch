@@ -1537,7 +1537,7 @@ index 7a870819b29ebed6159a71a69de0600400265e76..bf706cd6fa139b03cabbd15bbdea1995
 +  language = saved === 'en' || saved === 'zh' ? saved : fallback;
    document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'en';
 diff --git a/src/client/main.ts b/src/client/main.ts
-index 0639a7b2e636be2963ca2599618308f12632025a..ad83eafd10d8b90b6fc5eb03dded4519f7399467 100644
+index 0639a7b2e636be2963ca2599618308f12632025a..4d682fe6c523fe699a2a0cb35c5adfaf47c69a2b 100644
 --- a/src/client/main.ts
 +++ b/src/client/main.ts
 @@ -26,14 +26,27 @@ import { mountOnboarding } from './onboarding.ts';
@@ -1646,7 +1646,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..ad83eafd10d8b90b6fc5eb03dded4519
  setAttribute(renderer.domElement, 'aria-label', 'Little Worlds planet. Use WASD or arrows to walk, hold Shift to run; board your ship to fly between worlds.');
  worldMaterials().attachRenderer(renderer,textureFormat());
  const scene = new T.Scene();
-+const bothouseResidents=new BothouseResidents(scene,reduced);
++const bothouseResidents=new BothouseResidents(scene,reduced,notice);
  const exteriorHomeDoor=createHomeDoor();scene.add(exteriorHomeDoor.root);exteriorHomeDoor.root.visible=false;
  const practical=createWorldPracticalLights();scene.add(practical.group);
  const camera = new T.PerspectiveCamera(52, innerWidth / innerHeight, .08, 2400);
@@ -1823,7 +1823,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..ad83eafd10d8b90b6fc5eb03dded4519
    raycaster.setFromCamera(new T.Vector2(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1),renderCamera());
    const hit=raycaster.intersectObject(world.globe)[0];
    if(hit) {target=logicalNormal(hit.point.normalize());destinationRing.position.copy(surfacePoint(target,.05));destinationRing.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),surfaceNormal(target));}
-@@ -698,15 +828,239 @@ async function interact() {
+@@ -698,15 +828,269 @@ async function interact() {
      player.greet(elapsed);
    }catch(error){failed(error);}finally{busy=false;action.disabled=false;}
  }
@@ -1947,6 +1947,36 @@ index 0639a7b2e636be2963ca2599618308f12632025a..ad83eafd10d8b90b6fc5eb03dded4519
 +  cancel: () => bothouseResidents.cancelSeedDelivery(),
 +  notice,
 +});
++const cooperativeInviteButton = document.createElement('button');
++cooperativeInviteButton.type = 'button';
++cooperativeInviteButton.id = 'cooperative-watering-invite';
++let cooperativeInviteId: string | null = null;
++function cooperativeInviteSite() {
++  const world=groundWorld;
++  const epoch=state?.location?.visitEpoch??0;
++  const site = world && waveVisitAllowed() && !benchRest && canGreetVisitor(true) &&
++    bothouseResidents.hasCurrentFriendVisit(world,epoch) ? {world,epoch} : null;
++  if (!site || visitorHandsBusy() || leafHands.holdingLeaf || watering.picking) return null;
++  if (worldGuide.active && worldGuide.activeResidentId === null) return null;
++  return site;
++}
++function cooperativeInviteAction() {
++  const site = cooperativeInviteSite();
++  const resident = site && bothouseResidents.cooperativeWateringInvitation(
++    site.world, site.epoch, walker.up, renderCamera(), worldGuide.activeResidentId);
++  cooperativeInviteId = resident ? resident.id : null;
++  if (!resident) return null;
++  const label = document.documentElement.lang.startsWith('zh') ? '一起浇花' : 'Water flowers together';
++  if (cooperativeInviteButton.textContent !== label) cooperativeInviteButton.textContent = label;
++  return { ...resident, button: cooperativeInviteButton };
++}
++cooperativeInviteButton.onclick = () => {
++  const id = cooperativeInviteId, site = cooperativeInviteSite();
++  if (!id || !site || (worldGuide.active && worldGuide.activeResidentId !== id) ||
++      !bothouseResidents.inviteCooperativeWatering(id, site.world, site.epoch, walker.up, renderCamera())) return;
++  releaseVisitorView();
++  worldGuide.clearResidentTarget(id);
++};
 +function hideSeekSurface() {
 +  const garden = colony?.universe?.currentPlanet, world = groundWorld;
 +  const epoch = state?.location?.visitEpoch ?? 0;
@@ -2067,7 +2097,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..ad83eafd10d8b90b6fc5eb03dded4519
  },PRESENCE_INTERVAL);
  // A first visit the server could not prepare yet is retried a few times, then left to the player.
  const arrival={failures:0,next:0,stopped:false};
-@@ -721,18 +1075,94 @@ setInterval(async()=>{
+@@ -721,18 +1105,94 @@ setInterval(async()=>{
    if(online || busy || physicsMismatch || stateLoader.pending) return;
    if(!state&&(arrival.stopped||Date.now()<arrival.next))return;
    try {
@@ -2166,7 +2196,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..ad83eafd10d8b90b6fc5eb03dded4519
    if(qualityApplyPending&&!photoMode?.capturing)resize();
    observeQualityFrame(now-previous,{ready:!!walker&&!worldPending&&!homeInterior?.preparing,foreground:!document.hidden,paused:photoPaused||homeTransition||!!document.querySelector('dialog[open]')||document.body.matches('.workshop-open,.shipyard-open,.history-open,.terrain-workshop-open')});
    const dt=Math.min((now-previous)/1000,.05);previous=now;elapsed+=dt;
-@@ -767,7 +1197,8 @@ function animate(now:number) {
+@@ -767,7 +1227,8 @@ function animate(now:number) {
      if(t>=1){ship.position.copy(departure.base);world.parked.animate(0,false);departure=null;flight.presentation=false;void flight.startTravel();document.body.classList.remove('departing');delete renderer.domElement.dataset.departure;}return;
    }
    if(flight?.active){$('boarding-prompt').hidden=true;flight.frame(dt,now,renderer);readyWelcome();if(now>noticeUntil)$('notice').hidden=true;return;}
@@ -2176,7 +2206,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..ad83eafd10d8b90b6fc5eb03dded4519
    const paused=scenePaused||!!document.activeElement?.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"])');
    homeControls?.frame(walker.up.toArray() as Vec3,groundRadius(),!paused);
    let x=joy.x+Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'));
-@@ -779,7 +1210,7 @@ function animate(now:number) {
+@@ -779,7 +1240,7 @@ function animate(now:number) {
    // A rejected isolated pose must not let unrendered motion reach the save
    // timer. Only this synchronous frame's new movement can be rolled back.
    if(groundWorld&&standing){
@@ -2185,7 +2215,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..ad83eafd10d8b90b6fc5eb03dded4519
        physicsClock=Math.min(.05,physicsClock+dt);
        while(physicsClock>=FIXED_STEP&&motionPending.length<MAX_PATH_STEPS){
          physicsClock-=FIXED_STEP;const before=standing;
-@@ -798,8 +1229,47 @@ function animate(now:number) {
+@@ -798,8 +1259,47 @@ function animate(now:number) {
    }
    destinationRing.visible=!!target;
    const feet=walker.up.clone().multiplyScalar(standing?.radius??groundPose(walker.up.toArray() as Vec3,groundField()).radius);
@@ -2235,7 +2265,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..ad83eafd10d8b90b6fc5eb03dded4519
    const renderUp=surfaceNormal(walker.up);
    const hub=activePlanet==='hub',phone=innerWidth<600;
    const headPoint=feet.clone().addScaledVector(renderUp,1.35);
-@@ -854,6 +1324,7 @@ function animate(now:number) {
+@@ -854,6 +1354,7 @@ function animate(now:number) {
    const frameCollision:CameraFrameCertificate['diagnostics']|null=null,rawEyeClear:boolean|null=null,exceptionsExplicit=false;
    const frameRenderEvidence:CameraRenderFrame|null=null;
    if(overview){
@@ -2243,7 +2273,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..ad83eafd10d8b90b6fc5eb03dded4519
      avatarOcclusion.restore();
      const buildFrame=colony?.building?buildCameraFrame(renderUp,walker.north,groundRadius(),camera.fov,innerWidth,innerHeight,$('builder').getBoundingClientRect()):null;
      const pose=buildFrame??cameraPose(walker,phone,true,groundRadius());
-@@ -866,12 +1337,13 @@ function animate(now:number) {
+@@ -866,12 +1367,13 @@ function animate(now:number) {
      const room=indoorRoomView.room;
      renderer.domElement.dataset.cameraRoom=room?.id??'outdoors';
      if(room){
@@ -2258,7 +2288,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..ad83eafd10d8b90b6fc5eb03dded4519
        // Retain the baseline hub/craft geometry checks alongside static proxies.
        const shortenAgainst=(root:T.Object3D)=>{
          const offset=pose.position.clone().sub(headPoint),length=offset.length();
-@@ -882,8 +1354,24 @@ function animate(now:number) {
+@@ -882,8 +1384,24 @@ function animate(now:number) {
          raycaster.far=Infinity;
        };
        if(hub)shortenAgainst(world.scenery);shortenAgainst(world.parked.root);
@@ -2284,7 +2314,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..ad83eafd10d8b90b6fc5eb03dded4519
        camera.up.copy(renderUp);camera.position.lerp(pose.position,reduced?1:1-Math.exp(-7*dt));camera.quaternion.slerp(poseCamera.quaternion,reduced?1:1-Math.exp(-8*dt));
        // Recheck the interpolated eye as in 4f0d596, preserving its view quaternion.
        camera.position.copy(clipLegacyCameraBoom(headPoint,camera.position,probe));
-@@ -908,11 +1396,22 @@ function animate(now:number) {
+@@ -908,11 +1426,22 @@ function animate(now:number) {
    fitGroundSunShadowDepth(sun);
    if('setSunDirection' in world)world.setSunDirection(sun.position.clone().sub(sun.target.position).normalize().toArray() as Vec3);
    const cutawayFrame=cameraLocalExceptionB&&!overview?committedCutawayFrame:activeTownCutaway&&groundWorld?activeTownCutaway.update({world:groundWorld,camera,feet,up:renderUp,dt,enabled:cameraCutawayB&&!overview,diagnostics:measureCamera}):null;
@@ -2296,7 +2326,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..ad83eafd10d8b90b6fc5eb03dded4519
 +    round: bothouseResidents.hideSeekStatus,
 +    canFind: bothouseResidents.canFindHideSeek(hideSite.world, hideSite.epoch, walker.up, renderCamera()),
 +  } : null, now);
-+  residentActions.frame([...residentChat.actions(), workshopResidentTask.nearbyAction, hideSeekControls.nearbyAction], residentChat.feedback);
++  residentActions.frame([...residentChat.actions(), workshopResidentTask.nearbyAction, hideSeekControls.nearbyAction, cooperativeInviteAction()], residentChat.feedback);
    residents?.update({dt,time:elapsed,viewer:walker.up.toArray() as Vec3,camera:renderCamera(),reducedMotion:reduced,enabled:!scenePaused});
    world.npcs.forEach(n=>{n.avatar.animate(elapsed,0,reduced);if(near===n.id){const local=n.anchor.worldToLocal(player.root.position.clone());const yaw=Math.atan2(local.x,local.z);const diff=Math.atan2(Math.sin(yaw-n.avatar.root.rotation.y),Math.cos(yaw-n.avatar.root.rotation.y));n.avatar.root.rotation.y+=diff*(1-Math.exp(-4*dt));}n.beacon.position.y=2.0+(reduced?0:Math.sin(elapsed*2)*.06);n.beacon.visible=state.quest!=='delivered'&&n.id===(state.quest==='available'?'mica':'sol');});
 -  presence.frame(now,dt,walker.up,reduced);
@@ -2308,7 +2338,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..ad83eafd10d8b90b6fc5eb03dded4519
    // Opt-in, atomic evidence from this rendered frame. Reading this snapshot can
    // never move the player, steer the camera, or write a saved position.
    if(measureCamera)renderer.domElement.dataset.cameraFrame=JSON.stringify({
-@@ -921,6 +1420,7 @@ function animate(now:number) {
+@@ -921,6 +1450,7 @@ function animate(now:number) {
      head:headPoint.toArray(),eye:camera.position.toArray(),heading:walker.north.toArray(),pitch:cameraPitch,
      up:camera.up.toArray(),forward:camera.getWorldDirection(new T.Vector3()).toArray(),quaternion:camera.quaternion.toArray(),
      facing:walker.facing.toArray(),smoothedHeading,smoothedPitch,arm:resolvedCameraArm,playerVisible:player.root.visible,avatarOpacity,
@@ -2316,7 +2346,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..ad83eafd10d8b90b6fc5eb03dded4519
      cameraStrategy:renderer.domElement.dataset.cameraRoom==='outdoors'?'4f0d596-wall-fix':'indoor-2.5d',cutaway:cutawayFrame,
      collision:frameCollision,renderGeometry:frameRenderEvidence,collisionAccepted:frameCollision?true:null,rawEyeClear,exceptionsExplicit,
      avatarBounds:cameraAvatar?.bounds??null,avatarMeshes:cameraAvatar?.meshes??null,
-@@ -928,6 +1428,9 @@ function animate(now:number) {
+@@ -928,6 +1458,9 @@ function animate(now:number) {
    });
    uiTick+=dt;
    if(uiTick>.1) {
@@ -2326,7 +2356,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..ad83eafd10d8b90b6fc5eb03dded4519
      renderer.domElement.dataset.publicCounts=JSON.stringify(world.scenery.userData.publicCounts??null);renderer.domElement.dataset.townStats=JSON.stringify(world.scenery.userData.townStats??null);renderer.domElement.dataset.practical=JSON.stringify(practical.stats());if(renderer.domElement.dataset.renderCpuMs!==undefined)renderer.domElement.dataset.lightLevels=JSON.stringify(practical.group.children.filter((o):o is T.Light=>o instanceof T.Light).map(o=>o.userData.fullIntensity?o.intensity/o.userData.fullIntensity:0));renderer.domElement.dataset.textureFormat=worldMaterials().textureFormat;renderer.domElement.dataset.scanFormats=JSON.stringify(worldMaterials().scanStats().map(s=>s.format));
      safeGround.hidden=state?.flight.mode!=='ground'||state?.location?.kind==='interior';safeGround.disabled=!online||sceneLoadingActive();
      renderer.domElement.dataset.appearanceRequired=String(!!state.appearanceRequired);renderer.domElement.dataset.characterVariant=String(player.root.userData.characterVariant);renderer.domElement.dataset.appearance=JSON.stringify(player.root.userData.appearance);
-@@ -964,7 +1467,25 @@ function animate(now:number) {
+@@ -964,7 +1497,25 @@ function animate(now:number) {
      nearResident=!scenePaused&&standing?.grounded&&!near&&!nearDock&&!homeControls?.canEnter&&!teleportStations?.canUse?residents?.nearest(walker.up.toArray() as Vec3,standing.radius)??null:null;
      renderer.domElement.dataset.nearResident=nearResident?.id??'';
      if(speakingResident){if(scenePaused||nearResident?.id!==speakingResident.id)closeResidentConversation();else renderResidentConversation();}
@@ -2353,7 +2383,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..ad83eafd10d8b90b6fc5eb03dded4519
      if(near){delete action.dataset.residentPrompt;setHTML(action, (state.quest==='available'&&near==='mica'?'Collect the parcel':state.quest==='carrying'&&near==='sol'?'Deliver to Sol':`Talk to ${NPCS[near].name}`)+' <kbd>E</kbd>');setText($('nearby'), near==='mica'?'A little sunshine, ready to go.':'Something’s waiting to grow.');}
      else if(nearResident){
        const language=document.documentElement.lang.startsWith('zh')?'zh':'en';
-@@ -976,6 +1497,26 @@ function animate(now:number) {
+@@ -976,6 +1527,26 @@ function animate(now:number) {
          setText($('nearby'),`${language==='zh'?'小镇居民':'Village resident'} · ${nearResident.role[language]} · ${nearResident.place[language]}`,true);
        }
      }
@@ -2380,7 +2410,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..ad83eafd10d8b90b6fc5eb03dded4519
      else{delete action.dataset.residentPrompt;setText($('nearby'), '');}
      if(state.quest!=='delivered') {
        const destination=new T.Vector3(...NPCS[state.quest==='available'?'mica':'sol'].position);
-@@ -1030,20 +1571,28 @@ function ensureColony() {
+@@ -1030,20 +1601,28 @@ function ensureColony() {
      confirm:body=>serial(()=>request<Universe>('teleport/station/confirm',body)),
      ghost:addition=>{colony?.previewHome(addition);if(addition){overview=true;setAttribute($('view-mode'),'aria-label','Walking view');setHTML($('view-mode'),'↗ <span>Walking view</span>');}},
      apply:next=>{if(colony?.universe!==next)colony?.accept(next);},notice});
@@ -2411,7 +2441,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..ad83eafd10d8b90b6fc5eb03dded4519
  photoMode=new PhotoMode({renderer,
    ready:()=>!sceneLoadingActive()&&!!walker&&online&&!homeTransition&&!departure&&!colony?.paused,
    flush:async()=>{if(homeInterior?.active){await homeInterior.flush();await homeInterior.flush();}else if(flight?.active)await flight.flush();else await savePosition(true);await queue;},
-@@ -1059,12 +1608,113 @@ photoMode=new PhotoMode({renderer,
+@@ -1059,12 +1638,113 @@ photoMode=new PhotoMode({renderer,
        const bearing=camera.position.clone().normalize();view.position.copy(bearing.multiplyScalar(distance));view.up.copy(walker.north);view.lookAt(target);
      }
      view.updateProjectionMatrix();view.updateMatrixWorld(true);
