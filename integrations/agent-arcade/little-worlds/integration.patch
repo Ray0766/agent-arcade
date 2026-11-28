@@ -779,7 +779,7 @@ index 5e243b9ac17c704ab24ecf75238869f6006af5f8..353faeb78c3b1508899eece2aebc32ed
 +   addTownExterior(model.object,parts,worldMaterials());
     if(village){
 diff --git a/src/client/home-interior.ts b/src/client/home-interior.ts
-index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..922d7e541f3ce6275cfd0a994354f194199ad1d6 100644
+index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..76575dff8c06339a4dce1d753aa66f59fa55c3dd 100644
 --- a/src/client/home-interior.ts
 +++ b/src/client/home-interior.ts
 @@ -11,7 +11,7 @@ import { PartBuilder } from '../assets/claude-geometry/style/geometry.ts';
@@ -791,18 +791,19 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..922d7e541f3ce6275cfd0a994354f194
  import type { HomeDescriptor, HomeInterior as InteriorData, HomeItem, HomeRoom } from '../shared/home.ts';
  import type { PlayerState, Vec3 } from '../shared/world.ts';
  import type { Universe } from '../shared/planets.ts';
-@@ -19,6 +19,10 @@ import type { PresenceSnapshot } from '../shared/presence.ts';
+@@ -19,6 +19,11 @@ import type { PresenceSnapshot } from '../shared/presence.ts';
  import { homeIndoorDoorOrigin } from '../shared/home-door.ts';
  import { createHomeDoor } from './home-door.ts';
  import { createHomeRoomArt, applyHomeRoomTheme } from './home-room-art.ts';
 +import { createHomeRug } from './home-rug-art.ts';
 +import {loadHomeFurniture} from './home-furniture-models.ts';
 +import { HomeJournal } from './home-journal.ts';
++import { planHomeWalk } from './home-walk-route.ts';
 +import { nearestHomeChair, type HomeChairSeat } from './home-chair-seat.ts';
  import {beginSceneLoading,yieldSceneFrame} from './loading-state.ts';
  import './home-interior.css';
  
-@@ -36,35 +40,72 @@ export interface HomeInteriorOptions {
+@@ -36,35 +41,77 @@ export interface HomeInteriorOptions {
  export {fitHomeCamera} from './room-camera.ts';
  import {fitHomeCamera} from './room-camera.ts';
  
@@ -825,6 +826,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..922d7e541f3ce6275cfd0a994354f194
 +    homePositionAllowed(position, items, HOME_BODY_RADIUS, room, doorOpen, doorPartId);
  }
 +const FURNITURE_STEP = .25;
++const walkKeys = new Set(['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']);
 +
 +function firstVisibleHomeHit(ray: T.Raycaster, roots: T.Object3D[]) {
 +  for (const hit of ray.intersectObjects(roots)) {
@@ -852,9 +854,15 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..922d7e541f3ce6275cfd0a994354f194
    openDoor: ['Open door', '开门'], closeDoor: ['Close door', '关门'], opened: ['Door open', '门已打开'], closed: ['Door closed · open it to leave', '门已关好 · 开门后可出门'],
    photo: ['Photo mode', '照片模式'],
 -  arrange: ['Arrange room', '布置房间'], save: ['Save changes', '保存布置'], cancel: ['Cancel', '取消'],
+-  move: ['MOVE', '移动'], hint: ['WASD / arrows · open the door, then E to leave', 'WASD / 方向键移动 · 门口开门后按 E 出门'],
+-  phoneHint: ['Use the thumbstick · open the door to go outside', '拖动摇杆走动 · 门口开门后选择出门'],
 +  arrange: ['Arrange room', '布置房间'], save: ['Save changes', '保存布置'], cancel: ['Cancel', '取消'], undo: ['Undo last change', '撤销上一步'],
-   move: ['MOVE', '移动'], hint: ['WASD / arrows · open the door, then E to leave', 'WASD / 方向键移动 · 门口开门后按 E 出门'],
-   phoneHint: ['Use the thumbstick · open the door to go outside', '拖动摇杆走动 · 门口开门后选择出门'],
++  move: ['MOVE', '移动'], hint: ['Click the floor or use WASD / arrows. At the open door, press E to leave.', '点地面或用 WASD / 方向键走动。门口开门后按 E 出门。'],
++  phoneHint: ['Tap the floor or use the thumbstick. Use the open door to leave.', '点地面或拖摇杆走动。走到门旁可以出门。'],
++  walking: ['Walking to the marked spot', '正在走向标记位置'],
++  walkArrived: ['Arrived', '已到达'],
++  walkManual: ['You’re walking manually', '已切换为手动移动'],
++  walkBlocked: ['Can’t reach that spot. Choose a clear patch of floor.', '走不到那里，请点一处空地。'],
    saved: ['Room saved', '房间已保存'], saving: ['Saving…', '正在保存…'], entering: ['Welcome home', '欢迎回家'],
    offline: ['Connection lost. Your saved room is safe.', '连接中断，已保存的房间仍然安全。'],
    retry: ['Reconnect', '重新连接'], pending: ['Opening the door…', '正在开门…'],
@@ -884,7 +892,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..922d7e541f3ce6275cfd0a994354f194
    edited: ['Preview · save to keep your changes', '布置预览 · 保存后保留修改'],
    blocked: ['Leave the doorway and a walking route clear.', '请给门口和行走路线留出空间。'],
    readonly: ['You can explore; the owner arranges this room.', '可以自由参观，房间由主人布置。'],
-@@ -84,6 +125,7 @@ export class HomeInterior {
+@@ -84,6 +131,7 @@ export class HomeInterior {
    private readonly fill = new T.HemisphereLight();
    private readonly sun = new T.DirectionalLight();
    private furniture = new T.Group();
@@ -892,7 +900,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..922d7e541f3ce6275cfd0a994354f194
    private avatar = courier('clay');
    private selection = new T.Mesh(new T.RingGeometry(.45, .49, 4, 1, Math.PI / 4), new T.MeshBasicMaterial({ color: '#dcad5c', transparent: true, opacity: .85, depthWrite: false, side: T.DoubleSide }));
    private guests = new Map<string, ReturnType<typeof courier>>();
-@@ -100,9 +142,14 @@ export class HomeInterior {
+@@ -100,9 +148,19 @@ export class HomeInterior {
    private pendingAction = false;
    private online = true;
    private editing = false;
@@ -905,16 +913,31 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..922d7e541f3ce6275cfd0a994354f194
 +  private floorMove: { preview: HomeItem | null } | null = null;
 +  private furniturePress: { pointerId: number; x: number; y: number; group: T.Group; moving: boolean } | null = null;
 +  private readonly furnitureRay = new T.Raycaster();
++  private walkPress: { pointerId: number; x: number; y: number } | null = null;
++  private walkPath: Vec3[] = [];
++  private walkFeedback: 'walking' | 'walkArrived' | 'walkManual' | 'walkBlocked' | null = null;
++  private readonly walkMarker = new T.Mesh(new T.RingGeometry(.11, .15, 24),
++    new T.MeshBasicMaterial({ color: '#f9db87', side: T.DoubleSide, transparent: true, opacity: .92, depthWrite: false }));
    private lastSend = 0;
    private lastViewport = '';
    private locale = '';
-@@ -127,34 +174,95 @@ export class HomeInterior {
+@@ -120,6 +178,9 @@ export class HomeInterior {
+     this.drawing=createVillageDrawing(options.renderer,this.scene,this.camera);
+     this.scene.add(this.room, this.furniture, this.avatar.root, this.selection, this.doorView.root);
+     this.selection.rotation.x = -Math.PI / 2; this.selection.visible = false;
++    this.walkMarker.rotation.x = -Math.PI / 2;
++    this.walkMarker.visible = false;
++    this.scene.add(this.walkMarker);
+     configureHomeLighting(this.scene,this.fill,this.sun,HOME_ROOM.width,HOME_ROOM.depth,HOME_ROOM.height);
+     onQualityChange(()=>configureQualityShadow(this.sun),{signal:this.abort.signal});
+     this.scene.add(this.fill,this.sun,this.sun.target);
+@@ -127,34 +188,109 @@ export class HomeInterior {
      this.ui.className = 'home-interior-ui'; this.ui.hidden = true;
      this.ui.dataset.i18nVerbatim = ''; this.ui.setAttribute('aria-label', 'Home interior');
      this.ui.innerHTML = `<header class="home-room-header"><div><span class="home-room-eyebrow">HOME / 小屋</span><h2 data-home-text="title"></h2><p id="home-room-status" role="status" aria-live="polite"></p></div><nav class="home-door-actions"><button id="home-toggle-door"></button><button id="home-exit" data-home-text="leave"></button></nav></header>
 -      <div class="home-room-tools"><button id="home-photo" data-home-text="photo"></button><button id="home-arrange" data-home-text="arrange"></button><button id="home-retry" data-home-text="retry" hidden></button><p id="home-room-hint"></p></div>
 -      <section id="home-room-editor" class="home-room-editor" hidden aria-label="Arrange room"><div class="home-material-row"><span data-home-text="material"></span><button id="home-material-warm" data-material="warm" data-home-text="warm"></button><button id="home-material-sage" data-material="sage" data-home-text="sage"></button><button id="home-material-blue" data-material="blue" data-home-text="blue"></button></div><label><span data-home-text="furniture"></span> <select id="home-item-select"></select></label><div class="home-item-moves"><button id="home-item-left">←</button><button id="home-item-forward">↑</button><button id="home-item-back">↓</button><button id="home-item-right">→</button><button id="home-item-rotate" data-home-text="rotate"></button></div><div class="home-save-row"><button id="home-cancel" data-home-text="cancel"></button><button id="home-save" data-home-text="save"></button></div></section>
-+      <div class="home-room-tools"><button id="home-chair-seat" hidden></button><button id="home-read-journal" data-home-text="readJournal" hidden></button><button id="home-photo" data-home-text="photo"></button><button id="home-arrange" data-home-text="arrange"></button><button id="home-retry" data-home-text="retry" hidden></button><p id="home-room-hint"></p></div>
++      <div class="home-room-tools"><button id="home-chair-seat" hidden></button><button id="home-read-journal" data-home-text="readJournal" hidden></button><button id="home-photo" data-home-text="photo"></button><button id="home-arrange" data-home-text="arrange"></button><button id="home-retry" data-home-text="retry" hidden></button><p id="home-room-hint" role="status"></p></div>
 +      <section id="home-room-editor" class="home-room-editor" hidden aria-label="Arrange room"><div class="home-material-row"><span data-home-text="material"></span><button id="home-material-warm" data-material="warm" data-home-text="warm"></button><button id="home-material-sage" data-material="sage" data-home-text="sage"></button><button id="home-material-blue" data-material="blue" data-home-text="blue"></button></div><label><span data-home-text="furniture"></span> <select id="home-item-select"></select></label><button id="home-rug" type="button"></button><label id="home-item-replace-row"><span data-home-text="replace"></span> <select id="home-item-replace"></select></label><label id="home-shelf-style-row" hidden><span data-home-text="shelfStyle"></span> <select id="home-shelf-style"></select></label><div class="home-item-moves"><button id="home-item-left">←</button><button id="home-item-forward">↑</button><button id="home-item-back">↓</button><button id="home-item-right">→</button><button id="home-item-rotate" data-home-text="rotate"></button></div><div class="home-floor-move-row"><button id="home-floor-open" data-home-text="floorMove"></button><button id="home-floor-confirm" data-home-text="floorConfirm" hidden></button><button id="home-floor-cancel" data-home-text="floorCancel" hidden></button></div><div class="home-save-row"><button id="home-room-undo" data-home-text="undo"></button><button id="home-cancel" data-home-text="cancel"></button><button id="home-save" data-home-text="save"></button></div></section>
        <div id="home-joystick" class="home-joystick" role="group" aria-label="Move around the room"><span id="home-stick"></span><small data-home-text="move"></small></div>`;
      document.body.append(this.ui);
@@ -976,16 +999,29 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..922d7e541f3ce6275cfd0a994354f194
 +    const canvas = options.renderer.domElement;
 +    const pointerOptions = { signal: this.abort.signal };
 +    canvas.addEventListener('pointerdown', event => {
-+      if (!event.isPrimary || event.button !== 0 || !this.canPickFurniture()) return;
++      if (!event.isPrimary || event.button !== 0) return;
++      if (this.canClickWalk() && !this.keys.size && this.stickPointer === null) {
++        this.walkPress = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
++        return;
++      }
++      if (!this.canPickFurniture()) return;
 +      this.furniturePress = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, group: this.furniture, moving: !!this.floorMove };
 +    }, pointerOptions);
 +    canvas.addEventListener('pointermove', event => {
++      const walk = this.walkPress;
++      if (walk?.pointerId === event.pointerId && Math.hypot(event.clientX - walk.x, event.clientY - walk.y) > 7) this.walkPress = null;
 +      const press = this.furniturePress;
 +      if (press?.pointerId === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 7) {
 +        this.furniturePress = null;
 +      }
 +    }, pointerOptions);
 +    canvas.addEventListener('pointerup', event => {
++      const walk = this.walkPress;
++      if (walk?.pointerId === event.pointerId) {
++        this.walkPress = null;
++        if (this.canClickWalk() && Math.hypot(event.clientX - walk.x, event.clientY - walk.y) <= 7) this.walkToFloor(event.clientX, event.clientY);
++        return;
++      }
 +      const press = this.furniturePress;
 +      if (press?.pointerId !== event.pointerId) return;
 +      this.furniturePress = null;
@@ -995,6 +1031,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..922d7e541f3ce6275cfd0a994354f194
 +    }, pointerOptions);
 +    for (const type of ['pointerleave', 'pointercancel', 'lostpointercapture'] as const) {
 +      canvas.addEventListener(type, event => {
++        if (this.walkPress?.pointerId === event.pointerId) this.walkPress = null;
 +        if (this.furniturePress?.pointerId === event.pointerId) this.furniturePress = null;
 +      }, pointerOptions);
 +    }
@@ -1010,11 +1047,11 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..922d7e541f3ce6275cfd0a994354f194
      const joystick = this.get('home-joystick');
      const drag = (e: PointerEvent) => { const rect = joystick.getBoundingClientRect(); this.stick.set((e.clientX - rect.left - rect.width / 2) / 34, (e.clientY - rect.top - rect.height / 2) / 34).clampLength(0, 1); this.get('home-stick').style.transform = `translate(${this.stick.x * 25}px,${this.stick.y * 25}px)`; };
 -    joystick.addEventListener('pointerdown', e => { if (this.preparing || this.editing || !this.online || this.pendingAction || document.body.classList.contains('world-guide-talking')) return; e.preventDefault(); this.stickPointer = e.pointerId; joystick.setPointerCapture(e.pointerId); drag(e); }, { signal: this.abort.signal });
-+    joystick.addEventListener('pointerdown', e => { if (this.preparing || this.editing || this.chairSeat || this.journal?.active || !this.online || this.pendingAction || document.body.classList.contains('world-guide-talking')) return; e.preventDefault(); this.stickPointer = e.pointerId; joystick.setPointerCapture(e.pointerId); drag(e); }, { signal: this.abort.signal });
++    joystick.addEventListener('pointerdown', e => { if (this.preparing || this.editing || this.chairSeat || this.journal?.active || !this.online || this.pendingAction || document.body.classList.contains('world-guide-talking')) return; e.preventDefault(); this.takeOverWalk(); this.stickPointer = e.pointerId; joystick.setPointerCapture(e.pointerId); drag(e); }, { signal: this.abort.signal });
      joystick.addEventListener('pointermove', e => { if (this.stickPointer === e.pointerId) drag(e); }, { signal: this.abort.signal });
      for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) joystick.addEventListener(name, () => { this.stickPointer = null; this.stick.set(0, 0); this.get('home-stick').style.transform = ''; }, { signal: this.abort.signal });
      this.localize();
-@@ -166,16 +274,25 @@ export class HomeInterior {
+@@ -166,16 +302,26 @@ export class HomeInterior {
      this.locale = document.documentElement.lang;
      this.ui.querySelectorAll<HTMLElement>('[data-home-text]').forEach(el => { el.textContent = this.text(el.dataset.homeText!); });
      for (const direction of ['left', 'right', 'forward', 'back']) this.get(`home-item-${direction}`).setAttribute('aria-label', this.text(direction));
@@ -1028,7 +1065,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..922d7e541f3ce6275cfd0a994354f194
    }
    private setStatus(key: string) { this.statusKey = key; this.get('home-room-status').textContent = this.text(key); }
 -  private clearInput() { this.keys.clear(); this.stick.set(0, 0); this.moving = 0; this.get('home-stick').style.transform = ''; }
-+  private clearInput() { this.furniturePress = null; this.keys.clear(); this.stick.set(0, 0); this.moving = 0; this.get('home-stick').style.transform = ''; }
++  private clearInput() { this.stopWalk(); this.furniturePress = null; this.keys.clear(); this.stick.set(0, 0); this.moving = 0; this.get('home-stick').style.transform = ''; }
    private keyDown = (event: KeyboardEvent) => {
 -    if (!this.active || this.preparing || this.photoMode || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
 -    if (document.body.classList.contains('world-guide-talking') || (event.target as Element)?.closest('input,select,textarea,button,a,[contenteditable]')) return;
@@ -1037,18 +1074,24 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..922d7e541f3ce6275cfd0a994354f194
 +    if (document.body.classList.contains('world-guide-talking') ||
 +        (target?.id !== 'home-read-journal' && target?.id !== 'home-chair-seat' && target?.closest('input,select,textarea,button,a,[contenteditable]'))) return;
      const key = event.key.toLowerCase();
-     if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'e'].includes(key)) {
+-    if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'e'].includes(key)) {
++    if (walkKeys.has(key) || key === 'e') {
        event.preventDefault(); event.stopImmediatePropagation();
 +      if (this.chairSeat) return;
++      if (walkKeys.has(key)) this.takeOverWalk();
        if (key === 'e' && !event.repeat && this.nearExit()) void this.leave();
        else this.keys.add(key);
      }
-@@ -197,19 +314,23 @@ export class HomeInterior {
+@@ -197,19 +343,27 @@ export class HomeInterior {
      if (!player.home || location?.kind !== 'interior') { if (this.active || this.preparing) this.close(); return true; }
      const visit = `${location.interiorId}:${location.visitEpoch}`;
      const arriving = restoring || visit !== this.currentVisit;
 +    if (arriving || !player.home.canEdit || player.home.interior.version !== this.home?.interior.version ||
 +        player.home.interior.doorVersion !== this.home?.interior.doorVersion) this.chairSeat = null;
++    if (this.walkPath.length && (!player.home.canEdit || player.home.interior.version !== this.home?.interior.version ||
++        player.home.interior.doorVersion !== this.home?.interior.doorVersion || player.home.door.partId !== this.home?.door.partId)) {
++      this.stopWalk('walkBlocked');
++    }
      this.home = player.home;
 +    if (this.journal?.active && (arriving || !this.canReadJournal())) this.journal.close();
 +    if (!this.home.canEdit && this.clearFloorMove()) this.setStatus('readonly');
@@ -1069,7 +1112,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..922d7e541f3ce6275cfd0a994354f194
        if(this.preparation?.key!==sourceKey||this.preparation.visit!==visit)void this.prepareRoom(sourceKey,visit);
        if (!homePositionAllowed(this.position, player.home.interior.items, HOME_BODY_RADIUS, player.home.interior.room, player.home.interior.doorOpen, player.home.door.partId)) this.position = [...location.position];
      }
-@@ -223,7 +344,7 @@ export class HomeInterior {
+@@ -223,7 +377,7 @@ export class HomeInterior {
      if(online&&!this.online&&this.acknowledged?.location?.kind==='interior'){
        this.position=[...this.acknowledged.location.position];this.yaw=this.acknowledged.location.yaw;this.clearInput();this.setStatus('entering');
      }
@@ -1078,7 +1121,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..922d7e541f3ce6275cfd0a994354f194
    }
  
    /** Only scoped indoor visitors belong here. Position is planar, never normalized. */
-@@ -241,6 +362,7 @@ export class HomeInterior {
+@@ -241,6 +395,7 @@ export class HomeInterior {
    private async prepareRoom(key:string,visit:string) {
      this.cancelPreparation();
      const preparation={key,visit,controller:new AbortController(),task:beginSceneLoading('Preparing your room…')};
@@ -1086,7 +1129,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..922d7e541f3ce6275cfd0a994354f194
      this.preparation=preparation;this.clearInput();this.updateControls();
      const {signal}=preparation.controller,interior=copy(this.draft??this.home!.interior);
      let room:T.Group|null=null,furniture:T.Group|null=new T.Group();
-@@ -250,9 +372,13 @@ export class HomeInterior {
+@@ -250,9 +405,13 @@ export class HomeInterior {
        await next();await next();
        preparation.task.update('Preparing the room…');
        room=this.createRoom(interior);await next();
@@ -1101,7 +1144,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..922d7e541f3ce6275cfd0a994354f194
        }
        this.applyTheme(interior.material,room,furniture);
        preparation.task.update('Finishing the view…');await next();
-@@ -263,6 +389,7 @@ export class HomeInterior {
+@@ -263,6 +422,7 @@ export class HomeInterior {
        try{await this.options.renderer.compileAsync(staging,this.camera);}finally{sun.shadow.dispose();}
        await next();
        disposeGeometry(this.room);disposeGeometry(this.furniture);
@@ -1109,7 +1152,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..922d7e541f3ce6275cfd0a994354f194
        this.room=room;this.furniture=furniture;room=null;furniture=null;this.scene.add(this.room,this.furniture);
        const {width,depth,height}=interior.room;configureHomeLighting(this.scene,this.fill,this.sun,width,depth,height);
        this.doorView.root.position.fromArray(homeIndoorDoorOrigin(interior.room,this.home?.door.partId));this.lastViewport='';this.sourceKey=key;
-@@ -297,16 +424,29 @@ export class HomeInterior {
+@@ -297,16 +457,29 @@ export class HomeInterior {
      disposeGeometry(this.furniture); this.furniture = new T.Group(); this.scene.add(this.furniture);
      for (const item of (this.draft ?? this.home!.interior).items)this.furniture.add(this.createFurnitureItem(item));
    }
@@ -1149,7 +1192,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..922d7e541f3ce6275cfd0a994354f194
    }
  
    private applyTheme(material: InteriorData['material'],room=this.room,furniture=this.furniture) {
-@@ -322,23 +462,201 @@ export class HomeInterior {
+@@ -322,23 +495,244 @@ export class HomeInterior {
    }
  
    private canChange() { return this.active && !this.preparing && this.online && this.home?.canEdit && this.editing && !this.pendingAction; }
@@ -1167,6 +1210,49 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..922d7e541f3ce6275cfd0a994354f194
 +    this.selected = id;
 +    this.get<HTMLSelectElement>('home-item-select').value = id;
 +    this.updateControls();
++  }
++  private canClickWalk() {
++    return this.active && !this.preparing && this.online && !!this.home?.canEdit && !this.editing &&
++      !this.pendingAction && !this.photoMode && !this.chairSeat && !document.hidden &&
++      !document.body.classList.contains('world-guide-talking') && !document.querySelector('dialog[open]');
++  }
++  private stopWalk(feedback: typeof this.walkFeedback = null) {
++    this.walkPress = null;
++    this.walkPath = [];
++    this.walkMarker.visible = false;
++    this.walkFeedback = feedback;
++  }
++  private takeOverWalk() {
++    if (this.walkPath.length) this.stopWalk('walkManual');
++    else {
++      this.walkPress = null;
++      if (this.walkFeedback !== 'walkManual') this.walkFeedback = null;
++    }
++  }
++  private walkToFloor(x: number, y: number) {
++    if (!this.home) return;
++    const rect = this.options.renderer.domElement.getBoundingClientRect();
++    if (!rect.width || !rect.height || x < rect.left || x >= rect.right || y < rect.top || y >= rect.bottom) return;
++    const pointer = new T.Vector2((x - rect.left) / rect.width * 2 - 1, 1 - (y - rect.top) / rect.height * 2);
++    this.scene.updateMatrixWorld(true);
++    this.camera.updateMatrixWorld(true);
++    this.furnitureRay.setFromCamera(pointer, this.camera);
++    const hit = firstVisibleHomeHit(this.furnitureRay, [this.room, this.doorView.root, this.furniture, this.avatar.root,
++      ...Array.from(this.guests.values(), guest => guest.root)]);
++    let surface = hit?.object;
++    while (surface?.parent && surface.parent !== this.scene) surface = surface.parent;
++    if (!hit || (surface !== this.room && !hit.object.userData.homeRug) || Math.abs(hit.point.y) > .025) {
++      this.stopWalk('walkBlocked');
++      return;
++    }
++
++    const goal: Vec3 = [hit.point.x, 0, hit.point.z];
++    const path = planHomeWalk(this.home, this.position, goal);
++    if (!path) { this.stopWalk('walkBlocked'); return; }
++    this.walkPath = path;
++    this.walkMarker.position.set(goal[0], .036, goal[2]);
++    this.walkMarker.visible = true;
++    this.walkFeedback = 'walking';
 +  }
 +  private pickRoom(x: number, y: number) {
 +    const bounds = this.options.renderer.domElement.getBoundingClientRect();
@@ -1360,7 +1446,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..922d7e541f3ce6275cfd0a994354f194
    private updateControls() {
      const enabled = this.online && !this.pendingAction && !this.preparing;
      this.get<HTMLButtonElement>('home-photo').disabled=!enabled;
-@@ -349,18 +667,46 @@ export class HomeInterior {
+@@ -349,18 +743,47 @@ export class HomeInterior {
      doorButton.setAttribute('aria-pressed', String(this.home?.interior.doorOpen ?? false));
      this.get('home-exit').title = this.text('door');
      this.get('home-arrange').hidden = !this.home?.canEdit || this.editing;
@@ -1383,7 +1469,8 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..922d7e541f3ce6275cfd0a994354f194
 -    const selected = this.draft?.items.find(item => item.id === this.selected);
 +    const roomHint = this.get('home-room-hint');
 +    roomHint.hidden = !!this.floorMove;
-+    roomHint.textContent = this.text(this.editing ? 'pickFurniture' : this.chairSeat ? 'seatedHint' : innerWidth < 700 ? 'phoneHint' : 'hint');
++    const hint = this.text(this.editing ? 'pickFurniture' : this.chairSeat ? 'seatedHint' : this.walkFeedback ?? (innerWidth < 700 ? 'phoneHint' : 'hint'));
++    if (roomHint.textContent !== hint) roomHint.textContent = hint;
 +    const selected = this.floorMove?.preview ?? this.selectedItem;
 +    const floorOpen = this.get<HTMLButtonElement>('home-floor-open');
 +    const floorConfirm = this.get<HTMLButtonElement>('home-floor-confirm');
@@ -1413,19 +1500,45 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..922d7e541f3ce6275cfd0a994354f194
    }
  
    frame(delta: number, nowSeconds: number, preparingFrame=false) {
-@@ -369,8 +715,9 @@ export class HomeInterior {
+@@ -369,30 +792,44 @@ export class HomeInterior {
      const dt = Math.min(.05, Math.max(0, delta));
      this.moving = 0;
      if(document.body.classList.contains('world-guide-talking'))this.clearInput();
 -    if (this.online && !this.preparing && !this.pendingAction && !this.editing && !document.hidden && !document.body.classList.contains('world-guide-talking')) {
 -      const input = new T.Vector2(this.stick.x + Number(this.keys.has('d') || this.keys.has('arrowright')) - Number(this.keys.has('a') || this.keys.has('arrowleft')), this.stick.y + Number(this.keys.has('s') || this.keys.has('arrowdown')) - Number(this.keys.has('w') || this.keys.has('arrowup'))).clampLength(0, 1);
++    if (this.walkPath.length && !this.canClickWalk()) this.stopWalk();
 +    if (this.online && !this.preparing && !this.pendingAction && !this.editing && !this.journal?.active &&
 +        !document.hidden && !document.body.classList.contains('world-guide-talking')) {
 +      const input = this.chairSeat ? new T.Vector2() : new T.Vector2(this.stick.x + Number(this.keys.has('d') || this.keys.has('arrowright')) - Number(this.keys.has('a') || this.keys.has('arrowleft')), this.stick.y + Number(this.keys.has('s') || this.keys.has('arrowdown')) - Number(this.keys.has('w') || this.keys.has('arrowup'))).clampLength(0, 1);
        // Screen-space controls against the fixed indoor camera.
        const right = new T.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0); right.y = 0; right.normalize();
        const forward = new T.Vector3().crossVectors(new T.Vector3(0, 1, 0), right).normalize();
-@@ -391,8 +738,10 @@ export class HomeInterior {
+       const direction = right.multiplyScalar(input.x).addScaledVector(forward, -input.y);
++      const waypoint = this.walkPath[0];
++      if (waypoint) direction.set(waypoint[0] - this.position[0], 0, waypoint[2] - this.position[2]).clampLength(0, 2.5 * dt);
++      else direction.multiplyScalar(2.5 * dt);
+       const before: Vec3 = [...this.position], room = this.home.interior,doorPartId=this.home.door.partId;
+       const acknowledged = this.acknowledged?.location;
+       const canMove = (candidate: Vec3) => homePositionAllowed(candidate, room.items, HOME_BODY_RADIUS, room.room, room.doorOpen, doorPartId) && (acknowledged?.kind !== 'interior' || homePathAllowed(acknowledged.position, candidate, room.items, room.room, room.doorOpen, doorPartId));
+-      const steps = Math.max(1, Math.ceil(direction.length() * 2.5 * dt / .04));
++      const steps = Math.max(1, Math.ceil(direction.length() / .04));
+       for (let i = 0; i < steps; i++) {
+-        const next: Vec3 = [this.position[0] + direction.x * 2.5 * dt / steps, 0, this.position[2] + direction.z * 2.5 * dt / steps];
++        const next: Vec3 = [this.position[0] + direction.x / steps, 0, this.position[2] + direction.z / steps];
+         if (canMove(next)) this.position = next;
++        // At a bend the last acknowledged step can still be on the previous
++        // segment. Wait for the ordinary movement acknowledgement before turning.
++        else if (waypoint) break;
+         else {
+           const x: Vec3 = [next[0], 0, this.position[2]], z: Vec3 = [this.position[0], 0, next[2]];
+           if (canMove(x)) this.position = x; else if (canMove(z)) this.position = z;
+         }
+       }
++      if (waypoint && distance(this.position, waypoint) < .001) {
++        this.walkPath.shift();
++        if (!this.walkPath.length) this.stopWalk('walkArrived');
++      }
+       this.moving = distance(before, this.position) / Math.max(dt, .001);
        if (this.moving > .01) this.yaw = (Math.atan2(this.position[0] - before[0], this.position[2] - before[2]) + Math.PI * 2) % (Math.PI * 2);
        if (nowSeconds - this.lastSend > .14) { this.lastSend = nowSeconds; void this.flush(); }
      }
@@ -1437,7 +1550,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..922d7e541f3ce6275cfd0a994354f194
      for (const guest of this.guests.values()) guest.animate(nowSeconds, 0, true);
      const viewport = `${innerWidth}:${innerHeight}:${this.home.interior.room.width}:${this.home.interior.room.depth}`;
      if (viewport !== this.lastViewport) { const r = this.home.interior.room; fitHomeCamera(this.camera, r.width, r.depth, r.height, innerWidth / innerHeight, innerWidth < 700); this.lastViewport = viewport; }
-@@ -403,6 +752,7 @@ export class HomeInterior {
+@@ -403,6 +840,7 @@ export class HomeInterior {
      const canvas = this.options.renderer.domElement;
      canvas.dataset.indoorView = '2.5d';canvas.dataset.appearance=JSON.stringify(this.avatar.root.userData.appearance);
      canvas.dataset.homeInterior = this.home.interiorId; canvas.dataset.homePosition = JSON.stringify(this.position); canvas.dataset.homeVersion = String(this.home.interior.version);
@@ -1445,7 +1558,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..922d7e541f3ce6275cfd0a994354f194
      canvas.dataset.homeDoorOpen = String(this.home.interior.doorOpen); canvas.dataset.homeArea = String(this.home.interior.room.width * this.home.interior.room.depth);
      canvas.dataset.homePending = String(this.pendingAction || !!this.pendingMove); canvas.dataset.homeDrawCalls = String(this.options.renderer.info.render.calls);
      this.updateControls();
-@@ -422,12 +772,12 @@ export class HomeInterior {
+@@ -422,12 +860,12 @@ export class HomeInterior {
      await this.pendingMove;
    }
    private async saveDraft() {
@@ -1460,7 +1573,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..922d7e541f3ce6275cfd0a994354f194
      } catch (error) { this.get('home-room-status').textContent = error instanceof Error ? error.message : this.text('offline'); }
      finally { this.pendingAction = false; this.updateControls(); }
    }
-@@ -468,14 +818,17 @@ export class HomeInterior {
+@@ -468,15 +906,18 @@ export class HomeInterior {
    }
    private close() {
      this.cancelPreparation();
@@ -1477,11 +1590,13 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..922d7e541f3ce6275cfd0a994354f194
    }
    dispose() {
 -    this.close(); this.abort.abort(); this.ui.remove();this.drawing.dispose();
+-    disposeGeometry(this.room); disposeGeometry(this.furniture); disposeGeometry(this.avatar.root); disposeGeometry(this.selection); this.doorView.dispose(); this.library.dispose();this.sun.shadow.dispose();
 +    this.close(); this.journal?.dispose(); this.abort.abort(); this.ui.remove();this.drawing.dispose();
-     disposeGeometry(this.room); disposeGeometry(this.furniture); disposeGeometry(this.avatar.root); disposeGeometry(this.selection); this.doorView.dispose(); this.library.dispose();this.sun.shadow.dispose();
++    disposeGeometry(this.room); disposeGeometry(this.furniture); disposeGeometry(this.avatar.root); disposeGeometry(this.selection); disposeGeometry(this.walkMarker); this.doorView.dispose(); this.library.dispose();this.sun.shadow.dispose();
    }
  
-@@ -488,7 +841,14 @@ export class HomeInterior {
+   /** Read-only local scene placement for the stationary guide; no saved actor or collider. */
+@@ -488,7 +929,14 @@ export class HomeInterior {
    }
  
    /** The host flushes acknowledged movement before entering photo mode. */
