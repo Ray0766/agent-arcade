@@ -1,0 +1,23 @@
+body:not(.in-space,.building,.home-interior-active) .interaction[data-courtyard-radio-duet] { display: block !important; }
+.courtyard-radio-duet:not([hidden]) {
+  box-sizing: border-box;
+  width: min(350px, calc(100vw - 28px));
+  margin: 6px auto 0;
+  padding: 9px;
+  border: 1px solid var(--ui-dialog-border);
+  border-radius: 12px;
+  background: var(--ui-panel);
+  color: var(--ink);
+  text-align: center;
+}
+.courtyard-radio-duet[data-state=offer]:not([hidden]) {
+  display: inline-block;
+  width: auto;
+  padding: 0;
+  border: 0;
+  margin-inline-start: 6px;
+  background: transparent;
+}
+.courtyard-radio-duet p { margin: 0 0 6px; }
+.courtyard-radio-duet p:first-child { font-weight: 650; }
+.courtyard-radio-duet button { min-height: 44px; margin-inline: 3px; }

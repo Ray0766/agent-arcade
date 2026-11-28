@@ -6,6 +6,7 @@ import type { GroundWorld, GroundPose } from '../shared/physics/world.ts';
 import { COURTYARD_RADIO_TRACKS, type CourtyardRadioAudio, type CourtyardRadioTrack, type RadioAudioStatus } from './ambient-music.ts';
 import { setCourtyardRadioIndicator } from './courtyard-radio-art.ts';
 import { RadioPhrase } from './radio-phrase.ts';
+import type { RadioDuetChoice } from './courtyard-radio-duet-controls.ts';
 
 const REACH = 2.15;
 type Radio = { object: PlacedObject; model: T.Group };
@@ -28,6 +29,7 @@ export class VisitorCourtyardRadio {
   private active: Radio | null = null;
   private readonly phrase: RadioPhrase;
   private phraseRadio: Radio | null = null;
+  private duetBusy = false;
   private indicator: RadioAudioStatus = 'off';
 
   constructor(private readonly panel: HTMLElement, private readonly audio: CourtyardRadioAudio,
@@ -50,7 +52,7 @@ export class VisitorCourtyardRadio {
       if (this.phraseRadio) setCourtyardRadioIndicator(this.phraseRadio.model, on ? 'playing' : 'quiet');
     }, () => this.stopPhrase(true));
     this.phrase.startButton.onclick = () => {
-      if (!this.guestActivities || !this.scope || !this.nearby || !this.canInteract() || this.phrase.active) return;
+      if (!this.guestActivities || !this.scope || !this.nearby || !this.canInteract() || this.phrase.active || this.duetBusy) return;
       this.stop();
       this.phraseRadio = this.nearby;
       this.phrase.begin(this.track(this.nearby));
@@ -108,7 +110,7 @@ export class VisitorCourtyardRadio {
 
   toggle() {
     if (!this.scope || !this.nearby || !this.canInteract()) return false;
-    if (this.phrase.active) return true;
+    if (this.phrase.active || this.duetBusy) return true;
     const next = this.nearby;
     const wasPlaying = next.object.id === this.active?.object.id;
     this.stop();
@@ -118,6 +120,19 @@ export class VisitorCourtyardRadio {
     }
     this.paint();
     return true;
+  }
+
+  shareChoice(): RadioDuetChoice | null {
+    if (!this.scope || !this.nearby || !this.canInteract() || this.phrase.active || this.duetBusy) return null;
+    if (this.active?.object.id !== this.nearby.object.id) return null;
+    return { radioId: this.nearby.object.id, track: this.track(this.active) };
+  }
+
+  setDuetBusy(busy: boolean) {
+    if (this.duetBusy === busy) return;
+    this.duetBusy = busy;
+    if (busy) this.stopPhrase();
+    this.paint();
   }
 
   snapshot() {
@@ -149,7 +164,7 @@ export class VisitorCourtyardRadio {
   private selectTrack() {
     const next = this.nearby;
     const track = this.trackSelect.value as CourtyardRadioTrack;
-    if (this.scope && next && !this.phrase.active && this.canInteract(this.trackSelect) && Object.hasOwn(COURTYARD_RADIO_TRACKS, track)) {
+    if (this.scope && next && !this.phrase.active && !this.duetBusy && this.canInteract(this.trackSelect) && Object.hasOwn(COURTYARD_RADIO_TRACKS, track)) {
       this.tracks.set(next.object.id, track);
       if (next.object.id === this.active?.object.id) this.audio.setRadioTrack(track);
     }
@@ -171,8 +186,8 @@ export class VisitorCourtyardRadio {
       setCourtyardRadioIndicator(this.active.model, status === 'playing' ? 'playing' : 'quiet');
     }
     const offer = !!this.scope && !!this.nearby;
-    this.phrase.startButton.hidden = !this.guestActivities || !offer || this.phrase.active;
-    this.button.disabled = this.trackSelect.disabled = this.phrase.active;
+    this.phrase.startButton.hidden = !this.guestActivities || !offer || this.phrase.active || this.duetBusy;
+    this.button.disabled = this.trackSelect.disabled = this.phrase.active || this.duetBusy;
     this.button.hidden = !offer;
     this.trackLabel.hidden = !offer;
     this.panel.toggleAttribute('data-courtyard-radio', offer);

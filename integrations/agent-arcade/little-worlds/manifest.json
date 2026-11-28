@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "7d418ee5fab8a4475bb3eec0d34dd4f30e02caf3",
-  "worldTree": "fffdc59e48272a2167ff4397b6d17ed83f37111e",
-  "patchSHA256": "14848fa157c8674c71c67ddf0a562764f81d2cf8dd1e043ea78b7632b7e1d9be",
+  "worldRevision": "f036aefb2e71e2ac19b5435a29dcdbf5628fecaa",
+  "worldTree": "34f58946d27e8e83df24c2248b9d862909073da2",
+  "patchSHA256": "6c119ddb6d3bc3773e0afc33685aea98280f5bf403ada4b1bd93cca812e5ca4d",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -523,8 +523,8 @@
     {
       "path": "src/client/ambient-music.ts",
       "action": "M",
-      "blob": "83ea5d98e65fcddd47ffad728ee66c962262e2c3",
-      "sha256": "7624560b6d6a9353d6c02991391c862275e0a345af33313cb3773a0feeaf7b86"
+      "blob": "566a2a0101e4297e33d17d276dc9980bb77265ba",
+      "sha256": "2c48fdff3a1308d548d1bbbfdb3d6a1982e9f18664a1033ae644b0b3fd357289"
     },
     {
       "action": "A",
@@ -629,6 +629,18 @@
       "sha256": "3d9e1b314bbfada16e6e4884722f2f97061d951919c9f92c14e284ca86a28718"
     },
     {
+      "path": "src/client/courtyard-radio-duet-controls.ts",
+      "action": "A",
+      "blob": "67dc3e099aa01d62d0069a6cc51045d2cf1e6c36",
+      "sha256": "e061e64e23e264f9420eaa4f5e5e91bcde65891aa88138ab76b3c88e3a9bd880"
+    },
+    {
+      "path": "src/client/courtyard-radio-duet.css",
+      "action": "A",
+      "blob": "e13cbdebb6de7ff645f52fd134706c1d153dc5ec",
+      "sha256": "7bbcb3f1212590a26e614f8f22dcbf64e62b0c6dba2f2d6000cf1c541dd0da49"
+    },
+    {
       "path": "src/client/courtyard-stamp-card.css",
       "action": "A",
       "blob": "3ec20cb042fca76b6ab243977535cf38a4bf18c2",
@@ -691,8 +703,8 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "a7c125d2b3ba6d651ebee4a6303a8e0299c21618",
-      "sha256": "b4d9d13e08ce99fad6a8384ae231f52e729e38b7633fa2abe5768b1829f652c6"
+      "blob": "d8c6396a2fe29ceaca007caa0e104b8df7e69668",
+      "sha256": "43075b3993fc2906ba39ca82222c978e9943d82fc7593e65c0cb31f82d617759"
     },
     {
       "action": "M",
@@ -739,8 +751,8 @@
     {
       "path": "src/client/presence.ts",
       "action": "M",
-      "blob": "8acc38602a3a07168e73a50bf09090c5dd02d6ae",
-      "sha256": "0a13e637168be4637f37167ce9626e1804187c9540b951bd93d50bb10cea4e34"
+      "blob": "009fa84bc129b6faf8c4792a6e782b298818dd2d",
+      "sha256": "0e4cae1f958c30ab2fea035175a8b3dcbd4c0104fbd1517ce9e7d1569e3020a7"
     },
     {
       "action": "M",
@@ -859,8 +871,8 @@
     {
       "path": "src/client/visitor-courtyard-radio.ts",
       "action": "A",
-      "blob": "7b759916977088c44c7c5c3eff134adda82819e9",
-      "sha256": "67496457b97da853857651f5039b0e2ac17d675f6ca16d28989f0496b9d23f34"
+      "blob": "527720ccd057196584e41ba33794dd7e4bcdd53d",
+      "sha256": "e82d5fc7a693e4d69f7b45f199191281a67e8d0fce5683ba54ffcc1e4ad93cae"
     },
     {
       "path": "src/client/visitor-watering.ts",
@@ -925,8 +937,8 @@
     {
       "action": "M",
       "path": "src/server/index.ts",
-      "blob": "cc7db49d617878cdf8594bb96394443cf1dca942",
-      "sha256": "8705c7eaddeabf363ee72786d4718850e093055be10a5d3a73e9f6eb786c4520"
+      "blob": "10ad221ea484d47fd8f58978c1af6386a4ef8888",
+      "sha256": "6333afb155c873f4153a42a23bcb54aafa005e38c3b539bf79d20507b1948aee"
     },
     {
       "action": "A",
@@ -941,10 +953,16 @@
       "sha256": "d0bbf37531cd37fee908f3971eaf4b7a7f295376b11d292cf4516d17566a6f73"
     },
     {
+      "path": "src/server/presence-radio.ts",
+      "action": "A",
+      "blob": "c82eeff2c3f73a8abcec294f7612c71943f03bb9",
+      "sha256": "0c9a843324ce43bc35463e367d7554a5c7d32a56dd09ce34bc417a6f99dbbfc8"
+    },
+    {
       "path": "src/server/presence.ts",
       "action": "M",
-      "blob": "89c296a23cbd1742eecaf451b1d35a01ad9e77e8",
-      "sha256": "f05e7c4db57a926a302d87a1c86e44c67a2a3e0d44954354765b8e3f154251a6"
+      "blob": "a46c5214f954c0a847e537a6f2863c53197a2310",
+      "sha256": "c0d0d71756d21ad6c5e4d99d1c31ea90c30505f979851faf13ed3288e021ccb3"
     },
     {
       "action": "A",
@@ -997,8 +1015,14 @@
     {
       "path": "src/shared/presence.ts",
       "action": "M",
-      "blob": "7a38b5c7490f3a03f60db63c7ea7b09126240ff5",
-      "sha256": "24594120cd266072bca09579be3092ea92e6b4e1c2ff7683509b9650252b4481"
+      "blob": "6881545752f15e9d787fa0169d4e7c1469d22aa9",
+      "sha256": "b585e559aef0a35c13472804be47f1fcafd0fad46755c062dff04df9a772cd03"
+    },
+    {
+      "path": "src/shared/radio-duet.ts",
+      "action": "A",
+      "blob": "b4aa9cda35ae87ecceb61d56aee39b87109b3afa",
+      "sha256": "fd6656afe62db3369658410225679a27823b3c9fa5b44534c522eb0ae83ae223"
     },
     {
       "action": "A",
