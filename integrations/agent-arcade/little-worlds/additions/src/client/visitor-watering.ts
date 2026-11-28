@@ -74,7 +74,7 @@ export class VisitorWatering {
   private readonly wetMaterial = new T.MeshStandardMaterial({ color: '#392b26', roughness: .32 });
 
   constructor(private readonly scene: T.Scene, private readonly panel: HTMLElement, leaveMouseLook: () => void,
-    private readonly onWatered?: (scope: string) => void) {
+    private readonly onWatered?: (scope: string, potId: string) => void) {
     this.button.type = 'button';
     this.button.id = 'visitor-watering';
     this.button.className = 'primary';
@@ -90,8 +90,42 @@ export class VisitorWatering {
       }
       this.paint();
     };
+    this.stampLabel.className='stamp-pot-marker';
+    this.stampLabel.hidden=true;
+    document.body.append(this.stampLabel);
     this.stream.visible = this.ring.visible = false;
     scene.add(this.stream, this.ring);
+  }
+
+  private readonly stampLabel=document.createElement('span');
+  private readonly stampPoint=new T.Vector3();
+  private readonly stampRing = new T.Mesh(this.potRing,
+    new T.MeshBasicMaterial({color:'#ffce52',side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1}));
+
+  markStampPot(model: T.Object3D | undefined, object: PlacedObject | undefined, camera: T.Camera, canvas: HTMLCanvasElement) {
+    if (!model || !object) {
+      this.stampRing.removeFromParent();
+      this.stampLabel.hidden=true;
+      return;
+    }
+    if (this.stampRing.parent!==this.scene) this.scene.add(this.stampRing);
+    const height=objectHeight(object);
+    this.stampRing.position.copy(model.localToWorld(this.stampPoint.set(0,height*.48,0)));
+    model.getWorldQuaternion(this.stampRing.quaternion);
+    this.stampRing.scale.setScalar(objectRadius(object)*1.25);
+    const point=model.localToWorld(this.stampPoint.set(0,height+.08,0)).project(camera);
+    this.stampLabel.hidden=point.z < -1 || point.z > 1 || Math.abs(point.x)>.93 || Math.abs(point.y)>.9;
+    if (!this.stampLabel.hidden) {
+      const bounds=canvas.getBoundingClientRect();
+      this.stampLabel.style.left=(bounds.left+(point.x+1)*bounds.width/2)+'px';
+      this.stampLabel.style.top=(bounds.top+(1-point.y)*bounds.height/2)+'px';
+      const title=document.documentElement.lang.startsWith('zh')?'盖章盆花':'Stamp flowerpot';
+      if (this.stampLabel.textContent!==title) this.stampLabel.textContent=title;
+    }
+  }
+
+  canWaterPot(id:string, version:number) {
+    return this.candidates.some(flower=>flower.kind==='pot' && flower.object.id===id && flower.object.version===version);
   }
 
   get canWaterPotHere() { return this.candidates.some(flower => flower.kind === 'pot'); }
@@ -205,7 +239,7 @@ export class VisitorWatering {
             this.scene.add(mesh);
             this.wet.set(flower.key, { flower, mesh });
           }
-          if (!bed) this.onWatered?.(this.scope);
+          if (!bed) this.onWatered?.(this.scope, flower.object.id);
           this.cancel();
         } else {
           const aim = end.clone().sub(player.root.position).projectOnPlane(up).normalize();

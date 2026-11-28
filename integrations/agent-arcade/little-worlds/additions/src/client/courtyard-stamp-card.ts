@@ -1,4 +1,5 @@
-import { Vector3 } from 'three';
+import { startStampPotSearch, stampPotRouteCurrent, type StampPotRoute } from './stamp-pot-route.ts';
+import { Vector3, type Object3D } from 'three';
 import { courtyardRoutes, courtyardVisit } from '../shared/courtyard-arrival.ts';
 import type { GroundPose, GroundWorld } from '../shared/physics/world.ts';
 import type { PlanetView } from '../shared/planets.ts';
@@ -14,6 +15,8 @@ type Site = {
   pose: GroundPose;
   waterScope: string | null;
   waterHere: boolean;
+  getModel(id: string): Object3D | undefined;
+  canWater(id: string, version: number): boolean;
   nextStamp?: CourtyardStamp;
 };
 type Collection = {
@@ -36,6 +39,19 @@ export class CourtyardStampCard {
   private readonly plaqueStory = document.createElement('small');
   private readonly waterStory = document.createElement('small');
   private readonly confirm = document.createElement('button');
+  private readonly findPot = document.createElement('button');
+  private potSearch: ReturnType<typeof startStampPotSearch> | null = null;
+  private markedPot: StampPotRoute | null = null;
+  private checkedPots = false;
+  get potRoute() { return this.markedPot; }
+
+  private clearPot() {
+    this.potSearch=null;
+    this.markedPot=null;
+    this.checkedPots=false;
+    delete this.findPot.dataset.potId;
+  }
+
   private readonly count = document.createElement('output');
   private readonly collect = document.createElement('button');
   private readonly collectionStatus = document.createElement('small');
@@ -48,7 +64,7 @@ export class CourtyardStampCard {
   private enrolled = false;
   private lastPaint = '';
 
-  constructor(releaseView: () => void) {
+  constructor(releaseView: () => void, stopGuide?: () => void) {
     this.root.id = 'courtyard-stamps';
     this.root.dataset.i18nVerbatim = '';
     this.root.hidden = true;
@@ -59,15 +75,27 @@ export class CourtyardStampCard {
     this.title.id = 'courtyard-stamps-title';
     this.close.id = 'courtyard-stamps-close';
     this.confirm.id = 'courtyard-stamps-confirm-plaque';
+    this.findPot.id='courtyard-stamps-find-pot';
+    this.findPot.onclick=()=>{
+      const site=this.site;
+      if (!this.opened || !site?.waterScope || this.potSearch) return;
+      if (this.markedPot) this.clearPot();
+      else {
+        stopGuide?.();
+        this.checkedPots=false;
+        this.potSearch=startStampPotSearch(site.planet,site.world,site.pose,site.getModel);
+      }
+      this.paint();
+    };
     this.count.setAttribute('aria-live', 'polite');
     this.collect.id = 'courtyard-stamps-collect';
     this.collectionStatus.id = 'courtyard-stamps-collection-status';
     this.collectionStatus.setAttribute('role', 'status');
-    for (const button of [this.entry, this.close, this.confirm, this.collect]) button.type = 'button';
+    for (const button of [this.entry, this.close, this.confirm, this.collect, this.findPot]) button.type = 'button';
     const header = document.createElement('header');
     header.append(this.title, this.close);
     this.panel.append(header, this.plaqueTitle, this.plaqueStory, this.confirm,
-      this.waterTitle, this.waterStory, this.count, this.collectionStatus, this.collect);
+      this.waterTitle, this.waterStory, this.findPot, this.count, this.collectionStatus, this.collect);
     this.root.append(this.entry, this.panel);
     document.body.append(this.root);
     this.entry.onclick = () => {
@@ -83,6 +111,7 @@ export class CourtyardStampCard {
     };
     this.close.onclick = () => {
       this.opened = false;
+      this.clearPot();
       this.paint();
       this.entry.focus({ preventScroll: true });
     };
@@ -99,6 +128,8 @@ export class CourtyardStampCard {
   }
 
   frame(scope: string | null, site: Site | null) {
+    if (!site || !this.opened || scope!==this.scope || this.site?.world!==site.world ||
+        site.waterScope!==this.site?.waterScope || !site.waterScope) this.clearPot();
     if (scope !== this.scope) {
       this.scope = scope;
       this.collection?.abort.abort();
@@ -107,6 +138,18 @@ export class CourtyardStampCard {
       this.enrolled = this.opened = false;
     }
     this.site = site;
+    if (site && this.potSearch) {
+      const result=this.potSearch.next();
+      if (result.done) {
+        this.potSearch=null;
+        this.checkedPots=true;
+        this.markedPot=result.value;
+      }
+    }
+    if (this.markedPot && site && !stampPotRouteCurrent(this.markedPot,site.planet,site.world,site.getModel)) {
+      this.clearPot();
+      this.checkedPots=true;
+    }
     this.paint();
   }
 
@@ -116,8 +159,9 @@ export class CourtyardStampCard {
       (entry.saved === 3 || !!entry.saved && entry.busy && (this.earned | entry.saved) === 3);
   }
 
-  watered(waterScope: string) {
-    if (this.enrolled && this.site?.waterScope === waterScope) {
+  watered(waterScope: string, potId: string) {
+    if (this.enrolled && this.site?.waterScope === waterScope && (!this.markedPot || this.markedPot.objectId===potId)) {
+      this.clearPot();
       this.complete('water');
     }
   }
@@ -216,7 +260,10 @@ export class CourtyardStampCard {
     const markedPlaque = !!(stamps & STAMP_BIT.plaque), markedWater = !!(stamps & STAMP_BIT.water);
     const next = this.site?.nextStamp;
     const pendingStamp = next && !(stamps & STAMP_BIT[next]) ? next : undefined;
-    const key = JSON.stringify([hasSite, opened, zh, plaque, water, named, stamps, this.earned, entry?.saved, entry?.busy, entry?.error, pendingStamp]);
+    if (markedWater && (this.potSearch || this.markedPot)) this.clearPot();
+    const marked=this.markedPot;
+    const atPot=marked && this.site?.canWater(marked.objectId,marked.objectVersion);
+    const key = JSON.stringify([this.checkedPots,!!this.potSearch,marked?.objectId,atPot,!!this.site?.waterScope,hasSite, opened, zh, plaque, water, named, stamps, this.earned, entry?.saved, entry?.busy, entry?.error, pendingStamp]);
     if (key === this.lastPaint) return;
     this.lastPaint = key;
     this.root.hidden = !hasSite;
@@ -235,8 +282,16 @@ export class CourtyardStampCard {
       plaque === 'route' ? (zh ? '用向导找公共院落，走到牌旁确认。' : 'Follow the guide to the sign and confirm there.') :
       (zh ? '当前没有可确认的院落牌。' : 'No courtyard sign is available to confirm.');
     this.waterStory.textContent = markedWater ? (zh ? '已盖章 · 浇花' : 'Stamped · Watered flowers') :
+      this.potSearch ? (zh ? '正在找能走到的盆花…' : 'Looking for a reachable flowerpot…') :
+      atPot ? (zh ? '到了。点「选花浇水」，选「盖章盆花」标记下的陶盆，再点「浇这盆花」。' : 'You’re here. Choose the pot marked “Stamp flowerpot”, then water it.') :
+      marked ? (zh ? '沿地面箭头走到标着「盖章盆花」的陶盆。' : 'Follow the arrows to the pot marked “Stamp flowerpot”.') :
+      this.checkedPots ? (zh ? '从这里找不到可浇的盆花。走到附近小路再试。' : 'No reachable pot from here. Try from a nearby path.') :
       water ? (zh ? '点「选花浇水」，浇完这盆花。' : 'Choose a pot and finish watering it.') :
       (zh ? '附近暂无可浇的花盆。' : 'No flowerpot can be watered from here.');
+    this.findPot.hidden=!opened || markedWater || !this.site?.waterScope;
+    this.findPot.disabled=!!this.potSearch;
+    this.findPot.textContent=marked ? (zh?'取消指路':'Stop directions') : (zh?'找可盖章的盆花':'Find a pot for this stamp');
+    if(marked)this.findPot.dataset.potId=marked.objectId;
     this.confirm.textContent = zh ? '确认院落牌' : 'Confirm the sign';
     this.confirm.hidden = !opened || markedPlaque || plaque !== 'near';
     this.plaqueTitle.dataset.stamped = String(markedPlaque);
