@@ -475,16 +475,17 @@ index 9e2e1f9978b075934705f6aaaf25981ddaa57039..cf66adee112e1a728e103bd3fc2ef720
   }};
  }
 diff --git a/src/client/colony.ts b/src/client/colony.ts
-index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..11396600802be752713ef06cfcdc3215a6b1a3d6 100644
+index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..293d0590efc77996845e839767aaac738710bfed 100644
 --- a/src/client/colony.ts
 +++ b/src/client/colony.ts
-@@ -1,15 +1,27 @@
+@@ -1,15 +1,28 @@
 +import { createCourtyardPotteryControls } from './courtyard-pottery-controls.ts';
 +import './courtyard-bed-palette.css';
 +import {addTownExterior} from './town-exterior.ts';
 +import type { HomeRoofFinish } from '../shared/home.ts';
  import { localizedOption, setAttribute, setText, translate } from './i18n.ts';
  import { makePlacementPreview } from './placement-preview.ts';
++import { createCourtyardRecommendationControls } from './courtyard-recommendation-controls.ts';
 +import { createCourtyardInspiration } from './courtyard-inspiration.ts';
 +import type { CourtyardChoice } from './courtyard-inspiration.ts';
 +import { COURTYARD_BED_PALETTES, COURTYARD_PLANTINGS, courtyardPlanting, isCourtyardBedPalette, type CourtyardBedPalette } from '../shared/courtyard-plantings.ts';
@@ -507,7 +508,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..11396600802be752713ef06cfcdc3215
  import type { Workshop } from './workshop.ts';
  import { canAcceptUniverse } from './sync.ts';
  import {lazyPanel,openPanel} from './lazy-panel.ts';
-@@ -32,8 +44,9 @@ const el = <E extends HTMLElement = HTMLElement>(id:string) => document.getEleme
+@@ -32,8 +45,9 @@ const el = <E extends HTMLElement = HTMLElement>(id:string) => document.getEleme
  export interface ColonyBridge {
    canvas: HTMLCanvasElement; camera: T.Camera; scene: T.Scene;
    ground: () => T.Mesh; applyPlayer: (p:PlayerState) => boolean;
@@ -518,7 +519,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..11396600802be752713ef06cfcdc3215
    libraryRead: () => Promise<LibraryEntry[]>; librarySave: (body:unknown) => Promise<LibraryEntry>;
    universe:(u:Universe)=>void; bearing:(id:string)=>void;
    flush: () => Promise<void>; notice: (text:string) => void;
-@@ -42,30 +55,60 @@ export interface ColonyBridge {
+@@ -42,30 +56,61 @@ export interface ColonyBridge {
    cameraCutaway?:boolean;
  }
  type Draft = Omit<PlacedObject,'position'|'version'> & {position:Vec3|null;version?:number};
@@ -539,6 +540,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..11396600802be752713ef06cfcdc3215
 +  private bedPaletteDraft: { id:string; original:CourtyardBedPalette; palette:CourtyardBedPalette } | null = null;
    private objects = new Map<string,T.Group>(); private draft: Draft | null = null;
    private shadows = new PlacedObjectShadows(PRESENTATION.ground.garden.shadowExtent * .75);
++  private readonly recommendationControls: ReturnType<typeof createCourtyardRecommendationControls>;
    private placing = false; private selected: string | null = null;
 +  private flowerHint: {key:string; text:string}|null=null;
 +  private courtyardImpact: {key:string; text:string|null}|null=null;
@@ -580,7 +582,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..11396600802be752713ef06cfcdc3215
      workshopButton.onclick=()=>void openPanel(workshopButton,loadWorkshop,async panel=>{if(!this.universe?.currentPlanet.mine||this.universe.player.flight.mode!=='ground'||!this.setBuilding(false))return;await bridge.flush();el<HTMLDialogElement>('menu-dialog').close();await panel.open();});
      el<HTMLSelectElement>('region-select').onchange=()=>{this.cards='';this.starMap();};
      el('open-map').onclick=()=>{el<HTMLDialogElement>('menu-dialog').close();bridge.pause(this.building);this.cards='';if(this.universe)this.starMap();this.map.showModal();void this.poll();};
-@@ -82,12 +125,52 @@ export class Colony {
+@@ -82,12 +127,53 @@ export class Colony {
      el('move-object').after(editStructure);editStructure.onclick=()=>{if(this.selected)void this.openStructureWorkshop(this.selected);};
      el('cancel-object').onclick=()=>{if(!this.discardPlacement())return;this.clearDraft();this.editor();};
      el('save-object').onclick=()=>void this.save();
@@ -624,6 +626,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..11396600802be752713ef06cfcdc3215
 +    this.courtyardPottery=createCourtyardPotteryControls(arrivalTools,async body=>{
 +      if(await this.command('courtyard/pottery',body))this.bridge.notice(body.itemId===null?'Pottery exhibit removed.':'Pottery is on display in the courtyard.');
 +    });
++    this.recommendationControls=createCourtyardRecommendationControls(arrivalTools,async body=>{ await this.command('courtyard/recommendation',body); });
      el('remove-object').onclick=()=>void this.remove();
      el<HTMLSelectElement>('built-list').onchange=()=>this.select(el<HTMLSelectElement>('built-list').value);
      for(const kind of Object.keys(CATALOGUE) as BuildKind[]) {
@@ -634,7 +637,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..11396600802be752713ef06cfcdc3215
      }
      bridge.canvas.addEventListener('pointerdown',e=>{
        this.pointer=this.building&&!this.busy&&!document.querySelector('dialog[open]')&&e.button===0&&e.isPrimary!==false?{id:e.pointerId,x:e.clientX,y:e.clientY}:null;
-@@ -109,6 +192,7 @@ export class Colony {
+@@ -109,6 +195,7 @@ export class Colony {
      void this.poll();
    }
    get paused() { return this.building || this.map.open || this.busy || this.workshop?.opened; }
@@ -642,7 +645,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..11396600802be752713ef06cfcdc3215
    private setKitCollapsed(collapsed:boolean){
      const panel=el('builder'),choices=el('building-kit-choices'),toggle=el('toggle-building-kit');
      panel.classList.toggle('kit-collapsed',collapsed);toggle.setAttribute('aria-expanded',String(!collapsed));
-@@ -116,8 +200,30 @@ export class Colony {
+@@ -116,8 +203,30 @@ export class Colony {
      // Move keyboard focus before its selected catalogue control is visually hidden.
      if(collapsed&&choices.contains(document.activeElement))toggle.focus();
    }
@@ -675,7 +678,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..11396600802be752713ef06cfcdc3215
    private discardPlacement(){return !this.hasDraft()||window.confirm(translate('Discard the unsaved building placement or changes?'));}
    private setBuilding(value:boolean,force=false){
      if(!value&&!force&&!this.discardPlacement())return false;
-@@ -165,6 +271,7 @@ export class Colony {
+@@ -165,6 +274,7 @@ export class Colony {
    }
    accept(next:Universe){
      if(!canAcceptUniverse(this.universe,next)||!this.bridge.applyPlayer(next.player))return;
@@ -683,7 +686,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..11396600802be752713ef06cfcdc3215
      const changed=this.universe?.currentPlanet.id!==next.currentPlanet.id;
      this.universe=next;el('open-history').hidden=!next.currentPlanet.mine;el('open-terrain').hidden=!next.currentPlanet.mine||next.player.flight.mode!=='ground';this.syncing=true;this.bridge.universe(next);
      if(changed){this.setBuilding(false,true);this.clearDraft();}
-@@ -177,10 +284,65 @@ export class Colony {
+@@ -177,10 +287,65 @@ export class Colony {
          this.commitObjects(next.currentPlanet,objects,cutaway);
        }catch(error){cutaway?.dispose();for(const group of objects.values())disposeGeometry(group);throw error;}
      }
@@ -750,7 +753,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..11396600802be752713ef06cfcdc3215
      this.bridge.canvas.dataset.placedAssetKit=SHARED_ASSET_VERSION;this.bridge.canvas.dataset.placedAssetKinds=planet.objects.map(o=>o.kind).join(',');
      // Restore source materials before the old model handles release their
      // owned lamps/geometry. Shared library resources remain library-owned.
-@@ -188,10 +350,16 @@ export class Colony {
+@@ -188,10 +353,16 @@ export class Colony {
      this.shadows.clear();for(const child of [...this.layer.children])disposeGeometry(child);this.layer.clear();this.objects=objects;
      for(const group of objects.values())this.layer.add(group);this.shadows.replace(objects);
      const list=el<HTMLSelectElement>('built-list');list.replaceChildren(localizedOption('Select a saved object…', ''));
@@ -768,7 +771,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..11396600802be752713ef06cfcdc3215
    }
    async prepareObjects(planet:PlanetView,options:{signal:AbortSignal;yieldFrame:()=>Promise<void>;onProgress?:(done:number,total:number)=>void;budgetMs?:number}){
      const root=new T.Group(),objects=new Map<string,T.Group>();let released=false,cutaway:TownCameraCutaway|undefined;
-@@ -208,6 +376,26 @@ export class Colony {
+@@ -208,6 +379,26 @@ export class Colony {
        check();return {root,cutaway,dispose,commit:()=>{if(released)return;check();this.commitObjects(planet,objects,cutaway);released=true;root.removeFromParent();}};
      }catch(error){dispose();throw error;}
    }
@@ -795,7 +798,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..11396600802be752713ef06cfcdc3215
    previewHome(addition:HomeSetupAddition|undefined){
      this.previewPaths([]);if(!addition||!this.universe)return;
      const parts=addition.blueprint.parts,planet=this.universe.currentPlanet;
-@@ -224,7 +412,17 @@ export class Colony {
+@@ -224,7 +415,17 @@ export class Colony {
    private async poll(){
      if(this.pollBusy||this.busy||this.workshop?.opened)return;this.pollBusy=true;
      const before=this.universe;
@@ -814,7 +817,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..11396600802be752713ef06cfcdc3215
    }
    private async command(route:string,body:unknown){
      if(this.busy||!this.syncing)return false;this.busy=true;this.editor();this.hud();
-@@ -237,7 +435,10 @@ export class Colony {
+@@ -237,7 +438,10 @@ export class Colony {
      if(!this.universe)return;
      if(await this.command('planets/claim',{planetId:this.universe.currentPlanet.id})){this.bridge.notice('This world is yours. Enter Build mode when you are ready.');}
    }
@@ -826,7 +829,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..11396600802be752713ef06cfcdc3215
    private problem(d:Draft){
      const planet=this.universe?.currentPlanet,field=fieldOf(planet?.environment,planet?.radius),blueprints={...planet?.blueprints,...(d.blueprintHash?{[d.blueprintHash]:this.parts(d.blueprintHash)}:{})};
      const spacing=placementProblem(d.kind,d.position,planet?.objects??[],d.id,d.radius,planet?.radius,d.assetVersion??1,{rotation:d.rotation,blueprintHash:d.blueprintHash,blueprints,field,terrainSeating:!!planet?.environment});
-@@ -267,15 +468,25 @@ export class Colony {
+@@ -267,15 +471,25 @@ export class Colony {
        group.traverse(node=>{if(node instanceof T.Mesh)cutaway.unregisterMesh(node);});disposeGeometry(group);throw error;
      }
    }
@@ -858,7 +861,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..11396600802be752713ef06cfcdc3215
      const transform=placedTransform({dir:obj.position,yaw:obj.rotation},fit);
      model.object.position.fromArray(transform.position);model.object.quaternion.fromArray(transform.quaternion);
      model.object.userData.disposeOwned=()=>{finish.dispose();model.dispose();};
-@@ -291,6 +502,11 @@ export class Colony {
+@@ -291,6 +505,11 @@ export class Colony {
    }
    private point(x:number,y:number){
      this.ray.setFromCamera(new T.Vector2(x/innerWidth*2-1,-y/innerHeight*2+1),this.bridge.camera);
@@ -870,7 +873,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..11396600802be752713ef06cfcdc3215
      if(this.placing&&this.draft){const hit=this.ray.intersectObject(this.bridge.ground())[0];if(hit){this.draft.position=hit.point.normalize().toArray() as Vec3;this.preview();this.editor();}return;}
      const hit=this.ray.intersectObjects([...this.objects.values()],true)[0];
      const surface=this.ray.intersectObject(this.bridge.ground())[0];
-@@ -312,18 +528,75 @@ export class Colony {
+@@ -312,18 +531,76 @@ export class Colony {
      const body={planetId:this.universe.currentPlanet.id,objectId:d.id,position:d.position,rotation:d.rotation,...(d.version?{expectedVersion:d.version}:{kind:d.kind,...(d.blueprintHash?{blueprintHash:d.blueprintHash}:{})})};
      if(await this.command(route,body)){this.clearDraft();this.editor();this.bridge.notice('Saved. Everyone visiting can see your change.');}
    }
@@ -906,6 +909,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..11396600802be752713ef06cfcdc3215
 +    choose.hidden=arriving||!this.canArrangeCourtyard();choose.disabled=this.busy||!this.syncing;
 +    el('courtyard-arrival-tools').hidden=!arriving;
 +    this.courtyardPottery?.frame(this.universe,this.building&&this.canArrangeCourtyard()&&!arriving,!d&&!this.busy&&this.syncing);
++    this.recommendationControls?.frame(this.universe,this.building&&this.canArrangeCourtyard()&&!arriving,!d&&!this.busy&&this.syncing);
 +    el<HTMLButtonElement>('save-courtyard-arrival').disabled=this.busy||!this.syncing||!draft||stale||!!draft.problem;
 +    el<HTMLButtonElement>('cancel-courtyard-arrival').disabled=this.busy;
 +    setText(el('courtyard-arrival-status'),!draft?'':stale?'Your planet changed. Choose the arrival point again.':draft.problem??'Visitors will follow the arrows here after you save.');
@@ -951,7 +955,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..11396600802be752713ef06cfcdc3215
      document.querySelectorAll<HTMLButtonElement>('.catalogue-item').forEach(b=>{b.disabled=this.busy||!this.syncing;b.setAttribute('aria-pressed',String(b.dataset.kind===d?.kind));});
    }
    private hud(){
-@@ -338,6 +611,10 @@ export class Colony {
+@@ -338,6 +615,10 @@ export class Colony {
      el<HTMLButtonElement>('claim-planet').disabled=this.busy||!this.syncing;
      el<HTMLButtonElement>('build-mode').hidden=!p.mine;setText(el('build-mode'), this.building?'Building…':'Build on my planet');
      el<HTMLButtonElement>('build-mode').disabled=this.busy||!this.syncing;
@@ -1659,10 +1663,10 @@ index 7a870819b29ebed6159a71a69de0600400265e76..bf706cd6fa139b03cabbd15bbdea1995
 +  language = saved === 'en' || saved === 'zh' ? saved : fallback;
    document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'en';
 diff --git a/src/client/main.ts b/src/client/main.ts
-index 0639a7b2e636be2963ca2599618308f12632025a..06945cff5cb8d9bac2ba0964b4170f0be6a60692 100644
+index 0639a7b2e636be2963ca2599618308f12632025a..f53eb7c86f73fc36f3953e68c3c044f687e492c0 100644
 --- a/src/client/main.ts
 +++ b/src/client/main.ts
-@@ -26,14 +26,25 @@ import { mountOnboarding } from './onboarding.ts';
+@@ -26,14 +26,26 @@ import { mountOnboarding } from './onboarding.ts';
  import { mountTutorial } from './tutorial.ts';
  import type {TutorialRouteFeedback} from './tutorial.ts';
  import { createWorldGuide } from './world-guide.ts';
@@ -1672,6 +1676,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..06945cff5cb8d9bac2ba0964b4170f0b
 -import { createVillagePolish } from './village-polish.ts';
 +import { courtyardLandmark, createVillagePolish } from './village-polish.ts';
 +import { createCourtyardPotteryDisplay } from './courtyard-pottery-display.ts';
++import { recommendationName } from './courtyard-recommendation-controls.ts';
  import { BOARD_RADIUS, portPoint } from '../shared/ports.ts';
 +import { frameBouquetClose, type BouquetClosePose } from './bouquet-close-view.ts';
 +import { VisitorHandSlot } from './visitor-hand-slot.ts';
@@ -1690,7 +1695,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..06945cff5cb8d9bac2ba0964b4170f0b
  import { arrivalRetryDelay } from './arrival-retry.ts';
  import type { PresenceSnapshot } from '../shared/presence.ts';
  import { SpaceFlight } from './flight.ts';
-@@ -69,12 +80,16 @@ import { createHomeDoor, placeHomeDoor } from './home-door.ts';
+@@ -69,12 +81,16 @@ import { createHomeDoor, placeHomeDoor } from './home-door.ts';
  import { createStateLoader } from './state-loader.ts';
  import { worldVisualSignature } from './world-visual-signature.ts';
  import { PhotoMode } from './photo-mode.ts';
@@ -1707,7 +1712,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..06945cff5cb8d9bac2ba0964b4170f0b
  import { HomeSetup } from './home-setup.ts';
  import { TeleportStations } from './teleport-station.ts';
  import { SaveProgress } from './save-progress.ts';
-@@ -144,6 +159,27 @@ let residentConversationKey='';
+@@ -144,6 +160,27 @@ let residentConversationKey='';
  let queue: Promise<unknown> = Promise.resolve();
  const helpDialog = $<HTMLDialogElement>('help-dialog');
  const action = $<HTMLButtonElement>('interact');
@@ -1735,7 +1740,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..06945cff5cb8d9bac2ba0964b4170f0b
  function status(message: string, error = false) { setText($('save-status'), message); $('save-status').classList.toggle('error', error); }
  function renderSaveProgress(){
    if(!state||physicsMismatch)return;
-@@ -264,20 +300,24 @@ function accept(next: PlayerState) {
+@@ -264,20 +301,24 @@ function accept(next: PlayerState) {
      walker.facing.copy(walker.north);started=false;
    }
    if(previousPlanet!==state.planetId||previousMode!==state.flight.mode||locationChanged)presence.clear();
@@ -1766,7 +1771,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..06945cff5cb8d9bac2ba0964b4170f0b
    notice(error instanceof Error ? error.message : 'Could not save. Reconnecting…');
  }
  function renderTask() {
-@@ -317,6 +357,7 @@ renderer.domElement.addEventListener('webglcontextlost',event=>{
+@@ -317,6 +358,7 @@ renderer.domElement.addEventListener('webglcontextlost',event=>{
  setAttribute(renderer.domElement, 'aria-label', 'Little Worlds planet. Use WASD or arrows to walk, hold Shift to run; board your ship to fly between worlds.');
  worldMaterials().attachRenderer(renderer,textureFormat());
  const scene = new T.Scene();
@@ -1774,12 +1779,26 @@ index 0639a7b2e636be2963ca2599618308f12632025a..06945cff5cb8d9bac2ba0964b4170f0b
  const exteriorHomeDoor=createHomeDoor();scene.add(exteriorHomeDoor.root);exteriorHomeDoor.root.visible=false;
  const practical=createWorldPracticalLights();scene.add(practical.group);
  const camera = new T.PerspectiveCamera(52, innerWidth / innerHeight, .08, 2400);
-@@ -341,7 +382,57 @@ const tutorialRoute=createTutorialRoute(scene,{surfacePoint:(normal,offset=0)=>{
+@@ -341,7 +383,71 @@ const tutorialRoute=createTutorialRoute(scene,{surfacePoint:(normal,offset=0)=>{
    return point;
  }});
  const villagePolish=createVillagePolish(scene,{surfacePoint});
 -const worldGuide=createWorldGuide(scene,()=>{mouseLook?.release();clearInput();});
 +const courtyardPottery=createCourtyardPotteryDisplay(scene,surfacePoint);
++const courtyardRecommendationButton=document.createElement('button');
++courtyardRecommendationButton.id='courtyard-recommendation-route';
++courtyardRecommendationButton.type='button';
++courtyardRecommendationButton.dataset.i18nVerbatim='';
++courtyardRecommendationButton.hidden=true;
++$('travel-guidance').append(courtyardRecommendationButton);
++courtyardRecommendationButton.onclick=()=>{
++  const planet=colony?.universe?.currentPlanet, world=groundWorld, epoch=state.location?.visitEpoch??0;
++  if (!courtyardRecommendationButton.hidden && world && planet?.courtyardRecommendation &&
++      bothouseResidents.hasCurrentFriendVisit(world,epoch)) {
++    worldGuide.startCourtyardRecommendation(world,epoch,planet.courtyardRecommendation.objectId);
++  }
++};
++
 +const worldGuide=createWorldGuide(scene,()=>{mouseLook?.release();clearInput();},()=>notice('You’ve reached the public courtyard.'),
 +  ()=>notice('You’ve reached the dock. Board your ship when you’re ready to leave.'));
 +const minimapVisitPlanet=new URLSearchParams(location.search).get('visit');
@@ -1833,7 +1852,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..06945cff5cb8d9bac2ba0964b4170f0b
  function tutorialContext(){
    const u=colony?.universe;if(!u||!state||u.currentPlanet.id!==state.planetId)return null;
    return {universe:u.player===state?u:{...u,player:state},online:online&&colony!.syncing,
-@@ -349,11 +440,21 @@ function tutorialContext(){
+@@ -349,11 +455,35 @@ function tutorialContext(){
      paused:photoPaused||!!colony?.paused||!!document.querySelector('dialog[open]'),touch:matchMedia('(pointer: coarse)').matches||navigator.maxTouchPoints>0,route:guideRouteFeedback,fixedIndoor:!!indoorRoomView.room||!!homeInterior?.active};
  }
  function frameVillageGuide(){
@@ -1851,15 +1870,29 @@ index 0639a7b2e636be2963ca2599618308f12632025a..06945cff5cb8d9bac2ba0964b4170f0b
 +    &&bothouseResidents.hasCurrentFriendVisit(courtyard.world,state.location?.visitEpoch??0));
 +  const courtyardName=friendVisitApproved?courtyard?.planet.name:undefined;
 +  const ownerCourtyard=visible&&online&&planet?.mine&&planet.id===activePlanet&&groundWorld&&state?.flight.mode==='ground'&&
-+    state.location?.kind!=='interior'&&(colony?.building||planet.courtyardPottery) ? {planet:{...planet,mine:false},world:groundWorld}:undefined;
++    state.location?.kind!=='interior'&&(colony?.building||planet.courtyardPottery||planet.courtyardRecommendation) ? {planet:{...planet,mine:false},world:groundWorld}:undefined;
 +  const exhibit=ownerCourtyard??(friendVisitApproved?courtyard:undefined);
-+  courtyardPottery.frame(exhibit?courtyardLandmark(exhibit.planet,exhibit.world):null,exhibit?.planet.courtyardPottery);
-+  villagePolish.frame({planetId:activePlanet,radius:activeRadius,quality:getQualityProfile().id,home:state?.home,visible,reducedMotion:reduced,time:elapsed,courtyard:courtyard??ownerCourtyard,courtyardName});
++  const landmark=exhibit?courtyardLandmark(exhibit.planet,exhibit.world):null;
++  courtyardPottery.frame(landmark,exhibit?.planet.courtyardPottery);
++  const recommendation=landmark&&exhibit?.planet.courtyardRecommendation;
++  const zh=document.documentElement.lang.startsWith('zh');
++  const recommendationLabel=recommendation
++    ? recommendation.kind==='bed' ? (zh?'推荐 · 搭花':'HOST · FLOWERS') : (zh?'推荐 · 拾叶':'HOST · LEAF')
++    : undefined;
++  const plaqueButton=!!recommendation&&friendVisitApproved&&!!standing?.grounded&&!overview&&
++    !!landmark&&distance(walker.up.toArray() as Vec3,landmark.position,groundRadius())<2.55&&
++    !worldGuide.active&&!worldGuide.talking&&canSceneInput();
++  courtyardRecommendationButton.hidden=!plaqueButton;
++  if (plaqueButton && recommendation) {
++    const label=recommendationName(recommendation.kind,zh);
++    if (courtyardRecommendationButton.textContent!==label) courtyardRecommendationButton.textContent=label;
++  }
++  villagePolish.frame({planetId:activePlanet,radius:activeRadius,quality:getQualityProfile().id,home:state?.home,visible,reducedMotion:reduced,time:elapsed,courtyard:courtyard??ownerCourtyard,courtyardName,recommendationLabel});
 +  if(measureCamera)renderer.domElement.dataset.courtyardPottery=JSON.stringify(courtyardPottery.snapshot());
    tutorialRoute.frame({position:walker?walker.up.toArray() as Vec3:SPAWN,target:guideTarget,planetId:activePlanet,radius:activeRadius,
      visible:visible&&!!context?.ready&&!worldGuide.active,paused:photoPaused||!!context?.paused,reducedMotion:reduced,time:elapsed,
      homeRoutes:planet?.homeManifest?.routes,routeRevision:planet?.revision,stationApproaches:guideStationApproaches,
-@@ -362,12 +463,17 @@ function frameVillageGuide(){
+@@ -362,12 +492,17 @@ function frameVillageGuide(){
    if(context&&planet&&groundWorld&&walker){
      const room=homeInterior?.guideContext(),indoor=!!room||!!indoorRoomView.room,feet=room?.feet??walker.up.clone().multiplyScalar(standing?.radius??groundRadius());
      const guideState=worldGuide.frame({universe:context.universe,position:walker.up.toArray() as Vec3,world:groundWorld,
@@ -1878,7 +1911,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..06945cff5cb8d9bac2ba0964b4170f0b
    renderer.domElement.dataset.tutorialStep=tutorial?.step?.kind??'';
    renderer.domElement.dataset.tutorialRoute=JSON.stringify(tutorialRoute.diagnostics);
    renderer.domElement.dataset.villagePolish=JSON.stringify(villagePolish.diagnostics);
-@@ -388,7 +494,7 @@ function prepareSurface(planet:PlanetView){
+@@ -388,7 +523,7 @@ function prepareSurface(planet:PlanetView){
    pendingPlanet=planet;
    // Public terrain consumes the fixed template; generated private terrain
    // follows every saved construction edit, excluding door-only changes.
@@ -1887,7 +1920,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..06945cff5cb8d9bac2ba0964b4170f0b
    if(!worldPending&&key===renderedWorldKey){
      if(!groundWorld||groundWorld.planetId!==planet.id||groundWorld.revision!==planet.revision)groundWorld=new GroundWorld(planet);
      return;
-@@ -470,6 +576,18 @@ function prepareSurface(planet:PlanetView){
+@@ -470,6 +605,18 @@ function prepareSurface(planet:PlanetView){
  }
  configureGround();
  const player = courier('clay');scene.add(player.root);
@@ -1906,7 +1939,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..06945cff5cb8d9bac2ba0964b4170f0b
  // The same head/coat/shoulder/satchel/parcel set as the independent upper-body
  // framing contract. Bounds follow the actual current animation, including yaw.
  const cameraUpperMeshes:T.Mesh[]=[];
-@@ -538,12 +656,21 @@ function resize() { if(photoMode?.capturing)return;qualityApplyPending=false;ren
+@@ -538,12 +685,21 @@ function resize() { if(photoMode?.capturing)return;qualityApplyPending=false;ren
  window.addEventListener('resize',resize);resize();
  function clearInput() { keys.clear();joy.set(0,0);$('stick').style.transform='';target=null;pointerStart=null;mouseLook?.release(); }
  window.addEventListener('blur',clearInput);
@@ -1929,7 +1962,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..06945cff5cb8d9bac2ba0964b4170f0b
      event.preventDefault();keys.add(key);target=null;
      if(key==='e' && !event.repeat){if(homeControls?.canEnter)void homeControls.enter();else if(nearDock)flight?.openLaunch();else if(teleportStations?.canUse){clearInput();void teleportStations.use();}else void interact();}
    }
-@@ -575,7 +702,7 @@ const lookButton=$<HTMLButtonElement>('mouse-look');let lookMode='ready',lookHin
+@@ -575,7 +731,7 @@ const lookButton=$<HTMLButtonElement>('mouse-look');let lookMode='ready',lookHin
  function paintLookHint(){const hint=lookMode==='locked'?'Mouse to look · Esc for cursor':lookMode==='pending'?'Starting mouse look…':lookMode==='drag'?'Drag to look · click here to retry mouse look':'Click to look · WASD to walk';if(hint!==lookHint){lookHint=hint;setText(lookButton,hint);}}
  function canSceneInput(){return !state?.appearanceRequired&&!worldGuide.talking&&!!walker&&online&&!sceneLoadingActive()&&!worldPending&&!homeInterior?.active&&!homeTransition&&!photoPaused&&!flight?.active&&!speakingResident&&!document.querySelector('dialog[open]')&&!colony?.paused&&!document.activeElement?.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"])');}
  function canLook(){return canSceneInput()&&!indoorRoomView.room;}
@@ -1938,7 +1971,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..06945cff5cb8d9bac2ba0964b4170f0b
  const mouseLook=createMouseLook({element:renderer.domElement,canLook:()=>canLook()&&!overview,move:turnLook,released:()=>{clearInput();flight?.clear();},changed:mode=>{
    renderer.domElement.dataset.mouseLook=mode;
    lookMode=mode;paintLookHint();
-@@ -584,7 +711,7 @@ lookButton.onclick=()=>{clearInput();mouseLook?.request();lookButton.blur();};
+@@ -584,7 +740,7 @@ lookButton.onclick=()=>{clearInput();mouseLook?.request();lookButton.blur();};
  renderer.domElement.addEventListener('pointerdown',e=> {
    if(!canSceneInput()||e.button!==0)return;
    if(mouseLook.locked())return;
@@ -1947,7 +1980,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..06945cff5cb8d9bac2ba0964b4170f0b
    pointerStart={x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY,dragged:false};renderer.domElement.setPointerCapture(e.pointerId);
  });
  renderer.domElement.addEventListener('pointermove',e=>{
-@@ -597,7 +724,12 @@ renderer.domElement.addEventListener('pointercancel',()=>pointerStart=null);
+@@ -597,7 +753,12 @@ renderer.domElement.addEventListener('pointercancel',()=>pointerStart=null);
  renderer.domElement.addEventListener('lostpointercapture',()=>pointerStart=null);
  renderer.domElement.addEventListener('pointerup',e=> {
    const released=pointerStart;pointerStart=null;
@@ -1961,7 +1994,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..06945cff5cb8d9bac2ba0964b4170f0b
    raycaster.setFromCamera(new T.Vector2(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1),renderCamera());
    const hit=raycaster.intersectObject(world.globe)[0];
    if(hit) {target=logicalNormal(hit.point.normalize());destinationRing.position.copy(surfacePoint(target,.05));destinationRing.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),surfaceNormal(target));}
-@@ -698,15 +830,200 @@ async function interact() {
+@@ -698,15 +859,200 @@ async function interact() {
      player.greet(elapsed);
    }catch(error){failed(error);}finally{busy=false;action.disabled=false;}
  }
@@ -2166,7 +2199,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..06945cff5cb8d9bac2ba0964b4170f0b
  },PRESENCE_INTERVAL);
  // A first visit the server could not prepare yet is retried a few times, then left to the player.
  const arrival={failures:0,next:0,stopped:false};
-@@ -721,18 +1038,83 @@ setInterval(async()=>{
+@@ -721,18 +1067,83 @@ setInterval(async()=>{
    if(online || busy || physicsMismatch || stateLoader.pending) return;
    if(!state&&(arrival.stopped||Date.now()<arrival.next))return;
    try {
@@ -2254,7 +2287,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..06945cff5cb8d9bac2ba0964b4170f0b
    if(qualityApplyPending&&!photoMode?.capturing)resize();
    observeQualityFrame(now-previous,{ready:!!walker&&!worldPending&&!homeInterior?.preparing,foreground:!document.hidden,paused:photoPaused||homeTransition||!!document.querySelector('dialog[open]')||document.body.matches('.workshop-open,.shipyard-open,.history-open,.terrain-workshop-open')});
    const dt=Math.min((now-previous)/1000,.05);previous=now;elapsed+=dt;
-@@ -767,7 +1149,8 @@ function animate(now:number) {
+@@ -767,7 +1178,8 @@ function animate(now:number) {
      if(t>=1){ship.position.copy(departure.base);world.parked.animate(0,false);departure=null;flight.presentation=false;void flight.startTravel();document.body.classList.remove('departing');delete renderer.domElement.dataset.departure;}return;
    }
    if(flight?.active){$('boarding-prompt').hidden=true;flight.frame(dt,now,renderer);readyWelcome();if(now>noticeUntil)$('notice').hidden=true;return;}
@@ -2264,7 +2297,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..06945cff5cb8d9bac2ba0964b4170f0b
    const paused=scenePaused||!!document.activeElement?.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"])');
    homeControls?.frame(walker.up.toArray() as Vec3,groundRadius(),!paused);
    let x=joy.x+Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'));
-@@ -779,7 +1162,7 @@ function animate(now:number) {
+@@ -779,7 +1191,7 @@ function animate(now:number) {
    // A rejected isolated pose must not let unrendered motion reach the save
    // timer. Only this synchronous frame's new movement can be rolled back.
    if(groundWorld&&standing){
@@ -2273,7 +2306,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..06945cff5cb8d9bac2ba0964b4170f0b
        physicsClock=Math.min(.05,physicsClock+dt);
        while(physicsClock>=FIXED_STEP&&motionPending.length<MAX_PATH_STEPS){
          physicsClock-=FIXED_STEP;const before=standing;
-@@ -798,8 +1181,51 @@ function animate(now:number) {
+@@ -798,8 +1210,51 @@ function animate(now:number) {
    }
    destinationRing.visible=!!target;
    const feet=walker.up.clone().multiplyScalar(standing?.radius??groundPose(walker.up.toArray() as Vec3,groundField()).radius);
@@ -2327,7 +2360,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..06945cff5cb8d9bac2ba0964b4170f0b
    const renderUp=surfaceNormal(walker.up);
    const hub=activePlanet==='hub',phone=innerWidth<600;
    const headPoint=feet.clone().addScaledVector(renderUp,1.35);
-@@ -854,6 +1280,7 @@ function animate(now:number) {
+@@ -854,6 +1309,7 @@ function animate(now:number) {
    const frameCollision:CameraFrameCertificate['diagnostics']|null=null,rawEyeClear:boolean|null=null,exceptionsExplicit=false;
    const frameRenderEvidence:CameraRenderFrame|null=null;
    if(overview){
@@ -2335,7 +2368,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..06945cff5cb8d9bac2ba0964b4170f0b
      avatarOcclusion.restore();
      const buildFrame=colony?.building?buildCameraFrame(renderUp,walker.north,groundRadius(),camera.fov,innerWidth,innerHeight,$('builder').getBoundingClientRect()):null;
      const pose=buildFrame??cameraPose(walker,phone,true,groundRadius());
-@@ -866,12 +1293,13 @@ function animate(now:number) {
+@@ -866,12 +1322,13 @@ function animate(now:number) {
      const room=indoorRoomView.room;
      renderer.domElement.dataset.cameraRoom=room?.id??'outdoors';
      if(room){
@@ -2350,7 +2383,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..06945cff5cb8d9bac2ba0964b4170f0b
        // Retain the baseline hub/craft geometry checks alongside static proxies.
        const shortenAgainst=(root:T.Object3D)=>{
          const offset=pose.position.clone().sub(headPoint),length=offset.length();
-@@ -882,8 +1310,24 @@ function animate(now:number) {
+@@ -882,8 +1339,24 @@ function animate(now:number) {
          raycaster.far=Infinity;
        };
        if(hub)shortenAgainst(world.scenery);shortenAgainst(world.parked.root);
@@ -2376,7 +2409,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..06945cff5cb8d9bac2ba0964b4170f0b
        camera.up.copy(renderUp);camera.position.lerp(pose.position,reduced?1:1-Math.exp(-7*dt));camera.quaternion.slerp(poseCamera.quaternion,reduced?1:1-Math.exp(-8*dt));
        // Recheck the interpolated eye as in 4f0d596, preserving its view quaternion.
        camera.position.copy(clipLegacyCameraBoom(headPoint,camera.position,probe));
-@@ -908,11 +1352,19 @@ function animate(now:number) {
+@@ -908,11 +1381,19 @@ function animate(now:number) {
    fitGroundSunShadowDepth(sun);
    if('setSunDirection' in world)world.setSunDirection(sun.position.clone().sub(sun.target.position).normalize().toArray() as Vec3);
    const cutawayFrame=cameraLocalExceptionB&&!overview?committedCutawayFrame:activeTownCutaway&&groundWorld?activeTownCutaway.update({world:groundWorld,camera,feet,up:renderUp,dt,enabled:cameraCutawayB&&!overview,diagnostics:measureCamera}):null;
@@ -2397,7 +2430,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..06945cff5cb8d9bac2ba0964b4170f0b
    // Opt-in, atomic evidence from this rendered frame. Reading this snapshot can
    // never move the player, steer the camera, or write a saved position.
    if(measureCamera)renderer.domElement.dataset.cameraFrame=JSON.stringify({
-@@ -921,6 +1373,7 @@ function animate(now:number) {
+@@ -921,6 +1402,7 @@ function animate(now:number) {
      head:headPoint.toArray(),eye:camera.position.toArray(),heading:walker.north.toArray(),pitch:cameraPitch,
      up:camera.up.toArray(),forward:camera.getWorldDirection(new T.Vector3()).toArray(),quaternion:camera.quaternion.toArray(),
      facing:walker.facing.toArray(),smoothedHeading,smoothedPitch,arm:resolvedCameraArm,playerVisible:player.root.visible,avatarOpacity,
@@ -2405,7 +2438,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..06945cff5cb8d9bac2ba0964b4170f0b
      cameraStrategy:renderer.domElement.dataset.cameraRoom==='outdoors'?'4f0d596-wall-fix':'indoor-2.5d',cutaway:cutawayFrame,
      collision:frameCollision,renderGeometry:frameRenderEvidence,collisionAccepted:frameCollision?true:null,rawEyeClear,exceptionsExplicit,
      avatarBounds:cameraAvatar?.bounds??null,avatarMeshes:cameraAvatar?.meshes??null,
-@@ -928,6 +1381,9 @@ function animate(now:number) {
+@@ -928,6 +1410,9 @@ function animate(now:number) {
    });
    uiTick+=dt;
    if(uiTick>.1) {
@@ -2415,7 +2448,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..06945cff5cb8d9bac2ba0964b4170f0b
      renderer.domElement.dataset.publicCounts=JSON.stringify(world.scenery.userData.publicCounts??null);renderer.domElement.dataset.townStats=JSON.stringify(world.scenery.userData.townStats??null);renderer.domElement.dataset.practical=JSON.stringify(practical.stats());if(renderer.domElement.dataset.renderCpuMs!==undefined)renderer.domElement.dataset.lightLevels=JSON.stringify(practical.group.children.filter((o):o is T.Light=>o instanceof T.Light).map(o=>o.userData.fullIntensity?o.intensity/o.userData.fullIntensity:0));renderer.domElement.dataset.textureFormat=worldMaterials().textureFormat;renderer.domElement.dataset.scanFormats=JSON.stringify(worldMaterials().scanStats().map(s=>s.format));
      safeGround.hidden=state?.flight.mode!=='ground'||state?.location?.kind==='interior';safeGround.disabled=!online||sceneLoadingActive();
      renderer.domElement.dataset.appearanceRequired=String(!!state.appearanceRequired);renderer.domElement.dataset.characterVariant=String(player.root.userData.characterVariant);renderer.domElement.dataset.appearance=JSON.stringify(player.root.userData.appearance);
-@@ -964,7 +1420,25 @@ function animate(now:number) {
+@@ -964,7 +1449,25 @@ function animate(now:number) {
      nearResident=!scenePaused&&standing?.grounded&&!near&&!nearDock&&!homeControls?.canEnter&&!teleportStations?.canUse?residents?.nearest(walker.up.toArray() as Vec3,standing.radius)??null:null;
      renderer.domElement.dataset.nearResident=nearResident?.id??'';
      if(speakingResident){if(scenePaused||nearResident?.id!==speakingResident.id)closeResidentConversation();else renderResidentConversation();}
@@ -2442,7 +2475,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..06945cff5cb8d9bac2ba0964b4170f0b
      if(near){delete action.dataset.residentPrompt;setHTML(action, (state.quest==='available'&&near==='mica'?'Collect the parcel':state.quest==='carrying'&&near==='sol'?'Deliver to Sol':`Talk to ${NPCS[near].name}`)+' <kbd>E</kbd>');setText($('nearby'), near==='mica'?'A little sunshine, ready to go.':'Something’s waiting to grow.');}
      else if(nearResident){
        const language=document.documentElement.lang.startsWith('zh')?'zh':'en';
-@@ -976,6 +1450,26 @@ function animate(now:number) {
+@@ -976,6 +1479,26 @@ function animate(now:number) {
          setText($('nearby'),`${language==='zh'?'小镇居民':'Village resident'} · ${nearResident.role[language]} · ${nearResident.place[language]}`,true);
        }
      }
@@ -2469,7 +2502,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..06945cff5cb8d9bac2ba0964b4170f0b
      else{delete action.dataset.residentPrompt;setText($('nearby'), '');}
      if(state.quest!=='delivered') {
        const destination=new T.Vector3(...NPCS[state.quest==='available'?'mica':'sol'].position);
-@@ -1011,7 +1505,8 @@ function ensureColony() {
+@@ -1011,7 +1534,8 @@ function ensureColony() {
        if(!online)throw new Error('Offline · retrying');
        return await serial(async()=>{const next=await request<Universe>(route,body);colony?.accept(next);return next;});
      }finally{homeTransition=false;}
@@ -2479,7 +2512,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..06945cff5cb8d9bac2ba0964b4170f0b
    homeSetup=new HomeSetup({preview:planetId=>serial(()=>request<import('../shared/home-setup.ts').HomeSetupPreview>('home/setup/preview',{planetId})),confirm:body=>serial(()=>request<Universe>('home/setup/confirm',body)),apply:next=>colony?.accept(next),ghost:addition=>{colony?.previewHome(addition);if(addition){overview=true;setAttribute($('view-mode'),'aria-label','Walking view');setHTML($('view-mode'),'↗ <span>Walking view</span>');}},notice});
    teleportStations=new TeleportStations({findShip:()=>worldGuide.findShip(),
      teleport:async(planetId,requestId)=>{
-@@ -1030,20 +1525,28 @@ function ensureColony() {
+@@ -1030,20 +1554,28 @@ function ensureColony() {
      confirm:body=>serial(()=>request<Universe>('teleport/station/confirm',body)),
      ghost:addition=>{colony?.previewHome(addition);if(addition){overview=true;setAttribute($('view-mode'),'aria-label','Walking view');setHTML($('view-mode'),'↗ <span>Walking view</span>');}},
      apply:next=>{if(colony?.universe!==next)colony?.accept(next);},notice});
@@ -2510,7 +2543,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..06945cff5cb8d9bac2ba0964b4170f0b
  photoMode=new PhotoMode({renderer,
    ready:()=>!sceneLoadingActive()&&!!walker&&online&&!homeTransition&&!departure&&!colony?.paused,
    flush:async()=>{if(homeInterior?.active){await homeInterior.flush();await homeInterior.flush();}else if(flight?.active)await flight.flush();else await savePosition(true);await queue;},
-@@ -1059,12 +1562,94 @@ photoMode=new PhotoMode({renderer,
+@@ -1059,12 +1591,94 @@ photoMode=new PhotoMode({renderer,
        const bearing=camera.position.clone().normalize();view.position.copy(bearing.multiplyScalar(distance));view.up.copy(walker.north);view.lookAt(target);
      }
      view.updateProjectionMatrix();view.updateMatrixWorld(true);
@@ -2609,13 +2642,16 @@ index 0639a7b2e636be2963ca2599618308f12632025a..06945cff5cb8d9bac2ba0964b4170f0b
  async function startInitialVisit(){
    initialStateReady=false;welcomeCommitted=false;welcome.stage('connecting');
 diff --git a/src/client/messages.ts b/src/client/messages.ts
-index d70699bd82d9f5a8977872996503a0f5100d8343..0a98d55c6d71c41f15eee8ef72a56a5d55ee4aac 100644
+index d70699bd82d9f5a8977872996503a0f5100d8343..4e0c541353c66219051c0df2065bd578cb94a424 100644
 --- a/src/client/messages.ts
 +++ b/src/client/messages.ts
-@@ -1,6 +1,36 @@
+@@ -1,6 +1,39 @@
  // Host-owned UI translations. English source strings are the stable fallback.
  // Saved names, IDs, resource snapshots and server payloads are not translated.
  export const messages: Record<string, string> = {
++  "Your planet changed. Choose a recommendation again.": "星球布局已更新，请重新选择推荐。",
++  "Choose a saved courtyard planting.": "请选择一项已摆放的院落花木。",
++  "No safe route to this planting. Choose another courtyard planting.": "这项花木当前没有安全路线，请换一项推荐。",
 +  "Gently shake the tree": "轻摇金叶树",
 +  "A leaf is falling.": "一片金叶正落下来。",
 +  "Walk to the fallen leaf.": "金叶落地了，走近就能拾起。",
@@ -2649,7 +2685,7 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..0a98d55c6d71c41f15eee8ef72a56a5d
    'Show kit': '展开建造工具',
    'Hide kit': '收起建造工具',
    "Your traveller": "我的旅人",
-@@ -219,6 +249,24 @@ export const messages: Record<string, string> = {
+@@ -219,6 +252,24 @@ export const messages: Record<string, string> = {
    "Your home is ready. Walk to its door to enter.": "家已经准备好了，走到门口即可进入。",
    "Could not set up this home.": "暂时无法设置家园。",
    "Photo mode": "照片模式",
@@ -2674,7 +2710,7 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..0a98d55c6d71c41f15eee8ef72a56a5d
    "Back to exploring": "返回探索",
    "Current view": "当前视角",
    "Whole scene": "全景",
-@@ -232,6 +280,13 @@ export const messages: Record<string, string> = {
+@@ -232,6 +283,13 @@ export const messages: Record<string, string> = {
    "Drag to orbit. Your world stays as you left it.": "拖动环绕取景，世界保持原样。",
    "Rendering your photo\u2026": "正在生成照片…",
    "Photo saved. Keep exploring or try another view.": "照片已保存，可以继续探索或换个角度。",
@@ -2688,7 +2724,7 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..0a98d55c6d71c41f15eee8ef72a56a5d
    "Could not open photo mode.": "暂时无法进入照片模式。",
    "Photo export is unavailable.": "当前无法导出照片。",
    "Photo export failed.": "照片导出失败。",
-@@ -257,6 +312,18 @@ export const messages: Record<string, string> = {
+@@ -257,6 +315,18 @@ export const messages: Record<string, string> = {
    "Make it yours": "改造我的家",
    "Add a terrace": "添加露台",
    "Change the roof": "更换屋顶",
@@ -2707,7 +2743,7 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..0a98d55c6d71c41f15eee8ef72a56a5d
    "Extend the home": "扩建房屋",
    "Original cottage": "恢复初始小屋",
    "Undo last remodel": "撤销上次改造",
-@@ -1031,6 +1098,36 @@ export const messages: Record<string, string> = {
+@@ -1031,6 +1101,36 @@ export const messages: Record<string, string> = {
    "A little world awaits": "一颗小星球在等你",
    "Find a blank planet, make it yours, and invite the world in.": "找一颗空白星球，安个家，欢迎大家来做客。",
    "Make this my planet": "认领这颗星球",
@@ -2744,7 +2780,7 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..0a98d55c6d71c41f15eee8ef72a56a5d
    "Build on my planet": "在我的星球建造",
    "Mark my planet ↗": "标记我的星球 ↗",
    "Try a delivery": "体验投递任务",
-@@ -1172,6 +1269,27 @@ export const messages: Record<string, string> = {
+@@ -1172,6 +1272,27 @@ export const messages: Record<string, string> = {
    "Saving your change…": "正在保存改动…",
    "Connection lost. Building is paused.": "连接已断开，建造已暂停。",
    "Tap an open spot on the planet, then save.": "点击星球上的空地，然后保存。",
@@ -2772,7 +2808,7 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..0a98d55c6d71c41f15eee8ef72a56a5d
    "Object selected. Move, rotate or remove it.": "已选中物件，可以移动、旋转或移除。",
    "Saving…": "正在保存…",
    "Save changes": "保存改动",
-@@ -1233,6 +1351,7 @@ export const messages: Record<string, string> = {
+@@ -1233,6 +1354,7 @@ export const messages: Record<string, string> = {
  
  // Third tuple item lists system-term slots. Other slots, including user names, stay verbatim.
  export const patterns: readonly (readonly [string, string, (readonly number[])?])[] = [
@@ -2780,7 +2816,7 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..0a98d55c6d71c41f15eee8ef72a56a5d
    ["Fly to {0}? Your current trip stays unchanged until you confirm.","飞往 {0}？确认前不会改变当前旅程。"],
    ["Main planet · {0}","主星球 · {0}"], ["My planet · {0}","我的星球 · {0}"], ["Neighbour · {0}","邻居星球 · {0}"], ["Unclaimed · {0}","未认领 · {0}"],
    ["{0} · Your saved home","{0} · 你保存的家园"], ["{0} · Public starport","{0} · 公共星港"], ["{0} · Visit only · building belongs to its owner","{0} · 可参观，建筑由主人管理"], ["{0} · An unclaimed world to explore","{0} · 可探索的未认领星球"],
-@@ -1293,6 +1412,15 @@ export const patterns: readonly (readonly [string, string, (readonly number[])?]
+@@ -1293,6 +1415,15 @@ export const patterns: readonly (readonly [string, string, (readonly number[])?]
      "Turn: {0}°",
      "朝向：{0}°"
    ],
@@ -2796,7 +2832,7 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..0a98d55c6d71c41f15eee8ef72a56a5d
    [
      "{0} / {1} objects",
      "{0} / {1} 个物件"
-@@ -1479,6 +1607,9 @@ export const patterns: readonly (readonly [string, string, (readonly number[])?]
+@@ -1479,6 +1610,9 @@ export const patterns: readonly (readonly [string, string, (readonly number[])?]
      "Custom structure {0}",
      "自定义建筑 {0}"
    ],
@@ -3197,10 +3233,10 @@ index fe2d73710c28b3c18654ea14a8b1f377be925f85..fd93bd9dd610d8a1960b20fb987e8e92
 +  document.getElementById('travel-guidance')!.append(root);
    const get = <E extends HTMLElement = HTMLElement>(name: string) => root.querySelector<E>(name)!;
 diff --git a/src/client/village-polish.ts b/src/client/village-polish.ts
-index fb01ffaebf2bdb880563ee0e1fdbbc7a26ddaae6..287c1a8548eab7ccc3c0faed110f0b452f8cadcc 100644
+index fb01ffaebf2bdb880563ee0e1fdbbc7a26ddaae6..f18a5dd6ff659caa6912fa5b4f40489665793c59 100644
 --- a/src/client/village-polish.ts
 +++ b/src/client/village-polish.ts
-@@ -5,12 +5,19 @@ import { arc, fromLocal, heading } from '../shared/planet-plan/sphere.ts';
+@@ -5,12 +5,20 @@ import { arc, fromLocal, heading } from '../shared/planet-plan/sphere.ts';
  import { SPAWN } from '../shared/world.ts';
  import type { Vec3 } from '../shared/world.ts';
  import type { HomeDescriptor } from '../shared/home.ts';
@@ -3217,10 +3253,11 @@ index fb01ffaebf2bdb880563ee0e1fdbbc7a26ddaae6..287c1a8548eab7ccc3c0faed110f0b45
    planetId: string; radius: number; quality: VillagePolishTier; home?: HomeDescriptor | null;
 +  courtyard?: { planet: PlanetView; world: GroundWorld };
 +  courtyardName?: string;
++  recommendationLabel?: string;
    /** Visibility only; menus keep their scenery, interiors hide exterior art. */
    visible?: boolean; reducedMotion?: boolean; time?: number;
  }
-@@ -25,8 +32,46 @@ export function publicVillagePolishSites(): VillagePolishSite[] {
+@@ -25,8 +33,47 @@ export function publicVillagePolishSites(): VillagePolishSite[] {
      return door ? [{ id, position: [...door.from] as Vec3, toward: [...door.to] as Vec3, label }] : [];
    });
  }
@@ -3231,7 +3268,8 @@ index fb01ffaebf2bdb880563ee0e1fdbbc7a26ddaae6..287c1a8548eab7ccc3c0faed110f0b45
 +const staticLabelHeight = 128;
 +const namePlaqueTop = labelText.length * staticLabelHeight;
 +const namePlaqueHeight = 256;
-+const atlasHeight = namePlaqueTop + namePlaqueHeight;
++const recommendationTop = namePlaqueTop + namePlaqueHeight;
++const atlasHeight = recommendationTop + staticLabelHeight;
 +
 +function paintCourtyardName(context: CanvasRenderingContext2D, name: string) {
 +  const characters = Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(name), ({segment}) => segment);
@@ -3269,7 +3307,7 @@ index fb01ffaebf2bdb880563ee0e1fdbbc7a26ddaae6..287c1a8548eab7ccc3c0faed110f0b45
  
  /** Always-bounded host art, separate from temporary tutorial guidance. Three
   * shared draws at most; no lights, bloom, particle systems or per-frame mesh
-@@ -45,13 +90,17 @@ export function createVillagePolish(parent: T.Object3D, surface: TutorialSurface
+@@ -45,13 +92,17 @@ export function createVillagePolish(parent: T.Object3D, surface: TutorialSurface
    detailMaterial.customProgramCacheKey = () => `${detailKey()}|village-petal-sway-v1`;
    const base = new T.Mesh(new T.BufferGeometry(), material), details = new T.Mesh(new T.BufferGeometry(), detailMaterial);
    const atlas = typeof document === 'undefined' ? null : document.createElement('canvas');
@@ -3294,7 +3332,7 @@ index fb01ffaebf2bdb880563ee0e1fdbbc7a26ddaae6..287c1a8548eab7ccc3c0faed110f0b45
      }
    }
    const texture = atlas ? new T.CanvasTexture(atlas) : null;
-@@ -61,10 +110,12 @@ export function createVillagePolish(parent: T.Object3D, surface: TutorialSurface
+@@ -61,10 +112,12 @@ export function createVillagePolish(parent: T.Object3D, surface: TutorialSurface
    for (const mesh of [base, details, signs]) { mesh.raycast = () => {}; mesh.castShadow = false; mesh.receiveShadow = true; root.add(mesh); }
    base.name = 'village-focus-silhouette'; details.name = 'village-focus-fine-relief'; signs.name = 'village-bilingual-sign-atlas';
    let disposed = false, key = '';
@@ -3308,7 +3346,7 @@ index fb01ffaebf2bdb880563ee0e1fdbbc7a26ddaae6..287c1a8548eab7ccc3c0faed110f0b45
      const basic: T.BufferGeometry[] = [], fine: T.BufferGeometry[] = [], labels: T.BufferGeometry[] = [];
      const add = (geometry: T.BufferGeometry, color: string, transform: T.Matrix4, detailed = false) => {
        const flat = geometry.index ? geometry.toNonIndexed() : geometry.clone(); geometry.dispose(); flat.applyMatrix4(transform);
-@@ -79,8 +130,11 @@ export function createVillagePolish(parent: T.Object3D, surface: TutorialSurface
+@@ -79,8 +132,11 @@ export function createVillagePolish(parent: T.Object3D, surface: TutorialSurface
      const doorTrim = (frame: T.Matrix4, label: keyof typeof labelRows) => {
        // Timber cap, tiny roof shoulders and a recessed paper plaque refine the
        // silhouette; every piece stays above 2.05 m and behind the walking path.
@@ -3322,7 +3360,7 @@ index fb01ffaebf2bdb880563ee0e1fdbbc7a26ddaae6..287c1a8548eab7ccc3c0faed110f0b45
        box(frame, ART_PALETTE.wood, 1.42, .43, .065, 0, 2.37, -.04);
        for (const side of [-1, 1]) {
          box(frame, ART_PALETTE.wood, .05, .48, .09, side * .69, 2.37, -.01);
-@@ -92,8 +146,7 @@ export function createVillagePolish(parent: T.Object3D, surface: TutorialSurface
+@@ -92,8 +148,7 @@ export function createVillagePolish(parent: T.Object3D, surface: TutorialSurface
            add(new T.SphereGeometry(.028, 4, 3), petal % 2 ? ART_PALETTE.gold : '#e18c83', local(frame, side * .57 + Math.cos(a) * .065, 2.25 + Math.sin(a) * .055, .045), true);
          }
        }
@@ -3332,7 +3370,7 @@ index fb01ffaebf2bdb880563ee0e1fdbbc7a26ddaae6..287c1a8548eab7ccc3c0faed110f0b45
        plane.applyMatrix4(local(frame, 0, 2.37, .003)); labels.push(plane);
      };
      const surfaceFrame = (position: Vec3, toward: Vec3) => {
-@@ -115,10 +168,42 @@ export function createVillagePolish(parent: T.Object3D, surface: TutorialSurface
+@@ -115,10 +170,54 @@ export function createVillagePolish(parent: T.Object3D, surface: TutorialSurface
          box(frame, k % 3 ? ART_PALETTE.stone : ART_PALETTE.clay, .22, .018, .10, 0, .032, 0);
          box(frame, ART_PALETTE.gold, .09, .009, .025, 0, .044, 0, true);
        }
@@ -3360,6 +3398,18 @@ index fb01ffaebf2bdb880563ee0e1fdbbc7a26ddaae6..287c1a8548eab7ccc3c0faed110f0b45
 +        box(frame, ART_PALETTE.wood, .14, 1.12, .13, 0, .55, 0);
 +        const extraHeight = name ? .24 : 0;
 +        const faceY = 1.29 + extraHeight / 2;
++        if (input.recommendationLabel && context) {
++          context.fillStyle = '#2e4839';
++          context.fillRect(0, recommendationTop, 512, staticLabelHeight);
++          context.font = '750 76px system-ui, "Microsoft YaHei UI", sans-serif';
++          context.fillStyle = '#fff1cb';
++          context.textAlign = 'center';
++          context.textBaseline = 'middle';
++          context.fillText(input.recommendationLabel, 256, recommendationTop + 64, 475);
++          box(frame, ART_PALETTE.wood, .76, .235, .055, -.27, .91, .020);
++          const tag = labelPlane(.71, .203, recommendationTop);
++          labels.push(tag.applyMatrix4(local(frame, -.27, .91, .050)));
++        }
 +        box(frame, ART_PALETTE.wood, 1.34, .51 + extraHeight, .13, 0, faceY, 0);
 +        box(frame, ART_PALETTE.wood, 1.40, .075, .22, 0, 1.56 + extraHeight, 0);
 +        box(frame, ART_PALETTE.clay, 1.30, .05, .17, 0, 1.02, 0);
@@ -3379,27 +3429,29 @@ index fb01ffaebf2bdb880563ee0e1fdbbc7a26ddaae6..287c1a8548eab7ccc3c0faed110f0b45
      const finish = (mesh: T.Mesh, pieces: T.BufferGeometry[]) => {
        const merged = pieces.length ? mergeGeometries(pieces) : null; pieces.forEach(g => g.dispose());
        mesh.geometry.dispose(); mesh.geometry = merged ?? new T.BufferGeometry(); if (merged) merged.computeBoundingSphere(); mesh.visible = pieces.length > 0;
-@@ -129,7 +214,8 @@ export function createVillagePolish(parent: T.Object3D, surface: TutorialSurface
+@@ -129,7 +228,8 @@ export function createVillagePolish(parent: T.Object3D, surface: TutorialSurface
    }
    function frame(input: VillagePolishFrame) {
      if (disposed) return;
 -    const nextKey = JSON.stringify([input.planetId, input.radius, input.home?.buildingId, input.home?.door.frame]);
 +    const nextKey = JSON.stringify([input.planetId, input.radius, input.home?.buildingId, input.home?.door.frame,
-+      input.courtyard?.planet.revision, input.courtyardName]);
++      input.courtyard?.planet.revision, input.courtyardName,input.recommendationLabel]);
      if (nextKey !== key) { rebuild(input); key = nextKey; }
      root.visible = input.visible !== false;
      details.visible = input.quality === 'beautiful' && diagnostics.detailTriangles > 0;
 diff --git a/src/client/world-guide.ts b/src/client/world-guide.ts
-index f533e71cfc73d2be94e83498c99214dc9d9a3057..48200a46c834c3bcf36e2c04d9221a07f1d88339 100644
+index f533e71cfc73d2be94e83498c99214dc9d9a3057..cb738135851dc9bdc1d9f15ffde70eeae31002c1 100644
 --- a/src/client/world-guide.ts
 +++ b/src/client/world-guide.ts
-@@ -6,21 +6,67 @@ import type { GroundWorld } from '../shared/physics/world.ts';
+@@ -6,21 +6,73 @@ import type { GroundWorld } from '../shared/physics/world.ts';
  import type { Universe } from '../shared/planets.ts';
  import {distance,type Vec3} from '../shared/world.ts';
  import {BOARD_RADIUS,portPoint} from '../shared/ports.ts';
 -import { GUIDE_HELP, GUIDE_TOPICS, guideTarget } from '../shared/world-guide.ts';
 +import { courtyardTarget, GUIDE_HELP, GUIDE_TOPICS, guideTarget } from '../shared/world-guide.ts';
 +import {courtyardRoutes,courtyardVisit} from '../shared/courtyard-arrival.ts';
++import { recommendationName } from './courtyard-recommendation-controls.ts';
++import type { CourtyardRecommendation } from '../shared/courtyard-recommendation.ts';
  import type { GuideTopic } from '../shared/world-guide.ts';
  import { guideShortcut, nearbyGuidePoint } from './guide-interaction.ts';
  import './world-guide.css';
@@ -3407,7 +3459,7 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..48200a46c834c3bcf36e2c04d9221a07
 +import { residentGuideTargets, RESIDENT_GUIDE_REPLAN_METRES, type ResidentGuideEntry } from './resident-guide-target.ts';
  
  const names = { en: ['My planet', 'Place a module', 'Find ship', 'Return', 'People & saving'], zh: ['自己的星球', '放一个模块', '寻找飞船', '传送返回', '多人和保存'] };
-+type Topic = GuideTopic | 'courtyard' | 'resident';
++type Topic = GuideTopic | 'courtyard' | 'resident' | 'recommendation';
 +const courtyardName = { en: 'Return to the courtyard', zh: '返回公共院落' };
 +const courtyardHelp = { en: 'Close the guide and follow the arrows to the public courtyard landmark.', zh: '关闭向导，沿地面箭头前往公共院落地标。' };
 +const residentHeading = { en: 'Find a resident', zh: '寻找居民' };
@@ -3417,7 +3469,7 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..48200a46c834c3bcf36e2c04d9221a07
 +  unavailable: { en: 'No confirmed path to this resident. Try again from a nearby path.', zh: '目前没有通往这位居民的安全路线。可走到附近小路再试。' },
 +  left: { en: 'This resident is no longer here.', zh: '这位居民已离开。' },
 +};
-+const topicName = (topic: Exclude<Topic, 'resident'>, lang: 'en' | 'zh') => topic === 'courtyard' ? courtyardName[lang] : names[lang][GUIDE_TOPICS.indexOf(topic)];
++const topicName = (topic: Exclude<Topic, 'resident' | 'recommendation'>, lang: 'en' | 'zh') => topic === 'courtyard' ? courtyardName[lang] : names[lang][GUIDE_TOPICS.indexOf(topic)];
 +export type ResidentGuideRow = ResidentGuideEntry & { activityLabel?: string; status?: string };
  interface Frame {
    universe: Universe; position: Vec3; world: GroundWorld; enabled: boolean; visible: boolean; time: number; reducedMotion: boolean;
@@ -3439,6 +3491,10 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..48200a46c834c3bcf36e2c04d9221a07
 +  let routes:ReturnType<typeof courtyardRoutes>=[];
 +  let courtyard: ReturnType<typeof courtyardTarget> = null, routeVisitEpoch: number | undefined;
 +  let canGuideToCourtyard = false;
++  let recommendation: CourtyardRecommendation | undefined;
++  let recommendationRoutes: typeof routes = [];
++  let recommendedObject: string | null = null;
++  let recommendationArrival = '';
 +  let courtyardWalkGuide: symbol | null = null;
 +  let minimapDockVisit: { planetId: string; epoch: number } | null = null;
 +  let visitorHome = false;
@@ -3464,7 +3520,7 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..48200a46c834c3bcf36e2c04d9221a07
    const actor=courier('fern');actor.root.name='world-guide';actor.root.visible=false;scene.add(actor.root);
    const route=createTutorialRoute(scene,{surfacePoint(normal,offset=0){const w=current?.world;return normal.clone().setLength(w?w.support(normal.toArray() as Vec3,w.radius(normal.toArray() as Vec3)+.45).radius+offset:10+offset);}});
    const open=document.createElement('button');open.id='world-guide-open';open.type='button';document.querySelector('.minimal-bar')?.append(open);
-@@ -28,69 +74,345 @@ export function createWorldGuide(scene: T.Scene, release: () => void) {
+@@ -28,69 +80,388 @@ export function createWorldGuide(scene: T.Scene, release: () => void) {
    const homeOpen=document.createElement('button');homeOpen.id='world-guide-home';homeOpen.type='button';homeOpen.hidden=true;document.body.append(homeOpen);
    const homeChat=document.createElement('button');homeChat.id='world-guide-chat-home';homeChat.type='button';homeChat.hidden=true;document.body.append(homeChat);
    const bubble=document.createElement('section');bubble.id='world-guide-dialog';bubble.hidden=true;bubble.dataset.i18nVerbatim='';bubble.setAttribute('role','dialog');bubble.setAttribute('aria-modal','false');bubble.setAttribute('aria-labelledby','world-guide-title');
@@ -3475,6 +3531,7 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..48200a46c834c3bcf36e2c04d9221a07
 +    <section id="world-guide-visit-home" hidden>
 +      <h3 id="world-guide-local-title"></h3>
 +      <button id="world-guide-courtyard" type="button" data-topic="courtyard"></button>
++      <button id="world-guide-recommendation" type="button" hidden></button>
 +      <div id="world-guide-resident-section" hidden><h3 id="world-guide-resident-title"></h3><div id="world-guide-residents"></div></div>
 +      <p id="world-guide-local-empty"></p>
 +      <button id="world-guide-return-ship" type="button" data-topic="visit"></button>
@@ -3524,6 +3581,12 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..48200a46c834c3bcf36e2c04d9221a07
 +  }
 +  let visitResidentRoute: object | null = null;
 +  function select(value:Topic){
++    if (value === 'recommendation') {
++      if (!current || !recommendation) return;
++      recommendedObject = recommendation.objectId;
++      routeVisitEpoch = current.universe.player.location?.visitEpoch;
++    }
++    recommendationArrival = '';
 +    visitResidentRoute = null;
 +    courtyardWalkGuide = null;
 +    minimapDockVisit=null;
@@ -3545,6 +3608,10 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..48200a46c834c3bcf36e2c04d9221a07
 +  }
 +  function destination(value: Topic) {
 +    if (value === 'courtyard') return canGuideToCourtyard ? courtyard : null;
++    if (value === 'recommendation') return recommendation && current ? {
++      kind:'courtyard' as const, routeId:recommendation.route.id, position:recommendation.route.points.at(-1)!,
++      planetId:current.universe.currentPlanet.id,
++    } : null;
 +    if (value === 'resident') return residentPlan?.targets[residentPlan.index] ?? null;
 +    return current && guideTarget(current.universe, value);
 +  }
@@ -3605,7 +3672,7 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..48200a46c834c3bcf36e2c04d9221a07
 +    const rosterKey = JSON.stringify([lang, roster.map(({id,name})=>[id,name])]);
 +    const activityKey = JSON.stringify(roster.map(({activityLabel})=>activityLabel));
 +    const help=el<HTMLDetailsElement>('help'), feedback=el('route-feedback');
-+    const key=[lang,topic,selected,visitorHome,help.open,canGuideToCourtyard,available,aboard,nearShip,current?.indoor,current?.online,route.diagnostics.reason,actor.root.visible,talking,ai?.revision,rosterKey,activityKey,residentId,notice?.kind,notice?.resident?.name].join('|');if(key===lastPaint)return;lastPaint=key;
++    const key=[lang,topic,selected,visitorHome,help.open,canGuideToCourtyard,available,aboard,nearShip,current?.indoor,current?.online,route.diagnostics.reason,actor.root.visible,talking,ai?.revision,rosterKey,activityKey,residentId,recommendation?.objectId,recommendationArrival,notice?.kind,notice?.resident?.name].join('|');if(key===lastPaint)return;lastPaint=key;
 +    el('visit-home').hidden=!visitorHome;
 +    el('intro').hidden=visitorHome;
 +    if(visitorHome&&feedback.parentElement===help)help.before(feedback,el('walk'));
@@ -3619,6 +3686,10 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..48200a46c834c3bcf36e2c04d9221a07
 +    el('courtyard').hidden=!canGuideToCourtyard;
 +    el('courtyard').textContent=courtyardName[lang];
 +    el('courtyard').setAttribute('aria-pressed',String(selected==='courtyard'));
++    const recommendedName = recommendation ? recommendationName(recommendation.kind, zh) : '';
++    el('recommendation').hidden = !recommendation;
++    el('recommendation').textContent = (zh ? '房主推荐 · ' : 'From your host · ') + recommendedName;
++    el('recommendation').setAttribute('aria-pressed',String(selected==='recommendation'));
 +    el('return-ship').textContent=zh?'寻找返航飞船':'Find the ship back';
 +    el('return-ship').setAttribute('aria-pressed',String(selected==='visit'));
 +    paintRoster(roster,lang,rosterKey);
@@ -3644,7 +3715,7 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..48200a46c834c3bcf36e2c04d9221a07
 +    el('intro').textContent=embedded?(zh?'选择玩法帮助或查看地面路线。':'Choose a help topic or view ground directions.'):actor.root.visible?(zh?'我在你身边。可在右侧聊天，或展开固定帮助查看地面路线。':'I am beside you. Chat on the right, or open fixed help for ground directions.'):(zh?'附近没有安全的站立空位，仍可在此聊天或查看固定帮助。':'There is no safe standing space nearby; chat and fixed help remain available here.');
 +    const topics: readonly GuideTopic[] = visitorHome?GUIDE_TOPICS.filter(value=>value!=='visit'):GUIDE_TOPICS;
 +    el('topics').replaceChildren(...topics.map(value=>{const b=document.createElement('button');b.type='button';b.textContent=topicName(value,lang);b.dataset.topic=value;b.setAttribute('aria-pressed',String(topic===value));b.onclick=()=>select(value);return b;}));
-+    el('answer').textContent=topic==='courtyard'?courtyardHelp[lang]:topic==='resident'?residentHelp[lang]:GUIDE_HELP[topic][lang];
++    el('answer').textContent=topic==='courtyard'?courtyardHelp[lang]:topic==='resident'?residentHelp[lang]:topic==='recommendation'?(zh?'沿地面箭头走到推荐地点。':'Follow the arrows to the recommended spot.'):GUIDE_HELP[topic][lang];
      el('availability').textContent=aboard?(zh?'你已在飞船中，请使用目的地与航程控制。':'You are already aboard; use the destination and trip controls.'):!current?.online?(zh?'当前离线。可以阅读本地帮助；重连后再继续路线。':'Offline. Local help is available; reconnect before continuing the route.'):current.indoor?(topic==='visit'?(zh?'第 1 步：关闭对话，从房门出去。第 2 步：室外地面箭头会继续指向飞船。':'Step 1: close this chat and leave through the room door. Step 2: ground arrows outside continue to your ship.'):(zh?'室内可交谈；请先出门，再显示室外目的地路线。':'You can talk indoors. Go outside before showing a route to an outdoor destination.')):nearShip?(zh?'飞船就在这里。关闭对话，按 E 或点击“登上飞船”，再选择目的地。':'Your ship is here. Close this chat, press E or choose Board your ship, then pick a destination.'):!available?(zh?'这里没有可用的步行目的地；请使用固定帮助。':'There is no walking destination here; use the fixed help.'):selected?(route.diagnostics.connected?(zh?'地面箭头已显示。向导不会领路；请自己沿路线行走。':'Ground arrows are shown. Sprout stays here; walk the route yourself.'):(zh?'正在确认安全路线。若无法连通，请回到附近石板路再试。':'Checking a safe route. If no route connects, return to the nearby stone path and try again.')):(zh?'点一个目的地，显示地面导航。':'Choose a destination to show ground directions.');
 -    ai.paint();
 -    el('walk').textContent=zh?'关闭并行走':'Close and walk';el('details').textContent=zh?'与向导交谈':'Talk to guide';el('stop').textContent=zh?'清除路线':'Clear route';el('close').setAttribute('aria-label',zh?'关闭向导':'Close guide');
@@ -3653,7 +3724,7 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..48200a46c834c3bcf36e2c04d9221a07
 +    ai?.paint();
 +    el('walk').textContent=zh?'关闭并行走':'Close and walk';el('details').textContent=zh?'与向导交谈':'Talk to guide';el('stop').textContent=notice?(zh?'关闭提示':'Dismiss'):(zh?'清除路线':'Clear route');el('close').setAttribute('aria-label',zh?'关闭向导':'Close guide');
 +    const residentName = roster.find(entry => entry.id === residentId)?.name ?? residentHeading[lang];
-+    el('status').textContent=selected?((selected==='resident'?residentName:topicName(selected,lang))+' · '+(current?.indoor?(zh?'出门后继续':'Continue outside'):!current?.online?(zh?'等待重连':'Waiting for connection'):selected==='visit'&&nearShip?(zh?'可登船':'Ready to board'):route.diagnostics.reason==='arrived'?(zh?'已到达':'Arrived'):route.diagnostics.connected?(zh?'沿地面箭头行走':'Follow the ground arrows'):route.diagnostics.reason==='checking'?(zh?'检查路线中':'Checking route'):(zh?'没有已确认的安全路线':'No confirmed safe route'))):noticeText;
++    el('status').textContent=selected?((selected==='resident'?residentName:selected==='recommendation'?recommendedName:topicName(selected,lang))+' · '+(current?.indoor?(zh?'出门后继续':'Continue outside'):!current?.online?(zh?'等待重连':'Waiting for connection'):selected==='visit'&&nearShip?(zh?'可登船':'Ready to board'):route.diagnostics.reason==='arrived'?(zh?'已到达':'Arrived'):route.diagnostics.connected?(zh?'沿地面箭头行走':'Follow the ground arrows'):route.diagnostics.reason==='checking'?(zh?'检查路线中':'Checking route'):(zh?'没有已确认的安全路线':'No confirmed safe route'))):recommendationArrival||noticeText;
    }
 -  function show(panel:'help'|'chat'|'both'='both'){
 -    if(!current?.visible)return;release();document.querySelector<HTMLDialogElement>('#menu-dialog')?.close();document.querySelector<HTMLButtonElement>('.tutorial-skip')?.click();
@@ -3668,6 +3739,7 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..48200a46c834c3bcf36e2c04d9221a07
 +  }
 +  open.onclick=menuOpen.onclick=homeOpen.onclick=el('details').onclick=()=>show();
 +  el('courtyard').onclick=()=>select('courtyard');
++  el('recommendation').onclick=()=>select('recommendation');
 +  el('return-ship').onclick=()=>select('visit');
 +  const helpSection=el<HTMLDetailsElement>('help');
 +  helpSection.addEventListener('toggle',()=>{if(helpSection.isConnected)paint();});
@@ -3691,7 +3763,7 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..48200a46c834c3bcf36e2c04d9221a07
 +  el('stop').onclick=()=>{
 +    courtyardWalkGuide = null;
 +    if (topic === 'resident') finishResident();
-+    notice=null;selected=null;route.root.visible=false;hud.hidden=true;paint();
++    recommendationArrival='';notice=null;selected=null;route.root.visible=false;hud.hidden=true;paint();
 +  };
    let shortcutHeld=false;
    window.addEventListener('keyup',event=>{if(shortcutHeld&&(event.code==='Space'||event.key===' ')){shortcutHeld=false;event.preventDefault();event.stopImmediatePropagation();}},{capture:true});
@@ -3737,6 +3809,13 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..48200a46c834c3bcf36e2c04d9221a07
 +    if (!minimapDock(world, epoch)) return false;
 +    select('visit');
 +    minimapDockVisit = { planetId: world.planetId, epoch };
++    close(true);
++    return true;
++  },
++  startCourtyardRecommendation(world: GroundWorld, epoch: number, objectId: string) {
++    if (!current?.visible || current.world !== world || !current.friendVisitApproved || recommendation?.objectId !== objectId ||
++        (current.universe.player.location?.visitEpoch ?? 0) !== epoch) return false;
++    select('recommendation');
 +    close(true);
 +    return true;
 +  },
@@ -3797,6 +3876,19 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..48200a46c834c3bcf36e2c04d9221a07
 +      && !visitClosed;
 +    if (selected === 'courtyard' && (!canGuideToCourtyard || routeVisitEpoch !== player.location?.visitEpoch)) selected = null;
 +    if (topic === 'courtyard' && !canGuideToCourtyard) topic = 'home';
++    const nextRecommendation = visitorHome && input.friendVisitApproved && currentPlanet.revision === input.world.revision
++      ? currentPlanet.courtyardRecommendation : undefined;
++    if (recommendation?.objectId !== nextRecommendation?.objectId) recommendationArrival = '';
++    if (recommendation !== nextRecommendation) {
++      recommendation = nextRecommendation;
++      recommendationRoutes = recommendation ? [...routes,recommendation.route] : [];
++    }
++    if (selected === 'recommendation' && (!recommendation || recommendation.objectId !== recommendedObject ||
++        routeVisitEpoch !== player.location?.visitEpoch)) {
++      selected = null;
++      route.root.visible = false;
++    }
++    if (topic === 'recommendation' && !recommendation) topic = 'home';
 +    const resident = input.residentRoster.find(entry => entry.id === residentId);
 +    if (selected === 'resident') {
 +      if (routeVisitEpoch !== player.location?.visitEpoch || !input.residentRoster.length) finishResident();
@@ -3810,7 +3902,7 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..48200a46c834c3bcf36e2c04d9221a07
 +      }
 +    }
 +    const target=selected?destination(selected):null;
-+    route.frame({position:input.position,target,planetId:input.universe.currentPlanet.id,radius:input.world.baseRadius,visible:!!selected&&input.visible&&!input.indoor,paused:!input.enabled,time:input.time,reducedMotion:input.reducedMotion,verifyRouteSegments:!!minimapDockVisit,homeRoutes:selected==='courtyard'||minimapDockVisit?routes:currentPlanet.homeManifest?.routes,routeRevision:input.universe.currentPlanet.revision,stationApproaches:tutorialStationApproaches(input.universe.currentPlanet),canConnect:(a,b)=>canWalkTutorialConnector(input.world,a,b)});
++    route.frame({position:input.position,target,planetId:input.universe.currentPlanet.id,radius:input.world.baseRadius,visible:!!selected&&input.visible&&!input.indoor,paused:!input.enabled,time:input.time,reducedMotion:input.reducedMotion,homeRoutes:selected==='recommendation'?recommendationRoutes:selected==='courtyard'||minimapDockVisit?routes:currentPlanet.homeManifest?.routes,routeRevision:input.universe.currentPlanet.revision,verifyRouteSegments:selected==='recommendation'||!!minimapDockVisit,stationApproaches:tutorialStationApproaches(input.universe.currentPlanet),canConnect:(a,b)=>canWalkTutorialConnector(input.world,a,b)});
 +    if (minimapDockVisit && route.root.visible) {
 +      if (route.diagnostics.reason === 'arrived') {
 +        minimapDockVisit = null;
@@ -3824,6 +3916,13 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..48200a46c834c3bcf36e2c04d9221a07
 +      route.root.visible = false;
 +      notifyCourtyardArrival?.();
 +    }
++    if (selected === 'recommendation' && route.root.visible) {
++      if (route.diagnostics.reason === 'arrived') {
++        selected = null;
++        route.root.visible = false;
++        recommendationArrival = language()==='zh'?'已抵达推荐地点':'Arrived at the recommended spot';
++      } else if (!route.diagnostics.connected) route.root.visible = false;
++    }
 +    if (selected === 'resident' && route.root.visible) {
 +      const { connected, reason } = route.diagnostics;
 +      if (reason === 'arrived') finishResident('arrived', resident);
@@ -3834,18 +3933,18 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..48200a46c834c3bcf36e2c04d9221a07
 +        }
 +      }
 +    }
-+    hud.hidden=(!selected&&!notice)||!input.visible||talking;
++    hud.hidden=(!selected&&!notice&&!recommendationArrival)||!input.visible||talking;
      if(talking){
        if(actor.root.visible&&!input.stand(actor.root.position.clone()))actor.root.visible=false;
        actor.animate(input.time,0,input.reducedMotion);
  
      }
 -    paint();return {mode:talking?'talking':selected?'route':'idle',position:actor.root.visible?actor.root.position.toArray():null,topic,selected,route:route.root.visible?route.diagnostics.reason:'hidden',routeVisible:route.root.visible,aiEnabled:ai.enabled,actorVisible:actor.root.visible};
-+    paint();return {mode:talking?'talking':selected?'route':'idle',position:actor.root.visible?actor.root.position.toArray():null,topic,selected,route:route.root.visible?route.diagnostics.reason:'hidden',routeVisible:route.root.visible,routeTarget:selected?target?.position??null:null,routeResidentId:selected==='resident'?residentId:null,aiEnabled:ai?.enabled??false,actorVisible:actor.root.visible};
++    paint();return {mode:talking?'talking':selected?'route':'idle',position:actor.root.visible?actor.root.position.toArray():null,topic,selected,route:route.root.visible?route.diagnostics.reason:'hidden',routeVisible:route.root.visible,routeTarget:selected?target?.position??null:null,routeResidentId:selected==='resident'?residentId:null,recommendationId:selected==='recommendation'?recommendedObject:null,aiEnabled:ai?.enabled??false,actorVisible:actor.root.visible};
    }};
  }
 diff --git a/src/server/index.ts b/src/server/index.ts
-index 9321f714cc1187e76b4445145ff9a6722db64e26..6d2321c0365cf4d5b637c60d18fc54d6a8e39ae5 100644
+index 9321f714cc1187e76b4445145ff9a6722db64e26..8e7ce26722111d4928cd118b5094412576f28884 100644
 --- a/src/server/index.ts
 +++ b/src/server/index.ts
 @@ -1,10 +1,11 @@
@@ -3926,7 +4025,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..6d2321c0365cf4d5b637c60d18fc54d6
  // New homes, station searches and other planets' ground are prepared on a worker thread, so one
  // player's arrival never holds everyone else's movement and presence. The harbour is built now,
  // before the server takes requests.
-@@ -53,25 +98,126 @@ const server = createServer(async (req, res) => {
+@@ -53,25 +98,129 @@ const server = createServer(async (req, res) => {
    try {
      const url = new URL(req.url ?? '/', 'http://localhost');
      if (url.pathname === '/healthz') { send(200, { ok: true, profile:homeSample?'home-sample':store.integratedWorld?'integrated':'legacy-test' }); return; }
@@ -3967,14 +4066,17 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..6d2321c0365cf4d5b637c60d18fc54d6
 +          const homeRoofFinish = store.homeRoofFinish(planet.id);
 +          const hasCourtyardPottery = universe.player.location?.kind !== 'interior' && !!store.courtyardPottery(planet.id);
 +          const hasBedPalettes = universe.player.location?.kind !== 'interior' && Object.keys(store.courtyardBedPalettes(planet.id)).length > 0;
-+          const access = homeRoofFinish || hasCourtyardPottery || hasBedPalettes ? await residentVisitAccess(planet.id).catch((error: unknown) => {
++          const hasRecommendation = universe.player.location?.kind !== 'interior' && store.hasCourtyardRecommendation(planet.id);
++          const access = homeRoofFinish || hasCourtyardPottery || hasBedPalettes || hasRecommendation ? await residentVisitAccess(planet.id).catch((error: unknown) => {
 +            if (error instanceof RequestError && (error.status === 403 || error.status === 503)) return 'closed';
 +            throw error;
 +          }) : null;
 +          if (access === 'friend') {
 +            // Re-read after the permission round trip so withdrawal wins over a pending projection.
++            const courtyardRecommendation = hasRecommendation ? store.courtyardRecommendation(planet) : undefined;
 +            const courtyardPottery = hasCourtyardPottery ? store.courtyardPottery(planet.id) : undefined;
 +            send(200, { ...universe, currentPlanet: { ...planet, ...(homeRoofFinish && { homeRoofFinish }),
++              ...(courtyardRecommendation && { courtyardRecommendation }),
 +              ...(hasBedPalettes && { courtyardBedPalettes: store.courtyardBedPalettes(planet.id) }),
 +              ...(courtyardPottery && { courtyardPottery }) } });
 +            return;
@@ -4058,7 +4160,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..6d2321c0365cf4d5b637c60d18fc54d6
        }
        if (url.pathname === '/api/blueprints' && req.method === 'GET') {
          if (!id || !store.has(id)) throw new RequestError(401, 'Reload to reconnect your visit.');
-@@ -95,12 +241,13 @@ const server = createServer(async (req, res) => {
+@@ -95,12 +244,13 @@ const server = createServer(async (req, res) => {
        if (!rate || now - rate.start > 10_000) limits.set(id, { start: now, count: 1 });
        else if (++rate.count > 90) throw new RequestError(429, 'A little too fast. Try again in a moment.');
        const bodyLimit = ['/api/blueprints/save','/api/home/save'].includes(url.pathname) ? BLUEPRINT_BODY_LIMIT : 2048;
@@ -4078,7 +4180,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..6d2321c0365cf4d5b637c60d18fc54d6
        auditContext=url.pathname.startsWith('/api/guide/')?{}:body;
        if(!['/api/appearance','/api/arrival/retry'].includes(url.pathname))store.requireAppearance(id);
        if(url.pathname==='/api/guide/ask'){
-@@ -119,6 +266,7 @@ const server = createServer(async (req, res) => {
+@@ -119,6 +269,7 @@ const server = createServer(async (req, res) => {
        else if(url.pathname==='/api/home/move')send(200,store.moveHome(id,body));
        else if(url.pathname==='/api/home/exit'){const result=store.exitHome(id,body);presence.leave(id);send(200,result);}
        else if(url.pathname==='/api/home/save')send(200,store.saveHome(id,body));
@@ -4086,7 +4188,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..6d2321c0365cf4d5b637c60d18fc54d6
        else if(url.pathname==='/api/home/door')send(200,store.setHomeDoor(id,body));
        else if(url.pathname==='/api/home/paths/preview')send(200,store.previewHomePaths(id,body));
        else if(url.pathname==='/api/home/paths/apply')send(200,store.applyHomePaths(id,body));
-@@ -128,7 +276,10 @@ const server = createServer(async (req, res) => {
+@@ -128,7 +279,10 @@ const server = createServer(async (req, res) => {
        else if(url.pathname==='/api/objects/undo')send(200,store.undoObject(id,body));
        else if(url.pathname==='/api/terrain/apply')send(200,store.terrain(id,body));
        else if(url.pathname==='/api/ship/save')send(200,store.saveShip(id,body));
@@ -4098,7 +4200,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..6d2321c0365cf4d5b637c60d18fc54d6
        else if (url.pathname === '/api/appearance') send(200,store.appearance(id,body));
        else if (url.pathname === '/api/character') send(200, store.character(id, body.character));
        else if (url.pathname === '/api/move') {
-@@ -139,12 +290,15 @@ const server = createServer(async (req, res) => {
+@@ -139,12 +293,16 @@ const server = createServer(async (req, res) => {
        else if (url.pathname === '/api/interact') send(200, store.interact(id, body.action));
        else if(url.pathname==='/api/trip/start'){const u=store.startTrip(id,body);presence.leave(id);send(200,u);}
        else if(url.pathname==='/api/trip/change')send(200,store.changeTrip(id,body));
@@ -4106,6 +4208,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..6d2321c0365cf4d5b637c60d18fc54d6
 +      else if(url.pathname==='/api/trip/finish'){const u=await store.finishTrip(id,body);presence.leave(id);await sendVisitUniverse(u);}
        else if(url.pathname==='/api/planets/rename')send(200,store.renamePlanet(id,body));
 +      else if(url.pathname==='/api/courtyard/pottery')send(200,store.saveCourtyardPottery(id,body));
++      else if(url.pathname==='/api/courtyard/recommendation')send(200,store.setCourtyardRecommendation(id,body));
 +      else if(url.pathname==='/api/courtyard/bed-palette')send(200,store.setCourtyardBedPalette(id,body));
 +      else if(url.pathname==='/api/courtyard/arrival')send(200,store.saveCourtyardArrival(id,body));
        else if (url.pathname === '/api/flight/takeoff') {const result=store.takeoff(id,body);presence.leave(id);send(200,result);}
@@ -4117,7 +4220,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..6d2321c0365cf4d5b637c60d18fc54d6
        else if (url.pathname === '/api/teleport/station/preview') send(200,store.previewStation(id,body));
        else if (url.pathname === '/api/teleport/station/confirm') send(200,store.confirmStation(id,body));
        else if (url.pathname === '/api/planets/visit') throw new RequestError(410,'Board your ship and fly to the planet before landing.');
-@@ -168,7 +322,7 @@ const server = createServer(async (req, res) => {
+@@ -168,7 +326,7 @@ const server = createServer(async (req, res) => {
        type = 'text/html; charset=utf-8';
      } else {
        const path = resolve(root, '.' + decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname));
@@ -4127,10 +4230,13 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..6d2321c0365cf4d5b637c60d18fc54d6
        type = ({ '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg':'image/jpeg', '.jpeg':'image/jpeg','.webp':'image/webp','.ktx2':'image/ktx2','.wasm':'application/wasm','.json':'application/json','.hdr':'image/vnd.radiance' } as Record<string, string>)[extname(path)] ?? 'application/octet-stream';
      }
 diff --git a/src/server/store.ts b/src/server/store.ts
-index 78de6a6d453b52aed7cc7567eac6ad492a624c92..a25deedc6e2f2877b2218924c31cccfb723eb2a2 100644
+index 78de6a6d453b52aed7cc7567eac6ad492a624c92..d8da63bd6dd02b2cf0377c6de414096107ab926f 100644
 --- a/src/server/store.ts
 +++ b/src/server/store.ts
-@@ -1,9 +1,14 @@
+@@ -1,9 +1,17 @@
++import { courtyardRecommendationStore } from './courtyard-recommendation.ts';
++import { courtyardRecommendation } from '../shared/courtyard-recommendation.ts';
++import type { PlanetView } from '../shared/planets.ts';
 +import { courtyardBedPaletteStore } from './courtyard-bed-palettes.ts';
 +import { isCourtyardBedPalette } from '../shared/courtyard-plantings.ts';
  import { createHash, randomUUID } from 'node:crypto';
@@ -4146,7 +4252,7 @@ index 78de6a6d453b52aed7cc7567eac6ad492a624c92..a25deedc6e2f2877b2218924c31cccfb
  import { planetCenter, spaceDistance } from '../shared/flight.ts';
  import { HUB_RADIUS } from '../shared/world-size.ts';
  import { DatabaseSync } from 'node:sqlite';
-@@ -185,10 +190,15 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+@@ -185,10 +193,16 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
        migrateArrivalHomes(db);
        migrateTrips(db);
        migrateAppearances(db);
@@ -4160,10 +4266,11 @@ index 78de6a6d453b52aed7cc7567eac6ad492a624c92..a25deedc6e2f2877b2218924c31cccfb
 +  const bedPalettes=courtyardBedPaletteStore(db);
    const history = historyStore(db);
 +  const potteryDisplay = courtyardPotteryStore(db);
++  const recommendations = courtyardRecommendationStore(db);
    const ships = shipStore(db);
    const blueprints = blueprintStore(db);
    const homeSample=!!options.homeSample&&Number(db.prepare('SELECT enabled FROM home_sample_config WHERE id=1').get()?.enabled)===1;
-@@ -208,13 +218,19 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+@@ -208,13 +222,19 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
      if (!result) throw new RequestError(401, 'Your session has expired. Reload to start a new visit.');
      return result;
    };
@@ -4185,7 +4292,23 @@ index 78de6a6d453b52aed7cc7567eac6ad492a624c92..a25deedc6e2f2877b2218924c31cccfb
    };
    // Set by the HTTP server: terrain, collision and siting work then runs on a worker thread.
    let heavy:ArrivalWork|null=null;
-@@ -291,7 +307,13 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+@@ -284,6 +304,15 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+       return 'ready';
+     },
+   });
++  function readRecommendation(planet: PlanetView) {
++    const objectId = recommendations.current(planet.id);
++    if (!objectId) return;
++    const world = ground.world(planet.id);
++    if (planet.revision !== world.revision) return;
++    const recommendation = courtyardRecommendation(planet, world, objectId);
++    if (!recommendation) recommendations.discard(planet.id, objectId);
++    return recommendation ?? undefined;
++  }
+   const universe = (id: string) => {
+     // A home from before teleport stations gets its one placement attempt while its owner stands there.
+     const owned=homeEnabled?planets.owned(id):null;
+@@ -291,7 +320,14 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
        if(heavy)void prepareStation(heavy,owned).catch(error=>console.error('Station preparation deferred:',error instanceof Error?error.message:error));
        else teleport.ensureHomeStation(owned);
      }
@@ -4195,12 +4318,13 @@ index 78de6a6d453b52aed7cc7567eac6ad492a624c92..a25deedc6e2f2877b2218924c31cccfb
 +    const courtyardPottery = currentPlanet.mine && player.flight.mode==='ground' && player.location?.kind!=='interior'
 +      ? potteryDisplay.read(currentPlanet.id) : undefined;
 +    const courtyardBedPalettes=currentPlanet.mine && player.flight.mode==='ground' && player.location?.kind!=='interior' ? bedPalettes.list(currentPlanet.id) : undefined;
++    const recommendation = currentPlanet.mine && player.flight.mode==='ground' && player.location?.kind!=='interior' ? readRecommendation(currentPlanet) : undefined;
 +    return { player, planets: planets.list(id), ownedPlanetId: planets.owned(id),
-+      currentPlanet: { ...currentPlanet, ...(courtyardBedPalettes && {courtyardBedPalettes}), ...(homeRoofFinish && { homeRoofFinish }), ...(courtyardPottery && { courtyardPottery }) } };
++      currentPlanet: { ...currentPlanet, ...(recommendation && { courtyardRecommendation:recommendation }), ...(courtyardBedPalettes && {courtyardBedPalettes}), ...(homeRoofFinish && { homeRoofFinish }), ...(courtyardPottery && { courtyardPottery }) } };
    };
    return {
      db, state, universe, migrationBackup, homeSample, integratedWorld,
-@@ -328,14 +350,18 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+@@ -328,14 +364,18 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
      flight(id:string,body:Record<string,unknown>,now=Date.now()){homes.exterior(id,body.visitEpoch);const clean={...body};delete clean.visitEpoch;navigation.checkpoint(id,clean,now);return state(id);},
      land(id:string,body:Record<string,unknown>,now=Date.now()){homes.exterior(id,body.visitEpoch);const clean={...body};delete clean.visitEpoch;navigation.land(id,clean,now);homes.movedExterior(id);return universe(id);},
      has: (id: string) => Boolean(db.prepare('SELECT id FROM players WHERE id=?').get(id)),
@@ -4221,7 +4345,7 @@ index 78de6a6d453b52aed7cc7567eac6ad492a624c92..a25deedc6e2f2877b2218924c31cccfb
        }catch(error){if(db.isTransaction)db.exec('ROLLBACK');throw error;}
        return state(id);
      },
-@@ -360,8 +386,11 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+@@ -360,8 +400,11 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
      /** The same arrival as `create`, with the home layout and its station search run on the worker so other
       * players are answered meanwhile. Every write still happens here, after re-checking what was read: the
       * home, its owner and the new player's place at the door in one transaction, then the station. */
@@ -4235,7 +4359,7 @@ index 78de6a6d453b52aed7cc7567eac6ad492a624c92..a25deedc6e2f2877b2218924c31cccfb
        const planetId=planets.freshHomePlanet(reservedHomes);reservedHomes.add(planetId);
        try{
          const inputs=homes.generationInputs(planetId,id);
-@@ -374,12 +403,12 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+@@ -374,12 +417,12 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
            const door=homes.door(planetId);
            if(!door)throw new RequestError(409,'The sample home could not be prepared.');
            db.prepare('UPDATE players SET planet_id=?,position=? WHERE id=?').run(planetId,JSON.stringify(door.position),id);
@@ -4250,7 +4374,7 @@ index 78de6a6d453b52aed7cc7567eac6ad492a624c92..a25deedc6e2f2877b2218924c31cccfb
              throw new RequestError(503,BUSY);
            }
            throw error;
-@@ -446,7 +475,55 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+@@ -446,7 +489,73 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
        } catch (error) { db.exec('ROLLBACK'); throw error; }
        homes.movedExterior(id);return universe(id);
      },
@@ -4281,6 +4405,24 @@ index 78de6a6d453b52aed7cc7567eac6ad492a624c92..a25deedc6e2f2877b2218924c31cccfb
 +      return universe(id);
 +    },
      terrain(id:string,body:Record<string,unknown>){row(id);homes.requireOutside(id);planets.terrain(id,body);return universe(id);},
++    hasCourtyardRecommendation:(planetId:string)=>!!recommendations.current(planetId),
++    courtyardRecommendation:readRecommendation,
++    setCourtyardRecommendation(id:string, body:Record<string,unknown>) {
++      const { planetId, objectId, expectedObjectId, expectedRevision } = body;
++      if (typeof planetId !== 'string' || planets.owned(id) !== planetId)
++        throw new RequestError(403,'Only the planet owner can change the courtyard recommendation.');
++      if (Object.keys(body).some(key=>!['planetId','objectId','expectedObjectId','expectedRevision','visitEpoch'].includes(key)) ||
++          !(objectId === null || typeof objectId === 'string') || !(expectedObjectId === null || typeof expectedObjectId === 'string') ||
++          !Number.isSafeInteger(body.expectedRevision)) throw new RequestError(400,'Choose a saved courtyard planting.');
++      homes.exterior(id,body.visitEpoch);
++      if (row(id).planet_id !== planetId || navigation.flight(id).mode !== 'ground')
++        throw new RequestError(409,'Land on your home planet first.');
++      const planet = planets.view(id,planetId);
++      if (objectId && !courtyardRecommendation(planet,ground.world(planetId),objectId))
++        throw new RequestError(409,'No safe route to this planting. Choose another courtyard planting.');
++      recommendations.save(planetId,Number(expectedRevision),expectedObjectId,objectId);
++      return universe(id);
++    },
 +    courtyardBedPalettes:(planetId:string)=>bedPalettes.list(planetId),
 +    setCourtyardBedPalette(id:string,body:Record<string,unknown>) {
 +      const { planetId, objectId, expectedVersion, expectedPalette, palette } = body;
@@ -4306,7 +4448,7 @@ index 78de6a6d453b52aed7cc7567eac6ad492a624c92..a25deedc6e2f2877b2218924c31cccfb
      claim(id: string, planetId: unknown) { row(id); planets.claim(id, planetId); if(homeSample){homes.initialise(String(planetId));teleport.ensureHomeStation(String(planetId));} return universe(id); },
      createObject(id: string, body: Record<string, unknown>) { row(id); homes.requireOutside(id); planets.create(id, body); return universe(id); },
      updateObject(id: string, body: Record<string, unknown>) { row(id); homes.requireOutside(id); planets.update(id, body); return universe(id); },
-@@ -455,6 +532,8 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+@@ -455,6 +564,8 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
      moveHome(id:string,body:Record<string,unknown>,now=Date.now()){row(id);homes.move(id,body,now);return state(id);},
      exitHome(id:string,body:Record<string,unknown>,now=Date.now()){row(id);homes.exit(id,body,now);return universe(id);},
      setHomeDoor(id:string,body:Record<string,unknown>){row(id);homes.setDoor(id,body);return universe(id);},
@@ -5021,10 +5163,18 @@ index 441fc1bc451816aea76c162e01ff16dc58e762d7..fa4a78dd8461ae117ae23de6bcd097f7
    db.exec(`CREATE TABLE IF NOT EXISTS home_preparations (
      player_id TEXT PRIMARY KEY REFERENCES players(id),
 diff --git a/src/server/business-log.ts b/src/server/business-log.ts
-index 3419b40c794c32ee5d9a99e69f5be3fb3eb798bd..122d76b2139eb08fe61611439795cd83647def6b 100644
+index 3419b40c794c32ee5d9a99e69f5be3fb3eb798bd..841a401c9a6cb6b2af4e21961e569a986fe60c72 100644
 --- a/src/server/business-log.ts
 +++ b/src/server/business-log.ts
-@@ -20,6 +20,9 @@ const routes: Record<string, string> = {
+@@ -3,6 +3,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSy
+ import { dirname } from 'node:path';
+ 
+ const routes: Record<string, string> = {
++  'courtyard/recommendation': 'courtyard.recommendation.saved',
+   state: 'session.resumed', universe: 'world.read', blueprints: 'blueprint.read',
+   'arrival/retry': 'arrival.retry_requested', 'guide/help': 'guide.help_requested',
+   history: 'history.read', 'history/snapshot': 'history.snapshot',
+@@ -20,6 +21,9 @@ const routes: Record<string, string> = {
    'teleport/station/preview': 'station.preview', 'teleport/station/confirm': 'station.built',
    'planets/visit': 'travel.withdrawn', 'planets/claim': 'planet.claimed',
    'objects/create': 'object.created', 'objects/update': 'object.updated', 'objects/delete': 'object.deleted',
@@ -5079,15 +5229,16 @@ index 58abbc123c08374e6d02e3c5a795ed67338760b5..b4fb62da4c54828ab8fd282430162c77
 +  return api;
  }
 diff --git a/src/shared/planets.ts b/src/shared/planets.ts
-index c604ffe65eb1aa58f611c58decadadfbe3b363dd..51c1ca2d8d10593aebeaf93e3d3c10c07f1dd7f7 100644
+index c604ffe65eb1aa58f611c58decadadfbe3b363dd..52dfcd8a15ddb88c605926dcbf0c9adf82fc8e76 100644
 --- a/src/shared/planets.ts
 +++ b/src/shared/planets.ts
-@@ -1,3 +1,4 @@
+@@ -1,3 +1,5 @@
++import type { CourtyardRecommendation } from './courtyard-recommendation.ts';
 +import type { CourtyardBedPalette } from './courtyard-plantings.ts';
  import { QUICK_PARTS } from './quick-parts.ts';
  import { PRIVATE_CAPACITY } from './world-capacity.ts';
  import { distance, normalize, SPAWN, validPosition } from './world.ts';
-@@ -8,7 +9,8 @@ import { pathPlacementCheck, PATH_STRUCTURE_REACH } from './path-structure-place
+@@ -8,7 +10,8 @@ import { pathPlacementCheck, PATH_STRUCTURE_REACH } from './path-structure-place
  import type { PathPlacementCache } from './path-structure-placement.ts';
  import { StructurePlacementCache, structurePlacementProblem, structurePlacementRadius } from './structure-placement.ts';
  import type { HomeDoorState } from './home-door.ts';
@@ -5097,12 +5248,12 @@ index c604ffe65eb1aa58f611c58decadadfbe3b363dd..51c1ca2d8d10593aebeaf93e3d3c10c0
  
  export const CATALOGUE = {
    cottage: { name: 'Cottage', icon: '⌂', radius: 1.05, height: 2.5, description: 'Panelled cabin · shared Sunseed components' },
-@@ -26,7 +28,7 @@ export const objectName = (o: Pick<PlacedObject, 'kind'>) => o.kind === 'structu
+@@ -26,7 +29,7 @@ export const objectName = (o: Pick<PlacedObject, 'kind'>) => o.kind === 'structu
  export const objectRadius = (o: Pick<PlacedObject, 'kind' | 'radius' | 'assetVersion'>) => o.kind === 'structure' ? o.radius ?? 0 : o.assetVersion===2?(o.kind==='lamp'?.3694:QUICK_PARTS[o.kind]?.radius??CATALOGUE[o.kind].radius):CATALOGUE[o.kind].radius;
  export const objectHeight = (o: Pick<PlacedObject, 'kind' | 'height' | 'assetVersion'>) => o.kind === 'structure' ? o.height ?? 0 : o.assetVersion===2?(o.kind==='lamp'?2.2:QUICK_PARTS[o.kind]?.height??CATALOGUE[o.kind].height):CATALOGUE[o.kind].height;
  export interface PlanetSummary { id: string; name: string; kind: 'hub' | 'garden'; claimed: boolean; mine: boolean; revision: number; objectCount: number; center:Vec3; slot:number; radius?:number; environment?:string|null; publicTown?: { objects:number; structures:number; districts:number; version:number } }
 -export interface PlanetView extends PlanetSummary { objects: PlacedObject[]; blueprints?: BlueprintContents; home?: HomeDescriptor | null; homeDoor?: HomeDoorState; homeManifest?: HomeInfrastructureManifest }
-+export interface PlanetView extends PlanetSummary { courtyardBedPalettes?: Record<string,CourtyardBedPalette>; objects: PlacedObject[]; blueprints?: BlueprintContents; home?: HomeDescriptor | null; homeDoor?: HomeDoorState; homeRoofFinish?: { buildingId: string; finish: HomeRoofFinish }; homeManifest?: HomeInfrastructureManifest; courtyardArrival?: HomeSurfaceRoute; courtyardPottery?: HomePottery }
++export interface PlanetView extends PlanetSummary { courtyardRecommendation?: CourtyardRecommendation; courtyardBedPalettes?: Record<string,CourtyardBedPalette>; objects: PlacedObject[]; blueprints?: BlueprintContents; home?: HomeDescriptor | null; homeDoor?: HomeDoorState; homeRoofFinish?: { buildingId: string; finish: HomeRoofFinish }; homeManifest?: HomeInfrastructureManifest; courtyardArrival?: HomeSurfaceRoute; courtyardPottery?: HomePottery }
  export interface Universe { player: PlayerState; planets: PlanetSummary[]; ownedPlanetId: string | null; currentPlanet: PlanetView }
  export function isBuildKind(value: unknown): value is BuildKind { return typeof value === 'string' && Object.hasOwn(CATALOGUE, value); }
  export interface PlacementDetails { rotation:number; blueprintHash?:string; blueprints:BlueprintContents; field:HeightField; terrainSeating?:boolean; cache?:PathPlacementCache; structureCache?:StructurePlacementCache }
