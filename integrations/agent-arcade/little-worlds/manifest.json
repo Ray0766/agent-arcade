@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "d1d381fd310dccedd9fc98ed7c9a790f71947a4e",
-  "worldTree": "bb190cb2b1b76902818a909a24ca3bac6c087488",
-  "patchSHA256": "102408df29afeaa8f908104e16b882ab75a04653a8ffe18c88ce089c55f45d74",
+  "worldRevision": "9d264d0e6772abb7cca33a5c75ff2e28ae027a14",
+  "worldTree": "7505826f61c164981b74fffca0acea3037127ba0",
+  "patchSHA256": "c98fe8530f9b0261894926453c1c4dbd46a52876291c4de636d6229b836c7a77",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -577,8 +577,8 @@
     {
       "action": "M",
       "path": "src/client/character-sample.ts",
-      "blob": "a4676f942fa735e0b353648bded7a055afcf7da8",
-      "sha256": "e2a0dd521bcd2761287a651de54fbdfc1309c495fa0811518d8f646ca1db4397"
+      "blob": "5e13d7f07e216d886273af994cbfce1556326ed8",
+      "sha256": "f1d79d794af2e21ea76d1816934d80c17c2ff21fd954af8624bd1de5781a8038"
     },
     {
       "action": "M",
@@ -667,14 +667,14 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "6b065f19d63485962671303077225ce4b8fdea5e",
-      "sha256": "4841222ee7f632b89324984b677d2ba1783ff490ec148c433f3689f23982115e"
+      "blob": "092a1a75f0c8de767bcd26a5c6cff2e63008657f",
+      "sha256": "dc470b5cdac86d8372654853c031f5dcc4f57eb2f0b8f708c95d238d6c8cb65f"
     },
     {
       "action": "M",
       "path": "src/client/messages.ts",
-      "blob": "2a02c61ee0ce1cbe487451a9b54981b69e44c31d",
-      "sha256": "046ecd659f537feadfdcb8c509885016ec8aa2cafd18d158898e2ccccfb43ad2"
+      "blob": "41844ff674b45bc707dbaa0eb6e314fe18d350c8",
+      "sha256": "b63332b46e51fa706467ea37e55df00b8b000ff640c476d4915f2dc4e6e1886d"
     },
     {
       "action": "A",
@@ -691,8 +691,8 @@
     {
       "action": "M",
       "path": "src/client/photo-mode.ts",
-      "blob": "b4d41b5cf5d525daddaef02fdafca6341535baae",
-      "sha256": "997565971069fbcee2ce6e5bc999806bb72a2f28b7c7426c1dbe5abeebc78197"
+      "blob": "e03e4eb2e0563596007576399a006c319c6c96b8",
+      "sha256": "b4a792bbb421b707253ee3938c2a373172cc1df4b8423c61396c1bd45f134847"
     },
     {
       "action": "A",
@@ -713,10 +713,22 @@
       "sha256": "253ba23b83a7fa2a6ac7114755cca44bfdec203b3491c0dc3c923a1cf857051c"
     },
     {
+      "path": "src/client/player-photo-close-framing.ts",
+      "action": "A",
+      "blob": "4ca23f17be0cb6b1f82f2f337b101984276459af",
+      "sha256": "195b3768b72ebb3ee4c5ceef8720685f7e4dadf418c7735f14f623296425828e"
+    },
+    {
       "path": "src/client/player-photo-controls.ts",
       "action": "A",
       "blob": "1b463e04147db907a1d591665435f03da02af41c",
       "sha256": "2a5dfb5943bab16d97cc672adf284209b6276998efb19c026b23dcdfff7a5b53"
+    },
+    {
+      "path": "src/client/portrait-skin-light.ts",
+      "action": "A",
+      "blob": "ccf968b1f80048c7bb5e5dfa62edb6a23f2c48ad",
+      "sha256": "b707dd3514d3257865659dd815f2bf06fb09e4043aeb852c73a41c745a7b65a9"
     },
     {
       "path": "src/client/presence.ts",
