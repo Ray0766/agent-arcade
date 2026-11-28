@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "00146de3c6b3001e76b0ddbb783b90a655c6b8e7",
-  "worldTree": "c283403b9ff323bad38ba8fc12bde20582875300",
-  "patchSHA256": "5d3231749843fd7c197acd838cffaf4ebe3460d3f309d837c238ad76c680db73",
+  "worldRevision": "12555a02234fd05646b30420dd3ccb84fc7126f0",
+  "worldTree": "7232c3b6acdac58afbdf82ed527793439b6c3c80",
+  "patchSHA256": "90c209260e5a9db4d57293780fd0185d744f070779a47d5d61413561edd54488",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -527,6 +527,12 @@
       "sha256": "f993d1110ffb02fb0e947e269390c666b66c64b5b8bedc355f4e233f8205a71c"
     },
     {
+      "path": "src/client/bouquet-close-view.ts",
+      "action": "A",
+      "blob": "84ae710cd02f41e93b82f00ffce56d1521bf1c26",
+      "sha256": "37a8802caf4315c6414f39728b71787525b469d1b3ca5c9cab7bca579c36d31f"
+    },
+    {
       "action": "M",
       "path": "src/client/build-art.ts",
       "blob": "434dca5f7d35749a931c1732c274edb757d23b15",
@@ -637,8 +643,8 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "86926fb76050a2e85dd8ad625e2ace9d13a6e622",
-      "sha256": "1860ba8159898edcabca990b5a2d02f1bad02a8e9c98a736cb9f514b90781d13"
+      "blob": "7d921c55bea5aa1c4758f3ebf786c0b470af9b74",
+      "sha256": "edad0a015e6d77d03b5656a8f0f1ecfb6878d3e3e396da4dbf8828c544dccf8e"
     },
     {
       "action": "M",
@@ -763,8 +769,8 @@
     {
       "action": "A",
       "path": "src/client/visitor-flower-bouquet.ts",
-      "blob": "59020f1b9f236941945e0fa7126ee84514ee8d11",
-      "sha256": "4090d34d06167afdf8ed9fcf68b5200f120974d49de59847d524fe276a30ada3"
+      "blob": "99d767e2d53be85aa4f5d82e0215f1a5aed5c09a",
+      "sha256": "a47604d01d563cc0bd92ff36cf5118e191b73dce75f253d3eac484d5735f1bdb"
     },
     {
       "action": "M",
