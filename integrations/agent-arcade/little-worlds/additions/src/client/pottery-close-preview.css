@@ -1,0 +1,16 @@
+#pottery-close-preview { width: min(570px, calc(100vw - 28px)); max-height: calc(100dvh - 24px); overflow: auto; }
+#pottery-close-preview h2 { margin: 0 0 14px; }
+#pottery-close-preview canvas {
+  display: block;
+  width: 100%;
+  height: min(48dvh, 330px);
+  border: 1px solid var(--ui-dialog-border);
+  border-radius: 9px;
+  background: var(--ui-chip);
+  cursor: grab;
+  touch-action: none;
+}
+#pottery-close-preview canvas:active { cursor: grabbing; }
+#pottery-close-preview .pottery-close-actions { display: flex; gap: 8px; margin-top: 13px; }
+#pottery-close-preview [data-turn] { min-width: 44px; min-height: 44px; border: 1px solid var(--ui-dialog-border); border-radius: 7px; }
+#pottery-close-preview .primary { margin-left: auto; }
