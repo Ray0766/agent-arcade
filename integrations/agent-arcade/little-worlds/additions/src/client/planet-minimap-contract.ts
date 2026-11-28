@@ -22,9 +22,17 @@ export interface MinimapResident {
   readonly status: string;
   readonly point: MinimapPoint;
 }
+export interface MinimapWays {
+  readonly stone: readonly (readonly [MinimapPoint, MinimapPoint])[];
+  readonly courtyard: readonly (readonly [MinimapPoint, MinimapPoint])[];
+  readonly junctions: readonly MinimapPoint[];
+  readonly plaque: MinimapPoint | null;
+}
 export interface PlanetMinimapFrame {
   readonly terrain: MinimapTerrain;
   readonly player: MinimapPoint;
+  readonly bearing?: number;
+  readonly ways?: MinimapWays;
   readonly dock: MinimapPoint;
   readonly canRouteToDock: boolean;
   readonly courtyard?: MinimapPoint;

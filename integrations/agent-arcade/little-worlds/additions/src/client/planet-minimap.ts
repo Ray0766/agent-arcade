@@ -1,4 +1,4 @@
-import type { MinimapPoint, MinimapTerrain, PlanetMinimapFrame, PlanetMinimapOptions, PlanetMinimap } from './planet-minimap-contract.ts';
+import type { MinimapPoint, MinimapTerrain, MinimapWays, PlanetMinimapFrame, PlanetMinimapOptions, PlanetMinimap } from './planet-minimap-contract.ts';
 import './planet-minimap.css';
 
 const WIDTH=320, HEIGHT=160, INSET=17;
@@ -53,8 +53,45 @@ function drawTerrain(canvas:HTMLCanvasElement, terrain:MinimapTerrain, view:View
   ctx.clearRect(0,0,WIDTH,HEIGHT);ctx.drawImage(sample,0,0,WIDTH,HEIGHT);
 }
 
-const zh={open:'小地图',close:'关闭地图',north:'北',you:'你的位置',dock:'码头',courtyard:'公共院落',route:'前往公共院落',dockRoute:'寻找返航飞船',residentRoute:'寻找居民'};
-const en={open:'Local map',close:'Close map',north:'N',you:'You are here',dock:'Dock',courtyard:'Public courtyard',route:'Directions to courtyard',dockRoute:'Find the ship back',residentRoute:'Find resident'};
+function drawWays(canvas: HTMLCanvasElement, view: View, ways?: MinimapWays) {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.clearRect(0, 0, WIDTH, HEIGHT);
+  if (!ways) return;
+  ctx.lineCap = 'round';
+  for (const [lines, colour] of [[ways.stone, '#f1e5cc'], [ways.courtyard, '#e8b16d']] as const) {
+    ctx.beginPath();
+    for (const [a, b] of lines) {
+      const from = pixels(a, view), to = pixels(b, view);
+      ctx.moveTo(from.x, from.y);
+      ctx.lineTo(to.x, to.y);
+    }
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = '#4d574b';
+    ctx.stroke();
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = colour;
+    ctx.stroke();
+  }
+  for (const junction of ways.junctions) {
+    const { x, y } = pixels(junction, view);
+    ctx.beginPath();
+    ctx.arc(x, y, 2.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#fff2cf';
+    ctx.fill();
+  }
+  if (ways.plaque) {
+    const { x, y } = pixels(ways.plaque, view);
+    ctx.fillStyle = '#63432e';
+    ctx.fillRect(x - 6, y - 5, 12, 9);
+    ctx.fillRect(x - 1, y + 4, 2, 4);
+    ctx.fillStyle = '#fff2cf';
+    ctx.fillRect(x - 4, y - 3, 8, 5);
+  }
+}
+
+const zh={open:'小地图',close:'关闭地图',north:'北',you:'你的位置',dock:'码头',courtyard:'公共院落',route:'前往公共院落',dockRoute:'寻找返航飞船',residentRoute:'寻找居民',stone:'石板路',courtWay:'院落方向',plaque:'院落牌'};
+const en={open:'Local map',close:'Close map',north:'N',you:'You are here',dock:'Dock',courtyard:'Public courtyard',route:'Directions to courtyard',dockRoute:'Find the ship back',residentRoute:'Find resident',stone:'Stone path',courtWay:'Toward courtyard',plaque:'Courtyard sign'};
 
 export function createPlanetMinimap(options:PlanetMinimapOptions):PlanetMinimap {
   const launcher=document.createElement('button');
@@ -66,12 +103,13 @@ export function createPlanetMinimap(options:PlanetMinimapOptions):PlanetMinimap 
   panel.id='planet-minimap-panel';panel.hidden=true;panel.setAttribute('role','dialog');
   panel.setAttribute('aria-labelledby','planet-minimap-title');
   panel.innerHTML='<header><h2 id="planet-minimap-title"></h2><button type="button" id="planet-minimap-close">×</button></header>'
-    +'<div class="planet-minimap-plot"><canvas width="320" height="160" aria-hidden="true"></canvas><span class="planet-minimap-north"></span></div>'
+    +'<div class="planet-minimap-plot"><canvas width="320" height="160" aria-hidden="true"></canvas><canvas class="planet-minimap-ways" width="320" height="160" aria-hidden="true"></canvas><span class="planet-minimap-north"></span></div>'
     +'<ul class="planet-minimap-key"></ul><button type="button" id="planet-minimap-courtyard"></button>';
   mount?.append(launcher,panel);
   const title=panel.querySelector<HTMLHeadingElement>('h2')!;
   const canvas=panel.querySelector<HTMLCanvasElement>('canvas')!;
   const plot=canvas.parentElement!;
+  const waysCanvas=panel.querySelector<HTMLCanvasElement>('.planet-minimap-ways')!;
   const north=panel.querySelector<HTMLElement>('.planet-minimap-north')!;
   const legend=panel.querySelector<HTMLUListElement>('ul')!;
   const exit=panel.querySelector<HTMLButtonElement>('#planet-minimap-close')!;
@@ -94,6 +132,10 @@ export function createPlanetMinimap(options:PlanetMinimapOptions):PlanetMinimap 
   const keys=types.map(kind=>{
     const li=document.createElement('li');li.dataset.kind=kind;legend.append(li);return li;
   });
+  const wayKinds=['stone','courtWay','plaque'] as const;
+  const wayKeys=wayKinds.map(kind=>{
+    const li=document.createElement('li');li.dataset.kind=kind;li.hidden=true;legend.append(li);return li;
+  });
   const residentKey=document.createElement('li');
   residentKey.dataset.kind='resident';residentKey.hidden=true;
   const residentName=document.createElement('span');
@@ -101,6 +143,8 @@ export function createPlanetMinimap(options:PlanetMinimapOptions):PlanetMinimap 
   residentKey.append(residentName,residentStatus);legend.append(residentKey);
   let current:PlanetMinimapFrame|null=null, view:View|null=null, painted:MinimapTerrain|null=null;
   let textLanguage='';
+  let drawnWays:MinimapWays|undefined, waysView:View|null=null;
+  let visibleWayKeys='';
   function copy(){
     const lang=document.documentElement.lang.startsWith('zh')?'zh':'en';
     if(textLanguage===lang)return;
@@ -108,6 +152,7 @@ export function createPlanetMinimap(options:PlanetMinimapOptions):PlanetMinimap 
     const words=lang==='zh'?zh:en;
     launcher.textContent=words.open;exit.setAttribute('aria-label',words.close);north.textContent=words.north;
     types.forEach((kind,i)=>{keys[i].textContent=words[kind];});
+    wayKinds.forEach((kind,i)=>{wayKeys[i].textContent=words[kind];});
     route.textContent=words.route;courtyardPin.setAttribute('aria-label',words.route);
     dockPin.setAttribute('aria-label',words.dockRoute);
   }
@@ -118,7 +163,7 @@ export function createPlanetMinimap(options:PlanetMinimapOptions):PlanetMinimap 
   }
   function render(){
     if(!current||panel.hidden)return;
-    const {terrain,player,dock,canRouteToDock,courtyard,resident}=current;
+    const {terrain,player,bearing,ways,dock,canRouteToDock,courtyard,resident}=current;
     const markerPoints={you:player,dock,courtyard,resident:resident?.point};
     const points=Object.values(markerPoints).filter(point=>point!==undefined);
     if(!view||painted!==terrain||points.some(point=>{
@@ -126,6 +171,16 @@ export function createPlanetMinimap(options:PlanetMinimapOptions):PlanetMinimap 
     })){
       view=fit(points);painted=terrain;drawTerrain(canvas,terrain,view);
     }
+    if(view!==waysView||drawnWays!==ways){
+      waysView=view;drawnWays=ways;drawWays(waysCanvas,view,ways);
+    }
+    const wayKey=[!!ways?.stone.length,!!ways?.courtyard.length,!!ways?.plaque];
+    if(visibleWayKeys!==String(wayKey)){
+      visibleWayKeys=String(wayKey);
+      wayKey.forEach((shown,i)=>{wayKeys[i].hidden=!shown;});
+    }
+    youPin.toggleAttribute('data-bearing',bearing!==undefined);
+    if(bearing!==undefined)youPin.style.setProperty('--planet-bearing',bearing+'rad');
     if(title.textContent!==terrain.name)title.textContent=terrain.name;
     route.hidden=keys[2].hidden=!courtyard;
     if((!resident&&document.activeElement===residentPin)||(!canRouteToDock&&document.activeElement===dockPin)){
@@ -192,6 +247,9 @@ export function createPlanetMinimap(options:PlanetMinimapOptions):PlanetMinimap 
         residentName.textContent='';residentStatus.textContent='';residentPin.removeAttribute('aria-label');
         Object.values(markers).forEach(marker=>marker.hidden=true);
         canvas.getContext('2d')?.clearRect(0,0,WIDTH,HEIGHT);
+        waysCanvas.getContext('2d')?.clearRect(0,0,WIDTH,HEIGHT);
+        drawnWays=undefined;waysView=null;visibleWayKeys='';
+        wayKeys.forEach(key=>{key.hidden=true;});
       }else render();
     },
     dispose(){launcher.remove();panel.remove();},
