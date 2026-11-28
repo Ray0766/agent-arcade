@@ -194,6 +194,13 @@ class ResidentFigure {
     if(this.bench)this.finishBench();
   }
   stopGreeting() { this.waveStart = -Infinity; }
+  holdReadingBook(viewer: Vec3) {
+    this.motion.moving=false;
+    this.step=0;
+    this.align(true,0,viewer);
+    this.model.animate(this.role.activity,0,true,0,0,0,0,true);
+  }
+  putAwayReadingBook() { this.model.animate(this.role.activity,0,true); }
   canGreet(now:number) { return this.role.activity === 'idle' && now - this.waveStart >= WAVE_MS; }
   startCooperativePour(plan: ResidentWateringPlan) {
     this.stopGreeting();
@@ -390,6 +397,7 @@ export class BothouseResidents {
   private courtyardWalkArrived = false;
   private readonly seedTask=new ResidentSeedDelivery();
   private cooperativeRound: CooperativeRound | null = null;
+  private courtyardReading: { figure: ResidentFigure; world: GroundWorld; epoch: number } | null = null;
   private cooperativeOfferVisit = '';
   private cooperativeOfferId = 0;
   private nextCooperativeSearch = 0;
@@ -522,7 +530,7 @@ export class BothouseResidents {
 
   private cooperativeBusy() {
     const seed = this.seedTask.status;
-    return !!this.hideSeek.activeId || !!this.courtyardWalk ||
+    return !!this.hideSeek.activeId || !!this.courtyardWalk || !!this.courtyardReading ||
       !!(seed && seed.phase !== 'ended' && seed.phase !== 'delivered');
   }
 
@@ -694,7 +702,7 @@ export class BothouseResidents {
     }
     let closest: ResidentFigure | undefined, range = Infinity;
     for (const figure of this.figures.values()) {
-      if (figure===this.courtyardWalk?.figure || figure===this.cooperativeRound?.figure || figure.role.id===this.hideSeek.activeId || !figure.canGreet(now)) continue;
+      if (figure===this.courtyardWalk?.figure || figure===this.cooperativeRound?.figure || figure===this.courtyardReading?.figure || figure.role.id===this.hideSeek.activeId || !figure.canGreet(now)) continue;
       const distance = this.greetingDistance(figure, viewer, camera);
       if (distance < range) { closest = figure; range = distance; }
     }
@@ -720,6 +728,35 @@ export class BothouseResidents {
     const figure = this.figures.get(id);
     return !!figure?.motion.valid && figure.role.activity === 'idle';
   }
+  offerCourtyardReading(world: GroundWorld, epoch: number, viewer: T.Vector3, camera: T.Camera) {
+    if (this.cooperativeBusy() || this.cooperativeRound) return null;
+    const resident = this.workshopClueResident(world, epoch, viewer, camera);
+    return resident && !this.figures.get(resident.id)?.wateringPot ? resident : null;
+  }
+  startCourtyardReading(id: string, world: GroundWorld, epoch: number, viewer: T.Vector3, camera: T.Camera) {
+    const resident = this.offerCourtyardReading(world, epoch, viewer, camera);
+    if (resident?.id !== id) return false;
+    const figure = this.figures.get(id)!;
+    this.cancelVisitorGreeting();
+    figure.stopGreeting();
+    this.courtyardReading = { figure, world, epoch };
+    figure.holdReadingBook(viewer.toArray() as Vec3);
+    return true;
+  }
+  courtyardReadingStatus(world: GroundWorld | null, epoch: number, viewer: T.Vector3) {
+    const reading = this.courtyardReading;
+    if (!reading || !world || world !== reading.world || epoch !== reading.epoch ||
+        !this.hasCurrentFriendVisit(world, epoch) ||
+        this.figures.get(reading.figure.role.id) !== reading.figure || !reading.figure.motion.valid) return 'left';
+    if (reading.figure.role.activity === 'working') return 'working';
+    if (reading.figure.role.activity !== 'idle' ||
+        distance(viewer.toArray() as Vec3, reading.figure.motion.pose.position, world.baseRadius)>GREETING_REACH) return 'left';
+    return 'reading';
+  }
+  endCourtyardReading() {
+    this.courtyardReading?.figure.putAwayReadingBook();
+    this.courtyardReading = null;
+  }
   workshopClueResident(world: GroundWorld, epoch: number, viewer: T.Vector3, camera: T.Camera, keeper?: string) {
     if (!this.hasCurrentFriendVisit(world, epoch)) return null;
     let closest: ResidentFigure | undefined, range = Infinity;
@@ -727,7 +764,7 @@ export class BothouseResidents {
       const id = figure.role.id;
       if (id === this.hideSeek.activeId ||
           !figure.motion.pose.grounded || figure.benchPose !== 'standing' ||
-          figure === this.courtyardWalk?.figure || figure === this.cooperativeRound?.figure) continue;
+          figure === this.courtyardWalk?.figure || figure === this.cooperativeRound?.figure || figure === this.courtyardReading?.figure) continue;
       const distance = this.greetingDistance(figure, viewer, camera);
       if (distance < range) { closest = figure; range = distance; }
     }
@@ -747,7 +784,7 @@ export class BothouseResidents {
   }
 
   private seedOffer(world:GroundWorld,epoch:number,viewer:T.Vector3,camera:T.Camera,force=false) {
-    if(!this.hasCurrentFriendVisit(world,epoch)||this.hideSeek.activeId)return null;
+    if(!this.hasCurrentFriendVisit(world,epoch)||this.hideSeek.activeId||this.courtyardReading)return null;
     const position=viewer.toArray() as Vec3;
     const roster=this.guideRoster(world,epoch);
     const eligible=roster.flatMap(({id})=>{const person=this.seedPerson(id);return person?[person]:[];});
@@ -788,7 +825,7 @@ export class BothouseResidents {
 
   hideSeekInvitation(world:GroundWorld,epoch:number,viewer:T.Vector3,camera:T.Camera){
     const seed=this.seedTask.status;
-    if(!this.hasCurrentFriendVisit(world,epoch)||this.hideSeek.activeId||this.courtyardWalk||this.cooperativeRound||
+    if(!this.hasCurrentFriendVisit(world,epoch)||this.hideSeek.activeId||this.courtyardWalk||this.cooperativeRound||this.courtyardReading||
        (seed&&seed.phase!=='ended'&&seed.phase!=='delivered'))return null;
     const prompt=this.greetingPrompt(viewer,camera,true);
     if(!prompt)return null;
@@ -856,6 +893,10 @@ export class BothouseResidents {
       const visible=f.motion.valid&&this.frustum.intersectsSphere(this.bounds)&&
         this.bounds.center.dot(camera.position)>=pose.radius**2-2.8*camera.position.length();
       f.setVisible(visible,f===hider?'hidden':labelStyle);
+      if(f===this.courtyardReading?.figure){
+        if(visible&&f.role.activity==='idle')f.holdReadingBook(viewer);
+        continue;
+      }
       const inView=visible&&this.bounds.center.distanceToSquared(camera.position)<RESIDENT_ACTIVITY_REACH**2;
       // A glance only culls drawing. Already active neighbours keep their existing
       // physics step and timers, bounded by the player's ground distance.
@@ -934,6 +975,7 @@ export class BothouseResidents {
         watering:f.wateringSnapshot,
         seedParcel:f.role.id===this.seedTask.participant&&this.seedTask.parcelOnResident,
         kneeAngle:root.getObjectByName('knee1')!.rotation.x,ledgerVisible:root.getObjectByName('work-ledger')!.visible,
+        storyBookVisible:root.getObjectByName('courtyard-story-book')!.visible,
         checkingFlowers:root.getObjectByName('body')!.rotation.x>.25,flower:f.flower};
     });
   }
@@ -946,7 +988,7 @@ export class BothouseResidents {
       && this.visit === world.planetId+'/'+epoch+'/'+world.revision;
   }
   courtyardInvitation(planet: PlanetView, world: GroundWorld, epoch: number, viewer: T.Vector3, camera: T.Camera) {
-    if (!this.hasCurrentFriendVisit(world, epoch) || this.courtyardWalk || this.hideSeek.activeId || this.cooperativeRound) return null;
+    if (!this.hasCurrentFriendVisit(world, epoch) || this.courtyardWalk || this.hideSeek.activeId || this.cooperativeRound || this.courtyardReading) return null;
     const target = courtyardVisit(planet, world)?.target;
     if (!target) return null;
     const prompt = this.greetingPrompt(viewer, camera, true);
@@ -1004,6 +1046,7 @@ export class BothouseResidents {
     return { destination: walk.waiting ? undefined : points[walk.waypoint], waiting: walk.waiting };
   }
   private clear() {
+    this.endCourtyardReading();
     this.cancelCooperativeWatering();
     this.seedTask.end('visit-ended');
     this.hideSeek.clear();
