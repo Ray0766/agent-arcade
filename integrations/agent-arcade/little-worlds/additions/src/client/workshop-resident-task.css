@@ -1,0 +1,39 @@
+body:not(.in-space,.building,.home-interior-active) .interaction:has(#workshop-resident-action:not([hidden])) {
+  display: block !important;
+}
+
+#workshop-resident-action:not([hidden]) {
+  margin-top: 6px;
+}
+
+#workshop-resident-action button {
+  min-height: 44px;
+}
+
+#workshop-resident-thanks:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: .7rem;
+  max-width: min(21rem, calc(100vw - 3rem));
+  margin: 0;
+  padding: .55rem .7rem;
+  border-radius: .65rem;
+  background: var(--ui-panel);
+  color: var(--ink);
+  line-height: 1.4;
+}
+
+#workshop-resident-thanks img {
+  width: 5rem;
+  height: auto;
+  border-radius: .25rem;
+}
+
+#workshop-resident-reminder {
+  grid-column: 1 / -1;
+}
+
+#workshop-resident-reminder p {
+  margin: 4px 0 6px;
+  line-height: 1.45;
+}
