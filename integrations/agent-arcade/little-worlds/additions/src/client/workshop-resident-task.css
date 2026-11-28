@@ -37,3 +37,58 @@ body:not(.in-space,.building,.home-interior-active) .interaction:has(#workshop-r
   margin: 4px 0 6px;
   line-height: 1.45;
 }
+
+#workshop-resident-zoom {
+  display: grid;
+  justify-items: center;
+  gap: .24rem;
+  flex-shrink: 0;
+  padding: .25rem;
+  border: 1px solid #83977c;
+  border-radius: .4rem;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: .72rem;
+}
+
+#workshop-photo-viewer {
+  width: min(1056px, calc(100vw - 24px));
+  max-width: none;
+  padding: clamp(10px, 2vw, 16px);
+}
+
+#workshop-photo-viewer header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .6rem;
+  margin-bottom: .6rem;
+}
+
+#workshop-photo-viewer h2 {
+  margin: 0;
+  font: 600 clamp(1rem, 3vw, 1.25rem)/1.25 system-ui, sans-serif;
+  letter-spacing: normal;
+}
+
+#workshop-photo-viewer button {
+  min-height: 44px;
+  flex-shrink: 0;
+  padding: .35rem .7rem;
+  border: 1px solid #83977c;
+  border-radius: .4rem;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+
+#workshop-photo-viewer img {
+  display: block;
+  max-width: 100%;
+  max-height: calc(100dvh - 96px);
+  width: auto;
+  height: auto;
+  margin-inline: auto;
+  border-radius: .3rem;
+}

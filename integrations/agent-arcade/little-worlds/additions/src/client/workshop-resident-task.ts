@@ -13,6 +13,12 @@ export class WorkshopResidentTask {
   private readonly show = document.createElement('button');
   private readonly thanks = document.createElement('figure');
   private readonly picture = document.createElement('img');
+  private readonly preview = document.createElement('button');
+  private readonly previewLabel = document.createElement('span');
+  private readonly viewer = document.createElement('dialog');
+  private readonly viewerTitle = document.createElement('h2');
+  private readonly viewerPicture = document.createElement('img');
+  private readonly viewerClose = document.createElement('button');
   private readonly caption = document.createElement('figcaption');
   private readonly reminder = document.createElement('section');
   private readonly note = document.createElement('p');
@@ -26,6 +32,7 @@ export class WorkshopResidentTask {
     keepsClue: (id: string) => boolean;
     thank: (id: string) => boolean;
     notice: (text: string) => void;
+    focusExploration: () => void;
   }) {
     this.nearby.id = 'workshop-resident-action';
     this.nearby.dataset.i18nVerbatim = '';
@@ -42,7 +49,33 @@ export class WorkshopResidentTask {
     this.thanks.id = 'workshop-resident-thanks';
     this.thanks.hidden = true;
     this.caption.setAttribute('role', 'status');
-    this.thanks.append(this.picture, this.caption);
+    this.preview.id = 'workshop-resident-zoom';
+    this.preview.type = 'button';
+    this.preview.setAttribute('aria-haspopup', 'dialog');
+    this.preview.append(this.picture, this.previewLabel);
+    this.thanks.append(this.preview, this.caption);
+    this.viewer.id = 'workshop-photo-viewer';
+    this.viewer.dataset.i18nVerbatim = '';
+    this.viewerTitle.id = 'workshop-photo-viewer-title';
+    this.viewer.setAttribute('aria-labelledby', this.viewerTitle.id);
+    this.viewerClose.type = 'button';
+    this.viewerClose.setAttribute('autofocus', '');
+    const header = document.createElement('header');
+    header.append(this.viewerTitle, this.viewerClose);
+    this.viewer.append(header, this.viewerPicture);
+    document.body.append(this.viewer);
+    this.preview.onclick = () => this.openViewer();
+    this.viewerClose.onclick = () => this.viewer.close();
+    this.viewer.addEventListener('close', () => {
+      if (this.viewer.open) return;
+      this.viewerPicture.removeAttribute('src');
+      if (!this.displayed) return;
+      if (performance.now() < this.displayed.until) this.preview.focus({ preventScroll: true });
+      else {
+        this.clearThanks();
+        this.actions.focusExploration();
+      }
+    });
     this.nearby.append(this.clue, this.show, this.thanks);
     host.append(this.nearby);
     this.reminder.append(this.note, this.cancel);
@@ -64,12 +97,32 @@ export class WorkshopResidentTask {
     workshopPhotoCommission.clear();
   }
 
+  private openViewer() {
+    const displayed = this.displayed;
+    const visit = this.actions.visit();
+    if (!displayed || performance.now() >= displayed.until || displayed.task.scope !== visit?.scope ||
+        displayed.task.targetId !== visit.targetId || !this.actions.keepsClue(displayed.task.residentId) ||
+        document.querySelector('dialog[open]')) return;
+    this.viewerTitle.textContent = this.zh ? '工坊照片' : 'Workshop photo';
+    this.viewerClose.textContent = this.zh ? '关闭照片' : 'Close photo';
+    this.viewerPicture.alt = this.zh ? '工坊二楼木栏杆的照片' : 'Photo of the upper wooden workshop railing';
+    this.viewerPicture.src = displayed.url;
+    this.viewer.showModal();
+    this.viewerClose.focus({ preventScroll: true });
+  }
+
   private clearThanks() {
     if (!this.displayed) return;
-    URL.revokeObjectURL(this.displayed.url);
+    const { url } = this.displayed;
+    const restoreFocus = this.viewer.open || document.activeElement === this.preview;
+    this.displayed = null;
+    this.thanks.hidden = true;
+    if (this.viewer.open) this.viewer.close();
+    this.viewerPicture.removeAttribute('src');
     this.picture.removeAttribute('src');
     this.caption.textContent = '';
-    this.displayed = null;
+    URL.revokeObjectURL(url);
+    if (restoreFocus) this.actions.focusExploration();
   }
 
   private takeClue() {
@@ -97,15 +150,18 @@ export class WorkshopResidentTask {
     const url = URL.createObjectURL(photo);
     this.displayed = { url, until: performance.now() + 5500, task };
     this.picture.src = url;
-    this.picture.alt = this.zh ? '工坊二楼木栏杆的照片' : 'Photo of the upper wooden workshop railing';
+    this.picture.alt = '';
+    this.previewLabel.textContent = this.zh ? '查看大图' : 'View full photo';
+    this.preview.setAttribute('aria-label', this.zh ? '查看工坊照片大图' : 'View the full workshop photo');
     this.caption.textContent = this.zh ? `${task.name}：拍到木栏杆啦，谢谢你带回来给我看！`
       : `${task.name}: You caught the wooden railing! Thanks for bringing the photo back to me.`;
   }
 
   frame(scope: string | null, activeTarget: string | null, exploring: boolean) {
     if (this.completedVisit !== scope) this.completedVisit = null;
-    if (this.displayed && (this.displayed.task.scope !== scope || this.displayed.task.targetId !== activeTarget || !exploring ||
-        performance.now() >= this.displayed.until || !this.actions.keepsClue(this.displayed.task.residentId))) {
+    if (this.displayed && (this.displayed.task.scope !== scope || this.displayed.task.targetId !== activeTarget ||
+        !this.actions.keepsClue(this.displayed.task.residentId) ||
+        (!this.viewer.open && (!exploring || performance.now() >= this.displayed.until)))) {
       this.clearThanks();
     }
     const previous = this.task;
