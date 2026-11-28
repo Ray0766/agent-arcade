@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "cca1888b7ec0f512926f136550f4f806a1a08ca6",
-  "worldTree": "bc0d38da88fff0320fad6cc2db50b2c7039af363",
-  "patchSHA256": "edcb75f0fc6de4b6e55afbc40141943e9ea593b48d0834d86561abce2968c4eb",
+  "worldRevision": "5680daad03729c3d0fa3d33ccba1a51e30c3d7f4",
+  "worldTree": "de163adaf398ca383f8ad43ade1f18805237d93d",
+  "patchSHA256": "6dd57848273f39b2ea36192b403ff80f1c4e79deb86f14ac5e1c9e8173a098ea",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -529,8 +529,8 @@
     {
       "action": "A",
       "path": "src/client/bench-rest.ts",
-      "blob": "2726dae0af7c01a05ead5d184aa7092d718d2cd7",
-      "sha256": "99d709c8797b7a599d5e6a7ba6a8a0ae0a96abfc4fadc4ae5c85257c8310802f"
+      "blob": "177039b289069410d3fe136ad178a23c8b0f0d97",
+      "sha256": "6bd2e8ba05a31c39634708d91b559295df2fe9778ef9c63abdb320bd1263ef09"
     },
     {
       "action": "A",
@@ -625,8 +625,8 @@
     {
       "path": "src/client/group-photo-framing.ts",
       "action": "A",
-      "blob": "3323f2679f13d0c1112fdabf6c03cdd816e3bdc0",
-      "sha256": "317f5a5efc29de5d4109968ed9ebfaaab4ac9e241e7af3cbce9f3169426645c6"
+      "blob": "0ee93bec347589e6c2c68e2ac01c98d0cff65193",
+      "sha256": "ad74a93c7c59d158513673f590acf261eb031780c28901955a212032c729ae6b"
     },
     {
       "action": "M",
@@ -667,14 +667,14 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "15c1015ab7873768ce19be4c192bfa5ee150ed4f",
-      "sha256": "a70aa33a26e8abcb8d8f389d924ed9939ba15b665ee2b43691a921dd04bce24d"
+      "blob": "a93927713e5a5de54c04587b8dfbae791774f43c",
+      "sha256": "538d7be440e4876f90a6e8f1bf623d54a61fcfd83f1b4f15b1fd23f61ad0958b"
     },
     {
       "action": "M",
       "path": "src/client/messages.ts",
-      "blob": "1ee5d370c24e44fee674e387847222b677df788b",
-      "sha256": "f4794a017992c326435deb952c75dd2a27d10ef045e1ffe378aedfe632f7e991"
+      "blob": "6aacd61d78dd0f777ae2de398c6b0e77eb2e953a",
+      "sha256": "8081ac80fe9fafa05f5217d94e07fcfd6dc8429f4521744d6cfef79d91f42db0"
     },
     {
       "action": "A",
@@ -713,6 +713,12 @@
       "sha256": "253ba23b83a7fa2a6ac7114755cca44bfdec203b3491c0dc3c923a1cf857051c"
     },
     {
+      "path": "src/client/player-bench-photo-framing.ts",
+      "action": "A",
+      "blob": "d617d500db1e0ac139109d80aeaabfb8f21e92d5",
+      "sha256": "95801a69fd9c4b3da73c4f66d7fa74cf2fad45b860fc4051b16239c8d1c18e0a"
+    },
+    {
       "path": "src/client/player-photo-close-framing.ts",
       "action": "A",
       "blob": "4ca23f17be0cb6b1f82f2f337b101984276459af",
@@ -721,8 +727,8 @@
     {
       "path": "src/client/player-photo-controls.ts",
       "action": "A",
-      "blob": "1b463e04147db907a1d591665435f03da02af41c",
-      "sha256": "2a5dfb5943bab16d97cc672adf284209b6276998efb19c026b23dcdfff7a5b53"
+      "blob": "07e6fa8f748378211e63c43ef1aba00d2445ec55",
+      "sha256": "537d3eb48c21d4b86a6dba34b5b85748e13cda9458e77c901a0b736cfda69f43"
     },
     {
       "path": "src/client/portrait-skin-light.ts",
@@ -733,8 +739,8 @@
     {
       "path": "src/client/presence.ts",
       "action": "M",
-      "blob": "deea6df03a7f6ef21aa93956478fdeaa25c83562",
-      "sha256": "35fa5df0b3bbcfad795473ef457442c1b46a8ee86baef86fad30ec3bf668da65"
+      "blob": "3cbc81baa8a63fe85be2e71ea0709741eeb84b39",
+      "sha256": "4e674c6832fa1657d8a615a794b9656a400566592e5611ffb392179d7c9e927f"
     },
     {
       "action": "M",
@@ -913,14 +919,14 @@
     {
       "path": "src/server/presence-photo.ts",
       "action": "A",
-      "blob": "03d00ba0d2e0879433683afded5ab96deba31863",
-      "sha256": "3a758b3bf394f7520b1f046dd379be5b2867bb627f011a0e5af17fce5116fd9d"
+      "blob": "9ba18ccc94592e2ee0ce19df7e3f193dcd816655",
+      "sha256": "023da389b16bd41d70a41468f07deef0c79e61d89993dad26937139ac416b2e4"
     },
     {
       "path": "src/server/presence.ts",
       "action": "M",
-      "blob": "c5338c04341dcaa3bbe657c273951b7d6cd14c7f",
-      "sha256": "0589dec7fec9d742994cbc6971c41843f1a9d661e290d16b25a7751a9fcdc34d"
+      "blob": "7fe5247c841a4ed445fc690b11fb32f6da2cc009",
+      "sha256": "49884a85bd7411e18bd98b93d8c81973af519013f49b6bea97afa5bd80d4264c"
     },
     {
       "action": "A",
@@ -961,8 +967,8 @@
     {
       "path": "src/shared/presence.ts",
       "action": "M",
-      "blob": "df79c218a8b012eb9ce8ef19c337d53566b4fea5",
-      "sha256": "d66ee14f688e00bcba1b562aa30c24f4c4b6e8709e89ef82b1a8b1bb7eff67f3"
+      "blob": "aecf2d10c8253f91eb99faf1ff29b5d787d4d54b",
+      "sha256": "17cd753228ec7199a95f2e2e0b495fae2954c297e5328d851a96803c22d82db6"
     },
     {
       "action": "A",

@@ -11,6 +11,7 @@ export class PlayerPhotoControls {
   private queued: PlayerPhotoCommand | undefined;
   private current: PlayerPhotoSession | undefined;
   private peerId: string | undefined;
+  private seated = false;
 
   constructor(after: HTMLElement, private readonly canAct: () => boolean, private readonly openPhoto: (session: PlayerPhotoSession) => void) {
     this.invite.id = 'invite-player-photo';
@@ -28,7 +29,7 @@ export class PlayerPhotoControls {
     document.body.append(this.prompt);
     this.invite.onclick = () => {
       if (!this.canAct() || !this.peerId || this.current) return;
-      this.queued = { action:'invite', id:this.peerId };
+      this.queued = { action: 'invite', id: this.peerId, ...(this.seated ? { seated: true } : {}) };
       this.invite.closest('dialog')?.close();
     };
     this.proceed.onclick = () => {
@@ -46,16 +47,23 @@ export class PlayerPhotoControls {
     this.queued = undefined;
     return allowed ? command : undefined;
   }
-  frame(session: PlayerPhotoSession | undefined, peerId: string | undefined, canAct: boolean, menuOpen: boolean) {
+  frame(session: PlayerPhotoSession | undefined, peerId: string | undefined, canAct: boolean, menuOpen: boolean, seated = false) {
+    if (this.seated !== seated) setText(this.invite, seated ? 'Invite host for a seated photo' : 'Invite host for a photo');
+    this.seated = seated;
     this.current = session;
     this.peerId = peerId;
     this.invite.hidden = !menuOpen || !canAct || !!session || !peerId;
     this.prompt.hidden = !session || !canAct || menuOpen;
     if (!session) return;
     this.prompt.dataset.photoState = session.accepted ? 'accepted' : 'pending';
-    const label = session.accepted ? (session.host ? 'Photo accepted · stay nearby' : 'The host accepted your photo invitation')
+    if (session.seated) this.prompt.dataset.photoPose = 'seated';
+    else delete this.prompt.dataset.photoPose;
+    const label = session.seated
+      ? session.accepted ? (session.host ? 'Seated photo accepted · stay seated' : 'The host accepted your seated photo invitation')
+        : session.host ? 'A visitor invited you for a seated photo' : 'Waiting for the host to accept'
+      : session.accepted ? (session.host ? 'Photo accepted · stay nearby' : 'The host accepted your photo invitation')
       : session.host ? 'A visitor invited you for a photo' : 'Waiting for the host to accept';
-    const action = session.host ? 'Accept photo invitation' : 'Take photo with the host';
+    const action = session.host ? 'Accept photo invitation' : session.seated ? 'Take a seated photo with the host' : 'Take photo with the host';
     const cancel = session.accepted ? 'End photo session' : session.host ? 'Decline invitation' : 'Cancel invitation';
     this.proceed.hidden = session.host ? session.accepted : !session.accepted;
     for (const [element, text] of [[this.status,label],[this.proceed,action],[this.cancel,cancel]] as const) {

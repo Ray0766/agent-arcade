@@ -35,20 +35,25 @@ export function benchSeat(model: Object3D, feet: Pick<GroundPose, 'position' | '
   return { position, rotation, distance };
 }
 
-/** Seat centres are on separate meshes, with clearance between the seated bodies. */
+/** Seats are on different meshes with room and a clear sightline between seated bodies. */
+export function adjacentBenchSeats(id: string, seat: BenchSeat, otherId: string, otherSeat: BenchSeat,
+  world: Pick<GroundWorld, 'cameraDistance'>) {
+  if (id === otherId) return false;
+  const other = otherSeat.position;
+  const spacing = seat.position.distanceTo(other);
+  if (spacing < 1.25 || spacing >= 3.05 || Math.abs(seat.position.length() - other.length()) > .4) return false;
+  const from = seat.position.clone().addScaledVector(seat.position.clone().normalize(), .96);
+  const to = other.clone().addScaledVector(other.clone().normalize(), .96);
+  return world.cameraDistance(from, to, .06) + .05 >= from.distanceTo(to);
+}
+
 export function adjacentBenchCompanion(benchId: string, seat: BenchSeat, companions: readonly SeatedBenchCompanion[],
   world: Pick<GroundWorld, 'cameraDistance'>): SeatedBenchCompanion | undefined {
-  if (!companions.length) return;
-  const from = seat.position.clone().addScaledVector(seat.position.clone().normalize(), .96);
   let nearest: SeatedBenchCompanion | undefined;
   let best = 3.05;
   for (const companion of companions) {
-    const other = companion.seat.position;
-    if (companion.benchId === benchId || Math.abs(seat.position.length() - other.length()) > .4) continue;
-    const spacing = seat.position.distanceTo(other);
-    if (spacing < 1.25 || spacing >= best) continue;
-    const to = other.clone().addScaledVector(other.clone().normalize(), .96);
-    if (world.cameraDistance(from, to, .06) + .05 < from.distanceTo(to)) continue;
+    const spacing = seat.position.distanceTo(companion.seat.position);
+    if (spacing >= best || !adjacentBenchSeats(benchId, seat, companion.benchId, companion.seat, world)) continue;
     nearest = companion;
     best = spacing;
   }
