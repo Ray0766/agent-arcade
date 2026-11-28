@@ -28,7 +28,7 @@ const flowers = {
   gold: ['金色花', 'Golden flowers'],
 } satisfies Record<Flower, [string, string]>;
 
-function nearbyBed({ world, pose, objects, getModel, bedPalettes }: Site): Bed | null {
+export function nearbyBed({ world, pose, objects, getModel, bedPalettes }: Site): Bed | null {
   if (!pose.grounded || world.blocked(pose)) return null;
   const up = new T.Vector3(...pose.position), eye = up.clone().multiplyScalar(pose.radius + .9);
   let closest = 1.75;
@@ -187,6 +187,14 @@ export class VisitorFlowerBouquet {
     };
   }
 
+  private lastJointBouquet?:string;
+  takeArrangement(scope:string,flowers:HeldBouquet){
+    if(this.scope!==scope||this.holding||this.lastJointBouquet===flowers.id)return false;
+    this.lastJointBouquet=flowers.id;
+    this.main.value=flowers.main;this.accent.value=flowers.accent;
+    this.preview();this.shared={...flowers};this.committed=true;return true;
+  }
+
   get holding() { return this.model !== null; }
   get faceViewer() { return this.dialog.open || this.inspecting; }
   get tryingVase() { return !!this.vaseTrial; }
@@ -197,6 +205,7 @@ export class VisitorFlowerBouquet {
 
   frame(scope: string | null, site: Site | null, available: boolean, mayCarry: boolean) {
     if (scope !== this.scope) {
+      this.lastJointBouquet=undefined;
       this.clear();
       this.scope = scope;
     }
