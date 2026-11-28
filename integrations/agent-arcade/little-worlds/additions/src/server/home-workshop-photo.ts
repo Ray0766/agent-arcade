@@ -59,7 +59,7 @@ function workshopPhotoSnapshot(db: DatabaseSync, table: 'workshop_puzzle_photos'
     ON CONFLICT(player_id) DO UPDATE SET digest=excluded.digest,png=excluded.png`);
   return {
     read(player: string, digest: string) { return read.get(player,digest)?.png as Uint8Array | undefined; },
-    sync(player: string, digest: string | undefined, stalePhoto: string, capture?: Buffer) {
+    sync(player: string, digest: string | undefined, stalePhoto: string, capture?: Uint8Array) {
       if (!digest) { remove.run(player); return; }
       if (has.get(player,digest)) return;
       const photo = capture ?? (current.get(player,digest)?.png as Uint8Array | undefined);
@@ -92,8 +92,8 @@ export function workshopFramePhotos(db: DatabaseSync) {
   const snapshot=workshopPhotoSnapshot(db,'workshop_frame_photos');
   return {
     read:snapshot.read,
-    sync(player: string, digest: string | undefined) {
-      snapshot.sync(player,digest,'Your study photo changed. Choose the current photo again.');
+    sync(player: string, digest: string | undefined, capture?: Uint8Array) {
+      snapshot.sync(player,digest,'Your study photo changed. Choose the current photo again.',capture);
     },
   };
 }
