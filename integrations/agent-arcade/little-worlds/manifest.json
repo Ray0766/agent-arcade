@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "546bdbb452d949d5a02c94629f38fd51bbb8441d",
-  "worldTree": "0050c503c5a5e23ee0166db6835d488ce4ba4c5d",
-  "patchSHA256": "4f4ce79584dad6856cef6c39922c2e6b18e5382a02738f144271f6022e1406b6",
+  "worldRevision": "ee0ad60f02856e57346a3298bd1d01945381c1eb",
+  "worldTree": "03f8dce074c3691ff98074fb274cfadca4dcca02",
+  "patchSHA256": "91b745f7a48e589467effca8e132521f89081023ce9a554c8e02ea805d3cd502",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -637,8 +637,8 @@
     {
       "action": "M",
       "path": "src/client/home-interior.ts",
-      "blob": "2f150b83b99f9604f267e7afe3999b4ab070011d",
-      "sha256": "0be966db7a74c89568f3ed70880a7d5efd87e686ea1a940d2b5a930b47568f79"
+      "blob": "d29904d977a436d7bb5dd413815e4eaeeef9b75a",
+      "sha256": "38858b965a57c143116fb785389ca5b7a62b89ef4826709203e370051d6443c6"
     },
     {
       "path": "src/client/home-pottery-editor.css",
@@ -667,8 +667,8 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "3aad85a80d31c17100998518c9c632da0867a534",
-      "sha256": "03fcdc17e6f8816714bce82805a47b757a4a20c2264496bf2f57bdd2320065ff"
+      "blob": "a984052cee412ca2a3c73848808b75f1850caca4",
+      "sha256": "ece6594cd9182258e64f4fad0abd25372b91f060db44e37c2376e30a2519a6af"
     },
     {
       "action": "M",
