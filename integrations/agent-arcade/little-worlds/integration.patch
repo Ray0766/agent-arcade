@@ -1202,18 +1202,22 @@ index 7a870819b29ebed6159a71a69de0600400265e76..bf706cd6fa139b03cabbd15bbdea1995
 +  language = saved === 'en' || saved === 'zh' ? saved : fallback;
    document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'en';
 diff --git a/src/client/main.ts b/src/client/main.ts
-index 0639a7b2e636be2963ca2599618308f12632025a..9840354861ad48fc22916099b5ea3ccfdb1b4aa7 100644
+index 0639a7b2e636be2963ca2599618308f12632025a..fb33f90e4f2e0fbd2cea5433cb523adee670b381 100644
 --- a/src/client/main.ts
 +++ b/src/client/main.ts
-@@ -30,6 +30,7 @@ import { createTutorialRoute } from './tutorial-route.ts';
+@@ -28,8 +28,10 @@ import type {TutorialRouteFeedback} from './tutorial.ts';
+ import { createWorldGuide } from './world-guide.ts';
+ import { createTutorialRoute } from './tutorial-route.ts';
  import { canWalkTutorialConnector,tutorialStationApproaches } from '../shared/tutorial-navigation.ts';
- import { createVillagePolish } from './village-polish.ts';
+-import { createVillagePolish } from './village-polish.ts';
++import { createCourtyardLampSequence } from './courtyard-lamp-sequence.ts';
++import { courtyardLandmark, createVillagePolish } from './village-polish.ts';
  import { BOARD_RADIUS, portPoint } from '../shared/ports.ts';
 +import { BothouseResidents } from './bothouse-residents.ts';
  import { GroundPresence } from './presence.ts';
  import { PresenceVisitGate } from './presence-visit.ts';
  import { canAcceptPlayer, isDoorOnlyRevision } from './sync.ts';
-@@ -40,6 +41,7 @@ import { SpaceFlight } from './flight.ts';
+@@ -40,6 +42,7 @@ import { SpaceFlight } from './flight.ts';
  import { Colony } from './colony.ts';
  import { disposeGeometry } from './build-art.ts';
  import type { Universe,PlanetView } from '../shared/planets.ts';
@@ -1221,7 +1225,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..9840354861ad48fc22916099b5ea3ccf
  import {samplePublicVillage,isSamplePublicRadius} from '../shared/sample-public-village.ts';
  import {prewarmTerrainFits} from '../shared/terrain-prewarm.ts';
  import {createPublicTownArtAsync} from './public-town-art.ts';
-@@ -75,6 +77,7 @@ import type {TownResidentDefinition} from '../shared/town-residents.ts';
+@@ -75,6 +78,7 @@ import type {TownResidentDefinition} from '../shared/town-residents.ts';
  import {createVillageDrawing} from './village-drawing.ts';
  import {buildCameraFrame} from './build-camera.ts';
  import {arrivalViewScore} from './arrival-camera.ts';
@@ -1229,7 +1233,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..9840354861ad48fc22916099b5ea3ccf
  import { HomeSetup } from './home-setup.ts';
  import { TeleportStations } from './teleport-station.ts';
  import { SaveProgress } from './save-progress.ts';
-@@ -144,6 +147,17 @@ let residentConversationKey='';
+@@ -144,6 +148,17 @@ let residentConversationKey='';
  let queue: Promise<unknown> = Promise.resolve();
  const helpDialog = $<HTMLDialogElement>('help-dialog');
  const action = $<HTMLButtonElement>('interact');
@@ -1247,7 +1251,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..9840354861ad48fc22916099b5ea3ccf
  function status(message: string, error = false) { setText($('save-status'), message); $('save-status').classList.toggle('error', error); }
  function renderSaveProgress(){
    if(!state||physicsMismatch)return;
-@@ -268,16 +282,20 @@ function accept(next: PlayerState) {
+@@ -268,16 +283,20 @@ function accept(next: PlayerState) {
    const design=(state.ship??defaultShip()).design;world.parked.setDesign(design);flight?.setDesign(design);renderer.domElement.dataset.shipDesign=world.parked.document;
    flight?.receive(state.flight,reconnecting);
    if(previousMode==='ground'&&state.flight.mode==='space'&&activePlanet==='hub'&&!reduced&&flight){departure={time:0,base:world.parked.root.position.clone(),start:camera.position.clone(),rotation:camera.quaternion.clone()};flight.presentation=true;document.body.classList.add('departing');notice('Departure clearance granted · Sunseed Harbour',4200);}
@@ -1273,7 +1277,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..9840354861ad48fc22916099b5ea3ccf
    notice(error instanceof Error ? error.message : 'Could not save. Reconnecting…');
  }
  function renderTask() {
-@@ -317,6 +335,7 @@ renderer.domElement.addEventListener('webglcontextlost',event=>{
+@@ -317,6 +336,7 @@ renderer.domElement.addEventListener('webglcontextlost',event=>{
  setAttribute(renderer.domElement, 'aria-label', 'Little Worlds planet. Use WASD or arrows to walk, hold Shift to run; board your ship to fly between worlds.');
  worldMaterials().attachRenderer(renderer,textureFormat());
  const scene = new T.Scene();
@@ -1281,16 +1285,17 @@ index 0639a7b2e636be2963ca2599618308f12632025a..9840354861ad48fc22916099b5ea3ccf
  const exteriorHomeDoor=createHomeDoor();scene.add(exteriorHomeDoor.root);exteriorHomeDoor.root.visible=false;
  const practical=createWorldPracticalLights();scene.add(practical.group);
  const camera = new T.PerspectiveCamera(52, innerWidth / innerHeight, .08, 2400);
-@@ -341,7 +360,7 @@ const tutorialRoute=createTutorialRoute(scene,{surfacePoint:(normal,offset=0)=>{
+@@ -341,7 +361,8 @@ const tutorialRoute=createTutorialRoute(scene,{surfacePoint:(normal,offset=0)=>{
    return point;
  }});
  const villagePolish=createVillagePolish(scene,{surfacePoint});
 -const worldGuide=createWorldGuide(scene,()=>{mouseLook?.release();clearInput();});
++const courtyardLampSequence=createCourtyardLampSequence($('travel-guidance'),scene,notice,()=>savePosition(true));
 +const worldGuide=createWorldGuide(scene,()=>{mouseLook?.release();clearInput();},()=>notice('You’ve reached the public courtyard.'));
  function tutorialContext(){
    const u=colony?.universe;if(!u||!state||u.currentPlanet.id!==state.planetId)return null;
    return {universe:u.player===state?u:{...u,player:state},online:online&&colony!.syncing,
-@@ -349,11 +368,15 @@ function tutorialContext(){
+@@ -349,11 +370,24 @@ function tutorialContext(){
      paused:photoPaused||!!colony?.paused||!!document.querySelector('dialog[open]'),touch:matchMedia('(pointer: coarse)').matches||navigator.maxTouchPoints>0,route:guideRouteFeedback,fixedIndoor:!!indoorRoomView.room||!!homeInterior?.active};
  }
  function frameVillageGuide(){
@@ -1304,13 +1309,22 @@ index 0639a7b2e636be2963ca2599618308f12632025a..9840354861ad48fc22916099b5ea3ccf
 -  const context=tutorialContext(),planet=colony?.universe?.currentPlanet,guideTarget=tutorial?.target??null;
 +  const courtyard=visible&&context?.ready&&planet?.id===activePlanet&&!indoorRoomView.room&&groundWorld&&bothouseResidents.hasApprovedVisit(groundWorld)
 +    ? {planet,world:groundWorld} : undefined;
-+  const courtyardName=courtyard&&context?.online&&state?.flight.mode==='ground'&&state.location?.kind!=='interior'
-+    &&bothouseResidents.hasCurrentFriendVisit(courtyard.world,state.location?.visitEpoch??0)?courtyard.planet.name:undefined;
-+  villagePolish.frame({planetId:activePlanet,radius:activeRadius,quality:getQualityProfile().id,home:state?.home,visible,reducedMotion:reduced,time:elapsed,courtyard,courtyardName});
++  const friendVisitApproved=!!(courtyard&&context?.online&&state?.flight.mode==='ground'&&state.location?.kind!=='interior'
++    &&bothouseResidents.hasCurrentFriendVisit(courtyard.world,state.location?.visitEpoch??0));
++  const courtyardName=friendVisitApproved?courtyard?.planet.name:undefined;
++  const ownerCourtyard=visible&&online&&planet?.mine&&planet.id===activePlanet&&groundWorld&&state?.flight.mode==='ground'&&
++    state.location?.kind!=='interior' ? {planet:{...planet,mine:false},world:groundWorld}:undefined;
++  const lampSite=ownerCourtyard??(friendVisitApproved?courtyard:undefined);
++  const lampSign=lampSite?courtyardLandmark(lampSite.planet,lampSite.world):null;
++  courtyardLampSequence.frame(lampSite&&lampSign&&standing?{
++    ...lampSite,landmark:lampSign.position,pose:standing,epoch:state.location?.visitEpoch??0,
++    mine:!!ownerCourtyard,interactive:!overview&&!benchRest&&!nearDock&&canSceneInput(),
++  }:null);
++  villagePolish.frame({planetId:activePlanet,radius:activeRadius,quality:getQualityProfile().id,home:state?.home,visible,reducedMotion:reduced,time:elapsed,courtyard:courtyard??ownerCourtyard,courtyardName});
    tutorialRoute.frame({position:walker?walker.up.toArray() as Vec3:SPAWN,target:guideTarget,planetId:activePlanet,radius:activeRadius,
      visible:visible&&!!context?.ready&&!worldGuide.active,paused:photoPaused||!!context?.paused,reducedMotion:reduced,time:elapsed,
      homeRoutes:planet?.homeManifest?.routes,routeRevision:planet?.revision,stationApproaches:guideStationApproaches,
-@@ -362,12 +385,15 @@ function frameVillageGuide(){
+@@ -362,12 +396,15 @@ function frameVillageGuide(){
    if(context&&planet&&groundWorld&&walker){
      const room=homeInterior?.guideContext(),indoor=!!room||!!indoorRoomView.room,feet=room?.feet??walker.up.clone().multiplyScalar(standing?.radius??groundRadius());
      const guideState=worldGuide.frame({universe:context.universe,position:walker.up.toArray() as Vec3,world:groundWorld,
@@ -1327,7 +1341,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..9840354861ad48fc22916099b5ea3ccf
    renderer.domElement.dataset.tutorialStep=tutorial?.step?.kind??'';
    renderer.domElement.dataset.tutorialRoute=JSON.stringify(tutorialRoute.diagnostics);
    renderer.domElement.dataset.villagePolish=JSON.stringify(villagePolish.diagnostics);
-@@ -388,7 +414,7 @@ function prepareSurface(planet:PlanetView){
+@@ -388,7 +425,7 @@ function prepareSurface(planet:PlanetView){
    pendingPlanet=planet;
    // Public terrain consumes the fixed template; generated private terrain
    // follows every saved construction edit, excluding door-only changes.
@@ -1336,7 +1350,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..9840354861ad48fc22916099b5ea3ccf
    if(!worldPending&&key===renderedWorldKey){
      if(!groundWorld||groundWorld.planetId!==planet.id||groundWorld.revision!==planet.revision)groundWorld=new GroundWorld(planet);
      return;
-@@ -544,8 +570,12 @@ window.addEventListener('keydown',event=> {
+@@ -544,8 +581,12 @@ window.addEventListener('keydown',event=> {
    if(event.isComposing||event.ctrlKey||event.metaKey||event.altKey||flight?.active||document.querySelector('dialog[open]')||colony?.paused||(event.target instanceof Element&&event.target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"])')))return;
    const key=event.key.toLowerCase();
    if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright','e','shift'].includes(key)) {
@@ -1350,7 +1364,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..9840354861ad48fc22916099b5ea3ccf
    }
  });
  window.addEventListener('keyup',event=>keys.delete(event.key.toLowerCase()));
-@@ -597,7 +627,7 @@ renderer.domElement.addEventListener('pointercancel',()=>pointerStart=null);
+@@ -597,7 +638,7 @@ renderer.domElement.addEventListener('pointercancel',()=>pointerStart=null);
  renderer.domElement.addEventListener('lostpointercapture',()=>pointerStart=null);
  renderer.domElement.addEventListener('pointerup',e=> {
    const released=pointerStart;pointerStart=null;
@@ -1359,7 +1373,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..9840354861ad48fc22916099b5ea3ccf
    raycaster.setFromCamera(new T.Vector2(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1),renderCamera());
    const hit=raycaster.intersectObject(world.globe)[0];
    if(hit) {target=logicalNormal(hit.point.normalize());destinationRing.position.copy(surfacePoint(target,.05));destinationRing.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),surfaceNormal(target));}
-@@ -678,6 +708,60 @@ async function savePosition(force=false):Promise<void> {
+@@ -678,6 +719,60 @@ async function savePosition(force=false):Promise<void> {
    await saving;
    if(force&&motionPending.length&&online)await savePosition(true);
  }
@@ -1420,7 +1434,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..9840354861ad48fc22916099b5ea3ccf
  async function interact() {
    if(sceneLoadingActive()||state?.location?.kind==='interior'||state?.flight.mode==='space'||photoPaused||homeTransition||document.querySelector('dialog[open]')||colony?.paused||busy||!online)return;
    near=world.npcs.find(n=>canTalkToTaskResident(n.id))?.id??null;
-@@ -698,7 +782,50 @@ async function interact() {
+@@ -698,7 +793,50 @@ async function interact() {
      player.greet(elapsed);
    }catch(error){failed(error);}finally{busy=false;action.disabled=false;}
  }
@@ -1472,7 +1486,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..9840354861ad48fc22916099b5ea3ccf
  setInterval(()=>void savePosition(),350);
  setInterval(async()=>{
    if(!online||!walker||state?.appearanceRequired||state?.flight.mode!=='ground'||document.hidden)return;
-@@ -721,17 +848,35 @@ setInterval(async()=>{
+@@ -721,17 +859,35 @@ setInterval(async()=>{
    if(online || busy || physicsMismatch || stateLoader.pending) return;
    if(!state&&(arrival.stopped||Date.now()<arrival.next))return;
    try {
@@ -1511,7 +1525,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..9840354861ad48fc22916099b5ea3ccf
    if(graphicsLost)return;
    if(qualityApplyPending&&!photoMode?.capturing)resize();
    observeQualityFrame(now-previous,{ready:!!walker&&!worldPending&&!homeInterior?.preparing,foreground:!document.hidden,paused:photoPaused||homeTransition||!!document.querySelector('dialog[open]')||document.body.matches('.workshop-open,.shipyard-open,.history-open,.terrain-workshop-open')});
-@@ -779,7 +924,7 @@ function animate(now:number) {
+@@ -779,7 +935,7 @@ function animate(now:number) {
    // A rejected isolated pose must not let unrendered motion reach the save
    // timer. Only this synchronous frame's new movement can be rolled back.
    if(groundWorld&&standing){
@@ -1520,7 +1534,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..9840354861ad48fc22916099b5ea3ccf
        physicsClock=Math.min(.05,physicsClock+dt);
        while(physicsClock>=FIXED_STEP&&motionPending.length<MAX_PATH_STEPS){
          physicsClock-=FIXED_STEP;const before=standing;
-@@ -799,6 +944,11 @@ function animate(now:number) {
+@@ -799,6 +955,11 @@ function animate(now:number) {
    destinationRing.visible=!!target;
    const feet=walker.up.clone().multiplyScalar(standing?.radius??groundPose(walker.up.toArray() as Vec3,groundField()).radius);
    player.root.position.copy(feet).addScaledVector(walker.up,.018);player.root.quaternion.copy(surfaceOrientation(walker.up,walker.facing));player.animate(elapsed,walker.velocity.length()*(standing?.radius??groundRadius())/RADIUS,reduced,0,standing?.grounded??true);
@@ -1532,7 +1546,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..9840354861ad48fc22916099b5ea3ccf
    const fov=activeRadius>20&&!overview?(innerWidth<600?62:54):activePlanet==='hub'?(innerWidth<600?65:55):(innerWidth<600&&!overview?58:48);if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix();}
    const renderUp=surfaceNormal(walker.up);
    const hub=activePlanet==='hub',phone=innerWidth<600;
-@@ -871,7 +1021,7 @@ function animate(now:number) {
+@@ -871,7 +1032,7 @@ function animate(now:number) {
      }else{
        const probe=(start:T.Vector3,end:T.Vector3)=>groundWorld?.cameraDistance(start,end,.06)??start.distanceTo(end);
        const pose=legacyOutdoorCameraPose(walker,phone,groundRadius(),feet,renderUp,cameraPitch,probe);
@@ -1541,7 +1555,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..9840354861ad48fc22916099b5ea3ccf
        // Retain the baseline hub/craft geometry checks alongside static proxies.
        const shortenAgainst=(root:T.Object3D)=>{
          const offset=pose.position.clone().sub(headPoint),length=offset.length();
-@@ -908,11 +1058,14 @@ function animate(now:number) {
+@@ -908,11 +1069,14 @@ function animate(now:number) {
    fitGroundSunShadowDepth(sun);
    if('setSunDirection' in world)world.setSunDirection(sun.position.clone().sub(sun.target.position).normalize().toArray() as Vec3);
    const cutawayFrame=cameraLocalExceptionB&&!overview?committedCutawayFrame:activeTownCutaway&&groundWorld?activeTownCutaway.update({world:groundWorld,camera,feet,up:renderUp,dt,enabled:cameraCutawayB&&!overview,diagnostics:measureCamera}):null;
@@ -1556,7 +1570,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..9840354861ad48fc22916099b5ea3ccf
    // Opt-in, atomic evidence from this rendered frame. Reading this snapshot can
    // never move the player, steer the camera, or write a saved position.
    if(measureCamera)renderer.domElement.dataset.cameraFrame=JSON.stringify({
-@@ -964,7 +1117,18 @@ function animate(now:number) {
+@@ -964,7 +1128,18 @@ function animate(now:number) {
      nearResident=!scenePaused&&standing?.grounded&&!near&&!nearDock&&!homeControls?.canEnter&&!teleportStations?.canUse?residents?.nearest(walker.up.toArray() as Vec3,standing.radius)??null:null;
      renderer.domElement.dataset.nearResident=nearResident?.id??'';
      if(speakingResident){if(scenePaused||nearResident?.id!==speakingResident.id)closeResidentConversation();else renderResidentConversation();}
@@ -1576,7 +1590,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..9840354861ad48fc22916099b5ea3ccf
      if(near){delete action.dataset.residentPrompt;setHTML(action, (state.quest==='available'&&near==='mica'?'Collect the parcel':state.quest==='carrying'&&near==='sol'?'Deliver to Sol':`Talk to ${NPCS[near].name}`)+' <kbd>E</kbd>');setText($('nearby'), near==='mica'?'A little sunshine, ready to go.':'Something’s waiting to grow.');}
      else if(nearResident){
        const language=document.documentElement.lang.startsWith('zh')?'zh':'en';
-@@ -976,6 +1140,24 @@ function animate(now:number) {
+@@ -976,6 +1151,24 @@ function animate(now:number) {
          setText($('nearby'),`${language==='zh'?'小镇居民':'Village resident'} · ${nearResident.role[language]} · ${nearResident.place[language]}`,true);
        }
      }
@@ -1601,7 +1615,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..9840354861ad48fc22916099b5ea3ccf
      else{delete action.dataset.residentPrompt;setText($('nearby'), '');}
      if(state.quest!=='delivered') {
        const destination=new T.Vector3(...NPCS[state.quest==='available'?'mica':'sol'].position);
-@@ -1011,7 +1193,8 @@ function ensureColony() {
+@@ -1011,7 +1204,8 @@ function ensureColony() {
        if(!online)throw new Error('Offline · retrying');
        return await serial(async()=>{const next=await request<Universe>(route,body);colony?.accept(next);return next;});
      }finally{homeTransition=false;}
@@ -1611,7 +1625,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..9840354861ad48fc22916099b5ea3ccf
    homeSetup=new HomeSetup({preview:planetId=>serial(()=>request<import('../shared/home-setup.ts').HomeSetupPreview>('home/setup/preview',{planetId})),confirm:body=>serial(()=>request<Universe>('home/setup/confirm',body)),apply:next=>colony?.accept(next),ghost:addition=>{colony?.previewHome(addition);if(addition){overview=true;setAttribute($('view-mode'),'aria-label','Walking view');setHTML($('view-mode'),'↗ <span>Walking view</span>');}},notice});
    teleportStations=new TeleportStations({findShip:()=>worldGuide.findShip(),
      teleport:async(planetId,requestId)=>{
-@@ -1030,15 +1213,17 @@ function ensureColony() {
+@@ -1030,15 +1224,17 @@ function ensureColony() {
      confirm:body=>serial(()=>request<Universe>('teleport/station/confirm',body)),
      ghost:addition=>{colony?.previewHome(addition);if(addition){overview=true;setAttribute($('view-mode'),'aria-label','Walking view');setHTML($('view-mode'),'↗ <span>Walking view</span>');}},
      apply:next=>{if(colony?.universe!==next)colony?.accept(next);},notice});
@@ -1631,7 +1645,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..9840354861ad48fc22916099b5ea3ccf
    });
    mountOnboarding({findShip:()=>worldGuide.findShip(),read:()=>colony?.universe?{universe:colony.universe,mode:state.flight.mode,building:colony.building,nearDock,online:online&&colony.syncing}:null});
    tutorial=mountTutorial({read:tutorialContext,retryHome:async()=>{const next=await serial(()=>request<PlayerState>('arrival/retry',{}));accept(next);tutorial?.frame(tutorialContext());}});
-@@ -1059,12 +1244,36 @@ photoMode=new PhotoMode({renderer,
+@@ -1059,12 +1255,36 @@ photoMode=new PhotoMode({renderer,
        const bearing=camera.position.clone().normalize();view.position.copy(bearing.multiplyScalar(distance));view.up.copy(walker.north);view.lookAt(target);
      }
      view.updateProjectionMatrix();view.updateMatrixWorld(true);
@@ -2599,7 +2613,7 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..479e67a0d45fd7307d2ef6675d52340e
    }};
  }
 diff --git a/src/server/index.ts b/src/server/index.ts
-index 9321f714cc1187e76b4445145ff9a6722db64e26..0fd0e7737bec123be123dcd9c3c6fe8d4843698a 100644
+index 9321f714cc1187e76b4445145ff9a6722db64e26..18139788e0b1d6e22f5157d4ceeae2638787d905 100644
 --- a/src/server/index.ts
 +++ b/src/server/index.ts
 @@ -1,7 +1,7 @@
@@ -2637,7 +2651,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..0fd0e7737bec123be123dcd9c3c6fe8d
  const guideHelp=createGuideHelp();
  // Default off; production requires explicit approval configuration and the transferred ledger.
  const aiConfig=guideConfiguration(process.env);
-@@ -53,25 +65,121 @@ const server = createServer(async (req, res) => {
+@@ -53,25 +65,131 @@ const server = createServer(async (req, res) => {
    try {
      const url = new URL(req.url ?? '/', 'http://localhost');
      if (url.pathname === '/healthz') { send(200, { ok: true, profile:homeSample?'home-sample':store.integratedWorld?'integrated':'legacy-test' }); return; }
@@ -2672,6 +2686,16 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..0fd0e7737bec123be123dcd9c3c6fe8d
 +        if(!check.access)return 'reopen';
 +        return await friendsAuthority.canReadVisit(check.access,planet)?'friend':'closed';
 +      };
++      if (url.pathname === '/api/courtyard/lamp-sequence' && req.method === 'GET') {
++        auditRoute=undefined;
++        if (!id || !store.has(id)) throw new RequestError(401,'Reconnect to your courtyard.');
++        const {searchParams}=url, planetId=searchParams.get('planetId'), epoch=searchParams.get('visitEpoch');
++        if([...searchParams.keys()].length!==2||!planetId||!epoch||!/^\d+$/.test(epoch))
++          throw new RequestError(400,'Choose the current courtyard.');
++        if(store.state(id).home?.canEdit!==true && await residentVisitAccess(planetId)!=='friend')
++          throw new RequestError(403,'Reopen this courtyard from Friends.');
++        send(200,store.courtyardLampSequence(id,planetId,Number(epoch)));return;
++      }
 +      const sendVisitUniverse = async (universe: ReturnType<typeof store.universe>) => {
 +        const planet = universe.currentPlanet;
 +        if (!planet.mine && universe.player.flight.mode === 'ground') {
@@ -2764,7 +2788,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..0fd0e7737bec123be123dcd9c3c6fe8d
        }
        if (url.pathname === '/api/blueprints' && req.method === 'GET') {
          if (!id || !store.has(id)) throw new RequestError(401, 'Reload to reconnect your visit.');
-@@ -95,12 +203,13 @@ const server = createServer(async (req, res) => {
+@@ -95,12 +213,13 @@ const server = createServer(async (req, res) => {
        if (!rate || now - rate.start > 10_000) limits.set(id, { start: now, count: 1 });
        else if (++rate.count > 90) throw new RequestError(429, 'A little too fast. Try again in a moment.');
        const bodyLimit = ['/api/blueprints/save','/api/home/save'].includes(url.pathname) ? BLUEPRINT_BODY_LIMIT : 2048;
@@ -2784,16 +2808,18 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..0fd0e7737bec123be123dcd9c3c6fe8d
        auditContext=url.pathname.startsWith('/api/guide/')?{}:body;
        if(!['/api/appearance','/api/arrival/retry'].includes(url.pathname))store.requireAppearance(id);
        if(url.pathname==='/api/guide/ask'){
-@@ -119,6 +228,8 @@ const server = createServer(async (req, res) => {
+@@ -119,6 +238,10 @@ const server = createServer(async (req, res) => {
        else if(url.pathname==='/api/home/move')send(200,store.moveHome(id,body));
        else if(url.pathname==='/api/home/exit'){const result=store.exitHome(id,body);presence.leave(id);send(200,result);}
        else if(url.pathname==='/api/home/save')send(200,store.saveHome(id,body));
++      else if (url.pathname === '/api/courtyard/lamp-sequence')
++        send(200,store.courtyardLampSequence(id,body.planetId,body.visitEpoch,body));
 +      else if(url.pathname==='/api/objects/lamp')send(200,store.setCourtyardLamp(id,body));
 +      else if(url.pathname==='/api/home/roof-finish')send(200,store.setHomeRoofFinish(id,body));
        else if(url.pathname==='/api/home/door')send(200,store.setHomeDoor(id,body));
        else if(url.pathname==='/api/home/paths/preview')send(200,store.previewHomePaths(id,body));
        else if(url.pathname==='/api/home/paths/apply')send(200,store.applyHomePaths(id,body));
-@@ -139,12 +250,13 @@ const server = createServer(async (req, res) => {
+@@ -139,12 +262,13 @@ const server = createServer(async (req, res) => {
        else if (url.pathname === '/api/interact') send(200, store.interact(id, body.action));
        else if(url.pathname==='/api/trip/start'){const u=store.startTrip(id,body);presence.leave(id);send(200,u);}
        else if(url.pathname==='/api/trip/change')send(200,store.changeTrip(id,body));
@@ -2810,7 +2836,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..0fd0e7737bec123be123dcd9c3c6fe8d
        else if (url.pathname === '/api/teleport/station/preview') send(200,store.previewStation(id,body));
        else if (url.pathname === '/api/teleport/station/confirm') send(200,store.confirmStation(id,body));
        else if (url.pathname === '/api/planets/visit') throw new RequestError(410,'Board your ship and fly to the planet before landing.');
-@@ -168,7 +280,7 @@ const server = createServer(async (req, res) => {
+@@ -168,7 +292,7 @@ const server = createServer(async (req, res) => {
        type = 'text/html; charset=utf-8';
      } else {
        const path = resolve(root, '.' + decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname));
@@ -2820,10 +2846,18 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..0fd0e7737bec123be123dcd9c3c6fe8d
        type = ({ '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg':'image/jpeg', '.jpeg':'image/jpeg','.webp':'image/webp','.ktx2':'image/ktx2','.wasm':'application/wasm','.json':'application/json','.hdr':'image/vnd.radiance' } as Record<string, string>)[extname(path)] ?? 'application/octet-stream';
      }
 diff --git a/src/server/store.ts b/src/server/store.ts
-index 78de6a6d453b52aed7cc7567eac6ad492a624c92..a6891f5f08fb37b712fdce956f08ad33e5ef9785 100644
+index 78de6a6d453b52aed7cc7567eac6ad492a624c92..a385fdae2be693b6a78f15588152274fc33471a5 100644
 --- a/src/server/store.ts
 +++ b/src/server/store.ts
-@@ -185,7 +185,14 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+@@ -11,6 +11,7 @@ import { chmodSync, existsSync, mkdirSync } from 'node:fs';
+ import { dirname } from 'node:path';
+ import { CHARACTERS, distance, INTERACT_DISTANCE, NPCS, normalize, SPAWN, validPosition } from '../shared/world.ts';
+ import type { Character, PlayerState, Quest } from '../shared/world.ts';
++import { courtyardLampSequences } from './courtyard-lamp-sequence.ts';
+ import { historyStore, migrateHistory } from './history.ts';
+ import { shipStore } from './ships.ts';
+ import { groundStore } from './ground.ts';
+@@ -185,10 +186,18 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
        migrateArrivalHomes(db);
        migrateTrips(db);
        migrateAppearances(db);
@@ -2839,7 +2873,11 @@ index 78de6a6d453b52aed7cc7567eac6ad492a624c92..a6891f5f08fb37b712fdce956f08ad33
      } catch (error) { db.exec('ROLLBACK'); db.close(); throw error; }
    }
    const history = historyStore(db);
-@@ -208,6 +215,11 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
++  const lampSequences = courtyardLampSequences(db);
+   const ships = shipStore(db);
+   const blueprints = blueprintStore(db);
+   const homeSample=!!options.homeSample&&Number(db.prepare('SELECT enabled FROM home_sample_config WHERE id=1').get()?.enabled)===1;
+@@ -208,6 +217,11 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
      if (!result) throw new RequestError(401, 'Your session has expired. Reload to start a new visit.');
      return result;
    };
@@ -2851,7 +2889,7 @@ index 78de6a6d453b52aed7cc7567eac6ad492a624c92..a6891f5f08fb37b712fdce956f08ad33
    const state = (id: string): PlayerState => {
      row(id);const flight=navigation.flight(id);
      const location=homeEnabled?homes.location(id):undefined;
-@@ -291,7 +303,11 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+@@ -291,7 +305,11 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
        if(heavy)void prepareStation(heavy,owned).catch(error=>console.error('Station preparation deferred:',error instanceof Error?error.message:error));
        else teleport.ensureHomeStation(owned);
      }
@@ -2864,7 +2902,7 @@ index 78de6a6d453b52aed7cc7567eac6ad492a624c92..a6891f5f08fb37b712fdce956f08ad33
    };
    return {
      db, state, universe, migrationBackup, homeSample, integratedWorld,
-@@ -328,14 +344,18 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+@@ -328,14 +346,18 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
      flight(id:string,body:Record<string,unknown>,now=Date.now()){homes.exterior(id,body.visitEpoch);const clean={...body};delete clean.visitEpoch;navigation.checkpoint(id,clean,now);return state(id);},
      land(id:string,body:Record<string,unknown>,now=Date.now()){homes.exterior(id,body.visitEpoch);const clean={...body};delete clean.visitEpoch;navigation.land(id,clean,now);homes.movedExterior(id);return universe(id);},
      has: (id: string) => Boolean(db.prepare('SELECT id FROM players WHERE id=?').get(id)),
@@ -2885,7 +2923,7 @@ index 78de6a6d453b52aed7cc7567eac6ad492a624c92..a6891f5f08fb37b712fdce956f08ad33
        }catch(error){if(db.isTransaction)db.exec('ROLLBACK');throw error;}
        return state(id);
      },
-@@ -360,8 +380,11 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+@@ -360,8 +382,11 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
      /** The same arrival as `create`, with the home layout and its station search run on the worker so other
       * players are answered meanwhile. Every write still happens here, after re-checking what was read: the
       * home, its owner and the new player's place at the door in one transaction, then the station. */
@@ -2899,7 +2937,7 @@ index 78de6a6d453b52aed7cc7567eac6ad492a624c92..a6891f5f08fb37b712fdce956f08ad33
        const planetId=planets.freshHomePlanet(reservedHomes);reservedHomes.add(planetId);
        try{
          const inputs=homes.generationInputs(planetId,id);
-@@ -374,12 +397,12 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+@@ -374,12 +399,12 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
            const door=homes.door(planetId);
            if(!door)throw new RequestError(409,'The sample home could not be prepared.');
            db.prepare('UPDATE players SET planet_id=?,position=? WHERE id=?').run(planetId,JSON.stringify(door.position),id);
@@ -2914,7 +2952,7 @@ index 78de6a6d453b52aed7cc7567eac6ad492a624c92..a6891f5f08fb37b712fdce956f08ad33
              throw new RequestError(503,BUSY);
            }
            throw error;
-@@ -447,6 +470,13 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+@@ -447,6 +472,13 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
        homes.movedExterior(id);return universe(id);
      },
      terrain(id:string,body:Record<string,unknown>){row(id);homes.requireOutside(id);planets.terrain(id,body);return universe(id);},
@@ -2928,12 +2966,21 @@ index 78de6a6d453b52aed7cc7567eac6ad492a624c92..a6891f5f08fb37b712fdce956f08ad33
      claim(id: string, planetId: unknown) { row(id); planets.claim(id, planetId); if(homeSample){homes.initialise(String(planetId));teleport.ensureHomeStation(String(planetId));} return universe(id); },
      createObject(id: string, body: Record<string, unknown>) { row(id); homes.requireOutside(id); planets.create(id, body); return universe(id); },
      updateObject(id: string, body: Record<string, unknown>) { row(id); homes.requireOutside(id); planets.update(id, body); return universe(id); },
-@@ -455,6 +485,19 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+@@ -455,6 +487,28 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
      moveHome(id:string,body:Record<string,unknown>,now=Date.now()){row(id);homes.move(id,body,now);return state(id);},
      exitHome(id:string,body:Record<string,unknown>,now=Date.now()){row(id);homes.exit(id,body,now);return universe(id);},
      setHomeDoor(id:string,body:Record<string,unknown>){row(id);homes.setDoor(id,body);return universe(id);},
 +    homeRoofFinish: homes.roofFinish,
 +    lampStates: planets.lampStates,
++    courtyardLampSequence(id:string,planetId:unknown,epoch:unknown,body?:Record<string,unknown>){
++      if(typeof planetId!=='string'||!/^p-[a-f0-9-]{36}$/.test(planetId)||typeof epoch!=='number'||!Number.isSafeInteger(epoch))
++        throw new RequestError(400,'Choose the current courtyard.');
++      const player=state(id);
++      if(player.planetId!==planetId||player.flight.mode!=='ground'||player.location?.kind!=='exterior'||player.location.visitEpoch!==epoch)
++        throw new RequestError(403,'Return to this courtyard.');
++      const planet=planets.view(id,planetId), world=ground.world(planetId);
++      return body?lampSequences.save(planet,world,player,body):lampSequences.read(planet,world);
++    },
 +    setCourtyardLamp(id: string, body: Record<string, unknown>) {
 +      const player = row(id);
 +      homes.exterior(id, body.visitEpoch);
