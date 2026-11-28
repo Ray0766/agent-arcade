@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "83d63877d06888baca1aa236c8e8d81a9deb5888",
-  "worldTree": "ac62bb8d8e1f1b362589bf40c117da7db36b39a0",
-  "patchSHA256": "6da07533551aef2c44523e7b9a2ff0f82256d1f0ad885bbc46271b367d54d7dd",
+  "worldRevision": "c1057730e8caff302a1dfb141443b4a6352aa4cd",
+  "worldTree": "5528112d4b1c58a7564a1385687f9d5ae41377e0",
+  "patchSHA256": "c89759cd64a08ed810d5db2520e9fdd45956777d65c6ee44e26ed2feab097e4f",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -721,8 +721,8 @@
     {
       "path": "src/client/home-courtyard-puzzle.ts",
       "action": "A",
-      "blob": "6cafd4943c0c31946b4ac546d2ffe33b719c2f56",
-      "sha256": "d3036e738a6d05a53859fabdf199a4c93d2ba1657ea59d261be4ba856398b4d3"
+      "blob": "97885429bef9ae9da8cc78c68fd93f25633fe566",
+      "sha256": "328e77d9ab509394308e6331ac13c0a6e49601bb1daed644883103d4deb5160a"
     },
     {
       "action": "A",
@@ -739,8 +739,8 @@
     {
       "action": "M",
       "path": "src/client/home-interior.ts",
-      "blob": "2883adfd12f587e7b6cde40bd1f490790b76cddc",
-      "sha256": "b14ea063dd8cbe1c7ae1beacc48dacaf88e0bb7447a8de1d6f7e279536ac3908"
+      "blob": "e9fa49a346d3c84accde8b6c41b54c1da233196d",
+      "sha256": "57701fb9feefc04ea8f4a84cca76bbe1c6a9c1111294ea2dc7f9cb9a0df5c699"
     },
     {
       "path": "src/client/home-journal.css",
@@ -787,8 +787,8 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "170c5304818ece59b0a94beda95f68ae283f9947",
-      "sha256": "1c8f13ed175d30802dd7ef3b5237b36dbf53ba78a9febd8afcd499c4690df964"
+      "blob": "70c491354606182ef3cb40b0aeea7d9bb8b55479",
+      "sha256": "42d1882accdd1957726c020f5c7ce5313ac16ea656f2c473420caac2ab7317c1"
     },
     {
       "action": "M",
@@ -805,14 +805,14 @@
     {
       "action": "M",
       "path": "src/client/photo-mode.css",
-      "blob": "d1415c48e56f83326328a2afb4a30541ebeef97d",
-      "sha256": "4f0958d5ea1df90c44dcf06a433a7ed05f9ace53994cfa89d70fec61ab54d976"
+      "blob": "9a845d1bee0cb4961b0beb5cee1ee86a946229b1",
+      "sha256": "3fee5fa05922e4d54c6adc1099f63582a6b73adbcb547b95907840baa8e87205"
     },
     {
       "action": "M",
       "path": "src/client/photo-mode.ts",
-      "blob": "9c29b36524236c324a0a6fe9792b1eb2ee2f8fea",
-      "sha256": "f70b1a0d0f9471e4ffd66466402476886edca906bdfd686a09148113c43f0514"
+      "blob": "758526b2781cd5835158d6607e3e8135bbe17ec5",
+      "sha256": "55090516d7d6bbf3db71b9a24dbc86d19a1010f4a02a1ec4e64cf914233f3bb5"
     },
     {
       "action": "A",
@@ -903,6 +903,12 @@
       "action": "A",
       "blob": "33a1e33b4cb2485c5346736f4d03cee1adb00d78",
       "sha256": "7eddefa0aafcf8672f0f952a8566fb1113a3210cc8dff3970beb702a0c890908"
+    },
+    {
+      "path": "src/client/scene-shortcuts.ts",
+      "action": "M",
+      "blob": "b38b0a271fb34bdef0ff35d478e1335100fce7cb",
+      "sha256": "b9d753c476b28697c9e8c00fa00263d53d22bbb19d547be83e99d498f78ff390"
     },
     {
       "path": "src/client/seed-delivery-controls.css",
@@ -1117,20 +1123,20 @@
     {
       "path": "src/server/home-workshop-photo.ts",
       "action": "A",
-      "blob": "641897dde714fecdd10944690869d78946f18b44",
-      "sha256": "5f85d8ef2035b4a38da709f899a22f98ddf8025a19fc7e4adda60b25a45b82bd"
+      "blob": "1b633d370eb7a172d5c4e317960e3f4bc8191679",
+      "sha256": "eb9c63cea22615c54be6628b4843d29d10b5c37f1c1ec47eb3e8835f5d2d2e9f"
     },
     {
       "path": "src/server/home.ts",
       "action": "M",
-      "blob": "8a3308ba1dba375646ec5e170a9cf2b52e1af02d",
-      "sha256": "c530804efaf7609ace55294a6911dba85975ad9e257f3e19e1863b26c7c1ee02"
+      "blob": "62937db34f754b0b7cb5c9a4ff3e12117c9eae72",
+      "sha256": "6222f7bdc85ab70e6085a76e64acabcb17bc35f40303f3ea1e090a7f0ff8caac"
     },
     {
       "action": "M",
       "path": "src/server/index.ts",
-      "blob": "48f00744b07dddb50fdf688272e6b06f549fd6d8",
-      "sha256": "0b9db0d6af0f0f1e3b190f08155ce179311a19e9a1f50a12e24cba307d399c8c"
+      "blob": "a54efd9d4600207f9dc82e67c6468efe0550f610",
+      "sha256": "b5183dda3ebfead1fc6fd05cee67276eb6b9016854d4afc5df0c32fde525e822"
     },
     {
       "action": "A",
@@ -1165,8 +1171,8 @@
     {
       "action": "M",
       "path": "src/server/store.ts",
-      "blob": "5e39644476d820aa8a3979789d3f64780b242efd",
-      "sha256": "0c8a6233fef251e846fbce2a0dac121f0f8f64c50a13709e91096b7be47f7cd0"
+      "blob": "5bfdfdb253a50767f00d4231739e351bcab4ca09",
+      "sha256": "ad7e717b48a525ddf2522c52a930d6f8ffa63addd09e835b6c50de62e1315f16"
     },
     {
       "action": "A",
@@ -1191,6 +1197,12 @@
       "action": "M",
       "blob": "9b229d85bc3cac476e6908f294aa04061b09dd07",
       "sha256": "5aad47cd42b280b57d73ddda7fe378e15c3d90c9c159c9bc0a5ea9c2758e03df"
+    },
+    {
+      "path": "src/shared/home-room-puzzle.ts",
+      "action": "A",
+      "blob": "4c55bb463cfffe8f3bc33f8ac081ec27e6518c4d",
+      "sha256": "07829eee3f78a705f9ff6ac07f27cc84bb5886d42a32b46a27501d21d69dc4ef"
     },
     {
       "path": "src/shared/home.ts",
