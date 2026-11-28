@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "77500dba53e571f49db6be503424100e30acb454",
-  "worldTree": "e2217cc3c1fb48d40af4f27418a6a2d45cf39c67",
-  "patchSHA256": "23f82dcfa341e05fc0e1a997e57c52fde104bac7aa1923b85ac10b177ab5c5e9",
+  "worldRevision": "d461759e49be6982f2984955e39862eef620ef04",
+  "worldTree": "3d7e25f1256a6bef5a0bd57edabe06b9a4e4eebf",
+  "patchSHA256": "59c076d97fe8f88dc096192e0f07b5844bf6bb000a2470ed66934d2a4610b6c8",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -667,8 +667,8 @@
     {
       "path": "src/client/courtyard-pair.ts",
       "action": "A",
-      "blob": "d5c65f8ee615b250d1cf2802f23b8eea5716c6a3",
-      "sha256": "cd96d3e1658df01f0646f09d29fd0786fa155da9d3bda6c4e3a2b85d214e8e5b"
+      "blob": "5d6ccce80baf1dd39f8080f8d95c6c63c9f9ace3",
+      "sha256": "c0377402abfcf9bdd64c28c2586740a308104ad9ee0b53ed0439ad3689fe6899"
     },
     {
       "path": "src/client/courtyard-petal-material.ts",
@@ -853,8 +853,8 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "0625bece6d70cdf5edcd80cc1de295bac714fd7f",
-      "sha256": "b826ad1842159b703e4e15e32b48621ef4df65963a02d2fd61fe5116da9b0f10"
+      "blob": "9078859fd4276ab84948a312ffa334c1b147c04c",
+      "sha256": "f9bd7d6356b196c4585a7a5120e063a16f1b4ae8f330ce55b5b6cb0cda40f1f5"
     },
     {
       "action": "M",
@@ -883,8 +883,8 @@
     {
       "path": "src/client/pair-score-controls.ts",
       "action": "A",
-      "blob": "aa4228e60fae44a3f0794cd6d8713532e2827790",
-      "sha256": "df06646b086cdc0ccd0d97325710cc57456d0fbc0fd0a2ba305afe864937e006"
+      "blob": "f5db2df1e8d6d790991afd1d40f756bd0bd96e30",
+      "sha256": "04e1480517ace36d7af156de7c2e8a1e2e2210520764c9a2a4b3b55a138fc030"
     },
     {
       "path": "src/client/pair-score.css",
@@ -961,8 +961,8 @@
     {
       "path": "src/client/presence.ts",
       "action": "M",
-      "blob": "75c39d44d469555c11e2b38534c5d0136ce24ed2",
-      "sha256": "50bfbd05f0e927c880b94ff37b29623fee22ddb85cf4026fd7c7eb637654944d"
+      "blob": "4ee6b920bb95095c049c78b1add36a07effbd776",
+      "sha256": "975c9daf842ea0155d679d0474448e57ce5ee6296ce0507a68e43b18f0151f34"
     },
     {
       "action": "M",
@@ -1049,6 +1049,18 @@
       "sha256": "37fe250628d55e63f7870ca3c75606001ab175f19b7524ed7c6f907721d2fa8b"
     },
     {
+      "path": "src/client/six-note-reunion.css",
+      "action": "A",
+      "blob": "ebf40514262ab79e5f7895517c6dad5f3162ecdf",
+      "sha256": "69aab7cfbdfc88cae3fccb791f74b9098999332eb98725d27219cc6e4b3e9f84"
+    },
+    {
+      "path": "src/client/six-note-reunion.ts",
+      "action": "A",
+      "blob": "a25f062a8ea46b0495ae15caa92b237db7b04c4b",
+      "sha256": "7f47d5701a73fdcf484277e57d6897bbef0066ed88b6d99c3943431041e7d551"
+    },
+    {
       "path": "src/client/six-note-score.css",
       "action": "A",
       "blob": "37e5896a3df7f09f1daa8843c444f607183786c4",
@@ -1057,8 +1069,8 @@
     {
       "path": "src/client/six-note-score.ts",
       "action": "A",
-      "blob": "60f07d09fc36604efc7a3a117c5ceb49ed35529e",
-      "sha256": "dc6476e2fd52c5ac908966673a397f547dcebbbe842538f48a15b3f7a665e6b2"
+      "blob": "e7cf120aea4e3484e0a5894233f906becf057027",
+      "sha256": "2ee76cae5fd264b76cb5c4880dad487c0cb7cd46761f7f9bd9dfe94f3e921125"
     },
     {
       "path": "src/client/study-pottery-choice.ts",
@@ -1225,8 +1237,8 @@
     {
       "path": "src/server/courtyard-pair.ts",
       "action": "A",
-      "blob": "e8901fc27c34ea7fdc0c5c963008b27445f821af",
-      "sha256": "d48eeead332505e3e9a5c889b1eca1f1a3b6d35f52e515e014e6705bc74194da"
+      "blob": "0f5ad707b21133aec1defd84d6da9919bddfa75b",
+      "sha256": "060944c4b1320a1aae5c93fc3d6357500e55fea8ee5e5df0b41a6536e467ed7e"
     },
     {
       "path": "src/server/courtyard-pottery.ts",
@@ -1261,8 +1273,8 @@
     {
       "action": "M",
       "path": "src/server/index.ts",
-      "blob": "43f037735b2c8c2d4c27ece3dba1d880792afbc8",
-      "sha256": "7388b89e3c727f4e42f6ec95d3407c570e08a2c012f199693c8f16c6ba5fb8e9"
+      "blob": "f77e7f953074392bdde7e812a85942e40cf783f5",
+      "sha256": "ff67b970abe228a3e56773ddad3e471a1280f430f3bef54aaf897b89fffa5f16"
     },
     {
       "path": "src/server/pair-pottery.ts",
@@ -1303,8 +1315,8 @@
     {
       "path": "src/server/presence.ts",
       "action": "M",
-      "blob": "60dd9d318617cc745d3b052124ed3c127f879e76",
-      "sha256": "60a2ec680a449b698eba351f8f8b7b5b42bb607b767516559f8693055681e588"
+      "blob": "0f924225797bbb81dc075161146563af8afeae45",
+      "sha256": "0657e29c2e2fa6711876df13c18b988bc54bfa576b25d6afec3fb9643a56ad5b"
     },
     {
       "action": "A",
@@ -1339,8 +1351,8 @@
     {
       "path": "src/server/study-score.ts",
       "action": "A",
-      "blob": "d2b8b7db2e963a62ee9c06292967ce1fa0e65dfd",
-      "sha256": "16ff10d7248219864e601ef6efbff0696519250f527b90367df7d7a1e437a9ee"
+      "blob": "b75ef55a5e26772afedb0c84ce7f49a0e9dbcc49",
+      "sha256": "1c02bc4e51af689f221e1076d9d5023ef14409995350eeebba10389169e30b48"
     },
     {
       "path": "src/shared/bouquet-handoff.ts",
@@ -1357,8 +1369,8 @@
     {
       "path": "src/shared/courtyard-pair.ts",
       "action": "A",
-      "blob": "7d78e585579d1482de1db322108b604bc250568a",
-      "sha256": "b568ba07b1ba332ae47e8258cd6fd290a2181d147123bffabbe2b36b57ceb1a3"
+      "blob": "bcf0634252cbea427c363666e4c79a57eb609f73",
+      "sha256": "d0c0fbdd7c3040a3adc60549cc3113f239b2e5d43b7455a187c0e22033eeb0f3"
     },
     {
       "path": "src/shared/courtyard-plantings.ts",
@@ -1399,8 +1411,8 @@
     {
       "path": "src/shared/pair-score.ts",
       "action": "A",
-      "blob": "26769ad65f85312d94923f08a743e06a7553a794",
-      "sha256": "8aac7c6565159573f1440c87c72f00defa84addd85afe574bdc2d00d96f87de3"
+      "blob": "d5accdc9d19bde7cee1c2e17a2e297c37157e984",
+      "sha256": "ab1a2e7830180ea797cad54434acc45ea838e244c92cb461c12481a418e454e1"
     },
     {
       "action": "A",
@@ -1417,8 +1429,8 @@
     {
       "path": "src/shared/presence.ts",
       "action": "M",
-      "blob": "400e03a69d75e042a7210a173e04aa1bb6bbd08c",
-      "sha256": "ed8877a82b0be2a49a9546479498e1428bdb9a1f81bfea732650a4604a97ea2a"
+      "blob": "2fb3acc89f6747544b6d49e98cf6ccf5fde195ac",
+      "sha256": "402d85c6c1e597c17a2eb83c48d873a8deabe727dc6d5965fadef3e4d4e0b950"
     },
     {
       "path": "src/shared/radio-duet.ts",

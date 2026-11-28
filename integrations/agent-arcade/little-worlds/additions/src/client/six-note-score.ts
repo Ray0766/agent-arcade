@@ -24,6 +24,7 @@ const keys = [1, 2, 3] as const;
 // The opening of Evening Bells supplies the three pitches. Keep the version 1
 // mapping fixed so later changes to the radio arrangement do not change saved scores.
 const pitches = [74, 76, 79] as const;
+export function sixNotePitch(key: SixNoteKey) { return pitches[key - 1]; }
 export const SIX_NOTE_BEAT_MS = 620;
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: string) {
@@ -42,10 +43,35 @@ function text(zh: string, en: string) {
   return document.documentElement.lang.startsWith('zh') ? zh : en;
 }
 
+export function sixNoteSpread(editable: boolean) {
+  const spread = element('div', 'six-note-spread');
+  const labels = parts.map(() => element('h4', 'six-note-part-title'));
+  const cells = parts.map(() => slots.map(() => editable ? button('six-note-cell') : element('span', 'six-note-cell')));
+  const sheets = parts.map((part, index) => {
+    const sheet = element('section', 'six-note-part');
+    sheet.dataset.part = part;
+    const row = element('div', 'six-note-row');
+    row.append(...cells[index]);
+    sheet.append(labels[index], row);
+    return sheet;
+  });
+  spread.append(...sheets);
+  return { spread, labels, cells, sheets };
+}
+
+export function sixNotePads(input?: (key: SixNoteKey) => void) {
+  return keys.map(key => {
+    const pad = input ? button('six-note-key') : element('span', 'six-note-key');
+    pad.textContent = String(key);
+    if (pad instanceof HTMLButtonElement && input) pad.onclick = () => input(key);
+    return pad;
+  });
+}
+
 class SixNoteSurface {
   readonly root = element('section', 'six-note-score');
   private readonly title = element('h3', 'six-note-title');
-  private readonly labels = parts.map(() => element('h4', 'six-note-part-title'));
+  private readonly labels: HTMLElement[];
   private readonly cells: ScoreGlyph[][];
   private readonly sheets: HTMLElement[];
   private readonly pads: ScoreGlyph[];
@@ -63,24 +89,11 @@ class SixNoteSurface {
   constructor(host: HTMLElement, private readonly audio: Output, private readonly onNote?: (edit: SixNoteEdit) => void) {
     this.root.hidden = true;
     this.root.classList.toggle('six-note-paper', !onNote);
-    const glyph = (className: string) => onNote ? button(className) : element('span', className);
-    this.cells = parts.map(() => slots.map(() => glyph('six-note-cell')));
-    this.sheets = parts.map((part, index) => {
-      const sheet = element('section', 'six-note-part');
-      sheet.dataset.part = part;
-      const row = element('div', 'six-note-row');
-      row.append(...this.cells[index]);
-      sheet.append(this.labels[index], row);
-      return sheet;
-    });
-    this.pads = keys.map(key => {
-      const pad = glyph('six-note-key');
-      pad.textContent = String(key);
-      if (pad instanceof HTMLButtonElement) pad.onclick = () => this.edit(key);
-      return pad;
-    });
-    const spread = element('div', 'six-note-spread');
-    spread.append(...this.sheets);
+    const { spread, labels, cells, sheets } = sixNoteSpread(!!onNote);
+    this.labels = labels;
+    this.cells = cells;
+    this.sheets = sheets;
+    this.pads = sixNotePads(onNote ? key => this.edit(key) : undefined);
     const keysRow = element('div', 'radio-phrase-keys six-note-keys');
     keysRow.append(...this.pads);
     this.root.append(this.title, spread, this.hint, keysRow, this.replay);
@@ -168,7 +181,7 @@ class SixNoteSurface {
       if (key == null) { this.stop(); return; }
       this.sounding = index;
       this.paint();
-      this.audio.playRadioNote(pitches[key - 1]);
+      this.audio.playRadioNote(sixNotePitch(key));
       this.timer = setTimeout(() => step(index + 1), Math.max(0, start + (index + 1) * SIX_NOTE_BEAT_MS - performance.now()));
     };
     this.timer = setTimeout(() => step(0), Math.max(0, start - performance.now()));

@@ -1,0 +1,16 @@
+.six-note-reunion .six-note-cell {
+  display: grid;
+  place-items: center;
+}
+.six-note-reunion .six-note-cell[data-played] {
+  background: #dce9d2;
+  border-block-end: 3px solid var(--score-accent);
+}
+.six-note-reunion .six-note-cell[aria-current="step"] {
+  border: 2px solid var(--score-accent);
+}
+.six-note-reunion .six-note-key[aria-disabled="true"]:not([data-cue]) {
+  background: #eadfc9;
+  color: #665c4b;
+  cursor: default;
+}
