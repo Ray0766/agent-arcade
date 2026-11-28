@@ -2,13 +2,13 @@ import * as T from 'three';
 import { fromLocal } from '../shared/planet-plan/sphere.ts';
 import { objectHeight, objectRadius, type PlacedObject } from '../shared/planets.ts';
 import type { GroundPose, GroundWorld } from '../shared/physics/world.ts';
-import { canWalkTutorialConnector } from '../shared/tutorial-navigation.ts';
+import { canWalkTutorialConnector, projectTutorialRoute } from '../shared/tutorial-navigation.ts';
 import { distance, type Vec3 } from '../shared/world.ts';
 import { ART_PALETTE } from './art-profile.ts';
 import { aimWaterStream, buildWateringCan, wateringCanMouth } from './watering-tool.ts';
 
 type ModelLookup = (id: string) => T.Object3D | undefined;
-export type ResidentWateringPlan = { pot: PlacedObject; model: T.Object3D; approach: Vec3 };
+export type ResidentWateringPlan = { pot: PlacedObject; model: T.Object3D; approach: Vec3; bend?: Vec3 };
 
 export function wateringSoil({pot,model}: ResidentWateringPlan) {
   // Use the same soil height as the visitor's watering action.
@@ -16,7 +16,8 @@ export function wateringSoil({pot,model}: ResidentWateringPlan) {
 }
 
 /** A bounded local search. Every chosen approach is swept before a resident sets out. */
-export function planResidentWatering(world: GroundWorld, feet: GroundPose, pots: readonly PlacedObject[], getModel: ModelLookup) {
+export function planResidentWatering(world: GroundWorld, feet: GroundPose, pots: readonly PlacedObject[], getModel: ModelLookup,
+  avoid: readonly Vec3[] = []) {
   if (!pots.length || !feet.grounded || world.blocked(feet)) return null;
   const nearby = pots.map(pot => ({pot, metres:distance(feet.position,pot.position,world.baseRadius)}))
     .filter(({metres}) => metres <= 5.5).sort((a,b) => a.metres-b.metres).slice(0,3);
@@ -29,10 +30,24 @@ export function planResidentWatering(world: GroundWorld, feet: GroundPose, pots:
     for (const approach of spots) {
       const pose=world.pose(approach), plan={pot,model,approach};
       if (!pose.grounded || world.blocked(pose) || !clearPour(world,pose,plan)) continue;
-      if (canWalkTutorialConnector(world,feet.position,approach)) return plan;
+      if (wateringConnector(world, feet.position, approach, avoid)) return plan;
+      if (!avoid.length) continue;
+      const middle = new T.Vector3(...feet.position).add(new T.Vector3(...approach)).normalize();
+      const lateral = new T.Vector3(...feet.position).cross(new T.Vector3(...approach)).normalize();
+      for (const offset of [.85, -.85, 1.3, -1.3]) {
+        const bend = middle.clone().addScaledVector(lateral, offset / world.baseRadius).normalize().toArray() as Vec3;
+        if (wateringConnector(world, feet.position, bend, avoid) && wateringConnector(world, bend, approach, avoid)) {
+          return { ...plan, bend };
+        }
+      }
     }
   }
   return null;
+}
+
+function wateringConnector(world: GroundWorld, from: Vec3, to: Vec3, avoid: readonly Vec3[]) {
+  return avoid.every(position => (projectTutorialRoute([from,to], position, world.baseRadius)?.distance ?? Infinity) >= .7) &&
+    canWalkTutorialConnector(world,from,to);
 }
 
 export function clearPour(world: GroundWorld, pose: GroundPose, plan: ResidentWateringPlan) {
@@ -41,6 +56,61 @@ export function clearPour(world: GroundWorld, pose: GroundPose, plan: ResidentWa
   // proxy would otherwise intercept the ray aimed inside its soil.
   const target=new T.Vector3(...plan.pot.position).multiplyScalar(world.radius(plan.pot.position)+.72);
   return world.cameraDistance(eye,target,.06)+.05>=eye.distanceTo(target);
+}
+
+/** Local markers and soil tint for the assigned resident pot. */
+export class CooperativeWateringMarkers {
+  private readonly labels: T.Sprite[] = [];
+  private wet?: T.Mesh<T.CircleGeometry, T.MeshStandardMaterial>;
+
+  constructor(private readonly scene: T.Scene, resident: ResidentWateringPlan, visitor: ResidentWateringPlan,
+    residentLabel: string, visitorLabel: string) {
+    this.addLabel(resident, residentLabel, '#315b4a');
+    this.addLabel(visitor, visitorLabel, '#73502d');
+  }
+
+  private addLabel(plan: ResidentWateringPlan, title: string, color: string) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 352; canvas.height = 96;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = color;
+    ctx.beginPath(); ctx.roundRect(4, 4, 344, 68, 18); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(156, 71); ctx.lineTo(176, 91); ctx.lineTo(196, 71); ctx.fill();
+    ctx.fillStyle = '#fff5de'; ctx.font = '600 31px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(title, 176, 37, 308);
+    const map = new T.CanvasTexture(canvas);
+    map.colorSpace = T.SRGBColorSpace;
+    const label = new T.Sprite(new T.SpriteMaterial({ map, transparent: true, alphaTest: .08, toneMapped: false }));
+    label.position.copy(wateringSoil(plan)).addScaledVector(new T.Vector3(...plan.pot.position), .65);
+    label.scale.set(.84, .23, 1);
+    label.name = 'cooperative-watering-label';
+    this.labels.push(label);
+    this.scene.add(label);
+  }
+
+  showWetSoil(plan: ResidentWateringPlan) {
+    this.wet = new T.Mesh(new T.CircleGeometry(objectRadius(plan.pot) * .735, 24).rotateX(-Math.PI / 2),
+      new T.MeshStandardMaterial({ color: '#392b26', roughness: .32 }));
+    this.wet.position.copy(wateringSoil(plan)).addScaledVector(new T.Vector3(...plan.pot.position), .008);
+    plan.model.getWorldQuaternion(this.wet.quaternion);
+    this.wet.name = 'cooperative-resident-wet-soil';
+    this.scene.add(this.wet);
+  }
+
+  showLabels(visible: boolean) {
+    for (const label of this.labels) label.visible = visible;
+  }
+
+  dispose() {
+    for (const label of this.labels) {
+      label.removeFromParent();
+      label.material.map?.dispose();
+      label.material.dispose();
+    }
+    this.wet?.removeFromParent();
+    this.wet?.geometry.dispose();
+    this.wet?.material.dispose();
+  }
 }
 
 export class ResidentWateringTool {

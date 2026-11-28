@@ -19,7 +19,7 @@ import type { ResidentGuideRow } from './world-guide.ts';
 
 import { ResidentHideSeek, type HideSeekResident } from './resident-hide-seek.ts';
 import { meetsSeedResident, ResidentSeedDelivery, type SeedDeliveryPrompt, type SeedResident } from './resident-seed-delivery.ts';
-import { clearPour, planResidentWatering, ResidentWateringTool, wateringSoil, type ResidentWateringPlan } from './resident-watering.ts';
+import { clearPour, CooperativeWateringMarkers, planResidentWatering, ResidentWateringTool, wateringSoil, type ResidentWateringPlan } from './resident-watering.ts';
 type Resident = PlanetResident & Parameters<typeof residentPortrait>[1];
 type Portrait = ReturnType<typeof residentPortrait>;
 const actions = {
@@ -33,8 +33,34 @@ const WAVE_MS = 1800;
 const GREETING_REACH = 2.6;
 const RESIDENT_ACTIVITY_REACH = 18;
 const BENCH_REST_SECONDS = 4.2;
+const COOPERATIVE_REACH = 4.5;
+const COOPERATIVE_LEAVE = 9;
 type BenchModels = { usedByPlayer?: string; getModel(id: string): T.Object3D | undefined };
 type WateringPots = { pots: PlanetView['objects']; getModel: BenchModels['getModel']; busy: boolean };
+
+export interface CooperativeWateringStatus {
+  id: number;
+  phase: 'offered' | 'watering' | 'completed';
+  residentId: string;
+  residentName: string;
+  residentPotId: string;
+  visitorPotId: string;
+  residentDone: boolean;
+  visitorDone: boolean;
+}
+
+type CooperativeRound = {
+  status: CooperativeWateringStatus;
+  figure: ResidentFigure;
+  world: GroundWorld;
+  epoch: number;
+  scope: string;
+  resident: ResidentWateringPlan;
+  visitor: ResidentWateringPlan;
+  markers: CooperativeWateringMarkers;
+  deadline: number;
+  acceptedAt: number;
+};
 
 class ResidentFigure {
   readonly model: ReturnType<typeof createBothouseResidentModel>;
@@ -56,10 +82,12 @@ class ResidentFigure {
   private nextFlowerPause=1.2;
   private nextBenchPause=4;
   private bench: { plan: ResidentBenchPlan; started: number; sat?: number } | null = null;
-  private watering: { plan: ResidentWateringPlan; started: number; atPot?: true; pouring?: number } | null = null;
+  private watering: { plan: ResidentWateringPlan; started: number; bend?: Vec3; atPot?: true; pouring?: number; cooperative?: true } | null = null;
+  private finishedCooperativePour = false;
   private wateringTool?: ResidentWateringTool;
   private nextWatering:number;
   get wateringPot() { return this.watering?.plan.pot.id; }
+  get cooperativePourRunning() { return this.watering?.cooperative === true; }
   get hasLocalActivity() { return this.motion.moving || !!this.watering || !!this.bench || this.flowerPause > 0; }
   get activityElapsed() { return this.elapsed; }
   get wateringSnapshot() {
@@ -167,6 +195,19 @@ class ResidentFigure {
   }
   stopGreeting() { this.waveStart = -Infinity; }
   canGreet(now:number) { return this.role.activity === 'idle' && now - this.waveStart >= WAVE_MS; }
+  startCooperativePour(plan: ResidentWateringPlan) {
+    this.stopGreeting();
+    this.flowerPause = 0;
+    if (this.bench) this.finishBench();
+    this.motion.blockedSeconds = 0;
+    this.finishedCooperativePour = false;
+    this.watering = { plan, started: this.elapsed, bend: plan.bend, cooperative: true };
+  }
+  takeCooperativePourCompletion() {
+    const finished = this.finishedCooperativePour;
+    this.finishedCooperativePour = false;
+    return finished;
+  }
   stopWatering() {
     if(!this.watering)return;
     this.watering=null;
@@ -192,8 +233,12 @@ class ResidentFigure {
     }
     const action=this.watering;
     if(!action)return;
+    if(action.bend&&distance(this.motion.pose.position,action.bend,this.world.baseRadius)<.13)action.bend=undefined;
     if(action.pouring!==undefined){
-      if(this.elapsed-action.pouring>=2.65)this.stopWatering();
+      if(this.elapsed-action.pouring>=2.65){
+        this.finishedCooperativePour = action.cooperative === true;
+        this.stopWatering();
+      }
     }else if(this.elapsed-action.started>14||this.motion.blockedSeconds>1){
       this.stopWatering();
     }else if(this.motion.pose.grounded&&distance(this.motion.pose.position,action.plan.approach,this.world.baseRadius)<.12){
@@ -235,7 +280,7 @@ class ResidentFigure {
     return T.MathUtils.smoothstep(Math.min(duration,BENCH_REST_SECONDS-duration),0,.32);
   }
   frame(dt:number,reduced:boolean,viewer:Vec3,neighbours:Vec3[],now:number,findBench:()=>ResidentBenchPlan|null,getModel:(id:string)=>T.Object3D|undefined,
-    pots:WateringPots,walk?: { destination?: Vec3; waiting: boolean }, seedHandoff=false, seedRecipient=false) {
+    pots:WateringPots,walk?: { destination?: Vec3; waiting: boolean; cooperativeHold?: true }, seedHandoff=false, seedRecipient=false) {
     if(!this.motion.valid)return;
     const activity=this.role.activity, live=activity!=='offline'&&activity!=='unknown';
     const wave=(now-this.waveStart)/WAVE_MS;
@@ -263,7 +308,7 @@ class ResidentFigure {
         // Finish a step down onto the destination without advancing past it.
         if(walk?.destination&&!pose.grounded&&distance(pose.position,walk.destination,this.world.baseRadius)<.13)
           this.motion.pose=this.world.move(pose,pose.position,.05);
-        else this.motion.tick(this.step,viewer,neighbours,walk?.destination??water?.plan.approach??this.bench?.plan.approach);
+        else this.motion.tick(this.step,viewer,neighbours,walk?.destination??water?.bend??water?.plan.approach??this.bench?.plan.approach);
         this.step=0;
       }
     }else{this.motion.moving=false;this.step=0;}
@@ -344,6 +389,12 @@ export class BothouseResidents {
     plan: NonNullable<ReturnType<typeof planResidentCourtyardWalk>>; waypoint: number; waiting: boolean } | null = null;
   private courtyardWalkArrived = false;
   private readonly seedTask=new ResidentSeedDelivery();
+  private cooperativeRound: CooperativeRound | null = null;
+  private cooperativeOfferVisit = '';
+  private cooperativeOfferId = 0;
+  private nextCooperativeSearch = 0;
+  private cooperativeViewer?: Vec3;
+  private cooperativeModels?: BenchModels['getModel'];
   private visit='';private next=0;
   private readonly friendPlanet = new URLSearchParams(location.search).get('visit');
   private greetingTarget=this.friendPlanet;
@@ -413,7 +464,10 @@ export class BothouseResidents {
       this.pots=objects.filter(object=>object.kind==='flowers'&&!installed.has(object.id));
     }
     this.visitorWorld = !owner && planet === this.friendPlanet ? world : null;
-    if (!this.visitorWorld) this.cancelVisitorGreeting();
+    if (!this.visitorWorld) {
+      this.cancelVisitorGreeting();
+      this.cancelCooperativeWatering();
+    }
     if(!planet||now<this.next||this.request)return;
     const request=this.request=new AbortController();
     void this.refresh(planet,world,request,objects);
@@ -421,6 +475,128 @@ export class BothouseResidents {
   private cancelVisitorGreeting() {
     this.visitorGreeting?.figure.stopGreeting();
     this.visitorGreeting = null;
+  }
+  get cooperativeWatering(): Readonly<CooperativeWateringStatus> | null {
+    return this.cooperativeRound?.status ?? null;
+  }
+
+  answerCooperativeWatering(id: number, accept: boolean) {
+    const round = this.cooperativeRound;
+    const now = performance.now();
+    if (!round || round.status.id !== id || round.status.phase !== 'offered') return false;
+    if (!accept || now >= round.deadline || !this.cooperativeValid(round, COOPERATIVE_REACH)) {
+      this.cancelCooperativeWatering();
+      return !accept;
+    }
+    const plan = this.cooperativeResidentPlan(round.world, round.figure, [round.resident.pot],
+      this.cooperativeModels!, this.cooperativeViewer!);
+    if (!plan) {
+      this.cancelCooperativeWatering();
+      return false;
+    }
+    this.cancelVisitorGreeting();
+    round.status.phase = 'watering';
+    round.acceptedAt = now;
+    round.deadline = now + 45000;
+    round.resident = plan;
+    round.figure.startCooperativePour(plan);
+    return true;
+  }
+
+  recordCooperativeWatering(scope: string, potId: string, startedAt: number) {
+    const round = this.cooperativeRound;
+    if (!round || round.status.phase !== 'watering' || round.scope !== scope ||
+        round.status.visitorPotId !== potId || startedAt < round.acceptedAt ||
+        !this.cooperativeValid(round, COOPERATIVE_LEAVE)) return;
+    round.status.visitorDone = true;
+  }
+
+  cancelCooperativeWatering() {
+    const round = this.cooperativeRound;
+    if (!round) return;
+    this.cooperativeRound = null;
+    if (round.figure.cooperativePourRunning) round.figure.stopWatering();
+    if (round.status.phase === 'completed') round.figure.stopGreeting();
+    round.markers.dispose();
+  }
+
+  private cooperativeBusy() {
+    const seed = this.seedTask.status;
+    return !!this.hideSeek.activeId || !!this.courtyardWalk ||
+      !!(seed && seed.phase !== 'ended' && seed.phase !== 'delivered');
+  }
+
+  private cooperativeValid(round: CooperativeRound, reach: number) {
+    const { world, epoch, figure, resident, visitor } = round;
+    const viewer = this.cooperativeViewer;
+    if (!viewer || !this.hasCurrentFriendVisit(world, epoch) || this.cooperativeBusy() ||
+        this.figures.get(figure.role.id) !== figure || !figure.motion.valid || figure.role.activity !== 'idle' ||
+        distance(viewer, visitor.pot.position, world.baseRadius) > reach) return false;
+    return [resident, visitor].every(({ pot, model }) => model.parent && model.visible &&
+      this.cooperativeModels?.(pot.id) === model &&
+      this.pots.some(current => current.id === pot.id && current.version === pot.version));
+  }
+
+  private cooperativeResidentPlan(world: GroundWorld, figure: ResidentFigure, pots: PlanetView['objects'],
+    getModel: BenchModels['getModel'], viewer: Vec3) {
+    const avoid = [viewer, ...Array.from(this.figures.values()).filter(other => other !== figure && other.motion.valid)
+      .map(other => other.motion.pose.position)];
+    return planResidentWatering(world, figure.motion.pose, pots, getModel, avoid);
+  }
+
+  private updateCooperativeWatering(world: GroundWorld, viewer: Vec3, now: number, visible: ResidentFigure[],
+    getModel: BenchModels['getModel']) {
+    this.cooperativeViewer = viewer;
+    this.cooperativeModels = getModel;
+    const round = this.cooperativeRound;
+    if (round) {
+      if (now >= round.deadline || !this.cooperativeValid(round, round.status.phase === 'offered' ? COOPERATIVE_REACH : COOPERATIVE_LEAVE)) {
+        this.cancelCooperativeWatering();
+        return;
+      }
+      if (round.status.phase !== 'watering') return;
+      if (!round.status.residentDone && round.figure.takeCooperativePourCompletion()) {
+        round.status.residentDone = true;
+        round.markers.showWetSoil(round.resident);
+      }
+      if (!round.status.residentDone && !round.figure.cooperativePourRunning) {
+        this.cancelCooperativeWatering();
+      } else if (round.status.residentDone && round.status.visitorDone) {
+        round.status.phase = 'completed';
+        round.deadline = now + WAVE_MS;
+        round.figure.greet(now);
+      }
+      return;
+    }
+    const epoch = this.visitorEpoch, offerVisit = world.planetId + '/' + epoch;
+    if (this.reduced || this.cooperativeOfferVisit === offerVisit || this.cooperativeBusy() ||
+        !this.hasCurrentFriendVisit(world, epoch) || now < this.nextCooperativeSearch) return;
+    this.nextCooperativeSearch = now + 800;
+    const radius = world.baseRadius;
+    const nearby = this.pots.filter(pot => distance(viewer, pot.position, radius) <= COOPERATIVE_REACH);
+    if (nearby.length < 2) return;
+    const visitorFeet = world.pose(viewer);
+    for (const figure of visible) {
+      const feet = figure.motion.pose;
+      if (figure.wateringPot || figure.benchPose !== 'standing' || !figure.canGreet(now) ||
+          distance(feet.position, viewer, radius) > COOPERATIVE_REACH) continue;
+      const resident = this.cooperativeResidentPlan(world, figure, nearby, getModel, viewer);
+      if (!resident) continue;
+      const visitor = planResidentWatering(world, visitorFeet, nearby.filter(pot =>
+        pot.id !== resident.pot.id && distance(feet.position, pot.position, radius) <= 5.5), getModel);
+      if (!visitor) continue;
+      const { id: residentId, displayName: residentName } = figure.role;
+      this.cooperativeOfferVisit = offerVisit;
+      this.cooperativeRound = {
+        status: { id: ++this.cooperativeOfferId, phase: 'offered', residentId, residentName,
+          residentPotId: resident.pot.id, visitorPotId: visitor.pot.id, residentDone: false, visitorDone: false },
+        figure, world, epoch, scope: this.visit, resident, visitor,
+        markers: new CooperativeWateringMarkers(this.scene, resident, visitor,
+          zh() ? residentName + '浇这盆' : residentName + ' waters', zh() ? '你浇这盆' : 'Your pot'),
+        deadline: now + 24000, acceptedAt: Infinity,
+      };
+      return;
+    }
   }
   occupiesBench(id: string) {
     for (const figure of this.figures.values()) {
@@ -483,7 +659,7 @@ export class BothouseResidents {
     }
     let closest: ResidentFigure | undefined, range = Infinity;
     for (const figure of this.figures.values()) {
-      if (figure===this.courtyardWalk?.figure || figure.role.id===this.hideSeek.activeId || !figure.canGreet(now)) continue;
+      if (figure===this.courtyardWalk?.figure || figure===this.cooperativeRound?.figure || figure.role.id===this.hideSeek.activeId || !figure.canGreet(now)) continue;
       const distance = this.greetingDistance(figure, viewer, camera);
       if (distance < range) { closest = figure; range = distance; }
     }
@@ -508,7 +684,7 @@ export class BothouseResidents {
   private seedPerson(id:string):SeedResident|undefined {
     const figure=this.figures.get(id);
     if(!figure?.motion.valid||!figure.motion.pose.grounded||figure.role.activity!=='idle'||
-        figure.benchPose!=='standing'||this.courtyardWalk?.figure===figure)return;
+        figure.benchPose!=='standing'||this.courtyardWalk?.figure===figure||this.cooperativeRound?.figure===figure)return;
     return {id,name:figure.role.displayName,pose:figure.motion.pose,root:figure.model.root};
   }
 
@@ -554,7 +730,7 @@ export class BothouseResidents {
 
   hideSeekInvitation(world:GroundWorld,epoch:number,viewer:T.Vector3,camera:T.Camera){
     const seed=this.seedTask.status;
-    if(!this.hasCurrentFriendVisit(world,epoch)||this.hideSeek.activeId||this.courtyardWalk||
+    if(!this.hasCurrentFriendVisit(world,epoch)||this.hideSeek.activeId||this.courtyardWalk||this.cooperativeRound||
        (seed&&seed.phase!=='ended'&&seed.phase!=='delivered'))return null;
     const prompt=this.greetingPrompt(viewer,camera,true);
     if(!prompt)return null;
@@ -596,6 +772,7 @@ export class BothouseResidents {
 
   animate(dt:number,viewer:Vec3,camera:T.Camera,enabled:boolean,labelStyle:'exploration'|'photo'|'hidden'='exploration',benches?:BenchModels) {
     const world=this.visitorWorld, now=performance.now();
+    this.cooperativeRound?.markers.showLabels(labelStyle === 'exploration');
     const seedDelivery=this.seedTask.status;
     if(seedDelivery&&seedDelivery.phase!=='ended'&&seedDelivery.phase!=='delivered'){
       this.seedTask.update(!!world&&this.friendVisitAllowed&&this.closure.hidden===true,viewer,id=>this.seedPerson(id),
@@ -605,7 +782,10 @@ export class BothouseResidents {
     const seekWalk=activeHider&&this.hideSeek.update(world,this.visitorEpoch,
       !!world&&this.hasCurrentFriendVisit(world,this.visitorEpoch),this.hideSeekResident(activeHider),viewer,now);
     const hider=seekWalk?this.figures.get(activeHider!):undefined;
-    if(!this.figures.size)return;
+    if(!this.figures.size){
+      this.cancelCooperativeWatering();
+      return;
+    }
     camera.updateMatrixWorld();
     this.frustum.setFromProjectionMatrix(this.projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
     const near:ResidentFigure[]=[];
@@ -627,9 +807,9 @@ export class BothouseResidents {
         near.push(f);
         if(inView){
           visibleNearby=true;
-          if(!dockGreeter&&f!==hider&&f.role.activity==='idle')dockGreeter=f;
+          if(!dockGreeter&&f!==hider&&f!==this.cooperativeRound?.figure&&f.role.activity==='idle')dockGreeter=f;
         }
-      }else f.stopWatering();
+      }else if(enabled||!f.cooperativePourRunning)f.stopWatering();
     }
     if(enabled&&hider&&!near.includes(hider))near.push(hider);
     const walkFrame=enabled ? this.courtyardWalkFrame(viewer) : undefined;
@@ -649,6 +829,10 @@ export class BothouseResidents {
       this.greetingTarget=null;
       this.arrivalWorld=null;
     }
+    const cooperative = this.cooperativeRound;
+    const reserved = cooperative && cooperative.status.phase !== 'completed'
+      ? this.pots.filter(pot => pot.id !== cooperative.resident.pot.id && pot.id !== cooperative.visitor.pot.id)
+      : this.pots;
     // Include neighbours just outside the camera, as well as those being animated.
     for(const f of near){
       const neighbours:Vec3[]=[];
@@ -656,6 +840,8 @@ export class BothouseResidents {
         for(const other of this.figures.values())if(other!==f&&other.motion.valid)neighbours.push(other.motion.pose.position);
       }
       const getModel=(id:string)=>id===benches?.usedByPlayer?undefined:benches?.getModel(id);
+      const partner = cooperative?.figure === f && cooperative.status.phase !== 'completed' ? cooperative : null;
+      const waitingToWater = partner && (partner.status.phase === 'offered' || partner.status.residentDone);
       f.frame(dt,this.reduced,viewer,neighbours,now,()=>{
         const inUse=new Set(Array.from(this.figures.values(),other=>other.restBenchId));
         const available=new Map<string,T.Object3D>();
@@ -664,11 +850,15 @@ export class BothouseResidents {
           if(model)available.set(id,model);
         }
         return f.findBench(available);
-      },getModel,{pots:this.visitorAllowed?this.pots:noObjects,getModel,
-        busy:Array.from(this.figures.values()).some(other=>other!==f&&!!other.wateringPot)},f===hider&&seekWalk?seekWalk:f===walkingFigure?walkFrame:undefined,
+      },getModel,{pots:this.visitorAllowed?(partner?this.pots:reserved):noObjects,getModel,
+        busy:!!partner||Array.from(this.figures.values()).some(other=>other!==f&&!!other.wateringPot)},
+        waitingToWater?{waiting:true,cooperativeHold:true}:f===hider&&seekWalk?seekWalk:f===walkingFigure?walkFrame:undefined,
         f.role.id===this.seedTask.participant,f.role.id===this.seedTask.recipient);
       if(f.role.id===this.seedTask.participant&&f.model.root.visible)
         this.seedTask.pose(f.model.root,now,this.reduced);
+    }
+    if (world && benches && enabled && labelStyle === 'exploration') {
+      this.updateCooperativeWatering(world, viewer, now, near.filter(f=>f.model.root.visible), benches.getModel);
     }
   }
   /** Opt-in frame evidence; uses the same transforms rendered in the game. */
@@ -698,7 +888,7 @@ export class BothouseResidents {
       && this.visit === world.planetId+'/'+epoch+'/'+world.revision;
   }
   courtyardInvitation(planet: PlanetView, world: GroundWorld, epoch: number, viewer: T.Vector3, camera: T.Camera) {
-    if (!this.hasCurrentFriendVisit(world, epoch) || this.courtyardWalk || this.hideSeek.activeId) return null;
+    if (!this.hasCurrentFriendVisit(world, epoch) || this.courtyardWalk || this.hideSeek.activeId || this.cooperativeRound) return null;
     const target = courtyardVisit(planet, world)?.target;
     if (!target) return null;
     const prompt = this.greetingPrompt(viewer, camera, true);
@@ -756,6 +946,7 @@ export class BothouseResidents {
     return { destination: walk.waiting ? undefined : points[walk.waypoint], waiting: walk.waiting };
   }
   private clear() {
+    this.cancelCooperativeWatering();
     this.seedTask.end('visit-ended');
     this.hideSeek.clear();
     this.stopCourtyardWalk();
