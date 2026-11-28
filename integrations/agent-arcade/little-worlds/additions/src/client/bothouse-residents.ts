@@ -11,6 +11,9 @@ import { ResidentBodySettings } from './resident-body-settings.ts';
 import { landingSites, nearbyDoorstepFlower, residentWalkEnd } from './bothouse-resident-sites.ts';
 import { planResidentBench, type ResidentBenchPlan } from './resident-bench-rest.ts';
 import type { SeatedBenchCompanion } from './bench-rest.ts';
+import { planResidentCourtyardWalk } from './resident-courtyard-walk.ts';
+import { projectTutorialRoute } from '../shared/tutorial-navigation.ts';
+import { courtyardVisit } from '../shared/courtyard-arrival.ts';
 import { distance } from '../shared/world.ts';
 import type { ResidentGuideRow } from './world-guide.ts';
 
@@ -170,27 +173,28 @@ class ResidentFigure {
     if(duration>=BENCH_REST_SECONDS){this.finishBench();return 0;}
     return T.MathUtils.smoothstep(Math.min(duration,BENCH_REST_SECONDS-duration),0,.32);
   }
-  frame(dt:number,reduced:boolean,viewer:Vec3,neighbours:Vec3[],now:number,findBench:()=>ResidentBenchPlan|null,getModel:(id:string)=>T.Object3D|undefined) {
+  frame(dt:number,reduced:boolean,viewer:Vec3,neighbours:Vec3[],now:number,findBench:()=>ResidentBenchPlan|null,getModel:(id:string)=>T.Object3D|undefined,
+    walk?: { destination?: Vec3; waiting: boolean }) {
     if(!this.motion.valid)return;
     const activity=this.role.activity, live=activity!=='offline'&&activity!=='unknown';
     const wave=(now-this.waveStart)/WAVE_MS;
-    const greeting=wave<1&&!reduced&&activity==='idle';
+    const greeting=!walk&&wave<1&&!reduced&&activity==='idle';
     if(!reduced&&live)this.elapsed+=dt;
-    const sitting=this.benchFrame(!reduced&&!greeting&&activity==='idle',findBench,getModel);
-    if(!reduced&&activity==='idle'&&!greeting&&!this.bench&&this.flower){
+    const sitting=this.benchFrame(!walk&&!reduced&&!greeting&&activity==='idle',findBench,getModel);
+    if(!walk&&!reduced&&activity==='idle'&&!greeting&&!this.bench&&this.flower){
       if(this.flowerPause>0)this.flowerPause=Math.max(0,this.flowerPause-dt);
       else if(this.elapsed>=this.nextFlowerPause){
         this.flowerPause=2.6;
         this.nextFlowerPause=this.elapsed+15;
       }
     }
-    const looking=!greeting&&!reduced&&activity==='idle'&&this.flowerPause>0;
+    const looking=!walk&&!greeting&&!reduced&&activity==='idle'&&this.flowerPause>0;
     // A short walk between rests uses the same capsule, slope and neighbour checks as town residents.
-    if(!reduced&&activity==='idle'&&!looking&&!greeting&&this.bench?.sat===undefined){
+    if(activity==='idle'&&(walk ? !!walk.destination : !reduced&&!looking&&!greeting&&this.bench?.sat===undefined)){
       this.step+=dt;
-      if(this.step>=.05){this.motion.tick(this.step,viewer,neighbours,this.bench?.plan.approach);this.step=0;}
+      if(this.step>=.05){this.motion.tick(this.step,viewer,neighbours,walk?.destination??this.bench?.plan.approach);this.step=0;}
     }else{this.motion.moving=false;this.step=0;}
-    this.align(reduced&&live,live&&!reduced?dt:0,greeting?viewer:looking?this.flower:undefined);
+    this.align(reduced&&live,live&&!reduced?dt:0,greeting||walk?.waiting?viewer:looking?this.flower:undefined);
     if(sitting&&this.bench){
       this.model.root.position.lerp(this.bench.plan.seat.position,sitting);
       this.model.root.quaternion.slerp(this.bench.plan.seat.rotation,sitting);
@@ -256,6 +260,9 @@ class ResidentFigure {
 
 /** Fence every asynchronous roster read to its acknowledged outdoor visit. */
 export class BothouseResidents {
+  private courtyardWalk: { figure: ResidentFigure; world: GroundWorld; epoch: number;
+    plan: NonNullable<ReturnType<typeof planResidentCourtyardWalk>>; waypoint: number; waiting: boolean } | null = null;
+  private courtyardWalkArrived = false;
   private visit='';private next=0;
   private readonly friendPlanet = new URLSearchParams(location.search).get('visit');
   private greetingTarget=this.friendPlanet;
@@ -384,7 +391,7 @@ export class BothouseResidents {
     }
     let closest: ResidentFigure | undefined, range = Infinity;
     for (const figure of this.figures.values()) {
-      if (!figure.canGreet(now)) continue;
+      if (figure===this.courtyardWalk?.figure || !figure.canGreet(now)) continue;
       const distance = this.greetingDistance(figure, viewer, camera);
       if (distance < range) { closest = figure; range = distance; }
     }
@@ -421,6 +428,9 @@ export class BothouseResidents {
       if(enabled&&visible&&this.bounds.center.distanceTo(camera.position)<18)near.push(f);
     }
     const now=performance.now();
+    const walkFrame=enabled ? this.courtyardWalkFrame(viewer) : undefined;
+    const walkingFigure=walkFrame && this.courtyardWalk?.figure;
+    if(walkingFigure&&!near.includes(walkingFigure))near.push(walkingFigure);
     if(this.arrivalWorld&&near.length){
       // Consume this arrival even if all the visible residents are busy.
       if(!this.reduced&&canBoard(this.arrivalWorld.planetId,viewer,this.arrivalWorld.baseRadius)){
@@ -432,7 +442,7 @@ export class BothouseResidents {
     // Include neighbours just outside the camera, as well as those being animated.
     for(const f of near){
       const neighbours:Vec3[]=[];
-      if(f.role.activity==='idle'&&!this.reduced){
+      if(f.role.activity==='idle'&&(!this.reduced||f===walkingFigure)){
         for(const other of this.figures.values())if(other!==f&&other.motion.valid)neighbours.push(other.motion.pose.position);
       }
       const getModel=(id:string)=>id===benches?.usedByPlayer?undefined:benches?.getModel(id);
@@ -444,7 +454,7 @@ export class BothouseResidents {
           if(model)available.set(id,model);
         }
         return f.findBench(available);
-      },getModel);
+      },getModel,f===walkingFigure?walkFrame:undefined);
     }
   }
   /** Opt-in frame evidence; uses the same transforms rendered in the game. */
@@ -471,7 +481,67 @@ export class BothouseResidents {
     return world === this.visitorWorld && this.friendVisitAllowed && this.closure.hidden
       && this.visit === world.planetId+'/'+epoch+'/'+world.revision;
   }
+  courtyardInvitation(planet: PlanetView, world: GroundWorld, epoch: number, viewer: T.Vector3, camera: T.Camera) {
+    if (!this.hasCurrentFriendVisit(world, epoch) || this.courtyardWalk) return null;
+    const target = courtyardVisit(planet, world)?.target;
+    if (!target) return null;
+    const prompt = this.greetingPrompt(viewer, camera, true);
+    const figure = prompt && this.figures.get(prompt.id);
+    if (!figure?.motion.valid || figure.benchPose !== 'standing' ||
+        distance(figure.motion.pose.position, target.position, world.baseRadius) < 2) return null;
+    return { id: figure.role.id, name: figure.role.displayName };
+  }
+  inviteCourtyardWalk(id: string, planet: PlanetView, world: GroundWorld, epoch: number, viewer: T.Vector3, camera: T.Camera) {
+    if (this.courtyardInvitation(planet, world, epoch, viewer, camera)?.id !== id) return false;
+    const figure = this.figures.get(id)!;
+    const plan = planResidentCourtyardWalk(world, planet, figure.motion.pose.position);
+    if (!plan) return false;
+    this.cancelVisitorGreeting();
+    figure.stopGreeting();
+    this.courtyardWalkArrived = false;
+    this.courtyardWalk = { figure, world, epoch, plan, waypoint: 1, waiting: false };
+    return true;
+  }
+  get courtyardCompanion() {
+    const walk = this.courtyardWalk;
+    if (walk && (!this.hasCurrentFriendVisit(walk.world, walk.epoch) ||
+        this.figures.get(walk.figure.role.id) !== walk.figure || walk.figure.role.activity !== 'idle'))
+      this.stopCourtyardWalk();
+    return this.courtyardWalk && {
+      id: this.courtyardWalk.figure.role.id, name: this.courtyardWalk.figure.role.displayName,
+      waiting: this.courtyardWalk.waiting, waypoint: this.courtyardWalk.waypoint,
+      target: this.courtyardWalk.plan.courtyard,
+    };
+  }
+  stopCourtyardWalk() { this.courtyardWalk = null; }
+  takeCourtyardWalkArrival() {
+    const arrived = this.courtyardWalkArrived;
+    this.courtyardWalkArrived = false;
+    return arrived;
+  }
+  private courtyardWalkFrame(viewer: Vec3) {
+    if (!this.courtyardCompanion) return;
+    const walk = this.courtyardWalk!, { points, courtyard } = walk.plan;
+    const pose = walk.figure.motion.pose, radius = walk.world.baseRadius;
+    if (walk.world.blocked(pose) || walk.figure.motion.blockedSeconds >= 1.5 || distance(viewer, pose.position, radius) > 8) {
+      this.stopCourtyardWalk();
+      return;
+    }
+    while (points[walk.waypoint] && distance(pose.position, points[walk.waypoint], radius) < .13) walk.waypoint++;
+    const playerAtCourtyard = distance(viewer, courtyard, radius) < 1.45;
+    if (playerAtCourtyard && walk.waypoint === points.length) {
+      this.courtyardWalkArrived = true;
+      this.stopCourtyardWalk();
+      return;
+    }
+    const playerOnRoute = projectTutorialRoute(points, viewer, radius)!;
+    const residentOnRoute = projectTutorialRoute(points, pose.position, radius)!;
+    walk.waiting = walk.waypoint === points.length || (!playerAtCourtyard && residentOnRoute.along > playerOnRoute.along + (walk.waiting ? 1.05 : 1.55));
+    return { destination: walk.waiting ? undefined : points[walk.waypoint], waiting: walk.waiting };
+  }
   private clear() {
+    this.stopCourtyardWalk();
+    this.courtyardWalkArrived = false;
     this.benchIds=[];
     this.friendVisitAllowed = false;
     this.visitorAllowed = false;
