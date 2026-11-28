@@ -1659,10 +1659,10 @@ index 7a870819b29ebed6159a71a69de0600400265e76..bf706cd6fa139b03cabbd15bbdea1995
 +  language = saved === 'en' || saved === 'zh' ? saved : fallback;
    document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'en';
 diff --git a/src/client/main.ts b/src/client/main.ts
-index 0639a7b2e636be2963ca2599618308f12632025a..43e04aeb5aa8f6bebf9a003a1fbb643ddd43f5a0 100644
+index 0639a7b2e636be2963ca2599618308f12632025a..06945cff5cb8d9bac2ba0964b4170f0be6a60692 100644
 --- a/src/client/main.ts
 +++ b/src/client/main.ts
-@@ -26,14 +26,23 @@ import { mountOnboarding } from './onboarding.ts';
+@@ -26,14 +26,25 @@ import { mountOnboarding } from './onboarding.ts';
  import { mountTutorial } from './tutorial.ts';
  import type {TutorialRouteFeedback} from './tutorial.ts';
  import { createWorldGuide } from './world-guide.ts';
@@ -1676,6 +1676,8 @@ index 0639a7b2e636be2963ca2599618308f12632025a..43e04aeb5aa8f6bebf9a003a1fbb643d
 +import { frameBouquetClose, type BouquetClosePose } from './bouquet-close-view.ts';
 +import { VisitorHandSlot } from './visitor-hand-slot.ts';
 +import type { CreateVisitorLeafPickup } from './visitor-leaf-pickup-contract.ts';
++import { BouquetHandoffControls } from './bouquet-handoff-controls.ts';
++import { BouquetHandModel } from './bouquet-model.ts';
 +import { VisitorFlowerBouquet } from './visitor-flower-bouquet.ts';
 +import { BothouseResidents } from './bothouse-residents.ts';
 +import { VisitorWatering } from './visitor-watering.ts';
@@ -1688,7 +1690,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..43e04aeb5aa8f6bebf9a003a1fbb643d
  import { arrivalRetryDelay } from './arrival-retry.ts';
  import type { PresenceSnapshot } from '../shared/presence.ts';
  import { SpaceFlight } from './flight.ts';
-@@ -69,12 +78,16 @@ import { createHomeDoor, placeHomeDoor } from './home-door.ts';
+@@ -69,12 +80,16 @@ import { createHomeDoor, placeHomeDoor } from './home-door.ts';
  import { createStateLoader } from './state-loader.ts';
  import { worldVisualSignature } from './world-visual-signature.ts';
  import { PhotoMode } from './photo-mode.ts';
@@ -1705,7 +1707,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..43e04aeb5aa8f6bebf9a003a1fbb643d
  import { HomeSetup } from './home-setup.ts';
  import { TeleportStations } from './teleport-station.ts';
  import { SaveProgress } from './save-progress.ts';
-@@ -144,6 +157,27 @@ let residentConversationKey='';
+@@ -144,6 +159,27 @@ let residentConversationKey='';
  let queue: Promise<unknown> = Promise.resolve();
  const helpDialog = $<HTMLDialogElement>('help-dialog');
  const action = $<HTMLButtonElement>('interact');
@@ -1733,7 +1735,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..43e04aeb5aa8f6bebf9a003a1fbb643d
  function status(message: string, error = false) { setText($('save-status'), message); $('save-status').classList.toggle('error', error); }
  function renderSaveProgress(){
    if(!state||physicsMismatch)return;
-@@ -264,20 +298,24 @@ function accept(next: PlayerState) {
+@@ -264,20 +300,24 @@ function accept(next: PlayerState) {
      walker.facing.copy(walker.north);started=false;
    }
    if(previousPlanet!==state.planetId||previousMode!==state.flight.mode||locationChanged)presence.clear();
@@ -1764,7 +1766,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..43e04aeb5aa8f6bebf9a003a1fbb643d
    notice(error instanceof Error ? error.message : 'Could not save. Reconnecting…');
  }
  function renderTask() {
-@@ -317,6 +355,7 @@ renderer.domElement.addEventListener('webglcontextlost',event=>{
+@@ -317,6 +357,7 @@ renderer.domElement.addEventListener('webglcontextlost',event=>{
  setAttribute(renderer.domElement, 'aria-label', 'Little Worlds planet. Use WASD or arrows to walk, hold Shift to run; board your ship to fly between worlds.');
  worldMaterials().attachRenderer(renderer,textureFormat());
  const scene = new T.Scene();
@@ -1772,7 +1774,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..43e04aeb5aa8f6bebf9a003a1fbb643d
  const exteriorHomeDoor=createHomeDoor();scene.add(exteriorHomeDoor.root);exteriorHomeDoor.root.visible=false;
  const practical=createWorldPracticalLights();scene.add(practical.group);
  const camera = new T.PerspectiveCamera(52, innerWidth / innerHeight, .08, 2400);
-@@ -341,7 +380,57 @@ const tutorialRoute=createTutorialRoute(scene,{surfacePoint:(normal,offset=0)=>{
+@@ -341,7 +382,57 @@ const tutorialRoute=createTutorialRoute(scene,{surfacePoint:(normal,offset=0)=>{
    return point;
  }});
  const villagePolish=createVillagePolish(scene,{surfacePoint});
@@ -1831,7 +1833,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..43e04aeb5aa8f6bebf9a003a1fbb643d
  function tutorialContext(){
    const u=colony?.universe;if(!u||!state||u.currentPlanet.id!==state.planetId)return null;
    return {universe:u.player===state?u:{...u,player:state},online:online&&colony!.syncing,
-@@ -349,11 +438,21 @@ function tutorialContext(){
+@@ -349,11 +440,21 @@ function tutorialContext(){
      paused:photoPaused||!!colony?.paused||!!document.querySelector('dialog[open]'),touch:matchMedia('(pointer: coarse)').matches||navigator.maxTouchPoints>0,route:guideRouteFeedback,fixedIndoor:!!indoorRoomView.room||!!homeInterior?.active};
  }
  function frameVillageGuide(){
@@ -1857,7 +1859,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..43e04aeb5aa8f6bebf9a003a1fbb643d
    tutorialRoute.frame({position:walker?walker.up.toArray() as Vec3:SPAWN,target:guideTarget,planetId:activePlanet,radius:activeRadius,
      visible:visible&&!!context?.ready&&!worldGuide.active,paused:photoPaused||!!context?.paused,reducedMotion:reduced,time:elapsed,
      homeRoutes:planet?.homeManifest?.routes,routeRevision:planet?.revision,stationApproaches:guideStationApproaches,
-@@ -362,12 +461,17 @@ function frameVillageGuide(){
+@@ -362,12 +463,17 @@ function frameVillageGuide(){
    if(context&&planet&&groundWorld&&walker){
      const room=homeInterior?.guideContext(),indoor=!!room||!!indoorRoomView.room,feet=room?.feet??walker.up.clone().multiplyScalar(standing?.radius??groundRadius());
      const guideState=worldGuide.frame({universe:context.universe,position:walker.up.toArray() as Vec3,world:groundWorld,
@@ -1876,7 +1878,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..43e04aeb5aa8f6bebf9a003a1fbb643d
    renderer.domElement.dataset.tutorialStep=tutorial?.step?.kind??'';
    renderer.domElement.dataset.tutorialRoute=JSON.stringify(tutorialRoute.diagnostics);
    renderer.domElement.dataset.villagePolish=JSON.stringify(villagePolish.diagnostics);
-@@ -388,7 +492,7 @@ function prepareSurface(planet:PlanetView){
+@@ -388,7 +494,7 @@ function prepareSurface(planet:PlanetView){
    pendingPlanet=planet;
    // Public terrain consumes the fixed template; generated private terrain
    // follows every saved construction edit, excluding door-only changes.
@@ -1885,19 +1887,26 @@ index 0639a7b2e636be2963ca2599618308f12632025a..43e04aeb5aa8f6bebf9a003a1fbb643d
    if(!worldPending&&key===renderedWorldKey){
      if(!groundWorld||groundWorld.planetId!==planet.id||groundWorld.revision!==planet.revision)groundWorld=new GroundWorld(planet);
      return;
-@@ -470,6 +574,11 @@ function prepareSurface(planet:PlanetView){
+@@ -470,6 +576,18 @@ function prepareSurface(planet:PlanetView){
  }
  configureGround();
  const player = courier('clay');scene.add(player.root);
 +const watering = new VisitorWatering(scene, interaction, () => { mouseLook?.release(); clearInput(); });
 +const releaseVisitorView = () => { mouseLook?.release(); clearInput(); };
 +const bouquet = new VisitorFlowerBouquet(interaction, player.root, releaseVisitorView, () => leafHands.clear());
++const bouquetExchange = new BouquetHandoffControls(interaction);
++const borrowedBouquet = new BouquetHandModel();
++let releasedOffer: string | undefined;
++function canExchangeBouquet() {
++  return canUsePlayerPhotoControls() && canSceneInput() && !humanWave && !visitorWave && !bouquet.tryingVase &&
++    !bouquet.closeView && !seedTripActive() && !watering.picking && !watering.snapshot().active && !leafHands.holdingLeaf;
++}
 +let bouquetClose: { world: GroundWorld; aspect: number; preview: boolean; pose: BouquetClosePose | null } | null = null;
 +let wasBouquetClose = false;
  // The same head/coat/shoulder/satchel/parcel set as the independent upper-body
  // framing contract. Bounds follow the actual current animation, including yaw.
  const cameraUpperMeshes:T.Mesh[]=[];
-@@ -538,12 +647,21 @@ function resize() { if(photoMode?.capturing)return;qualityApplyPending=false;ren
+@@ -538,12 +656,21 @@ function resize() { if(photoMode?.capturing)return;qualityApplyPending=false;ren
  window.addEventListener('resize',resize);resize();
  function clearInput() { keys.clear();joy.set(0,0);$('stick').style.transform='';target=null;pointerStart=null;mouseLook?.release(); }
  window.addEventListener('blur',clearInput);
@@ -1920,7 +1929,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..43e04aeb5aa8f6bebf9a003a1fbb643d
      event.preventDefault();keys.add(key);target=null;
      if(key==='e' && !event.repeat){if(homeControls?.canEnter)void homeControls.enter();else if(nearDock)flight?.openLaunch();else if(teleportStations?.canUse){clearInput();void teleportStations.use();}else void interact();}
    }
-@@ -575,7 +693,7 @@ const lookButton=$<HTMLButtonElement>('mouse-look');let lookMode='ready',lookHin
+@@ -575,7 +702,7 @@ const lookButton=$<HTMLButtonElement>('mouse-look');let lookMode='ready',lookHin
  function paintLookHint(){const hint=lookMode==='locked'?'Mouse to look · Esc for cursor':lookMode==='pending'?'Starting mouse look…':lookMode==='drag'?'Drag to look · click here to retry mouse look':'Click to look · WASD to walk';if(hint!==lookHint){lookHint=hint;setText(lookButton,hint);}}
  function canSceneInput(){return !state?.appearanceRequired&&!worldGuide.talking&&!!walker&&online&&!sceneLoadingActive()&&!worldPending&&!homeInterior?.active&&!homeTransition&&!photoPaused&&!flight?.active&&!speakingResident&&!document.querySelector('dialog[open]')&&!colony?.paused&&!document.activeElement?.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"])');}
  function canLook(){return canSceneInput()&&!indoorRoomView.room;}
@@ -1929,7 +1938,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..43e04aeb5aa8f6bebf9a003a1fbb643d
  const mouseLook=createMouseLook({element:renderer.domElement,canLook:()=>canLook()&&!overview,move:turnLook,released:()=>{clearInput();flight?.clear();},changed:mode=>{
    renderer.domElement.dataset.mouseLook=mode;
    lookMode=mode;paintLookHint();
-@@ -584,7 +702,7 @@ lookButton.onclick=()=>{clearInput();mouseLook?.request();lookButton.blur();};
+@@ -584,7 +711,7 @@ lookButton.onclick=()=>{clearInput();mouseLook?.request();lookButton.blur();};
  renderer.domElement.addEventListener('pointerdown',e=> {
    if(!canSceneInput()||e.button!==0)return;
    if(mouseLook.locked())return;
@@ -1938,7 +1947,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..43e04aeb5aa8f6bebf9a003a1fbb643d
    pointerStart={x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY,dragged:false};renderer.domElement.setPointerCapture(e.pointerId);
  });
  renderer.domElement.addEventListener('pointermove',e=>{
-@@ -597,7 +715,12 @@ renderer.domElement.addEventListener('pointercancel',()=>pointerStart=null);
+@@ -597,7 +724,12 @@ renderer.domElement.addEventListener('pointercancel',()=>pointerStart=null);
  renderer.domElement.addEventListener('lostpointercapture',()=>pointerStart=null);
  renderer.domElement.addEventListener('pointerup',e=> {
    const released=pointerStart;pointerStart=null;
@@ -1952,7 +1961,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..43e04aeb5aa8f6bebf9a003a1fbb643d
    raycaster.setFromCamera(new T.Vector2(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1),renderCamera());
    const hit=raycaster.intersectObject(world.globe)[0];
    if(hit) {target=logicalNormal(hit.point.normalize());destinationRing.position.copy(surfacePoint(target,.05));destinationRing.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),surfaceNormal(target));}
-@@ -698,15 +821,196 @@ async function interact() {
+@@ -698,15 +830,200 @@ async function interact() {
      player.greet(elapsed);
    }catch(error){failed(error);}finally{busy=false;action.disabled=false;}
  }
@@ -2132,12 +2141,16 @@ index 0639a7b2e636be2963ca2599618308f12632025a..43e04aeb5aa8f6bebf9a003a1fbb643d
 +      requestedWave=waveAllowed&&canWaveWithPlayer()?pendingPlayerWave:null;
 +      pendingPlayerWave=null;
 +      playerWaveInFlight=!!requestedWave;
++      const queued=bouquetExchange.takeCommand();
++      const offer=presence.bouquetLoan()?.offer;
++      const bouquetCommand=offer?.id===releasedOffer&&releasedOffer?{action:'released' as const,offerId:releasedOffer}:queued;
++      const bouquetReady=waveAllowed&&canExchangeBouquet();
 +      const benchPose=benchRest&&standing?.grounded?{benchId:benchRest.id,version:benchRest.version}:undefined;
 +      const photoCommand=playerPhotoControls.takeCommand(waveAllowed&&canUsePlayerPhotoControls());
 +      return request<PresenceSnapshot>('presence',{planetId,
 +        facing:interior?[Math.sin(location.yaw),0,Math.cos(location.yaw)]:walker.facing.toArray(),
 +        ...(location?{scope:interior?`home:${location.buildingId}`:'exterior',visitEpoch:epoch}:{}),
-+        ...(waveAllowed?{waveClient,photoClient:true,...(benchPose?{benchPose}:{}),...(requestedWave?{waveTo:requestedWave}:{}),...(photoCommand?{photoCommand}:{})}:{})});
++        ...(waveAllowed?{waveClient,photoClient:true,bouquetReady,flowers:bouquet.flowers,...(bouquetReady&&bouquetCommand?{bouquetCommand}:{}),...(benchPose?{benchPose}:{}),...(requestedWave?{waveTo:requestedWave}:{}),...(photoCommand?{photoCommand}:{})}:{})});
 +    });
 +    if(!snapshot||activePlanet!==planetId||state.flight.mode!=='ground'||(state.location?.visitEpoch??0)!==epoch)return;
 +    if(interior)homeInterior?.receivePresence(snapshot);
@@ -2153,7 +2166,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..43e04aeb5aa8f6bebf9a003a1fbb643d
  },PRESENCE_INTERVAL);
  // A first visit the server could not prepare yet is retried a few times, then left to the player.
  const arrival={failures:0,next:0,stopped:false};
-@@ -721,18 +1025,74 @@ setInterval(async()=>{
+@@ -721,18 +1038,83 @@ setInterval(async()=>{
    if(online || busy || physicsMismatch || stateLoader.pending) return;
    if(!state&&(arrival.stopped||Date.now()<arrival.next))return;
    try {
@@ -2202,13 +2215,22 @@ index 0639a7b2e636be2963ca2599618308f12632025a..43e04aeb5aa8f6bebf9a003a1fbb643d
 +  const bouquetAvailable = !!bouquetContext && !bouquet.holding && !benchRest && !visitorWave && !humanWave
 +    && !bothouseResidents.courtyardCompanion && !watering.picking && !watering.snapshot().active
 +    && !seedTripActive() && canGreetVisitor();
-+  bouquet.frame(bouquetScope, bouquetContext, bouquetAvailable, !overview && !benchRest && canSceneInput());
++  const permitted=waveVisitAllowed();
++  const loan=permitted?presence.bouquetLoan(now):undefined;
++  const locked=!!loan||presence.bouquetPaused(now);
++  const releasing=loan?.offer?.phase==='releasing';
++  const holdingLoan=loan?.holderId===presence.selfId&&!releasing;
++  const borrowed=holdingLoan&&loan?.originalId!==presence.selfId?loan?.flowers:undefined;
++  const ready=permitted&&canExchangeBouquet()&&!presence.bouquetPaused(now);
++  const exchangePeer=ready?presence.bouquetPeer(walker.up,loan?.peerId):undefined;
++  bouquetExchange.frame(presence.selfId,exchangePeer,ready?bouquet.flowers:undefined,ready?loan:undefined);
++  bouquet.frame(bouquetScope, bouquetContext, bouquetAvailable && !locked, !locked && !overview && !benchRest && canSceneInput());
 +  leafHands.frame(bouquetScope, visitorHandsBusy());
 +  leafPickup?.frame(bouquetScope && bouquetContext ? {
 +    ...bouquetContext, scope: bouquetScope, ready: visitorLeafReady(), reduced, now,
 +  } : null);
 +  bouquet.frameVase(courtyardPottery.vase(), bouquetContext,
-+    !benchRest && !photoPaused && !nearDock && canGreetVisitor());
++    !locked && !benchRest && !photoPaused && !nearDock && canGreetVisitor());
 +
 +  const playerPhoto=canUsePlayerPhotoControls();
 +  playerPhotoControls.frame(playerPhoto?presence.photoSession(now):undefined,
@@ -2232,7 +2254,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..43e04aeb5aa8f6bebf9a003a1fbb643d
    if(qualityApplyPending&&!photoMode?.capturing)resize();
    observeQualityFrame(now-previous,{ready:!!walker&&!worldPending&&!homeInterior?.preparing,foreground:!document.hidden,paused:photoPaused||homeTransition||!!document.querySelector('dialog[open]')||document.body.matches('.workshop-open,.shipyard-open,.history-open,.terrain-workshop-open')});
    const dt=Math.min((now-previous)/1000,.05);previous=now;elapsed+=dt;
-@@ -767,7 +1127,8 @@ function animate(now:number) {
+@@ -767,7 +1149,8 @@ function animate(now:number) {
      if(t>=1){ship.position.copy(departure.base);world.parked.animate(0,false);departure=null;flight.presentation=false;void flight.startTravel();document.body.classList.remove('departing');delete renderer.domElement.dataset.departure;}return;
    }
    if(flight?.active){$('boarding-prompt').hidden=true;flight.frame(dt,now,renderer);readyWelcome();if(now>noticeUntil)$('notice').hidden=true;return;}
@@ -2242,7 +2264,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..43e04aeb5aa8f6bebf9a003a1fbb643d
    const paused=scenePaused||!!document.activeElement?.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"])');
    homeControls?.frame(walker.up.toArray() as Vec3,groundRadius(),!paused);
    let x=joy.x+Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'));
-@@ -779,7 +1140,7 @@ function animate(now:number) {
+@@ -779,7 +1162,7 @@ function animate(now:number) {
    // A rejected isolated pose must not let unrendered motion reach the save
    // timer. Only this synchronous frame's new movement can be rolled back.
    if(groundWorld&&standing){
@@ -2251,14 +2273,16 @@ index 0639a7b2e636be2963ca2599618308f12632025a..43e04aeb5aa8f6bebf9a003a1fbb643d
        physicsClock=Math.min(.05,physicsClock+dt);
        while(physicsClock>=FIXED_STEP&&motionPending.length<MAX_PATH_STEPS){
          physicsClock-=FIXED_STEP;const before=standing;
-@@ -798,8 +1159,47 @@ function animate(now:number) {
+@@ -798,8 +1181,51 @@ function animate(now:number) {
    }
    destinationRing.visible=!!target;
    const feet=walker.up.clone().multiplyScalar(standing?.radius??groundPose(walker.up.toArray() as Vec3,groundField()).radius);
 -  player.root.position.copy(feet).addScaledVector(walker.up,.018);player.root.quaternion.copy(surfaceOrientation(walker.up,walker.facing));player.animate(elapsed,walker.velocity.length()*(standing?.radius??groundRadius())/RADIUS,reduced,0,standing?.grounded??true);
 -  const fov=activeRadius>20&&!overview?(innerWidth<600?62:54):activePlanet==='hub'?(innerWidth<600?65:55):(innerWidth<600&&!overview?58:48);if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix();}
 +  if(x||y||target)bouquet.resumeWalking();
-+  const holdBouquet=bouquet.holding&&!bouquet.tryingVase&&!benchRest;
++  const holdOwnBouquet = bouquet.holding && !bouquet.tryingVase && !benchRest && (!locked || holdingLoan);
++  const holdBouquet = holdOwnBouquet || !!borrowed && !benchRest;
++  releasedOffer = releasing && loan.holderId===presence.selfId ? loan.offer?.id : undefined;
 +  const bouquetFacing=bouquet.faceViewer&&!benchRest?walker.north.clone().negate():walker.facing;
 +  const waveDirection = visitorWave && elapsed < visitorWave.until && !paused && !benchRest && !x && !y
 +    ? bothouseResidents.visitorGreetingDirection(visitorWave.id) : null;
@@ -2277,9 +2301,11 @@ index 0639a7b2e636be2963ca2599618308f12632025a..43e04aeb5aa8f6bebf9a003a1fbb643d
 +  player.root.position.copy(feet).addScaledVector(walker.up,.018);
 +  player.root.quaternion.copy(surfaceOrientation(walker.up,renderFacing.lengthSq() > 1e-8 ? renderFacing : walker.facing));
 +  const playerWaving = player.animate(elapsed,walker.velocity.length()*(standing?.radius??groundRadius())/RADIUS,reduced,0,standing?.grounded??true,holdBouquet || holdLeaf);
-+  bouquet.attach(player.parcel,holdBouquet);
++  bouquet.attach(player.parcel, holdOwnBouquet);
++  borrowedBouquet.frame(player.root, player.parcel, !benchRest ? borrowed : undefined);
 +  leafHands.attach(player.parcel,holdLeaf);
 +  if (measureCamera) {
++    renderer.domElement.dataset.bouquetHands = JSON.stringify({self:presence.selfId, local:holdOwnBouquet?bouquet.flowers:borrowed, loan});
 +    renderer.domElement.dataset.visitorLeaf = JSON.stringify(leafPickup?.snapshot?.() ?? null);
 +    renderer.domElement.dataset.visitorHands = holdBouquet ? 'bouquet' : player.parcel.visible ? 'parcel' : holdLeaf ? 'leaf' : 'empty';
 +  }
@@ -2301,7 +2327,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..43e04aeb5aa8f6bebf9a003a1fbb643d
    const renderUp=surfaceNormal(walker.up);
    const hub=activePlanet==='hub',phone=innerWidth<600;
    const headPoint=feet.clone().addScaledVector(renderUp,1.35);
-@@ -854,6 +1254,7 @@ function animate(now:number) {
+@@ -854,6 +1280,7 @@ function animate(now:number) {
    const frameCollision:CameraFrameCertificate['diagnostics']|null=null,rawEyeClear:boolean|null=null,exceptionsExplicit=false;
    const frameRenderEvidence:CameraRenderFrame|null=null;
    if(overview){
@@ -2309,7 +2335,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..43e04aeb5aa8f6bebf9a003a1fbb643d
      avatarOcclusion.restore();
      const buildFrame=colony?.building?buildCameraFrame(renderUp,walker.north,groundRadius(),camera.fov,innerWidth,innerHeight,$('builder').getBoundingClientRect()):null;
      const pose=buildFrame??cameraPose(walker,phone,true,groundRadius());
-@@ -866,12 +1267,13 @@ function animate(now:number) {
+@@ -866,12 +1293,13 @@ function animate(now:number) {
      const room=indoorRoomView.room;
      renderer.domElement.dataset.cameraRoom=room?.id??'outdoors';
      if(room){
@@ -2324,7 +2350,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..43e04aeb5aa8f6bebf9a003a1fbb643d
        // Retain the baseline hub/craft geometry checks alongside static proxies.
        const shortenAgainst=(root:T.Object3D)=>{
          const offset=pose.position.clone().sub(headPoint),length=offset.length();
-@@ -882,8 +1284,24 @@ function animate(now:number) {
+@@ -882,8 +1310,24 @@ function animate(now:number) {
          raycaster.far=Infinity;
        };
        if(hub)shortenAgainst(world.scenery);shortenAgainst(world.parked.root);
@@ -2350,7 +2376,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..43e04aeb5aa8f6bebf9a003a1fbb643d
        camera.up.copy(renderUp);camera.position.lerp(pose.position,reduced?1:1-Math.exp(-7*dt));camera.quaternion.slerp(poseCamera.quaternion,reduced?1:1-Math.exp(-8*dt));
        // Recheck the interpolated eye as in 4f0d596, preserving its view quaternion.
        camera.position.copy(clipLegacyCameraBoom(headPoint,camera.position,probe));
-@@ -908,11 +1326,19 @@ function animate(now:number) {
+@@ -908,11 +1352,19 @@ function animate(now:number) {
    fitGroundSunShadowDepth(sun);
    if('setSunDirection' in world)world.setSunDirection(sun.position.clone().sub(sun.target.position).normalize().toArray() as Vec3);
    const cutawayFrame=cameraLocalExceptionB&&!overview?committedCutawayFrame:activeTownCutaway&&groundWorld?activeTownCutaway.update({world:groundWorld,camera,feet,up:renderUp,dt,enabled:cameraCutawayB&&!overview,diagnostics:measureCamera}):null;
@@ -2371,7 +2397,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..43e04aeb5aa8f6bebf9a003a1fbb643d
    // Opt-in, atomic evidence from this rendered frame. Reading this snapshot can
    // never move the player, steer the camera, or write a saved position.
    if(measureCamera)renderer.domElement.dataset.cameraFrame=JSON.stringify({
-@@ -921,6 +1347,7 @@ function animate(now:number) {
+@@ -921,6 +1373,7 @@ function animate(now:number) {
      head:headPoint.toArray(),eye:camera.position.toArray(),heading:walker.north.toArray(),pitch:cameraPitch,
      up:camera.up.toArray(),forward:camera.getWorldDirection(new T.Vector3()).toArray(),quaternion:camera.quaternion.toArray(),
      facing:walker.facing.toArray(),smoothedHeading,smoothedPitch,arm:resolvedCameraArm,playerVisible:player.root.visible,avatarOpacity,
@@ -2379,7 +2405,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..43e04aeb5aa8f6bebf9a003a1fbb643d
      cameraStrategy:renderer.domElement.dataset.cameraRoom==='outdoors'?'4f0d596-wall-fix':'indoor-2.5d',cutaway:cutawayFrame,
      collision:frameCollision,renderGeometry:frameRenderEvidence,collisionAccepted:frameCollision?true:null,rawEyeClear,exceptionsExplicit,
      avatarBounds:cameraAvatar?.bounds??null,avatarMeshes:cameraAvatar?.meshes??null,
-@@ -928,6 +1355,9 @@ function animate(now:number) {
+@@ -928,6 +1381,9 @@ function animate(now:number) {
    });
    uiTick+=dt;
    if(uiTick>.1) {
@@ -2389,7 +2415,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..43e04aeb5aa8f6bebf9a003a1fbb643d
      renderer.domElement.dataset.publicCounts=JSON.stringify(world.scenery.userData.publicCounts??null);renderer.domElement.dataset.townStats=JSON.stringify(world.scenery.userData.townStats??null);renderer.domElement.dataset.practical=JSON.stringify(practical.stats());if(renderer.domElement.dataset.renderCpuMs!==undefined)renderer.domElement.dataset.lightLevels=JSON.stringify(practical.group.children.filter((o):o is T.Light=>o instanceof T.Light).map(o=>o.userData.fullIntensity?o.intensity/o.userData.fullIntensity:0));renderer.domElement.dataset.textureFormat=worldMaterials().textureFormat;renderer.domElement.dataset.scanFormats=JSON.stringify(worldMaterials().scanStats().map(s=>s.format));
      safeGround.hidden=state?.flight.mode!=='ground'||state?.location?.kind==='interior';safeGround.disabled=!online||sceneLoadingActive();
      renderer.domElement.dataset.appearanceRequired=String(!!state.appearanceRequired);renderer.domElement.dataset.characterVariant=String(player.root.userData.characterVariant);renderer.domElement.dataset.appearance=JSON.stringify(player.root.userData.appearance);
-@@ -964,7 +1394,25 @@ function animate(now:number) {
+@@ -964,7 +1420,25 @@ function animate(now:number) {
      nearResident=!scenePaused&&standing?.grounded&&!near&&!nearDock&&!homeControls?.canEnter&&!teleportStations?.canUse?residents?.nearest(walker.up.toArray() as Vec3,standing.radius)??null:null;
      renderer.domElement.dataset.nearResident=nearResident?.id??'';
      if(speakingResident){if(scenePaused||nearResident?.id!==speakingResident.id)closeResidentConversation();else renderResidentConversation();}
@@ -2416,7 +2442,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..43e04aeb5aa8f6bebf9a003a1fbb643d
      if(near){delete action.dataset.residentPrompt;setHTML(action, (state.quest==='available'&&near==='mica'?'Collect the parcel':state.quest==='carrying'&&near==='sol'?'Deliver to Sol':`Talk to ${NPCS[near].name}`)+' <kbd>E</kbd>');setText($('nearby'), near==='mica'?'A little sunshine, ready to go.':'Something’s waiting to grow.');}
      else if(nearResident){
        const language=document.documentElement.lang.startsWith('zh')?'zh':'en';
-@@ -976,6 +1424,26 @@ function animate(now:number) {
+@@ -976,6 +1450,26 @@ function animate(now:number) {
          setText($('nearby'),`${language==='zh'?'小镇居民':'Village resident'} · ${nearResident.role[language]} · ${nearResident.place[language]}`,true);
        }
      }
@@ -2443,7 +2469,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..43e04aeb5aa8f6bebf9a003a1fbb643d
      else{delete action.dataset.residentPrompt;setText($('nearby'), '');}
      if(state.quest!=='delivered') {
        const destination=new T.Vector3(...NPCS[state.quest==='available'?'mica':'sol'].position);
-@@ -1011,7 +1479,8 @@ function ensureColony() {
+@@ -1011,7 +1505,8 @@ function ensureColony() {
        if(!online)throw new Error('Offline · retrying');
        return await serial(async()=>{const next=await request<Universe>(route,body);colony?.accept(next);return next;});
      }finally{homeTransition=false;}
@@ -2453,7 +2479,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..43e04aeb5aa8f6bebf9a003a1fbb643d
    homeSetup=new HomeSetup({preview:planetId=>serial(()=>request<import('../shared/home-setup.ts').HomeSetupPreview>('home/setup/preview',{planetId})),confirm:body=>serial(()=>request<Universe>('home/setup/confirm',body)),apply:next=>colony?.accept(next),ghost:addition=>{colony?.previewHome(addition);if(addition){overview=true;setAttribute($('view-mode'),'aria-label','Walking view');setHTML($('view-mode'),'↗ <span>Walking view</span>');}},notice});
    teleportStations=new TeleportStations({findShip:()=>worldGuide.findShip(),
      teleport:async(planetId,requestId)=>{
-@@ -1030,20 +1499,28 @@ function ensureColony() {
+@@ -1030,20 +1525,28 @@ function ensureColony() {
      confirm:body=>serial(()=>request<Universe>('teleport/station/confirm',body)),
      ghost:addition=>{colony?.previewHome(addition);if(addition){overview=true;setAttribute($('view-mode'),'aria-label','Walking view');setHTML($('view-mode'),'↗ <span>Walking view</span>');}},
      apply:next=>{if(colony?.universe!==next)colony?.accept(next);},notice});
@@ -2484,7 +2510,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..43e04aeb5aa8f6bebf9a003a1fbb643d
  photoMode=new PhotoMode({renderer,
    ready:()=>!sceneLoadingActive()&&!!walker&&online&&!homeTransition&&!departure&&!colony?.paused,
    flush:async()=>{if(homeInterior?.active){await homeInterior.flush();await homeInterior.flush();}else if(flight?.active)await flight.flush();else await savePosition(true);await queue;},
-@@ -1059,12 +1536,94 @@ photoMode=new PhotoMode({renderer,
+@@ -1059,12 +1562,94 @@ photoMode=new PhotoMode({renderer,
        const bearing=camera.position.clone().normalize();view.position.copy(bearing.multiplyScalar(distance));view.up.copy(walker.north);view.lookAt(target);
      }
      view.updateProjectionMatrix();view.updateMatrixWorld(true);
@@ -5164,10 +5190,10 @@ index 2d9db89cef799a6eb2825d3dc785a47c72aa7296..ac77442cbb33884f647252b05e911659
 +  }finally{s.close();}
 +});
 diff --git a/src/client/presence.ts b/src/client/presence.ts
-index 1187765030e0e3a2d9971395814fd059c7280402..deea6df03a7f6ef21aa93956478fdeaa25c83562 100644
+index 1187765030e0e3a2d9971395814fd059c7280402..d80727e02c5a0db3d2e42511cc15327951bc17e7 100644
 --- a/src/client/presence.ts
 +++ b/src/client/presence.ts
-@@ -5,21 +5,83 @@ import * as T from 'three';
+@@ -5,21 +5,98 @@ import * as T from 'three';
  import { courier,PALETTES } from './character.ts';
  import { surfacePoint,surfaceOrientation,groundRadius } from './terrain.ts';
  import { disposeGeometry } from './build-art.ts';
@@ -5181,6 +5207,9 @@ index 1187765030e0e3a2d9971395814fd059c7280402..deea6df03a7f6ef21aa93956478fdeaa
 +import {benchSeat,type BenchSeat} from './bench-rest.ts';
 +import type {GroundWorld} from '../shared/physics/world.ts';
 +
++import { BouquetHandModel } from './bouquet-model.ts';
++import type { BouquetLoan } from '../shared/bouquet-handoff.ts';
++
 +interface BenchView {
 +  world:GroundWorld;
 +  getModel(pose:PlayerBenchPose):T.Object3D|undefined;
@@ -5193,11 +5222,21 @@ index 1187765030e0e3a2d9971395814fd059c7280402..deea6df03a7f6ef21aa93956478fdeaa
 +}
 +const BENCH_BLEND_SECONDS=.22;
 +
-+interface Remote {visitor:Visitor;root:T.Group;low:T.Group;body:T.MeshStandardMaterial;avatar:ReturnType<typeof courier>|null;position:T.Vector3;from:T.Vector3;facing:T.Vector3;at:number;speed:number;radius:number;fromRadius:number;waveId?:string;waveUntil?:number;replyUntil?:number;seat?:RemoteSeat}
++interface Remote {hand:BouquetHandModel;visitor:Visitor;root:T.Group;low:T.Group;body:T.MeshStandardMaterial;avatar:ReturnType<typeof courier>|null;position:T.Vector3;from:T.Vector3;facing:T.Vector3;at:number;speed:number;radius:number;fromRadius:number;waveId?:string;waveUntil?:number;replyUntil?:number;seat?:RemoteSeat}
  export interface PresenceTicket {readonly epoch:number;readonly request:number;readonly planetId:string}
  export class GroundPresence {
    private people=new Map<string,Remote>();private planet='';private receivedAt=0;
    private epoch=0;private requested=0;private accepted=0;
++  selfId='';
++  private loan?:BouquetLoan;
++  private flowersPaused=false;
++  bouquetLoan(now=performance.now()) { return now-this.receivedAt<PRESENCE_TTL?this.loan:undefined; }
++  bouquetPaused(now=performance.now()) { return now-this.receivedAt<PRESENCE_TTL&&this.flowersPaused; }
++  bouquetPeer(self:T.Vector3, expected?:string) {
++    if(performance.now()-this.receivedAt>=PRESENCE_TTL)return;
++    return [...this.people.values()].find(r=>r.visitor.bouquetPeer&&(!expected||r.visitor.id===expected)&&
++      self.angleTo(r.position)*groundRadius()<=PLAYER_WAVE_REACH)?.visitor.id;
++  }
 +  private invitation:PlayerPhotoSession|undefined;
    constructor(private scene:T.Scene,private canvas:HTMLCanvasElement){}
    ticket(planetId:string):PresenceTicket{return {epoch:this.epoch,request:++this.requested,planetId};}
@@ -5245,37 +5284,44 @@ index 1187765030e0e3a2d9971395814fd059c7280402..deea6df03a7f6ef21aa93956478fdeaa
 +    return [...this.people.values()].some(peer=>peer.visitor.benchPose?.benchId===benchId);
 +  }
    clear(){
++    this.selfId='';this.loan=undefined;this.flowersPaused=false;
 +    this.invitation=undefined;
      this.epoch++;this.planet='';this.receivedAt=0;
-     for(const r of this.people.values())disposeGeometry(r.root);this.people.clear();
+-    for(const r of this.people.values())disposeGeometry(r.root);this.people.clear();
++    for(const r of this.people.values()){r.hand.clear();disposeGeometry(r.root);}this.people.clear();
      for(const key of ['visitors','nearbyVisitors','visibleVisitors','detailedVisitors'])this.canvas.dataset[key]='0';
 +    delete this.canvas.dataset.remotePlayerWaves;
 +    delete this.canvas.dataset.remotePlayerSeats;
++    delete this.canvas.dataset.remoteBouquets;
      delete this.canvas.dataset.presencePlanet;delete this.canvas.dataset.visitorRadii;delete this.canvas.dataset.visitorAppearances;
      setText(document.getElementById('presence-summary')!, 'No other visitors nearby.');
    }
-@@ -27,7 +89,7 @@ export class GroundPresence {
+@@ -27,8 +104,9 @@ export class GroundPresence {
      if(ticket.epoch!==this.epoch||ticket.request<=this.accepted||ticket.planetId!==snapshot.planetId)return false;
      this.accepted=ticket.request;
      if(snapshot.planetId!==this.planet){this.clear();this.planet=snapshot.planetId;}
 -    this.receivedAt=now;const ids=new Set(snapshot.visitors.map(v=>v.id));
+-    for(const[id,r]of this.people)if(!ids.has(id)){disposeGeometry(r.root);this.people.delete(id);}
++    this.selfId=snapshot.selfId;this.loan=snapshot.bouquetLoan;this.flowersPaused=!!snapshot.bouquetPaused;
 +    this.receivedAt=now;this.invitation=snapshot.photoSession;const ids=new Set(snapshot.visitors.map(v=>v.id));
-     for(const[id,r]of this.people)if(!ids.has(id)){disposeGeometry(r.root);this.people.delete(id);}
++    for(const[id,r]of this.people)if(!ids.has(id)){r.hand.clear();disposeGeometry(r.root);this.people.delete(id);}
      for(const visitor of snapshot.visitors.slice(0,MAX_NEIGHBOURS)){
        let r=this.people.get(visitor.id);
-@@ -36,30 +98,78 @@ export class GroundPresence {
+       if(!r){
+@@ -36,30 +114,81 @@ export class GroundPresence {
          const body=applyArtMaterial(new T.MeshStandardMaterial({color:PALETTES[visitor.character],...COURIER_LOOK.surface}));body.userData.ownedResource=true;
          const torso=new T.Mesh(new T.CapsuleGeometry(.19,.64,3,6),body);torso.position.y=.74;low.add(torso);
          const helmet=new T.Mesh(new T.IcosahedronGeometry(.24,1),new T.MeshBasicMaterial({color:'#f3ecdb'}));helmet.position.y=1.39;low.add(helmet);
 -        const ring=new T.Mesh(new T.RingGeometry(.28,.32,20),new T.MeshBasicMaterial({color:'#326e68',transparent:true,opacity:.65,depthWrite:false,side:T.DoubleSide}));ring.rotation.x=-Math.PI/2;ring.position.y=.03;root.add(ring);
+-        r={visitor,root,low,body,avatar:null,position:new T.Vector3(...visitor.position),from:new T.Vector3(...visitor.position),facing:new T.Vector3(...visitor.facing),at:now,speed:0,radius:visitor.radius??groundRadius(),fromRadius:visitor.radius??groundRadius()};this.people.set(visitor.id,r);
 +        const ring=new T.Mesh(new T.RingGeometry(.28,.32,20),new T.MeshBasicMaterial({color:'#326e68',transparent:true,opacity:.65,depthWrite:false,side:T.DoubleSide}));ring.rotation.x=-Math.PI/2;ring.position.y=.03;ring.name='player-presence-ring';root.add(ring);
-         r={visitor,root,low,body,avatar:null,position:new T.Vector3(...visitor.position),from:new T.Vector3(...visitor.position),facing:new T.Vector3(...visitor.facing),at:now,speed:0,radius:visitor.radius??groundRadius(),fromRadius:visitor.radius??groundRadius()};this.people.set(visitor.id,r);
-       }
++        r={hand:new BouquetHandModel(),visitor,root,low,body,avatar:null,position:new T.Vector3(...visitor.position),from:new T.Vector3(...visitor.position),facing:new T.Vector3(...visitor.facing),at:now,speed:0,radius:visitor.radius??groundRadius(),fromRadius:visitor.radius??groundRadius()};this.people.set(visitor.id,r);
++      }
 +      if(visitor.wavePeer&&visitor.wave&&visitor.wave.id!==r.waveId&&visitor.wave.remainingMs>0){
 +        r.waveId=visitor.wave.id;
 +        r.waveUntil=now+Math.min(PLAYER_WAVE_MS,visitor.wave.remainingMs);
 +        r.replyUntil=now+4500;
-+      }
+       }
 +      if(!visitor.wave)r.waveUntil=0;
 +      if(!visitor.wavePeer)r.replyUntil=0;
        const target=new T.Vector3(...visitor.position);r.speed=Math.min(SPRINT_SPEED,r.position.angleTo(target)*groundRadius()/Math.max(.1,(now-r.at)/1000));r.from.copy(r.position);r.fromRadius=r.radius;r.visitor=visitor;r.at=now;r.body.color.set(PALETTES[visitor.character]);if(r.avatar?.setAppearance(appearanceOf(visitor)))r.avatar.root.traverse(o=>{if(o instanceof T.Mesh)o.castShadow=false;});const head=r.low.children[1] as T.Mesh<T.BufferGeometry,T.MeshBasicMaterial>;head.material.color.set(SKIN_COLORS[appearanceOf(visitor).skin]);
@@ -5293,22 +5339,25 @@ index 1187765030e0e3a2d9971395814fd059c7280402..deea6df03a7f6ef21aa93956478fdeaa
        const t=Math.min(1,(now-r.at)/PRESENCE_INTERVAL),target=new T.Vector3(...r.visitor.position);r.position.copy(r.from).lerp(target,reduced?1:t).normalize();
        const near=self.angleTo(r.position)*groundRadius(),detail=near<6&&detailed<4;r.root.visible=near<21;if(r.root.visible)visible++;
        if(detail){detailed++;if(!r.avatar){r.avatar=courier(r.visitor.character,appearanceOf(r.visitor));r.avatar.root.traverse(o=>{if(o instanceof T.Mesh)o.castShadow=false;});r.root.add(r.avatar.root);}}
-       else if(r.avatar){disposeGeometry(r.avatar.root);r.avatar=null;}
+-      else if(r.avatar){disposeGeometry(r.avatar.root);r.avatar=null;}
 -      r.low.visible=!detail;r.avatar?.animate(now/1000,t<1?r.speed:0,reduced,0,r.visitor.grounded??true);
++      else if(r.avatar){r.hand.clear();disposeGeometry(r.avatar.root);r.avatar=null;}
 +      r.low.visible=!detail;
 +      const seat=detail&&waveAllowed&&r.visitor.wavePeer&&now-this.receivedAt<PLAYER_BENCH_PRESENCE_MS&&benches
 +        ?this.updateSeat(r,benches,dt,reduced):undefined;
 +      if(!seat)r.seat=undefined;
-+      const waving=!seat&&waveAllowed&&!reduced&&!!r.visitor.wavePeer&&(r.waveUntil??0)>now&&near<=PLAYER_WAVE_REACH;
++      const flowers=waveAllowed&&!seat?r.visitor.bouquet:undefined;
++      const waving=!flowers&&!seat&&waveAllowed&&!reduced&&!!r.visitor.wavePeer&&(r.waveUntil??0)>now&&near<=PLAYER_WAVE_REACH;
 +      if(waving)r.avatar?.greet(now/1000,true);
 +      else r.avatar?.stopGreeting();
-+      if(r.avatar?.animate(now/1000,!seat&&t<1?r.speed:0,reduced,0,r.visitor.grounded??true)&&measure)visibleWaves.push(r.visitor.id);
++      if(r.avatar?.animate(now/1000,!seat&&t<1?r.speed:0,reduced,0,r.visitor.grounded??true,!!flowers)&&measure)visibleWaves.push(r.visitor.id);
        r.radius=reduced?(r.visitor.radius??groundRadius()):T.MathUtils.lerp(r.fromRadius,r.visitor.radius??groundRadius(),t);
        r.facing.lerp(new T.Vector3(...r.visitor.facing),reduced?1:1-Math.exp(-8*dt)).projectOnPlane(r.position);
        if(r.facing.lengthSq()<.01)r.facing.set(0,0,1).projectOnPlane(r.position);r.facing.normalize();
 -      r.root.quaternion.copy(surfaceOrientation(r.position,r.facing));r.root.position.copy(r.visitor.radius===undefined?surfacePoint(r.position,.02):r.position.clone().multiplyScalar(r.radius+.02));
 +      const waveFacing=waving?self.clone().projectOnPlane(r.position):null;
 +      r.root.quaternion.copy(surfaceOrientation(r.position,waveFacing&&waveFacing.lengthSq()>1e-8?waveFacing.normalize():r.facing));r.root.position.copy(r.visitor.radius===undefined?surfacePoint(r.position,.02):r.position.clone().multiplyScalar(r.radius+.02));
++      if(r.avatar)r.hand.frame(r.avatar.root,r.avatar.parcel,flowers);
 +      const ring=r.root.getObjectByName('player-presence-ring');
 +      if(ring)ring.visible=!seat;
 +      if(seat){
@@ -5322,6 +5371,7 @@ index 1187765030e0e3a2d9971395814fd059c7280402..deea6df03a7f6ef21aa93956478fdeaa
      this.canvas.dataset.visitorAppearances=JSON.stringify(ordered.filter(r=>r.root.visible).map(r=>({detail:!!r.avatar,options:r.avatar?.root.userData.appearance??appearanceOf(r.visitor)})));
      this.canvas.dataset.visitorRadii=JSON.stringify(ordered.filter(r=>r.root.visible).map(r=>r.root.position.length()-.02));
 +    if(measure){
++      this.canvas.dataset.remoteBouquets=JSON.stringify(ordered.filter(r=>r.root.visible&&r.hand.renderedId).map(r=>({player:r.visitor.id,id:r.hand.renderedId})));
 +      this.canvas.dataset.remotePlayerWaves=JSON.stringify(visibleWaves);
 +      this.canvas.dataset.remotePlayerSeats=JSON.stringify(visibleSeats);
 +    }
@@ -5347,10 +5397,12 @@ index 1187765030e0e3a2d9971395814fd059c7280402..deea6df03a7f6ef21aa93956478fdeaa
 +  }
  }
 diff --git a/src/server/presence.ts b/src/server/presence.ts
-index 2e52112eb2e9bfaa74459f422816437680c265a7..81c10a771cac5e7eb5c20e2fcb15564a5c17c631 100644
+index 2e52112eb2e9bfaa74459f422816437680c265a7..1d57926cdd541bdc17f1907fe070944c06052318 100644
 --- a/src/server/presence.ts
 +++ b/src/server/presence.ts
-@@ -1,21 +1,49 @@
+@@ -1,21 +1,57 @@
++import { isHeldBouquet, isBouquetCommand, type HeldBouquet } from '../shared/bouquet-handoff.ts';
++import { PresenceBouquets } from './presence-bouquet.ts';
  import { randomUUID } from 'node:crypto';
  import { distance, normalize,validPosition } from '../shared/world.ts';
  import type { PlayerState,Vec3 } from '../shared/world.ts';
@@ -5364,6 +5416,7 @@ index 2e52112eb2e9bfaa74459f422816437680c265a7..81c10a771cac5e7eb5c20e2fcb15564a
 +type BenchLookup = (planetId:string,benchId:string)=>{position:Vec3;version:number}|undefined;
 +export interface WaveRole {kind:'owner'|'guest';until:number}
 +interface Entry {
++  bouquetClient?:boolean; bouquetReady?:boolean; flowers?:HeldBouquet; bouquetSequence:number;
 +  benchPose?:PlayerBenchPose;
 +  publicId:string;planetId:string;scope:string;facing:Vec3;seenAt:number;epoch?:number;
 +  waveClient?:string;role?:WaveRole;photoClient?:true;wave?:{id:string;to:string;until:number};
@@ -5386,8 +5439,9 @@ index 2e52112eb2e9bfaa74459f422816437680c265a7..81c10a771cac5e7eb5c20e2fcb15564a
 +    const bench=lookupBench?.(player.planetId,pose.benchId);
 +    return bench?.version===pose.version&&distance(player.position,bench.position,player.worldRadius)<=PLAYER_BENCH_REACH;
 +  };
++  const bouquets=new PresenceBouquets();
 +  const photos=presencePhotos();
-+  const leave=(id:string)=>{const entry=entries.get(id);if(entry)photos.clear(entry.publicId);entries.delete(id);};
++  const leave=(id:string)=>{const entry=entries.get(id);if(entry){bouquets.clear(entry.publicId);photos.clear(entry.publicId);}entries.delete(id);};
 +  const sweep=(now:number)=>{for(const[id,e]of entries)if(now-e.seenAt>=PRESENCE_TTL)leave(id);};
    return{
 -    leave(id:string){entries.delete(id);},
@@ -5396,9 +5450,13 @@ index 2e52112eb2e9bfaa74459f422816437680c265a7..81c10a771cac5e7eb5c20e2fcb15564a
 +    heartbeat(id:string,body:Record<string,unknown>,now=Date.now(),role?:WaveRole):PresenceSnapshot{
        sweep(now);
 -      if(Object.keys(body).some(k=>!['planetId','facing','scope','visitEpoch'].includes(k))||!validPosition(body.facing))throw new RequestError(400,'Send only the current planet and a finite unit facing direction.');
-+      if(Object.keys(body).some(k=>!['planetId','facing','scope','visitEpoch','waveClient','waveTo','photoClient','photoCommand','benchPose'].includes(k))||!validPosition(body.facing)||
++      const bouquetCommand=isBouquetCommand(body.bouquetCommand)?body.bouquetCommand:undefined;
++      if(Object.keys(body).some(k=>!['planetId','facing','scope','visitEpoch','waveClient','waveTo','photoClient','photoCommand','benchPose','bouquetReady','flowers','bouquetCommand'].includes(k))||!validPosition(body.facing)||
 +        (body.waveClient!==undefined&&!isWaveClient(body.waveClient))||
 +        (body.photoClient!==undefined&&(body.photoClient!==true||!isWaveClient(body.waveClient)))||
++        (body.bouquetReady!==undefined&&(typeof body.bouquetReady!=='boolean'||!isWaveClient(body.waveClient)))||
++        (body.flowers!==undefined&&(body.bouquetReady===undefined||!isHeldBouquet(body.flowers)))||
++        (body.bouquetCommand!==undefined&&(body.bouquetReady===undefined||!bouquetCommand))||
 +        (body.photoCommand!==undefined&&(body.photoClient!==true||!validPhotoCommand(body.photoCommand)))||
 +        (body.benchPose!==undefined&&(!isWaveClient(body.waveClient)||!isPlayerBenchPose(body.benchPose)))||
 +        (body.waveTo!==undefined&&(!isWaveClient(body.waveClient)||typeof body.waveTo!=='string'||!/^[a-f0-9-]{36}$/.test(body.waveTo))))
@@ -5409,7 +5467,7 @@ index 2e52112eb2e9bfaa74459f422816437680c265a7..81c10a771cac5e7eb5c20e2fcb15564a
        // A delayed request from the previous planet must not erase a newer visit.
        if(body.planetId!==self.planetId)throw new RequestError(409,'Your surface visit has changed.');
        const inside=self.location?.kind==='interior'?self.location:null,scope=inside?'home:'+inside.buildingId:'exterior';
-@@ -24,17 +52,53 @@ export function presenceStore(state:(id:string)=>PlayerState){
+@@ -24,17 +60,78 @@ export function presenceStore(state:(id:string)=>PlayerState){
        if(Math.abs(radial)>.35)throw new RequestError(400,'Facing must follow the planet surface.');
        const facing=inside?normalize([body.facing[0],0,body.facing[2]]):normalize(body.facing.map((v,i)=>v-radial*self.position[i]) as Vec3);
        if(!entries.has(id)&&entries.size>=MAX_PRESENCE)throw new RequestError(429,'This local presence service is full. Try again shortly.');
@@ -5421,7 +5479,14 @@ index 2e52112eb2e9bfaa74459f422816437680c265a7..81c10a771cac5e7eb5c20e2fcb15564a
 +        ?body.benchPose:undefined;
 +      const photoClient=waveClient&&role&&body.photoClient===true?true:undefined;
 +      if(previous&&(!sameVisit||!photoClient))photos.clear(previous.publicId);
-+      const entry:Entry={benchPose,publicId:sameVisit?previous.publicId:randomUUID(),planetId:self.planetId,scope,facing,seenAt:now,epoch,waveClient,
++      const bouquetClient=!!waveClient&&!!role&&body.bouquetReady!==undefined;
++      const flowers=bouquetClient&&role?.kind==='guest'&&isHeldBouquet(body.flowers)?body.flowers:undefined;
++      if(previous&&(!sameVisit||!bouquetClient||role?.kind==='guest'&&previous.flowers?.id!==flowers?.id))
++        bouquets.clear(previous.publicId);
++      const lastSequence=sameVisit?previous.bouquetSequence:0;
++      const freshCommand=bouquetCommand?.action==='offer'&&bouquetCommand.sequence<=lastSequence?undefined:bouquetCommand;
++      const entry:Entry={bouquetClient,bouquetReady:body.bouquetReady===true,flowers,
++        bouquetSequence:freshCommand?.action==='offer'?freshCommand.sequence:lastSequence,benchPose,publicId:sameVisit?previous.publicId:randomUUID(),planetId:self.planetId,scope,facing,seenAt:now,epoch,waveClient,
 +        role:waveClient?role:undefined,photoClient,wave:sameVisit&&waveClient&&role?previous.wave:undefined};
 +      entries.set(id,entry);
        const nearby:Visitor[]=[];
@@ -5436,6 +5501,20 @@ index 2e52112eb2e9bfaa74459f422816437680c265a7..81c10a771cac5e7eb5c20e2fcb15564a
 +        const sameGround=!inside&&e.epoch===p.location?.visitEpoch&&self.ground?.grounded!==false&&p.ground?.grounded!==false&&
 +          distance(self.position,p.position,self.worldRadius)<=PLAYER_WAVE_REACH;
 +        const wavePeer=sameGround&&party(entry,e,now);
++        const bouquetPair=!inside&&e.epoch===p.location?.visitEpoch&&entry.bouquetClient&&e.bouquetClient&&party(entry,e,now);
++        const existingLoan=bouquets.snapshot(entry.publicId), peerLoan=bouquets.snapshot(e.publicId);
++        const samePair=(!existingLoan||existingLoan.peerId===e.publicId)&&(!peerLoan||peerLoan.peerId===entry.publicId);
++        const bouquetPeer=samePair&&bouquetPair&&sameGround&&entry.bouquetReady&&e.bouquetReady&&
++          self.ground?.grounded===true&&p.ground?.grounded===true;
++        let visibleFlowers:HeldBouquet|undefined;
++        if(bouquetPair){
++          const [guest,host]=entry.role?.kind==='guest'?[entry,e]:[e,entry];
++          bouquets.update(entry.publicId,guest.publicId,host.publicId,guest.flowers,!!bouquetPeer,freshCommand,now);
++          const loan=bouquets.snapshot(guest.publicId);
++          if(loan?.holderId===e.publicId&&loan.offer?.phase!=='releasing'&&loan.peerId===host.publicId)
++            visibleFlowers=loan.flowers;
++          else if(!loan&&e===guest)visibleFlowers=e.flowers;
++        }
 +        const photoPair=sameGround&&!!entry.photoClient&&!!e.photoClient&&entry.role?.kind!==e.role?.kind;
 +        if(photoPair)photoPairs.add(e.publicId);
 +        const photoPeer=photoPair&&wavePeer;
@@ -5450,6 +5529,7 @@ index 2e52112eb2e9bfaa74459f422816437680c265a7..81c10a771cac5e7eb5c20e2fcb15564a
 +        const wave=wavePeer&&e.wave?.to===entry.publicId&&e.wave.until>now?
 +          {id:e.wave.id,remainingMs:e.wave.until-now}:undefined;
 +        nearby.push({id:e.publicId,position:p.location?.kind==='interior'?p.location.position:p.position,facing:e.facing,character:p.character,
++          ...(bouquetPeer?{bouquetPeer:true as const}:{}),...(visibleFlowers?{bouquet:visibleFlowers}:{}),
 +          ...(wavePeer?{wavePeer:true}:{}),...(benchPose?{benchPose}:{}),...(wave?{wave}:{}),...(photoPeer?{photoPeer:true}:{}),
 +          ...(p.appearance?{appearance:p.appearance}:{}),...(p.ground?{radius:p.ground.radius,grounded:p.ground.grounded}:{})});
        }
@@ -5463,15 +5543,19 @@ index 2e52112eb2e9bfaa74459f422816437680c265a7..81c10a771cac5e7eb5c20e2fcb15564a
 +      // An expired Friends lease pauses the prompt until the next heartbeat. A
 +      // missing or changed participant clears it. Rendering can delay one pulse.
 +      if(session&&!photoPairs.has(session.peerId))photos.clear(entry.publicId);
-+      return{...(self.location?{scope,visitEpoch:self.location.visitEpoch}:{}),planetId:self.planetId,selfId:entry.publicId,visitors,nearbyCount:nearby.length,ttlMs:PRESENCE_TTL,...(waveSent?{waveSent}:{}),...(photoSession?{photoSession}:{})};
++      const loan=bouquets.snapshot(entry.publicId);
++      const bouquetLoan=loan&&entry.role&&entry.role.until>now&&
++        [...entries.values()].some(e=>e.publicId===loan.peerId&&party(entry,e,now))?loan:undefined;
++      return{...(bouquetLoan?{bouquetLoan}:loan?{bouquetPaused:true as const}:{}),...(self.location?{scope,visitEpoch:self.location.visitEpoch}:{}),planetId:self.planetId,selfId:entry.publicId,visitors,nearbyCount:nearby.length,ttlMs:PRESENCE_TTL,...(waveSent?{waveSent}:{}),...(photoSession?{photoSession}:{})};
      },
    };
  }
 diff --git a/src/shared/presence.ts b/src/shared/presence.ts
-index 7ce04b4e1c61c2007eae5e964e0bb3da7e601336..df79c218a8b012eb9ce8ef19c337d53566b4fea5 100644
+index 7ce04b4e1c61c2007eae5e964e0bb3da7e601336..ecdab10e41bf4f34fd907cdb3e953a426aa53138 100644
 --- a/src/shared/presence.ts
 +++ b/src/shared/presence.ts
-@@ -1,4 +1,18 @@
+@@ -1,4 +1,19 @@
++import type { BouquetLoan, HeldBouquet } from './bouquet-handoff.ts';
  import type { Character,Vec3 } from './world.ts';
  export const PRESENCE_TTL=6000,PRESENCE_INTERVAL=250,MAX_PRESENCE=256,MAX_NEIGHBOURS=16;
 -export interface Visitor {id:string;position:Vec3;facing:Vec3;character:Character;appearance?:import('./appearance.ts').SavedAppearance;radius?:number;grounded?:boolean}
@@ -5490,8 +5574,8 @@ index 7ce04b4e1c61c2007eae5e964e0bb3da7e601336..df79c218a8b012eb9ce8ef19c337d535
 +export interface PlayerPhotoCommand { action:'invite'|'accept'|'cancel';id:string }
 +export interface PlayerPhotoSession { id:string;peerId:string;host:boolean;accepted:boolean;remainingMs:number }
 +export interface PlayerWave { id:string; remainingMs:number }
-+export interface Visitor {id:string;position:Vec3;facing:Vec3;character:Character;appearance?:import('./appearance.ts').SavedAppearance;radius?:number;grounded?:boolean;wavePeer?:true;wave?:PlayerWave;photoPeer?:true;benchPose?:PlayerBenchPose}
-+export interface PresenceSnapshot {planetId:string;selfId:string;visitors:Visitor[];nearbyCount:number;ttlMs:number;scope?:string;visitEpoch?:number;waveSent?:PlayerWave;photoSession?:PlayerPhotoSession}
++export interface Visitor {bouquetPeer?:true;bouquet?:HeldBouquet;id:string;position:Vec3;facing:Vec3;character:Character;appearance?:import('./appearance.ts').SavedAppearance;radius?:number;grounded?:boolean;wavePeer?:true;wave?:PlayerWave;photoPeer?:true;benchPose?:PlayerBenchPose}
++export interface PresenceSnapshot {bouquetLoan?:BouquetLoan;bouquetPaused?:true;planetId:string;selfId:string;visitors:Visitor[];nearbyCount:number;ttlMs:number;scope?:string;visitEpoch?:number;waveSent?:PlayerWave;photoSession?:PlayerPhotoSession}
 diff --git a/src/server/blueprints.ts b/src/server/blueprints.ts
 index 694c966485bb57b8fc0308a8d4cd40323277745a..9196a7583c518d674eb3399ab52b6a167e8126d1 100644
 --- a/src/server/blueprints.ts
