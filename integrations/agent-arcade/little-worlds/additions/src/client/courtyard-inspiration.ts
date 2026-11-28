@@ -17,7 +17,7 @@ const examples = [{
   title: 'Flower-viewing corner', image: flowerCornerImage,
   alt: 'Coral and gold flowers, low stone edging and a golden tree frame the grass beside the courtyard path.',
   items: [
-    { kind: 'bed', title: COURTYARD_PLANTINGS.bed.name, tip: 'Lay the flowers across the grass to make a broad band of colour.' },
+    { kind: 'bed', title: COURTYARD_PLANTINGS.bed.name, tip: 'After a friend is approved to visit, meet at this bed. The visitor can choose Arrange flowers together.' },
     { kind: 'edging', title: COURTYARD_PLANTINGS.edging.name, tip: 'Turn the trim along the grass edge. Keep the path and the front of both seats clear.' },
     { kind: 'golden-tree', title: COURTYARD_PLANTINGS['golden-tree'].name, tip: 'Set the taller tree behind the flowers. Leave open space around the pots.' },
     { kind: 'flowers', title: 'Flower pot', tip: 'Keep a pot within reach from the open grass so a visiting friend can water it.' },
@@ -26,7 +26,7 @@ const examples = [{
 
 export type CourtyardChoice = BuildKind | CourtyardPlanting;
 
-export function createCourtyardInspiration(after: HTMLElement, choose: (kind: CourtyardChoice) => void) {
+export function createCourtyardInspiration(after: HTMLElement, choose: (kind: CourtyardChoice, another?: boolean) => void) {
   const open = document.createElement('button');
   open.type = 'button';
   open.id = 'open-courtyard-inspiration';
@@ -60,6 +60,8 @@ export function createCourtyardInspiration(after: HTMLElement, choose: (kind: Co
   const selector = dialog.querySelector('.courtyard-inspiration-examples')!;
   let options: HTMLButtonElement[] = [];
   let available = false;
+  let hasBed = false;
+  let shown: typeof examples[number] = examples[0];
   const selectors = examples.map(example => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -68,21 +70,32 @@ export function createCourtyardInspiration(after: HTMLElement, choose: (kind: Co
     return button;
   });
   function show(example: typeof examples[number]) {
+    shown = example;
     selectors.forEach((button, index) => button.setAttribute('aria-pressed', String(examples[index] === example)));
     photo.src = example.image;
     setAttribute(photo, 'alt', example.alt);
-    options = example.items.map(({ kind, title, tip }) => {
+    options = example.items.flatMap(({ kind, title, tip }) => {
       const button = document.createElement('button');
       button.type = 'button';
       button.dataset.kind = kind;
       button.disabled = !available;
       const label = document.createElement('strong');
-      setText(label, title);
+      setText(label, kind === 'bed'
+        ? hasBed ? 'View saved white stone flower bed' : 'Preview white stone flower bed'
+        : title);
       const description = document.createElement('span');
       setText(description, tip);
       button.append(label, description);
       button.onclick = () => choose(kind);
-      return button;
+      if (kind !== 'bed' || !hasBed) return [button];
+      const another = document.createElement('button');
+      another.type = 'button';
+      another.dataset.kind = 'another-bed';
+      another.className = 'courtyard-inspiration-extra';
+      another.disabled = !available;
+      setText(another, 'Preview another white stone flower bed');
+      another.onclick = () => choose('bed', true);
+      return [button, another];
     });
     items.replaceChildren(...options);
   }
@@ -92,8 +105,14 @@ export function createCourtyardInspiration(after: HTMLElement, choose: (kind: Co
   open.onclick = () => { if (!open.hidden && !open.disabled && !dialog.open) dialog.showModal(); };
   return {
     close: () => dialog.close(),
-    update(visible: boolean, canPlace: boolean) {
+    update(visible: boolean, canPlace: boolean, savedBed: boolean) {
       available = canPlace;
+      if (hasBed !== savedBed) {
+        const focusedKind = options.find(option => option === document.activeElement)?.dataset.kind;
+        hasBed = savedBed;
+        show(shown);
+        if (focusedKind) options.find(option => option.dataset.kind === focusedKind)?.focus();
+      }
       open.hidden = !visible;
       open.disabled = !available;
       for (const option of options) option.disabled = !available;

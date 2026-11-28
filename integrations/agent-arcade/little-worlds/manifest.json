@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "06a2cff91b85ead02a137ea20696b180fa6f4009",
-  "worldTree": "fa058ea96bcda275dcea5150384f89a60b8ea603",
-  "patchSHA256": "9bde398448ed908e813d5e1358ac7ff335554f81af9bba1d12b1af3253bf9c5b",
+  "worldRevision": "4ab37d40d2808357cd0614f9510e3338545116ff",
+  "worldTree": "4ebbcad2535b0f8ee753f41db6c85499521e3fc4",
+  "patchSHA256": "f879860a2799258fd59cc68553814f715b70276c2402668f833f9ca54680a225",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -631,8 +631,8 @@
     {
       "action": "M",
       "path": "src/client/colony.ts",
-      "blob": "11396600802be752713ef06cfcdc3215a6b1a3d6",
-      "sha256": "9ae7de5b5c0464e322f991624934e354dc92bb9c52a03362306b867a2ee4db1f"
+      "blob": "2c357c487a65c6099a0d252af5bb2086fe9b60dd",
+      "sha256": "95e562638e288959a3d5af56cec0b43fe6f3df345723136d3638652e26f739eb"
     },
     {
       "path": "src/client/courtyard-bed-palette.css",
@@ -643,14 +643,14 @@
     {
       "action": "A",
       "path": "src/client/courtyard-inspiration.css",
-      "blob": "7dc31333cbd3dd9923646ca2d3355b149b664e2d",
-      "sha256": "b6e9ab8a8df476e04d3bd0c37f8ac0529137b2560047b22ca5189558e3090c65"
+      "blob": "e42b99d303269c71da9231e2116ec800300c6156",
+      "sha256": "a1dfae1b5f57a4c435b8b129e5d43fc7b2aec6fa6743ada5650fc2ce4a132881"
     },
     {
       "action": "A",
       "path": "src/client/courtyard-inspiration.ts",
-      "blob": "4da34d08a8957d36a40e654414f6a4403b1ffd1c",
-      "sha256": "8106112730c4b091524a89d9be8f851921d3e4f53be5a86f19bf41351b83febe"
+      "blob": "304b99620adb390b07998fc742c327ad61f87d6a",
+      "sha256": "f4d59cccac9727b750bcd052a760adcbd9072fc0204a215e706a219b33a8be0b"
     },
     {
       "path": "src/client/courtyard-pair.css",
@@ -793,8 +793,8 @@
     {
       "action": "M",
       "path": "src/client/messages.ts",
-      "blob": "0a98d55c6d71c41f15eee8ef72a56a5d55ee4aac",
-      "sha256": "8440fe3bdcc6d11f093ef8a59b08ca6c1ef8b40bad45b842621282b0ef1259ff"
+      "blob": "b2f3ce51996247a7030a0cee2786a71b844dde47",
+      "sha256": "cca5e67356ebb3c45b837eb3c5877a878cbcfa017b83ab0827990f2359e58ba0"
     },
     {
       "action": "A",
