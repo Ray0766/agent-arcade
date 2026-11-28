@@ -8,3 +8,17 @@
   font: inherit;
 }
 #courtyard-pottery-sample-pickup:focus-visible { outline: 2px solid var(--ui-preview-focus); outline-offset: 2px; }
+#pottery-sample-comparison {
+  position: fixed; z-index: 10; left: 50%; bottom: 12%; transform: translateX(-50%);
+  width: min(27rem, calc(100vw - 24px)); max-height: 78vh; overflow: auto; box-sizing: border-box;
+  padding: 14px 16px; background: #fbf6e9; color: #263e38; border: 1px solid #8a9982;
+  border-radius: 10px; box-shadow: 0 3px 14px #242c2333; pointer-events: auto;
+}
+#pottery-sample-comparison h2 { margin: 0 0 8px; font-size: 1.05rem; }
+#pottery-sample-comparison p { margin: 10px 0; font-size: .85rem; }
+.pottery-sample-pieces { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pottery-sample-pieces figure { min-width: 0; margin: 0; padding: 8px; background: #eee7d8; border-radius: 5px; }
+.pottery-sample-pieces canvas { display: block; width: 100%; height: clamp(56px, 14vh, 110px); }
+.pottery-sample-pieces figcaption { font-size: .8rem; }
+#pottery-sample-comparison button { min-height: 38px; margin-right: 6px; }
+#pottery-sample-replace { background: #365c49; color: #fff; }

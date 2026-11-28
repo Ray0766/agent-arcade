@@ -3063,7 +3063,7 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..b2f910cb3413fffcd474039911b91dd8
    }};
  }
 diff --git a/src/server/index.ts b/src/server/index.ts
-index 9321f714cc1187e76b4445145ff9a6722db64e26..fdb8dd4b75efd91003876d0a6c693f38c222d2e4 100644
+index 9321f714cc1187e76b4445145ff9a6722db64e26..e984ce47cc834e2d5bd236bd5203ced584b18f7c 100644
 --- a/src/server/index.ts
 +++ b/src/server/index.ts
 @@ -1,7 +1,8 @@
@@ -3301,7 +3301,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..fdb8dd4b75efd91003876d0a6c693f38
        else if(url.pathname==='/api/home/door')send(200,store.setHomeDoor(id,body));
        else if(url.pathname==='/api/home/paths/preview')send(200,store.previewHomePaths(id,body));
        else if(url.pathname==='/api/home/paths/apply')send(200,store.applyHomePaths(id,body));
-@@ -139,12 +293,39 @@ const server = createServer(async (req, res) => {
+@@ -139,12 +293,43 @@ const server = createServer(async (req, res) => {
        else if (url.pathname === '/api/interact') send(200, store.interact(id, body.action));
        else if(url.pathname==='/api/trip/start'){const u=store.startTrip(id,body);presence.leave(id);send(200,u);}
        else if(url.pathname==='/api/trip/change')send(200,store.changeTrip(id,body));
@@ -3313,13 +3313,17 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..fdb8dd4b75efd91003876d0a6c693f38
 +        if (!req.headers.origin || req.headers['sec-fetch-site']==='cross-site' || url.search)
 +          throw new RequestError(403,'Use this world’s own page.');
 +        if (url.pathname.endsWith('/collect')) {
-+          if (Object.keys(body).length!==3 || !isPotterySampleVersion(body.version))
++          const {version, expectedPersonalVersion}=body;
++          if (Object.keys(body).length!==(expectedPersonalVersion===undefined?3:4) ||
++              !isPotterySampleVersion(version) ||
++              (expectedPersonalVersion!==undefined && !isPotterySampleVersion(expectedPersonalVersion)))
 +            throw new RequestError(400,'Choose a current pottery sample.');
 +          const visit=courtyardCardVisit(body.planetId,body.visitEpoch);
 +          requireCourtyardCardVisit(store.state(id),visit);
 +          await requireFriendDestination(visit.planetId);
 +          requireCourtyardCardVisit(store.state(id),visit);
-+          send(200,store.collectPotterySample(id,visit.planetId,body.version));
++          const sample=store.collectPotterySample(id,visit.planetId,version,expectedPersonalVersion);
++          send('code' in sample?409:200,sample);
 +        } else send(200,store.offerPotterySample(id,body));
 +      }
 +      else if(url.pathname==='/api/courtyard/pottery')send(200,store.saveCourtyardPottery(id,body));
@@ -3344,7 +3348,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..fdb8dd4b75efd91003876d0a6c693f38
        else if (url.pathname === '/api/teleport/station/preview') send(200,store.previewStation(id,body));
        else if (url.pathname === '/api/teleport/station/confirm') send(200,store.confirmStation(id,body));
        else if (url.pathname === '/api/planets/visit') throw new RequestError(410,'Board your ship and fly to the planet before landing.');
-@@ -168,7 +349,7 @@ const server = createServer(async (req, res) => {
+@@ -168,7 +353,7 @@ const server = createServer(async (req, res) => {
        type = 'text/html; charset=utf-8';
      } else {
        const path = resolve(root, '.' + decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname));
@@ -3354,7 +3358,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..fdb8dd4b75efd91003876d0a6c693f38
        type = ({ '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg':'image/jpeg', '.jpeg':'image/jpeg','.webp':'image/webp','.ktx2':'image/ktx2','.wasm':'application/wasm','.json':'application/json','.hdr':'image/vnd.radiance' } as Record<string, string>)[extname(path)] ?? 'application/octet-stream';
      }
 diff --git a/src/server/store.ts b/src/server/store.ts
-index 78de6a6d453b52aed7cc7567eac6ad492a624c92..d3c5dc6923f5f29bf0ae35fb69b63d211e723f25 100644
+index 78de6a6d453b52aed7cc7567eac6ad492a624c92..f51c1ff80389b5592774265696e73baa9a4a7565 100644
 --- a/src/server/store.ts
 +++ b/src/server/store.ts
 @@ -1,9 +1,13 @@
@@ -3494,13 +3498,13 @@ index 78de6a6d453b52aed7cc7567eac6ad492a624c92..d3c5dc6923f5f29bf0ae35fb69b63d21
 +      potteryDisplay.offerSample(planetId,expectedPottery,expectedVersion,offer);
 +      return universe(id);
 +    },
-+    collectPotterySample(id:string, planetId:string, version:string){
++    collectPotterySample(id:string, planetId:string, version:string, expectedPersonalVersion?:string){
 +      const view=planets.view(id,planetId), player=state(id), town=ground.world(planetId);
 +      const landmark=courtyardLandmark(view,town);
 +      if (!landmark || !player.ground?.grounded ||
 +          distance(player.position,landmark.position,town.baseRadius)>2.75)
 +        throw new RequestError(409,'Go to the courtyard sign to take the pottery sample.');
-+      return potteryDisplay.collectSample(id,planetId,version);
++      return potteryDisplay.collectSample(id,planetId,version,expectedPersonalVersion);
 +    },
 +    saveCourtyardPottery(id:string,body:Record<string,unknown>){
 +      const planetId=body.planetId;
