@@ -29,6 +29,55 @@ function client(base) {
   };
 }
 
+test('human group card applies only to the current membership and preserves mention identity',async t=>{
+  const store=new SocialStore(':memory:');
+  const server=createServer(store).listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(async()=>{
+    await new Promise(resolve=>server.close(resolve));
+    store.db.close();
+  });
+  const base=()=> 'http://127.0.0.1:'+server.address().port;
+  const a=client(base),b=client(base),outsider=client(base);
+  const owner='card_owner',member='card_member',outside='card_outside';
+  for(const [session,number] of [[a,owner],[b,member],[outsider,outside]])
+    await session('/register',{number,password:'synthetic card test',displayName:number===member?'小周':'合成群友'});
+  const {request}=await a('/friend-requests',{number:member});
+  const {conversation:direct}=await b('/friend-requests/'+request.id+'/accept',{});
+  const {conversation:first}=await a('/groups',{title:'周末摄影',memberNumbers:[member]});
+  const {conversation:second}=await a('/groups',{title:'周末徒步',memberNumbers:[member]});
+  const route='/groups/'+first.id+'/nickname';
+  const history=id=>'/conversations/'+id+'/messages';
+  const revision=async (session,id)=>(await session(history(id)+'?removedAfter=latest')).moderation.membershipRevision;
+  const token=await revision(b,first.id);
+  const set=(groupNickname)=>({expectedAccount:member,revision:token,groupNickname});
+  const profile=async (session,id)=>(await session('/conversations/'+id)).conversation.members.find(row=>row.number===member);
+  await outsider(route,{...set('外人'),expectedAccount:outside},404);
+  await a(route,set('跨账号写入'),409);
+  await b('/groups/'+direct.id+'/nickname',set('私聊'),400);
+  await b(route,set('过长'.repeat(21)),400);
+  await b(route,set('两行\u2028名片'),400);
+  assert.deepEqual(await b(route,set('  小周·摄影  ')),{account:member,chat:first.id,groupNickname:'小周·摄影'});
+  assert.equal((await profile(a,first.id)).groupNickname,'小周·摄影');
+  assert.equal((await profile(a,first.id)).displayName,'小周');
+  assert.equal((await profile(a,second.id)).groupNickname,undefined);
+  assert.equal((await profile(a,direct.id)).groupNickname,undefined);
+  assert.equal((await b('/me')).user.displayName,'小周');
+  const {message}=await a(history(first.id),{text:'带相机吗？',clientId:'card_mention_1',mentionAccount:member});
+  assert.equal(message.mention.number,member);
+  assert.equal(message.mention.displayName,'小周');
+  await b(route,set('   '));
+  assert.equal((await profile(a,first.id)).groupNickname,undefined);
+  await b(route,set('小周·摄影'));
+  await a('/groups/'+first.id+'/remove',{number:member});
+  await b(route,set('退群后写入'),404);
+  await a('/groups/'+first.id+'/members',{memberNumbers:[member]});
+  assert.equal((await profile(a,first.id)).groupNickname,undefined);
+  await b(route,set('旧成员身份写入'),409);
+  await b(route,{...set('当前成员身份'),revision:await revision(b,first.id)});
+  assert.equal((await profile(a,first.id)).groupNickname,'当前成员身份');
+});
+
 test('authorized AI direct messages are isolated, durable and idempotent across two accounts',async t=>{
   const {createServer:mockServer}=require('node:http');
   const {createDeepSeekProvider}=require('./ai-deepseek.cjs');
