@@ -175,6 +175,13 @@ function createWorkOrders(store,receiver){
     if(!result)unavailable();
     return result.id;
   }
+  async function authorizeOrigin(account,chat,result){
+    const {since}=store.access(account,chat);
+    const origin=store.taskResultOrigin(chat,result,since);
+    if(!origin||await authorizeAction(account,chat,origin.prompt,origin.attempt,false)!==result)
+      fail(404,'unknown_task','交办消息已移除或不可查看');
+    return origin.prompt;
+  }
   function summaries(chat,floor,ids){
     return store.all(`SELECT w.prompt AS messageId,w.ai AS target,w.state,w.attempt,w.board_id AS boardId
       FROM bothouse_work_orders w JOIN messages m ON m.id=w.prompt
@@ -184,7 +191,7 @@ function createWorkOrders(store,receiver){
   function view(id){
     return store.one('SELECT prompt AS messageId,ai AS target,state,attempt,board_id AS boardId FROM bothouse_work_orders WHERE prompt=?',id);
   }
-  return {prepare,stage,retry,view,authorizeAction,summaries,start(){if(receiver)timer=setInterval(poll,500).unref();},
+  return {prepare,stage,retry,view,authorizeAction,authorizeOrigin,summaries,start(){if(receiver)timer=setInterval(poll,500).unref();},
     stop(){closed=true;clearInterval(timer);receiver?.stop?.();},wake(){setImmediate(poll);}};
 }
 module.exports={createWorkOrders,isAssignment};

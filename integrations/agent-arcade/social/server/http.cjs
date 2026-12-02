@@ -551,11 +551,12 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
       else {
         const account = current(store,req);
         if(collection==='conversations'&&action==='messages'&&parts.length===5&&/^[1-9]\d*$/u.test(message)&&
-            (req.method==='GET'&&asset==='task-result'||req.method==='POST'&&asset==='task-retry')){
+            (req.method==='GET'&&['task-result','task-origin'].includes(asset)||req.method==='POST'&&asset==='task-retry')){
           const retrying=asset==='task-retry';
           if((retrying?body.expectedAccount:url.searchParams.get('account'))!==account)
             fail(409,'message_session','账号已切换，请重新打开会话');
-          const target=await workOrders.authorizeAction(account,chat,Number(message),url.searchParams.get('attempt'),retrying);
+          const target=asset==='task-origin'?await workOrders.authorizeOrigin(account,chat,Number(message)):
+            await workOrders.authorizeAction(account,chat,Number(message),url.searchParams.get('attempt'),retrying);
           if(current(store,req)!==account)fail(409,'message_session','账号已切换，请重新打开会话');
           let answer;
           if(retrying)answer=store.transaction(()=>workOrders.retry(account,chat,Number(message),body));

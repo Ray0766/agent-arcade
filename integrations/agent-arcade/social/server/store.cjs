@@ -805,6 +805,14 @@ class SocialStore {
   }
   // Project quotes only for the recipient of an HTTP response. Internal AI history
   // and turn staging continue to receive the original, unexpanded message bodies.
+  taskResultOrigin(chat,result,since) {
+    return this.one(`SELECT w.prompt,w.attempt FROM messages m
+      JOIN bothouse_work_orders w ON w.request=substr(m.nonce,6,36) AND w.chat=m.chat
+        AND m.sender=w.ai AND m.nonce='work_'||w.request||'_'||w.attempt||'_returned'
+      JOIN messages p ON p.id=w.prompt AND p.chat=w.chat AND p.sender=w.human AND p.removed=0
+      WHERE m.id=? AND m.chat=? AND m.removed=0 AND w.state='returned' AND p.id>? AND p.id<m.id`,
+      result,chat,since);
+  }
   withReplyPreviews(a,id,messages) {
     if(!messages.length)return messages;
     const {since}=this.access(a,id);
@@ -820,7 +828,12 @@ class SocialStore {
       since,id,since,...messages.map(message=>message.id));
     const quotes=new Map(rows.map(row=>[row.message,row.id===null?{unavailable:true}:
       {id:row.id,name:row.name,text:row.text}]));
-    return messages.map(message=>quotes.has(message.id)?{...message,quote:quotes.get(message.id)}:message);
+    return messages.map(message=>{
+      const preview=quotes.has(message.id)?{...message,quote:quotes.get(message.id)}:message;
+      if(message.removed||message.sender.kind!=='ai'||!/^work_[a-f0-9-]{36}_\d+_returned$/u.test(message.clientId))
+        return preview;
+      return this.taskResultOrigin(id,message.id,since)?{...preview,hasTaskOrigin:true}:preview;
+    });
   }
   send(a,id,body,onInsert) {
     const chat = this.writableChat(a,id);
