@@ -22,6 +22,10 @@ function eventInstant(value){
     Number.isFinite(Date.parse(value))&&new Date(value).toISOString()===value;
 }
 
+function requireOpen(event){
+  if(event.cancelledAt)fail(409,'event_cancelled','活动已取消');
+}
+
 function meetingDetails(body){
   const location=singleLine(body.location,160);
   const {startsAt,timeZone}=body;
@@ -59,6 +63,7 @@ function setAttendance(store,account,chatId,message,body){
     if(receipt.message!==message||receipt.attending!==requested)fail(409,'message_conflict','此编号已用于另一次报名操作');
     return {event};
   }
+  requireOpen(event);
   store.run('INSERT INTO group_event_attendance_receipts(account,nonce,message,attending) VALUES(?,?,?,?)',
     account,body.clientId,message,requested);
   if(event.myAttending===body.attending)return {event};
@@ -80,6 +85,7 @@ function editEvent(store,account,chatId,message,body){
     if(receipt.message!==message||receipt.digest!==digest)fail(409,'message_conflict','此编号已用于另一次更正');
     return {event};
   }
+  requireOpen(event);
   if(event.editRevision!==expectedRevision)fail(409,'event_edit_conflict','集合信息已变化，请重新核对');
   store.run('INSERT INTO group_event_edit_receipts(account,nonce,message,digest) VALUES(?,?,?,?)',account,clientId,message,digest);
   const timeChanged=startsAt!==event.startsAt||timeZone!==event.timeZone,locationChanged=location!==event.location;
@@ -109,6 +115,7 @@ function setArrival(store,account,chatId,message,body){
       fail(409,'message_conflict','此编号已用于另一次到场操作');
     return {event};
   }
+  requireOpen(event);
   store.run('INSERT INTO group_event_arrival_receipts(account,nonce,message,registration,arrived) VALUES(?,?,?,?,?)',
     account,clientId,message,registration,requested);
   if(arrived===event.myArrived)return {event};
@@ -117,29 +124,49 @@ function setArrival(store,account,chatId,message,body){
   return {event:store.eventSummaries(account,chatId,[message])[message]};
 }
 
+function cancelEvent(store,account,chatId,message,body){
+  checkWriter(store,account,chatId,body);
+  const event=store.eventSummaries(account,chatId,[message])[message];
+  if(!event)fail(404,'unknown_event','这项群活动已不可查看');
+  if(!event.canEdit)fail(403,'event_creator_only','只有活动发起者可以取消活动');
+  if(!Number.isSafeInteger(body.expectedRevision)||body.expectedRevision<0)
+    fail(400,'event_invalid','请重新核对活动信息');
+  const receipt=store.one('SELECT message FROM group_event_cancellations WHERE account=? AND nonce=?',account,body.clientId);
+  if(receipt&&receipt.message!==message)fail(409,'message_conflict','此编号已用于另一项活动');
+  if(event.cancelledAt)return {event};
+  if(event.editRevision!==body.expectedRevision)fail(409,'event_edit_conflict','集合信息已变化，请重新核对');
+  store.run('INSERT INTO group_event_cancellations(message,account,nonce,cancelled_at) VALUES(?,?,?,?)',
+    message,account,body.clientId,new Date().toISOString());
+  store.run('UPDATE group_message_events SET version=version+1 WHERE message=?',message);
+  return {event:store.eventSummaries(account,chatId,[message])[message]};
+}
+
 function myUpcomingEvents(store,account,params){
   if(params.get('account')!==account)fail(409,'event_session','账号已切换，请重新打开我的活动');
-  const at=params.get('afterStartsAt'),cursor=params.get('afterId');
+  const at=params.get('afterStartsAt'),cursor=params.get('afterId'),cancelled=params.get('afterCancelled')??'0';
   const afterId=Number(cursor),limit=20;
-  if((at!==null||cursor!==null)&&(!eventInstant(at)||!/^\d+$/u.test(cursor)||!Number.isSafeInteger(afterId)||afterId<1))
+  if(!/^[01]$/.test(cancelled)||(at!==null||cursor!==null)&&
+    (!eventInstant(at)||!/^\d+$/u.test(cursor)||!Number.isSafeInteger(afterId)||afterId<1))
     fail(400,'cursor','活动位置无效');
   const rows=store.all(`WITH upcoming AS (
     SELECT m.id,e.chat AS chatId,c.title AS groupName,m.body,
       coalesce(edit.starts_at,e.starts_at) AS startsAt,coalesce(edit.time_zone,e.time_zone) AS timeZone,
-      coalesce(edit.location,e.location) AS location
+      coalesce(edit.location,e.location) AS location,cancellation.cancelled_at AS cancelledAt,
+      cancellation.message IS NOT NULL AS cancelled
     FROM group_event_attendees a
     JOIN members viewer ON viewer.chat=a.chat AND viewer.account=a.account
     JOIN group_message_events e ON e.message=a.message AND e.chat=a.chat
     JOIN messages m ON m.id=e.message AND m.chat=e.chat
     JOIN chats c ON c.id=e.chat AND c.type='group'
     LEFT JOIN group_event_edits edit ON edit.message=e.message
+    LEFT JOIN group_event_cancellations cancellation ON cancellation.message=e.message
     WHERE a.account=? AND m.id>viewer.since AND m.removed=0
   )
-  SELECT * FROM upcoming WHERE startsAt>? AND (? IS NULL OR (startsAt,id)>(?,?))
-  ORDER BY startsAt,id LIMIT ?`,account,new Date().toISOString(),at,at,afterId,limit+1);
-  const events=rows.slice(0,limit).map(({body,...event})=>({...event,title:body.slice(groupEventPrefix.length)}));
+  SELECT * FROM upcoming WHERE (cancelled=1 OR startsAt>?) AND (? IS NULL OR (cancelled,startsAt,id)>(?,?,?))
+  ORDER BY cancelled,startsAt,id LIMIT ?`,account,new Date().toISOString(),at,Number(cancelled),at,afterId,limit+1);
+  const events=rows.slice(0,limit).map(({body,cancelled,...event})=>({...event,title:body.slice(groupEventPrefix.length)}));
   const last=events.at(-1);
-  return {events,next:rows.length>limit?{afterStartsAt:last.startsAt,afterId:last.id}:null};
+  return {events,next:rows.length>limit?{afterStartsAt:last.startsAt,afterId:last.id,afterCancelled:Number(Boolean(last.cancelledAt))}:null};
 }
 
-module.exports={createEvent,setAttendance,editEvent,setArrival,myUpcomingEvents};
+module.exports={createEvent,setAttendance,editEvent,setArrival,cancelEvent,myUpcomingEvents};

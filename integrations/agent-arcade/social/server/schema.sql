@@ -618,6 +618,11 @@ CREATE TABLE IF NOT EXISTS group_event_edit_receipts (
   message INTEGER NOT NULL REFERENCES group_message_events(message) ON DELETE CASCADE, digest TEXT NOT NULL,
   PRIMARY KEY(account,nonce)
 );
+CREATE TABLE IF NOT EXISTS group_event_cancellations (
+  message INTEGER PRIMARY KEY REFERENCES group_message_events(message) ON DELETE CASCADE,
+  account TEXT NOT NULL REFERENCES users(number), nonce TEXT NOT NULL, cancelled_at TEXT NOT NULL,
+  UNIQUE(account,nonce)
+);
 CREATE TABLE IF NOT EXISTS group_event_attendees (
   message INTEGER NOT NULL, chat TEXT NOT NULL, account TEXT NOT NULL,
   PRIMARY KEY(message,account),

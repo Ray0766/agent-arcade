@@ -242,6 +242,8 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
       return groupEvents.setArrival(store,a,id,Number(msg),body);
     if(parts.length===5&&action==='messages'&&sub==='edit-event'&&method==='POST'&&/^[1-9]\d*$/u.test(msg)&&Number.isSafeInteger(Number(msg)))
       return groupEvents.editEvent(store,a,id,Number(msg),body);
+    if(parts.length===5&&action==='messages'&&sub==='cancel-event'&&method==='POST'&&/^[1-9]\d*$/u.test(msg)&&Number.isSafeInteger(Number(msg)))
+      return groupEvents.cancelEvent(store,a,id,Number(msg),body);
     if(parts.length===3&&action==='polls'&&method==='POST')return groupPolls.createPoll(store,a,id,body);
     if(parts.length===5&&action==='messages'&&sub==='vote'&&method==='POST'&&/^[1-9]\d*$/u.test(msg)&&Number.isSafeInteger(Number(msg)))
       return groupPolls.vote(store,a,id,Number(msg),body);
