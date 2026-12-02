@@ -144,8 +144,9 @@ function planetPublishers({store,bothouse,socialOrigin,env=process.env}){
       }).catch(()=>false).finally(()=>{healthFlight=undefined;});
     const online=await healthFlight;
     const latest=friendPlanet(account,number);
+    if(latest.planetId!==destination.planetId)return {...latest,planetId:null};
     if(!online)fail(503,'planet_offline','小星球暂时无法连接。');
-    return latest.planetId===destination.planetId?{...latest,available:true}:{...latest,planetId:null};
+    return {...latest,available:true};
   }
   function visitStatus(access,{worldOrigin,planetId}){
     if(!origin||worldOrigin!==origin||!validPlanet(planetId)||!/^[a-f0-9]{64}$/u.test(access))problem('binding');
