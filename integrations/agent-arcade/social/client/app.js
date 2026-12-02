@@ -1357,10 +1357,81 @@ const remarkControl=button('好友备注',()=>{
   });
 });
 remarkControl.hidden=true;chatSettings.append(remarkControl);
+function canUseChatBackground(meta){
+  return user?.kind==='human'&&Boolean(membershipRevision)&&canAttach(meta)&&meta.chatBackground!==undefined;
+}
+const chatBackgroundValue=value=>value==='courtyard'?'courtyard':'default';
+function paintChatBackground(meta){
+  const allowed=canUseChatBackground(meta);
+  historyView.dataset.chatBackground=allowed?chatBackgroundValue(meta.chatBackground):'default';
+  const entry=$('#chat-background-settings');
+  if(entry)entry.hidden=!allowed;
+}
+$('#chat-background-settings')?.addEventListener('click',()=>{
+  if(!canUseChatBackground(conversation))return;
+  const account=user.number,id=chat,visit=chatVisit,epoch=generation,revision=membershipRevision;
+  const selected=chatBackgroundValue(conversation.chatBackground);
+  let next=selected,applying=false;
+  const panel=el('div',null,'chat-background-picker');
+  const preview=el('div',null,'chat-background-preview');
+  preview.setAttribute('aria-hidden','true');
+  preview.append(el('span','周末出门走走？'),el('span','好呀，石板路见。'));
+  const choices=el('fieldset',null,'chat-background-choices');
+  choices.append(el('legend','选择聊天背景','sr-only'));
+  for(const [value,name] of [['default','默认'],['courtyard','小星球院落']]){
+    const label=el('label'),choice=el('input');
+    choice.type='radio';choice.name='chat-background';choice.value=value;choice.checked=value===selected;
+    choice.addEventListener('change',()=>{next=value;paint();});
+    label.append(choice,el('span',name));
+    choices.append(label);
+  }
+  const panelActions=el('div',null,'actions chat-background-actions');
+  const finish=()=>{
+    if(applying)return;
+    closeDialog();
+    $('#chat-settings-toggle').focus({preventScroll:true});
+  };
+  const cancel=button('取消',finish,'outline');
+  const apply=button('应用背景',()=>void perform(async()=>{
+    if(!current()||next===selected)return;
+    const background=next;
+    applying=true;
+    paint();
+    try{
+      const {chatBackground}=await api(thread(id)+'/chat-background',{expectedAccount:account,revision,background},
+        {expectedAccount:account});
+      if(generation===epoch&&user?.number===account)conversationPreferenceRevision++;
+      if(!current())return;
+      conversation={...conversation,chatBackground};
+      conversations=conversations.map(item=>item.id===id?{...item,chatBackground}:item);
+      paintChatBackground(conversation);
+    }finally{
+      applying=false;
+      if(current())paint();
+    }
+    if(current())finish();
+  },apply,scope),'primary');
+  function paint(){
+    preview.dataset.chatBackground=next;
+    apply.disabled=applying||next===selected;
+    cancel.disabled=applying;
+    for(const input of choices.querySelectorAll('input'))input.disabled=applying;
+  }
+  panelActions.append(cancel,apply);
+  panel.append(preview,choices,panelActions);
+  chatSettings.hidePopover();
+  const scope=openDialog('聊天背景',[panel],id);
+  const current=()=>generation===epoch&&chatVisit===visit&&chat===id&&routeId()===id&&
+    user?.number===account&&membershipRevision===revision&&dialogGeneration===scope;
+  dialogDismiss=finish;
+  paint();
+  choices.querySelector(':checked').focus();
+});
 function showChatHeader() {
   showReplyTarget();
   renderReconnectAction();
   const available=!!conversation, meta=conversation;
+  paintChatBackground(meta);
   $('#no-chat').hidden=!!chat;
   $('#chat-head').hidden=!available;
   historyView.hidden=!chat;
@@ -2242,13 +2313,15 @@ async function syncHistory(loadOlder=false) {
     if(historyFlight===lock)historyFlight=undefined;
   }
 }
+let conversationPreferenceRevision=0;
 async function sync() {
   if(!user||syncFlight) return;
   const epoch=generation, lock={};
   syncFlight=lock;
   try {
+    const preferenceSnapshot=conversationPreferenceRevision;
     const [people,requests,threads]=await Promise.all([api('/friends'),api('/friend-requests'),api('/conversations')]);
-    if(generation!==epoch||syncFlight!==lock) return;
+    if(generation!==epoch||syncFlight!==lock||preferenceSnapshot!==conversationPreferenceRevision) return;
     if(people.account!==undefined&&people.account!==user.number){leaveSession();return;}
     const changed=JSON.stringify([friends,incoming,outgoing,conversations])!==JSON.stringify([people.friends,requests.incoming,requests.outgoing,threads.conversations]);
     const removedFriend=tab==='feed'&&friends.some(friend=>friend.kind==='human'&&!people.friends.some(next=>next.number===friend.number));
@@ -2276,7 +2349,8 @@ async function sync() {
           if(active.cloudChat.revision!==conversation.cloudChat?.revision||
             active.webSearch?.revision!==conversation.webSearch?.revision)applyCloudConversation(active);
         }
-        else if(active.title!==conversation.title||active.webSearch?.revision!==conversation.webSearch?.revision||
+        else if(active.title!==conversation.title||active.chatBackground!==conversation.chatBackground||
+            active.webSearch?.revision!==conversation.webSearch?.revision||
             active.type==='direct'&&changed||
             JSON.stringify(active.members)!==JSON.stringify(conversation.members)) {
           const avatarsChanged=active.members.some(member=>member.avatarRevision!==
