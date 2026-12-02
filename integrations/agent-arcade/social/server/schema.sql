@@ -199,6 +199,7 @@ CREATE TABLE IF NOT EXISTS message_replies (
   message INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
   original INTEGER NOT NULL REFERENCES messages(id)
 );
+CREATE INDEX IF NOT EXISTS message_replies_by_original ON message_replies(original,message);
 CREATE TABLE IF NOT EXISTS message_mentions (
   message INTEGER PRIMARY KEY REFERENCES messages,
   account TEXT NOT NULL REFERENCES users

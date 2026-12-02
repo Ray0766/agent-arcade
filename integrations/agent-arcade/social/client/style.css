@@ -472,3 +472,6 @@ dialog:has(.mentions-inbox){width:min(95vw,640px);padding:clamp(14px,2.25vw,24px
 .mentions-inbox-group{color:var(--plum);font-size:.82rem;font-weight:620;overflow-wrap:anywhere}
 .history-search-account,.history-search-meta time{font-size:.79rem;color:var(--muted)}
 .history-search-meta time{white-space:nowrap;font-variant-numeric:tabular-nums}
+
+.received-mention-filters{display:flex;gap:.4rem;flex-wrap:wrap}
+.received-mention-filters button[aria-pressed=true]{background:var(--plum);color:white;border-color:var(--plum)}
