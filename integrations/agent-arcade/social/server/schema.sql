@@ -565,3 +565,28 @@ CREATE TABLE IF NOT EXISTS bothouse_task_claims (
   PRIMARY KEY(prompt,attempt)
 );
 CREATE INDEX IF NOT EXISTS bothouse_work_due ON bothouse_work_orders(state,next_check);
+CREATE TABLE IF NOT EXISTS group_message_polls (
+  message INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+  version INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS group_poll_options (
+  message INTEGER NOT NULL REFERENCES group_message_polls(message) ON DELETE CASCADE,
+  option_id INTEGER NOT NULL CHECK(option_id BETWEEN 1 AND 10),
+  text TEXT NOT NULL,
+  PRIMARY KEY(message,option_id)
+);
+CREATE TABLE IF NOT EXISTS group_poll_votes (
+  message INTEGER NOT NULL,
+  account TEXT NOT NULL REFERENCES users(number),
+  option_id INTEGER NOT NULL,
+  PRIMARY KEY(message,account),
+  FOREIGN KEY(message,option_id) REFERENCES group_poll_options(message,option_id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS group_poll_vote_receipts (
+  account TEXT NOT NULL REFERENCES users(number),
+  nonce TEXT NOT NULL,
+  message INTEGER NOT NULL,
+  option_id INTEGER NOT NULL,
+  PRIMARY KEY(account,nonce),
+  FOREIGN KEY(message,option_id) REFERENCES group_poll_options(message,option_id) ON DELETE CASCADE
+);

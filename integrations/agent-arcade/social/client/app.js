@@ -26,6 +26,8 @@ let friends = [], incoming = [], outgoing = [], conversations = [], syncFlight, 
 let chatVisit=0, moderationCursor=0, historyFloor=0, historyAfter=0, dialogMessage, dialogGroup, dialogCleanup;
 let membershipRevision, historyContext, historyFinder;
 let socialVisible=true;
+let dialogDismiss;
+const pollVotes=new Map();
 const readThrough=new Map(), readFlights=new Map();
 let inlineVoice, messageAction;
 let feedScope='friends', feedCursor=null, feedRead=0, pendingPost;
@@ -338,6 +340,7 @@ function toggleAuthMode(mode) {
   $('#auth-error').textContent = '';
 }
 function leaveSession({discardFeedback=false,expired=false}={}) {
+  pollVotes.clear();
   closeStartMenu();
   if(expired)for(const key of localDraftKeys(draftScope))refreshLocalDraft(key.slice(draftScope.prefix.length));
   interruptedDrafts=expired?suspendChatDrafts(user?.number,[...drafts],chat):undefined;
@@ -1399,6 +1402,7 @@ function showChatHeader() {
     chatAvatar.dataset.name=meta.title;
     chatAvatar.replaceChildren(humanPeer?personAvatar(humanPeer):avatar(meta.title,avatarSeed,artwork));
   }
+  $('#group-poll-create').hidden=meta.type!=='group'||user.kind!=='human';
   $('#members').hidden=meta.type!=='group';
   $('#ai-cloud').hidden=legacyPersonal?!cloud?.enabled:!cloud&&!awaitingAiConsent;
   if(personalAiProfileButton)personalAiProfileButton.hidden=meta.personalAiOwner!==true;
@@ -1696,6 +1700,7 @@ async function openChat(id,expectedAccount,reload=false) {
   showChatHeader();
   renderDirectory();
   historyView.replaceChildren();
+  pollVotes.clear();
   resetOlderPage();
   if(!id) return;
   historyView.append(empty('正在打开会话…',button('返回消息',()=>goTab('messages'))));
@@ -1847,6 +1852,7 @@ function renderHistory(scroll) {
   const focusedAction=document.activeElement?.dataset?.messageAction;
   const focusedReaction=document.activeElement?.dataset?.messageReaction;
   const focusedAnchor=document.activeElement?.classList.contains('history-anchor')?historyContext?.anchor:undefined;
+  const focusedPollOption=document.activeElement?.dataset?.pollOption;
   const focusedOlder=document.activeElement===olderButton;
   const nodes=[];
   const paused=conversation?.cloudChat?.enabled===false;
@@ -1915,6 +1921,8 @@ function renderHistory(scroll) {
         paintVoice(control,message.attachment.durationMs);
       }
       content.append(meta,control);
+    }else if(message.poll&&!message.removed){
+      content.append(meta,groupPollCard(message));
     }else if(message.webResults?.length&&!message.removed){
       const results=el('div',null,'body web-results');
       const info=el('details');
@@ -1948,6 +1956,7 @@ function renderHistory(scroll) {
     nodes.push(bubble);
   }
   historyView.replaceChildren(...nodes);
+  if(focusedPollOption)historyView.querySelector('[data-poll-option="'+focusedPollOption+'"]')?.focus({preventScroll:true});
   if(focusedOlder&&olderButton.isConnected)olderButton.focus({preventScroll:true});
   if(!resolveMessageAction())messageActions.hidePopover();
   if(focusedVoice?.isConnected)focusedVoice.focus({preventScroll:true});
@@ -2148,6 +2157,9 @@ function mergeHistoryRows(previous,rows,append){
     if(!previous?append:previous.aiReply==='pending'&&['answered','failed'].includes(row.aiReply)){
       known.set(row.id,previous?{...row,reactions:previous.reactions}:row);
       changed=true;
+    }else if(previous?.poll&&!previous.removed&&row.poll?.version>previous.poll.version){
+      known.set(row.id,{...previous,poll:row.poll});
+      changed=true;
     }
   }
   for(const [id,row] of known) {
@@ -2190,7 +2202,8 @@ async function syncHistory(loadOlder=false) {
     const cursor=loadOlder?'before='+(context?.messages??messages)[0].id:'after='+after;
     const reactionIds=loadOlder?'':visibleReactionIds(), reactionAtStart=reactionMutation;
     const data=await api(thread(id)+'/messages?'+cursor+'&limit='+pageSize+'&removedAfter='+moderationCursor+
-      (reactionIds?'&reactionIds='+reactionIds:''),undefined,{expectedAccount:user.number});
+      (reactionIds?'&reactionIds='+reactionIds:'')+
+      (reactionIds&&visibleHistory().some(row=>row.poll)?'&pollUpdates=1':''),undefined,{expectedAccount:user.number});
     if(generation!==epoch||chatVisit!==visit||loadOlder&&historyContext!==context) return false;
     if(data.moderation&&(data.moderation.historyFloor!==historyFloor||
       data.moderation.membershipRevision!==membershipRevision)){
@@ -2208,6 +2221,7 @@ async function syncHistory(loadOlder=false) {
     }else historyAfter=Math.max(historyAfter,data.messages.at(-1)?.id??0);
     const nearEnd=historyView.scrollHeight-historyView.scrollTop-historyView.clientHeight<100;
     merge(data.messages,loadOlder?'prepend':nearEnd?'end':'keep',data.moderation?.removedIds,loadOlder&&!!context);
+    if(applyPollUpdates(data.pollUpdates))renderHistory('keep');
     if(reactionAtStart===reactionMutation)applyReactionUpdates(data.reactionUpdates);
     if(!loadOlder&&nearEnd)void acknowledgeRead();
     return true;
@@ -2433,6 +2447,7 @@ composer.addEventListener('submit',async event=>{
 });
 const wideMembers=matchMedia('(min-width: 1024px)');
 function closeDialog() {
+  dialogDismiss=undefined;
   const returnToMembers=dialog.open&&dialog.dataset.memberPanel!==undefined&&dialog.contains(document.activeElement);
   delete dialog.dataset.memberPanel;
   ++dialogGeneration;dialogGroup=dialogMessage=undefined;
@@ -2441,14 +2456,15 @@ function closeDialog() {
   $('#dialog-body').replaceChildren();
   if(returnToMembers&&!$('#members').hidden)$('#members').focus({preventScroll:true});
 }
-$('#dialog-close').addEventListener('click',closeDialog);
+$('#dialog-close').addEventListener('click',()=>dialogDismiss?dialogDismiss():closeDialog());
 dialog.addEventListener('cancel',event=>{
   // File pickers can bubble their own cancel event through the dialog.
   if(event.target!==dialog)return;
   event.preventDefault();
-  closeDialog();
+  if(dialogDismiss)dialogDismiss();else closeDialog();
 });
 function openDialog(title, nodes, groupId, memberPanel=false) {
+  dialogDismiss=undefined;
   const dock=memberPanel&&wideMembers.matches;
   if(dialog.open&&dock===dialog.matches(':modal'))dialog.close();
   if(memberPanel)dialog.dataset.memberPanel=groupId;
@@ -4392,6 +4408,169 @@ function confirmLeaveGroup(group) {
   const scope=openDialog('退出群聊',[el('p','退出「'+group.title+'」后，你将无法再查看或发送该群的消息。'),actions],group.id);
   cancel.focus();
 }
+function groupPollContext(){
+  if(user?.kind!=='human'||conversation?.type!=='group'||!membershipRevision)return;
+  const id=chat,account=user.number,epoch=generation,visit=chatVisit,revision=membershipRevision;
+  return {id,account,revision,current:()=>generation===epoch&&chatVisit===visit&&chat===id&&membershipRevision===revision};
+}
+function groupPollError(error){
+  if(error.message==='poll_invalid')return '请检查题目及选项。至少填写两项，内容不能重复。';
+  if(error.message==='poll_option')return '这个选项已不可用，请刷新后再试。';
+  if(['poll_session','poll_human_only','group_required','unknown_chat'].includes(error.message))
+    return '群成员身份已变化，请重新打开群聊。';
+  if(error.message==='unknown_poll')return '这条投票已不可查看。';
+  if(error.message==='message_conflict')return '请返回群聊，核对原投票是否已更新。';
+  return textError(error);
+}
+function applyPollUpdates(updates){
+  if(!updates||!Object.keys(updates).length)return false;
+  const before=visibleHistory();
+  const update=rows=>rows.map(row=>{
+    const latest=updates[row.id];
+    if(!row.poll||row.removed||!(latest?.version>row.poll.version))return row;
+    const state=pollVotes.get(row.id);
+    if(state?.error&&latest.myOptionId===state.optionId)pollVotes.delete(row.id);
+    return {...row,poll:latest};
+  });
+  messages=update(messages);
+  if(historyContext)historyContext.messages=update(historyContext.messages);
+  return visibleHistory().some((row,index)=>row!==before[index]);
+}
+function groupPollCard(message){
+  const {poll}=message,state=pollVotes.get(message.id);
+  const card=el('section',null,'group-poll-card');
+  const title=el('h3',poll.question);
+  const choices=el('div',null,'group-poll-options');
+  const canVote=Boolean(groupPollContext());
+  choices.setAttribute('role','group');
+  choices.setAttribute('aria-label',poll.question);
+  for(const option of poll.options){
+    const picked=option.id===poll.myOptionId;
+    const choice=button('',()=>void voteInGroupPoll(message,option.id),'group-poll-option');
+    choice.dataset.pollOption=message.id+'/'+option.id;
+    choice.setAttribute('aria-pressed',String(picked));
+    if(state?.busy)choice.setAttribute('aria-disabled','true');
+    choice.disabled=!canVote;
+    choice.style.setProperty('--poll-share',(poll.total?100*option.count/poll.total:0)+'%');
+    choice.append(el('span',option.text),el('span',option.count+' 票','group-poll-count'));
+    if(picked)choice.append(el('span','你的选择','group-poll-own'));
+    choices.append(choice);
+  }
+  const status=el('p',state?.error??(state?.busy?'正在提交…':''),'feedback');
+  status.setAttribute('role','status');
+  card.append(el('small','单选投票','minor'),title,choices,status);
+  return card;
+}
+async function voteInGroupPoll(message,optionId){
+  const context=groupPollContext();
+  const row=visibleHistory().find(item=>item.id===message.id&&!item.removed);
+  const previous=pollVotes.get(message.id);
+  if(!context||!row?.poll||previous?.busy||row.poll.myOptionId===optionId)return;
+  const state={optionId,clientId:previous?.optionId===optionId?previous.clientId:clientNonce(),busy:true};
+  pollVotes.set(row.id,state);
+  renderHistory('keep');
+  try{
+    const {poll}=await api(thread(context.id)+'/messages/'+row.id+'/vote',{
+      expectedAccount:context.account,membershipRevision:context.revision,clientId:state.clientId,optionId
+    },{expectedAccount:context.account});
+    if(!context.current())return;
+    pollVotes.delete(row.id);
+    applyPollUpdates({[row.id]:poll});
+  }catch(error){
+    if(context.current()){
+      const updated=visibleHistory().find(message=>message.id===row.id);
+      if(updated?.poll?.myOptionId===optionId)pollVotes.delete(row.id);
+      else state.error=groupPollError(error);
+    }
+  }finally{
+    if(context.current()){state.busy=false;renderHistory('keep');}
+  }
+}
+$('#group-poll-create').addEventListener('click',()=>{
+  const context=groupPollContext();
+  if(!context)return;
+  chatSettings.hidePopover();
+  const form=el('form',null,'group-poll-form');
+  const question=field('投票题目','question',120);
+  question.input.placeholder='例如：周日在哪里碰面？';
+  const fields=el('div',null,'group-poll-fields');
+  const add=button('添加选项',()=>appendOption(true),'outline');
+  const send=el('button','发布投票','primary');send.type='submit';
+  const cancel=button('取消',()=>{if(!busy)closeDialog();},'outline');
+  const actions=el('div',null,'actions');actions.append(cancel,send);
+  form.append(question.node,fields,add,actions);
+  const scope=openDialog('发起投票',[form],context.id);
+  const current=()=>context.current()&&dialogGeneration===scope;
+  const feedback=$('#dialog-error');
+  let options=[],prepared,busy=false;
+  form.addEventListener('input',()=>{feedback.textContent='';});
+  dialogDismiss=()=>{if(!busy)closeDialog();};
+  function paintFields(){
+    const locked=busy||Boolean(prepared);
+    question.input.readOnly=locked;
+    for(const [index,option] of options.entries()){
+      option.label.textContent='选项 '+(index+1);
+      option.input.readOnly=locked;
+      option.remove.hidden=options.length<=2;
+      option.remove.disabled=locked;
+      option.remove.setAttribute('aria-label','移除选项 '+(index+1));
+    }
+    add.disabled=locked||options.length>=10;
+    cancel.disabled=send.disabled=busy;
+    send.textContent=busy?'正在发布…':prepared?'重试发布':'发布投票';
+  }
+  function appendOption(focus=false){
+    const input=el('input');input.maxLength=60;
+    const label=el('label');const title=el('span');
+    label.append(title,input);
+    const row=el('div',null,'group-poll-field');
+    const remove=button('移除',()=>{
+      const index=options.indexOf(option);
+      options.splice(index,1);
+      row.remove();paintFields();
+      feedback.textContent='';
+      (options[index]?.input??options.at(-1).input).focus();
+    },'outline');
+    const option={input,label:title,remove};
+    row.append(label,remove);
+    options.push(option);
+    fields.append(row);paintFields();
+    if(focus)input.focus();
+  }
+  for(let i=0;i<3;i++)appendOption();
+  question.input.focus();
+  form.addEventListener('submit',async event=>{
+    event.preventDefault();
+    if(busy||!current())return;
+    feedback.textContent='';
+    if(!prepared){
+      const title=question.input.value.trim();
+      const choices=options.map(option=>option.input.value.trim()).filter(Boolean);
+      if(!title||choices.length<2||new Set(choices).size!==choices.length){
+        feedback.textContent=groupPollError(Error('poll_invalid'));return;
+      }
+      prepared={question:title,options:choices,expectedAccount:context.account,
+        membershipRevision:context.revision,clientId:clientNonce()};
+    }
+    busy=true;paintFields();
+    try{
+      const {message}=await api(thread(context.id)+'/polls',prepared,{expectedAccount:context.account});
+      if(!current())return;
+      if(historyContext){historyContext=undefined;resetOlderPage();}
+      merge([message],'end');
+      closeDialog();
+      void sync();
+    }catch(error){
+      if(!current())return;
+      if(error.status===400||error.status===422)prepared=undefined;
+      feedback.textContent=groupPollError(error);
+    }finally{
+      busy=false;
+      if(current())paintFields();
+    }
+  });
+});
+
 function confirmRemoveMember(group, member) {
   const account=user?.number;
   const allowed=()=>user?.number===account&&chat===group.id&&conversation?.ownerNumber===account&&
