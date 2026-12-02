@@ -380,7 +380,7 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
     return grant?.enabled?ai.contacts().filter(role=>role.number===grant.ai)
       .map(({number,displayName,kind})=>({number,displayName,kind})):[];
   }
-  const readPhotoThumbnail=createPhotoThumbnails(store);
+  const photoThumbnails=createPhotoThumbnails(store);
   const aiFeed=createAiFeed(store,[[AI_NUMBER,aiProvider],[AI_JU_NUMBER,juAvailable?claudeProvider:undefined],
     [AI_DRAGON_NUMBER,openaiProvider]],feedClock);
   const server = http.createServer(async (req,res) => {
@@ -427,11 +427,14 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
         const list=message==='photos'?groupSharedPhotos:directSharedPhotos;
         return res.end(JSON.stringify(list(store,account,chat,url.searchParams)));
       }
-      if(req.method==='GET'&&collection==='conversations'&&action==='messages'&&asset==='album-thumbnail'&&
-        parts.length===5&&/^[1-9]\d*$/u.test(message)&&Number.isSafeInteger(Number(message))){
+      const albumThumbnail=collection==='conversations'&&action==='messages'&&asset==='album-thumbnail'&&
+        parts.length===5&&/^[1-9]\d*$/u.test(message)&&Number.isSafeInteger(Number(message));
+      const bookmarkThumbnail=collection==='message-bookmarks'&&action==='thumbnail'&&parts.length===3;
+      if(req.method==='GET'&&(albumThumbnail||bookmarkThumbnail)){
         const account=current(store,req);
         if(url.searchParams.get('account')!==account)fail(409,'image_session','账号已切换');
-        const bytes=await readPhotoThumbnail(account,chat,Number(message),url.searchParams.get('revision'));
+        const bytes=bookmarkThumbnail?await photoThumbnails.bookmark(account,chat):
+          await photoThumbnails.album(account,chat,Number(message),url.searchParams.get('revision'));
         if(current(store,req)!==account)fail(409,'image_session','账号已切换');
         res.setHeader('Content-Type','image/png');
         res.setHeader('Content-Length',bytes.length);

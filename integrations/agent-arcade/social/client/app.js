@@ -2859,15 +2859,38 @@ function showMessageBookmarks() {
   function entry(row){
     const item=el('li');
     item.dataset.bookmarkId=row.bookmarkId;
-    item.append(el('p',[row.chatTitle,row.sender,time(row.createdAt,reportDate)].filter(Boolean).join(' · '),'minor'));
+    const meta=el('p',[row.chatTitle,row.sender,time(row.createdAt,reportDate)].filter(Boolean).join(' · '),'minor');
+    item.append(meta);
     const kind=row.attachment?.type;
     if(kind==='image'){
       const image=el('img',null,'bookmark-image');
       image.alt=row.attachment.sticker?.label||'聊天图片';
       image.loading='lazy';
-      image.addEventListener('error',()=>image.replaceWith(el('p','原图目前不可查看。','minor')),{once:true});
-      image.src=imageUrl(row)+'?'+new URLSearchParams({account});
-      item.append(image);
+      image.decoding='async';
+      const preview=button('',()=>void perform(()=>openSource(true),preview,scope),'bookmark-photo-preview');
+      preview.setAttribute('aria-label','查看原图');
+      preview.append(image);
+      const details=el('div',null,'bookmark-photo-details');
+      details.append(meta);
+      if(row.attachment.caption)details.append(el('p',row.attachment.caption,'bookmark-text'));
+      const summary=el('div',null,'bookmark-photo-summary');
+      summary.append(preview,details);
+      item.replaceChildren(summary);
+      image.addEventListener('error',async()=>{
+        if(!current()||!item.isConnected)return;
+        preview.replaceChildren(el('span','查看原图'));
+        try{
+          const checked=await api('/message-bookmarks?'+new URLSearchParams({account,id:row.bookmarkId}),undefined,options);
+          if(current()&&item.isConnected&&!checked.bookmarks.length){
+            if(item.contains(document.activeElement))input.focus();
+            item.remove();
+            paintStatus();
+          }
+        }catch{
+          // A failed preview can still be opened from its original message.
+        }
+      },{once:true});
+      image.src='./api/v1/message-bookmarks/'+row.bookmarkId+'/thumbnail?'+new URLSearchParams({account});
     }else if(kind==='file'){
       item.prepend(el('strong',row.attachment.name,'bookmark-text'));
       item.append(el('p','文件 · '+fileSize(row.attachment.bytes),'minor'));
@@ -2882,15 +2905,20 @@ function showMessageBookmarks() {
       }
     }
     const actions=el('div',null,'bookmark-actions');
-    const jump=button('查看原消息',()=>void perform(async()=>{
+    async function openSource(photo){
       const checked=await api('/message-bookmarks?'+new URLSearchParams({account,id:row.bookmarkId}),undefined,options);
       if(!current())return;
       if(!checked.bookmarks.some(b=>b.id===row.id&&b.conversationId===row.conversationId))throw Error('bookmark_source');
       closeDialog();
       const opening=goChat(row.conversationId,false,account),visit=chatVisit;
       await opening;
-      if(generation===epoch&&chatVisit===visit&&chat===row.conversationId&&conversation)await locateQuotedMessage(row.id);
-    },jump,scope),'outline');
+      const sameChat=()=>generation===epoch&&user?.number===account&&chatVisit===visit&&chat===row.conversationId&&conversation;
+      if(!sameChat())return;
+      await locateQuotedMessage(row.id);
+      const message=photo&&sameChat()&&visibleHistory().find(m=>m.id===row.id&&!m.removed&&m.attachment?.type==='image');
+      if(message)showOriginalImage(message);
+    }
+    const jump=button('查看原消息',()=>void perform(()=>openSource(false),jump,scope),'outline');
     actions.append(jump);
     if(row.noteEditable){
       const note=el('p',row.note||'','bookmark-photo-note');
