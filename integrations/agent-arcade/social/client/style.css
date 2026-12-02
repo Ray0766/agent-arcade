@@ -464,3 +464,4 @@ button.message-quote { display:block; width:100%; font:inherit; color:inherit; b
 .message-quote:has(>.reply-thumbnail) { display:flex; align-items:center; gap:.55rem; }
 .message-quote-copy { min-width:0; }
 .reply-thumbnail { flex:none; width:52px; height:42px; border-radius:7px; object-fit:contain; background:var(--paper); }
+.reply-return{min-height:44px;margin-top:.25rem}
