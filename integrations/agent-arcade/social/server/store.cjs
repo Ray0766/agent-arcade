@@ -734,8 +734,11 @@ class SocialStore {
     const hasAi=!personal&&Boolean(cloudChat)||c.type==='group'&&members.some(member=>member.kind==='ai');
     const search=hasAi&&this.webSearchSetting(id);
     const webSearch=hasAi&&{enabled:!!search?.enabled,revision:search?.revision??0,canManage:c.type==='direct'||c.owner===a};
+    const lastMessage=last?this.message(last):null;
+    const picture=lastMessage?.attachment;
     return {id, type:c.type, title:c.type === 'direct' ? members.find(m => m.number !== a).displayName : c.title,
-      ownerNumber:c.owner, members, lastMessage:last ? this.message(last) : null, readThrough, unreadThrough, muted, pinned, ...(manualUnread&&{manualUnread}), ...(cloudChat&&{cloudChat}),
+      ownerNumber:c.owner, members, lastMessage, readThrough, unreadThrough, muted, pinned, ...(manualUnread&&{manualUnread}), ...(cloudChat&&{cloudChat}),
+      ...(includeDraftAnchor&&!c.friendRemoved&&picture?.type==='image'&&!picture.sticker&&!picture.drawing&&{lastPhotoId:lastMessage.id}),
       ...(includeDraftAnchor&&{draftAnchor:{floor:c.since,revision:c.membershipRevision}}),
       ...(c.friendRemoved&&{friendRemoved:true}),
       ...(aiProvider&&{aiProvider}),...(requiresAiCloudConsent&&{requiresAiCloudConsent}),...(webSearch&&{webSearch}),

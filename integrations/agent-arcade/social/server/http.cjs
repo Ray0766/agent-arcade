@@ -413,6 +413,17 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
       }
       if (!['GET','POST'].includes(req.method)) fail(405,'method','请求方法无效');
       const [collection,chat,action,message,asset,variant]=parts;
+      if(collection==='conversations'&&action==='messages'&&asset==='thumbnail'&&parts.length===5&&
+        req.method==='GET'&&/^[1-9]\d*$/u.test(message)){
+        const account=current(store,req);
+        if(url.searchParams.get('account')!==account)fail(409,'image_session','账号已切换');
+        const bytes=await readPhotoThumbnail.latest(account,chat,Number(message),url.searchParams.get('revision'));
+        if(current(store,req)!==account)fail(409,'image_session','账号已切换');
+        res.setHeader('Content-Type','image/png');
+        res.setHeader('Content-Length',bytes.length);
+        res.setHeader('Cross-Origin-Resource-Policy','same-origin');
+        return res.end(bytes);
+      }
       if(req.method==='GET'&&collection==='conversations'&&action==='messages'&&asset==='album-thumbnail'&&
         parts.length===5&&/^[1-9]\d*$/u.test(message)&&Number.isSafeInteger(Number(message))){
         const account=current(store,req);

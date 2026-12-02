@@ -6,6 +6,7 @@ const {once}=require('node:events');
 const {createHash}=require('node:crypto');
 const {SocialStore}=require('./store.cjs');
 const {createServer}=require('./http.cjs');
+const {createPhotoThumbnails}=require('./photo-thumbnail.cjs');
 const writePng=require('./vendor/pngjs/packer-sync.js');
 const readPng=require('./vendor/pngjs/parser-sync.js');
 
@@ -112,4 +113,29 @@ test('photo thumbnail HTTP reads respect the current account, membership and vis
   assert.equal((await guest(url(group,fresh))).status,404);
   store.removeFriend('guest',direct,{expectedAccount:'guest',number:'owner',revision:revision(direct)});
   assert.equal((await guest(url(direct,directPhoto))).status,404);
+});
+
+test('cached list photos still require current, visible last messages',async t=>{
+  const store=new SocialStore(':memory:');
+  t.after(()=>store.db.close());
+  for(const account of ['owner','guest'])store.register(account,account,'human','fixture');
+  store.decide('guest',store.request('owner','guest').id,true);
+  const group=store.createGroup('owner','河边散步',['guest']).id;
+  const bytes=writePng({width:160,height:60,data:Buffer.alloc(160*60*4,150)},{});
+  const picture={bytes,width:160,height:60,mime:'image/png',digest:createHash('sha256').update(bytes).digest('hex')};
+  const photo=store.sendImage('owner',group,'riverside-photo',picture);
+  const read=createPhotoThumbnails(store).latest;
+  const revision=store.access('guest',group).membershipRevision;
+  assert.equal(store.conversations('guest').find(c=>c.id===group).lastPhotoId,photo.id);
+  const thumb=await read('guest',group,photo.id,revision);
+  assert.deepEqual([thumb.readUInt32BE(16),thumb.readUInt32BE(20)],[80,30]);
+  const ownerRevision=store.access('owner',group).membershipRevision;
+  assert.deepEqual(await read('owner',group,photo.id,ownerRevision),thumb);
+  store.remove('owner',group,'guest',false);
+  await assert.rejects(read('guest',group,photo.id,revision),{code:'unknown_chat'});
+  store.addMembers('owner',group,['guest']);
+  await assert.rejects(read('guest',group,photo.id,store.access('guest',group).membershipRevision),{code:'unknown_image'});
+  store.send('owner',group,{clientId:'riverside-next',text:'河边见。'});
+  await assert.rejects(read('owner',group,photo.id,ownerRevision),{code:'unknown_image'});
+  assert.equal(store.conversations('owner').find(c=>c.id===group).lastPhotoId,undefined);
 });
