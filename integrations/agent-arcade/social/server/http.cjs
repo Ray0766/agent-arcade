@@ -11,6 +11,7 @@ const net = require('node:net');
 const {createHash} = require('node:crypto');
 const {friendShareLookup}=require('./bothouse/friend-share-lookup.cjs');
 const {fail,number} = require('./store.cjs');
+const {createDirectTyping}=require('./direct-typing.cjs');
 const {current,makeAuth,sessionDigest} = require('./auth.cjs');
 const {planetPublishers}=require('./bothouse/planet-residents.cjs');
 const {createAiDirect} = require('./ai-direct.cjs');
@@ -316,6 +317,7 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
   groupAiProviders=[aiProvider,openaiProvider,claudeProvider].filter(Boolean),privacyContact,publicSource,voiceEngine,drawingProvider,feedClock,appointmentClock,webSearchFetch,personalAiFetch,bothouse,filename,friendLookupToken,taskReceiver=stockTaskReceiver(store,bothouse)} = {}) {
   let loadedClient;
   const clientRelease=()=>loadedClient??=loadClientRelease(client);
+  const typing=createDirectTyping(store);
   const auth = makeAuth(store,Boolean(publicOrigin));
   const residents=planetPublishers({store,bothouse,socialOrigin:()=>publicOrigin||'http://127.0.0.1:'+server.address().port});
   const workOrders=createWorkOrders(store,taskReceiver);
@@ -532,6 +534,15 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
         fail(403,'personal_ai_https','请用 HTTPS 或本机入口管理个人 AI 密钥');
       const privateCardSave=key==='personal-ai/private-profile'&&req.method==='POST';
       if(privateCardSave)current(store,req);
+      if(collection==='conversations'&&action==='typing'&&parts.length===3&&
+          (req.method==='GET'||req.method==='POST')){
+        const account=current(store,req);
+        if(req.headers['x-social-account']!==account)fail(409,'typing_session','账号已切换');
+        const event=req.method==='POST'?await jsonBody(req,256):undefined;
+        if(current(store,req)!==account)fail(409,'typing_session','账号已切换');
+        res.setHeader('Content-Type','application/json; charset=utf-8');
+        return res.end(JSON.stringify(typing.handle(account,chat,sessionDigest(req),event)));
+      }
       const body = req.method === 'POST' ? await jsonBody(req,cardSave||privateCardSave?
         65536+PORTRAIT_BASE64_LIMIT:undefined) : null;
       let result;
@@ -681,6 +692,8 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
         if(preparedTask&&current(store,req)!==account)fail(409,'message_session','账号已切换，请重新打开会话');
         const handle = () => dispatch(store,account,{method:req.method,parts,claudeUi,preparedTask,friendRolesUi:req.headers['x-social-ai-friend-roles']==='1'},body,url.searchParams,build,ai,aiGroup,aiFeed,proactive,aiFriends,appointments,web,personal,bothouse,workOrders);
         result = req.method === 'POST' ? store.transaction(handle) : handle();
+        if(req.method==='POST'&&collection==='conversations'&&action==='messages'&&parts.length===3&&result.message)
+          typing.clear(account,chat);
         if(result.cancelWebChat){
           web.cancel(result.cancelWebChat);
           delete result.cancelWebChat;
@@ -725,6 +738,7 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
       res.end(JSON.stringify({error:{code:error.status ? error.code : 'internal',message:error.status ? error.message : '服务器暂时无法处理请求'}}));
     }
   });
+  server.once('close',typing.close);
   server.once('listening',workOrders.start);
   server.once('close',workOrders.stop);
   server.once('listening',residents.start);
