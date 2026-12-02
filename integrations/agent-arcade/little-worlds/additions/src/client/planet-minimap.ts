@@ -3,6 +3,7 @@ import './planet-minimap.css';
 
 const WIDTH=320, HEIGHT=160, INSET=17;
 const COLUMNS=100, ROWS=50;
+const CORNER_METRES=13;
 const low=[112,154,117], high=[204,211,158];
 type View={x:number;y:number;metresPerPixel:number};
 
@@ -11,6 +12,13 @@ function fit(points:readonly MinimapPoint[]):View {
   const left=Math.min(...xs), right=Math.max(...xs), top=Math.min(...ys), bottom=Math.max(...ys);
   const metresPerPixel=Math.max(15/WIDTH,(right-left+5)/(WIDTH-2*INSET),(bottom-top+5)/(HEIGHT-2*INSET));
   return {x:(left+right)/2,y:(top+bottom)/2,metresPerPixel};
+}
+
+function fitCorner(player: MinimapPoint, previous: View | null): View {
+  const scale = CORNER_METRES / WIDTH;
+  // Keep the map steady across short moves and turns, then pan at the safe edge.
+  if (previous && Math.abs(player.x - previous.x) <= 2.25 && Math.abs(player.y - previous.y) <= 1.32) return previous;
+  return { x: player.x, y: player.y, metresPerPixel: scale };
 }
 
 function pixels(p:MinimapPoint,v:View) {
@@ -53,34 +61,97 @@ function drawTerrain(canvas:HTMLCanvasElement, terrain:MinimapTerrain, view:View
   ctx.clearRect(0,0,WIDTH,HEIGHT);ctx.drawImage(sample,0,0,WIDTH,HEIGHT);
 }
 
-function drawWays(canvas: HTMLCanvasElement, view: View, ways?: MinimapWays) {
+type ScreenPin = { point: MinimapPoint; position: MinimapPoint; edge: boolean; };
+type CornerPins = Record<'you' | 'dock' | 'courtyard' | 'resident', ScreenPin | undefined>;
+
+function cornerPins(points: Record<keyof CornerPins, MinimapPoint | undefined>, view: View): CornerPins {
+  const you = pixels(points.you!, view);
+  const result: CornerPins = { you: { point: you, position: you, edge: false }, dock: undefined, courtyard: undefined, resident: undefined };
+  const used = [you];
+  const inset = 20;
+  const inside = (p: MinimapPoint) => p.x >= inset && p.x <= WIDTH-inset && p.y >= inset && p.y <= HEIGHT-inset;
+  for (const kind of ['dock', 'courtyard', 'resident'] as const) {
+    const source = points[kind];
+    if (!source) continue;
+    const point = pixels(source, view);
+    const dx = point.x-you.x, dy = point.y-you.y;
+    const edge = !inside(point);
+    const step = edge ? Math.min(
+      dx > 0 ? (WIDTH-inset-you.x)/dx : dx < 0 ? (inset-you.x)/dx : Infinity,
+      dy > 0 ? (HEIGHT-inset-you.y)/dy : dy < 0 ? (inset-you.y)/dy : Infinity,
+    ) : 1;
+    const anchor = { x: you.x + step*dx, y: you.y + step*dy };
+    const separated = (p: MinimapPoint) => inside(p) && used.every(q => Math.hypot(q.x-p.x,q.y-p.y) >= 35);
+    let position = anchor;
+    if (!separated(anchor)) {
+      const bearing = Math.atan2(dy,dx);
+      for (const turn of [0, .25, -.25, .5, -.5, .75, -.75, 1]) {
+        const angle = bearing + Math.PI*turn;
+        const alternative = { x: anchor.x + 37*Math.cos(angle), y: anchor.y + 37*Math.sin(angle) };
+        if (!separated(alternative)) continue;
+        position = alternative;
+        break;
+      }
+    }
+    result[kind] = { point, position, edge };
+    used.push(position);
+  }
+  return result;
+}
+
+function drawCornerPinLeaders(canvas: HTMLCanvasElement, pins: CornerPins) {
+  const ctx=canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.clearRect(0,0,WIDTH,HEIGHT);
+  for (const pin of [pins.dock,pins.courtyard,pins.resident]) {
+    if (!pin || pin.edge || pin.point === pin.position ||
+        Math.hypot(pin.point.x-pin.position.x,pin.point.y-pin.position.y) < 3) continue;
+    ctx.beginPath();
+    ctx.moveTo(pin.point.x,pin.point.y);ctx.lineTo(pin.position.x,pin.position.y);
+    ctx.lineWidth=3;ctx.strokeStyle='#294639';ctx.stroke();
+    ctx.lineWidth=1.3;ctx.strokeStyle='#fff2cf';ctx.stroke();
+    ctx.beginPath();ctx.arc(pin.point.x,pin.point.y,2.6,0,Math.PI*2);ctx.fillStyle='#283e32';ctx.fill();
+  }
+}
+
+function drawWays(canvas: HTMLCanvasElement, view: View, ways?: MinimapWays, corner = false) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
   ctx.clearRect(0, 0, WIDTH, HEIGHT);
   if (!ways) return;
   ctx.lineCap = 'round';
-  for (const [lines, colour] of [[ways.stone, '#f1e5cc'], [ways.courtyard, '#e8b16d']] as const) {
+  const routes = corner ? [
+    { lines: [...ways.stone,...ways.courtyard], colour: '#fff0c8', outline: 12, width: 8 },
+    { lines: ways.courtyard, colour: '#a84e20', outline: 0, width: 4.5 },
+  ] : [
+    { lines: ways.stone, colour: '#f1e5cc', outline: 6, width: 3.5 },
+    { lines: ways.courtyard, colour: '#e8b16d', outline: 6, width: 3.5 },
+  ];
+  for (const { lines, colour, outline, width } of routes) {
     ctx.beginPath();
     for (const [a, b] of lines) {
       const from = pixels(a, view), to = pixels(b, view);
       ctx.moveTo(from.x, from.y);
       ctx.lineTo(to.x, to.y);
     }
-    ctx.lineWidth = 6;
-    ctx.strokeStyle = '#4d574b';
-    ctx.stroke();
-    ctx.lineWidth = 3.5;
+    if (outline) {
+      ctx.lineWidth = outline;
+      ctx.strokeStyle = corner ? '#31473a' : '#4d574b';
+      ctx.stroke();
+    }
+    ctx.lineWidth = width;
     ctx.strokeStyle = colour;
     ctx.stroke();
   }
   for (const junction of ways.junctions) {
     const { x, y } = pixels(junction, view);
     ctx.beginPath();
-    ctx.arc(x, y, 2.5, 0, Math.PI * 2);
+    ctx.arc(x, y, corner ? 4 : 2.5, 0, Math.PI * 2);
     ctx.fillStyle = '#fff2cf';
     ctx.fill();
+    if (corner) { ctx.lineWidth=2;ctx.strokeStyle='#31473a';ctx.stroke(); }
   }
-  if (ways.plaque) {
+  if (ways.plaque && !corner) {
     const { x, y } = pixels(ways.plaque, view);
     ctx.fillStyle = '#63432e';
     ctx.fillRect(x - 6, y - 5, 12, 9);
@@ -123,6 +194,11 @@ export function createPlanetMinimap(options:PlanetMinimapOptions):PlanetMinimap 
   const canvas=panel.querySelector<HTMLCanvasElement>('canvas')!;
   const plot=canvas.parentElement!;
   const waysCanvas=panel.querySelector<HTMLCanvasElement>('.planet-minimap-ways')!;
+  const leaders=corner?document.createElement('canvas'):null;
+  if(leaders){
+    leaders.width=WIDTH;leaders.height=HEIGHT;leaders.className='corner-minimap-leaders';
+    leaders.setAttribute('aria-hidden','true');waysCanvas.after(leaders);
+  }
   const north=panel.querySelector<HTMLElement>('.planet-minimap-north')!;
   const legend=panel.querySelector<HTMLUListElement>('ul')!;
   const exit=panel.querySelector<HTMLButtonElement>('#'+prefix+'-close')!;
@@ -158,14 +234,16 @@ export function createPlanetMinimap(options:PlanetMinimapOptions):PlanetMinimap 
   let current:PlanetMinimapFrame|null=null, view:View|null=null, painted:MinimapTerrain|null=null;
   let textLanguage='';
   let drawnWays:MinimapWays|undefined, waysView:View|null=null;
-  let visibleWayKeys='';
+  let visibleWayKeys='', leaderKey='';
   function copy(){
     const lang=document.documentElement.lang.startsWith('zh')?'zh':'en';
     if(textLanguage===lang)return;
     textLanguage=lang;
     const words=lang==='zh'?zh:en;
     launcher.textContent=words.open;exit.setAttribute('aria-label',words.close);north.textContent=words.north;
-    types.forEach((kind,i)=>{keys[i].textContent=words[kind];});
+    types.forEach((kind,i)=>{
+      keys[i].textContent=corner&&lang==='zh'&&kind==='you'?'你':corner&&lang==='zh'&&kind==='courtyard'?'院落':words[kind];
+    });
     wayKinds.forEach((kind,i)=>{wayKeys[i].textContent=words[kind];});
     route.textContent=words.route;courtyardPin.setAttribute('aria-label',words.route);
     dockPin.setAttribute('aria-label',words.dockRoute);
@@ -180,15 +258,22 @@ export function createPlanetMinimap(options:PlanetMinimapOptions):PlanetMinimap 
     const {terrain,player,bearing,ways,dock,canRouteToDock,courtyard,resident}=current;
     const markerPoints={you:player,dock,courtyard,resident:resident?.point};
     const points=Object.values(markerPoints).filter(point=>point!==undefined);
-    if(!view||painted!==terrain||points.some(point=>{
+    const oldView=view;
+    if(corner) view=fitCorner(player,painted===terrain?view:null);
+    else if(!view||painted!==terrain||points.some(point=>{
       const p=pixels(point,view!);return p.x<INSET||p.y<INSET||p.x>WIDTH-INSET||p.y>HEIGHT-INSET;
-    })){
-      const nearbyWays=corner&&ways ? [...ways.stone,...ways.courtyard].flat().filter(point=>
-        Math.hypot(point.x-dock.x,point.y-dock.y)<12) : [];
-      view=fit([...points,...nearbyWays]);painted=terrain;drawTerrain(canvas,terrain,view);
+    })) view=fit(points);
+    if(!view)return;
+    if(view!==oldView||painted!==terrain){
+      painted=terrain;drawTerrain(canvas,terrain,view);
     }
     if(view!==waysView||drawnWays!==ways){
-      waysView=view;drawnWays=ways;drawWays(waysCanvas,view,ways);
+      waysView=view;drawnWays=ways;drawWays(waysCanvas,view,ways,corner);
+    }
+    const placed=corner?cornerPins(markerPoints,view):null;
+    if(leaders&&placed){
+      const key=JSON.stringify([placed.dock,placed.courtyard,placed.resident]);
+      if(key!==leaderKey){leaderKey=key;drawCornerPinLeaders(leaders,placed);}
     }
     const wayKey=[!!ways?.stone.length,!!ways?.courtyard.length,!!ways?.plaque];
     if(visibleWayKeys!==String(wayKey)){
@@ -218,7 +303,11 @@ export function createPlanetMinimap(options:PlanetMinimapOptions):PlanetMinimap 
       const marker=markers[kind],point=markerPoints[kind];
       marker.hidden=!point;
       if(!point)continue;
-      const p=pixels(point,view!);
+      const pin=placed?.[kind], p=pin?.position??pixels(point,view);
+      if(pin){
+        marker.toggleAttribute('data-map-edge',pin.edge);
+        if(pin.edge)marker.style.setProperty('--off-map-bearing',Math.atan2(pin.point.y-p.y,pin.point.x-p.x)+'rad');
+      }
       marker.style.left=p.x/WIDTH*100+'%';marker.style.top=p.y/HEIGHT*100+'%';
     }
   }
@@ -286,7 +375,8 @@ export function createPlanetMinimap(options:PlanetMinimapOptions):PlanetMinimap 
         Object.values(markers).forEach(marker=>marker.hidden=true);
         canvas.getContext('2d')?.clearRect(0,0,WIDTH,HEIGHT);
         waysCanvas.getContext('2d')?.clearRect(0,0,WIDTH,HEIGHT);
-        drawnWays=undefined;waysView=null;visibleWayKeys='';
+        leaders?.getContext('2d')?.clearRect(0,0,WIDTH,HEIGHT);
+        drawnWays=undefined;waysView=null;visibleWayKeys='';leaderKey='';
         wayKeys.forEach(key=>{key.hidden=true;});
       }else render();
     },
