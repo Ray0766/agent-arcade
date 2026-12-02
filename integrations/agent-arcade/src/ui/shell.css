@@ -35,6 +35,12 @@ html[data-store-shell] #store-more[aria-expanded=true],html[data-store-shell] :i
   border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface);box-shadow:var(--elev-2)
 }
 .store-local-tools[hidden]{display:none}
+.store-world-entry{min-inline-size:0}
+.store-local-tools:has(.store-world-home-help[open])>.shell-ws-button{align-self:start}
+.store-world-home-help{max-inline-size:12rem;color:var(--text);font-size:var(--fs-sm);line-height:1.5}
+.store-world-home-help summary{padding:3px 8px;cursor:pointer;color:var(--text)}
+.store-world-home-help summary:focus-visible{outline-offset:-2px}
+.store-world-home-help p{margin:4px 8px 8px;overflow-wrap:anywhere}
 html[data-store-bothouse] body :is(#store-more,#ws-social){display:none}
 html[data-store-bothouse] #store-bothouse-back{display:inline-block}
 .store-resident-controls:not([hidden]){display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
