@@ -22,6 +22,7 @@ export class VisitorHandSlot implements VisitorLeafHands {
   }
 
   get holdingLeaf() { return this.leaf !== null; }
+  leafForBouquet(scope: string) { return this.scope === scope ? this.leaf : null; }
 
   canHoldLeaf() { return !!this.scope && !this.leaf && this.canUseHands(); }
 

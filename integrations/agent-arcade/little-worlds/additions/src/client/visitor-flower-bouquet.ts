@@ -5,7 +5,7 @@ import type { GroundPose, GroundWorld } from '../shared/physics/world.ts';
 import type { PlanetView, PlacedObject } from '../shared/planets.ts';
 import { makeBouquet } from './bouquet-model.ts';
 import type { HeldBouquet } from '../shared/bouquet-handoff.ts';
-import { alignVisitorHandProp } from './visitor-hand-slot.ts';
+import { alignVisitorHandProp, type VisitorHandSlot } from './visitor-hand-slot.ts';
 import { type HomePottery } from '../shared/home.ts';
 import { buildHomePottery } from './home-furniture-models.ts';
 import { potteryClosePreview } from './pottery-close-preview.ts';
@@ -53,13 +53,13 @@ function nearbyBed({ world, pose, objects, getModel, bedPalettes }: Site): Bed |
   return bed;
 }
 
-function vaseFlowers(vessel: T.Object3D, arrangement: Arrangement) {
+function vaseFlowers(vessel: T.Object3D, arrangement: Arrangement, goldenLeaf: boolean) {
   // The clay model's own bounding box gives the lip height for both shapes.
   vessel.updateWorldMatrix(true, false);
   const mesh = vessel as T.Mesh<T.BufferGeometry>;
   mesh.geometry.computeBoundingBox();
   const lip = mesh.geometry.boundingBox!.max.y;
-  const flowers = makeBouquet(arrangement, false);
+  const flowers = makeBouquet(arrangement, false, goldenLeaf);
   flowers.scale.setScalar(.69);
   flowers.position.y = lip + .025;
   const stemMaterial = new T.MeshStandardMaterial({ color: '#557548', roughness: .9 });
@@ -86,6 +86,9 @@ export class VisitorFlowerBouquet {
   private readonly dialog = document.createElement('dialog');
   private readonly main: HTMLSelectElement;
   private readonly accent: HTMLSelectElement;
+  private readonly leafChoice: HTMLInputElement;
+  private sourceLeaf: T.Object3D | null = null;
+  private goldenLeaf = false;
   private readonly mount = new T.Group();
   private readonly rootRotation = new T.Quaternion();
   private scope: string | null = null;
@@ -98,7 +101,8 @@ export class VisitorFlowerBouquet {
   private model: T.Group | null = null;
   private language = '';
 
-  constructor(private readonly host: HTMLElement, root: T.Group, releaseView: () => void, onStart: () => void) {
+  constructor(private readonly host: HTMLElement, root: T.Group, releaseView: () => void,
+    private readonly hands: () => VisitorHandSlot) {
     this.mount.name = 'visitor-flower-bouquet';
     this.mount.visible = false;
     root.add(this.mount);
@@ -129,6 +133,7 @@ export class VisitorFlowerBouquet {
       this.resumeWalking();
       releaseView();
       const arrangement = this.arrangement();
+      const goldenLeaf = this.goldenLeaf;
       const preview = potteryClosePreview();
       const chinese = this.language === 'zh';
       if (!preview.open({
@@ -136,12 +141,12 @@ export class VisitorFlowerBouquet {
         closeLabel: chinese ? '取回花束' : 'Take back bouquet',
         model: () => {
           const vessel = buildHomePottery(vase.pottery);
-          vaseFlowers(vessel, arrangement);
+          vaseFlowers(vessel, arrangement, goldenLeaf);
           return vessel;
         },
         onClose: () => this.removeVaseFlowers(),
       })) return;
-      this.vaseTrial = { vase, flowers: vaseFlowers(vase.model, arrangement) };
+      this.vaseTrial = { vase, flowers: vaseFlowers(vase.model, arrangement, goldenLeaf) };
       this.mount.visible = false;
     };
     host.append(this.tryVase, this.inspect, this.button);
@@ -152,6 +157,7 @@ export class VisitorFlowerBouquet {
       <h2 id="visitor-bouquet-title"></h2>
       <label><span></span><select id="visitor-bouquet-main"></select></label>
       <label><span></span><select id="visitor-bouquet-accent"></select></label>
+      <label class="visitor-bouquet-leaf" hidden><input type="checkbox" id="visitor-bouquet-golden-leaf"><span></span></label>
       <div class="visitor-bouquet-actions">
         <button id="visitor-bouquet-cancel" type="button"></button>
         <button id="visitor-bouquet-confirm" class="primary" type="button"></button>
@@ -160,16 +166,32 @@ export class VisitorFlowerBouquet {
     const get = <E extends HTMLElement>(id: string) => this.dialog.querySelector<E>('#visitor-bouquet-' + id)!;
     this.main = get('main');
     this.accent = get('accent');
+    this.leafChoice = get('golden-leaf');
     this.main.onchange = this.accent.onchange = () => this.preview();
+    this.leafChoice.onchange = () => {
+      if (!this.refreshLeaf()) return;
+      this.goldenLeaf = this.leafChoice.checked;
+      this.preview();
+    };
     get('cancel').onclick = () => this.clear();
     get('confirm').onclick = () => {
-      if (!this.scope || !this.source || !this.model) return;
+      if (!this.dialog.open || !this.scope || !this.source || !this.model) return;
+      this.refreshLeaf();
+      this.hands().clear();
       this.committed = true;
       this.shared = { id: crypto.randomUUID(), ...this.arrangement() };
       this.source = null;
+      this.sourceLeaf = null;
       this.dialog.close();
     };
     this.dialog.addEventListener('cancel', event => { event.preventDefault(); this.clear(); });
+    // The scene catches Escape to release mouse look before native dialog cancellation.
+    window.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || !this.dialog.open) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      this.clear();
+    }, true);
     this.dialog.addEventListener('close', () => {
       if (this.source && !this.dialog.open) this.clear();
     });
@@ -177,9 +199,11 @@ export class VisitorFlowerBouquet {
       if (this.button.hidden || !this.scope) return;
       if (this.committed) { this.clear(); return; }
       if (!this.offer) return;
-      onStart();
       releaseView();
       this.source = this.offer;
+      this.sourceLeaf = this.hands().leafForBouquet(this.scope);
+      this.leafChoice.parentElement!.hidden = !this.sourceLeaf;
+      this.leafChoice.checked = false;
       this.main.value = this.source.arrangement.main;
       this.accent.value = this.source.arrangement.accent;
       this.dialog.showModal();
@@ -204,6 +228,7 @@ export class VisitorFlowerBouquet {
     if (this.source && (!this.offer || this.offer.model !== this.source.model ||
         this.offer.object.version !== this.source.object.version)) this.clear();
     this.copy();
+    if (this.sourceLeaf) this.refreshLeaf();
     if (!mayCarry) this.resumeWalking();
     const hidden = !scope || !mayCarry || this.dialog.open || !(this.committed || this.offer);
     this.button.hidden = hidden;
@@ -247,6 +272,7 @@ export class VisitorFlowerBouquet {
 
   snapshot() {
     return { vase: !!this.vaseTrial, mode: this.committed ? 'carrying' : this.dialog.open ? 'preview' : 'idle',
+      goldenLeaf: this.goldenLeaf, sourceLeafId: this.sourceLeaf?.uuid ?? null,
       main: this.holding ? this.main.value : null, accent: this.holding ? this.accent.value : null,
       centre: this.mount.visible ? this.mount.localToWorld(new T.Vector3(0, .27, 0)).toArray() : null,
       facing: this.mount.visible ? new T.Vector3(0, 0, 1).applyQuaternion(this.mount.getWorldQuaternion(new T.Quaternion())).toArray() : null };
@@ -258,8 +284,21 @@ export class VisitorFlowerBouquet {
 
   private preview() {
     if (this.model) disposeObject3D(this.model);
-    this.model = makeBouquet(this.arrangement());
+    this.model = makeBouquet(this.arrangement(), true, this.goldenLeaf);
     this.mount.add(this.model);
+  }
+
+  private refreshLeaf() {
+    if (this.sourceLeaf && this.scope && this.hands().leafForBouquet(this.scope) === this.sourceLeaf) return true;
+    if (!this.sourceLeaf) return false;
+    this.sourceLeaf = null;
+    this.leafChoice.checked = false;
+    this.leafChoice.parentElement!.hidden = true;
+    if (this.goldenLeaf) {
+      this.goldenLeaf = false;
+      this.preview();
+    }
+    return false;
   }
 
   private clear() {
@@ -269,6 +308,8 @@ export class VisitorFlowerBouquet {
     this.model = null;
     this.mount.visible = false;
     this.source = null;
+    this.sourceLeaf = null;
+    this.goldenLeaf = false;
     this.shared = undefined;
     this.committed = this.inspecting = false;
     if (this.dialog.open) this.dialog.close();
@@ -291,6 +332,7 @@ export class VisitorFlowerBouquet {
     this.dialog.querySelector('h2')!.textContent = zh ? '搭一束花' : 'Arrange a bouquet';
     this.dialog.querySelector('#visitor-bouquet-cancel')!.textContent = zh ? '取消' : 'Cancel';
     this.dialog.querySelector('#visitor-bouquet-confirm')!.textContent = zh ? '确认花束' : 'Keep bouquet';
+    this.leafChoice.parentElement!.querySelector('span')!.textContent = zh ? '配上手中金叶' : 'Add the golden leaf you picked up';
     for (const [select, label, initial] of [
       [this.main, zh ? '主花' : 'Main flowers', defaultFlowers.main],
       [this.accent, zh ? '配花' : 'Accent flowers', defaultFlowers.accent],
