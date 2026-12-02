@@ -1,3 +1,4 @@
+import { explorationLabelBox, layOutExplorationLabels } from './resident-exploration-labels.ts';
 import * as T from 'three';
 import { canBoard, portPoint } from '../shared/ports.ts';
 import { GroundWorld } from '../shared/physics/world.ts';
@@ -38,6 +39,9 @@ class ResidentFigure {
   // The ink pass uses scene depth. Write the card's depth so a background
   // outline cannot cut through the text, while walls still occlude the card.
   private label = new T.Sprite(new T.SpriteMaterial({transparent:true,alphaTest:.02,toneMapped:false}));
+  private labelAnchor = new T.Vector3();
+  private labelLeader = new T.Line(new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(6, 3)),
+    new T.LineBasicMaterial({color:'#edf6e8',transparent:true,opacity:.85,depthWrite:false,toneMapped:false}));
   private photoName?: {name:string;sprite:T.Sprite};
   private up=new T.Vector3();
   private forward=new T.Vector3();
@@ -73,8 +77,9 @@ class ResidentFigure {
     this.phase=slot*.75;
     this.motion=new TownResidentMotion(world,{position:start.toArray() as Vec3,facing:pad,
       route:[start.toArray() as Vec3,end],activity:'walk',phase:this.phase,speed:.55});
-    this.label.scale.set(1.38,.33,1);
-    scene.add(this.model.root,this.label);
+    this.labelLeader.frustumCulled=false;
+    this.labelLeader.visible=false;
+    scene.add(this.model.root,this.label,this.labelLeader);
     this.align(true,0);
     this.model.root.visible=this.label.visible=this.motion.valid;
     this.card.append(this.text);
@@ -112,12 +117,19 @@ class ResidentFigure {
     this.text.textContent=title+(portrait?' ('+portrait.credit+')':'');
     if(this.lastText===title)return;
     this.lastText=title;
-    const canvas=document.createElement('canvas');canvas.width=480;canvas.height=112;
+    const canvas=document.createElement('canvas');
     const ctx=canvas.getContext('2d')!;
-    ctx.fillStyle='rgba(26,46,49,.92)';ctx.beginPath();ctx.roundRect(0,0,480,112,24);ctx.fill();
+    ctx.font='600 37px system-ui';
+    const nameWidth=ctx.measureText(role.displayName).width;
+    ctx.font='31px system-ui';
+    canvas.width=Math.min(480,Math.ceil(Math.max(nameWidth,ctx.measureText(activity).width))+44);
+    canvas.height=112;
+    const middle=canvas.width/2, textWidth=canvas.width-44;
+    ctx.fillStyle='rgba(26,46,49,.92)';ctx.beginPath();ctx.roundRect(0,0,canvas.width,112,24);ctx.fill();
     ctx.fillStyle='#fff';ctx.textAlign='center';ctx.font='600 37px system-ui';
-    ctx.fillText(role.displayName,240,47,452);ctx.fillStyle='#ceeddf';ctx.font='31px system-ui';
-    ctx.fillText(activity,240,93,452);
+    ctx.fillText(role.displayName,middle,47,textWidth);ctx.fillStyle='#ceeddf';ctx.font='31px system-ui';
+    ctx.fillText(activity,middle,93,textWidth);
+    this.label.scale.set(1.38*canvas.width/480,.33,1);
     this.label.material.map?.dispose();
     const texture=new T.CanvasTexture(canvas);texture.colorSpace=T.SRGBColorSpace;
     this.label.material.map=texture;this.label.material.needsUpdate=true;
@@ -138,7 +150,8 @@ class ResidentFigure {
     if(initial)model.root.quaternion.copy(this.turn);
     else model.root.quaternion.rotateTowards(this.turn,dt*2.7);
     model.root.position.copy(this.up).multiplyScalar(motion.pose.radius);
-    this.label.position.copy(this.up).multiplyScalar(motion.pose.radius+1.99);
+    this.labelAnchor.copy(this.up).multiplyScalar(motion.pose.radius+1.99);
+    this.label.position.copy(this.labelAnchor);
   }
   greet(now:number) {
     this.waveStart=now;
@@ -198,7 +211,8 @@ class ResidentFigure {
     if(sitting&&this.bench){
       this.model.root.position.lerp(this.bench.plan.seat.position,sitting);
       this.model.root.quaternion.slerp(this.bench.plan.seat.rotation,sitting);
-      this.label.position.copy(this.model.root.position).addScaledVector(this.up,1.99);
+      this.labelAnchor.copy(this.model.root.position).addScaledVector(this.up,1.99);
+      this.label.position.copy(this.labelAnchor);
     }
     const lean=looking?T.MathUtils.smoothstep(Math.min(this.flowerPause,2.6-this.flowerPause),0,.5):0;
     this.model.animate(activity,this.elapsed+this.phase,reduced||!live,Number(this.motion.moving),greeting?wave:0,lean,sitting);
@@ -242,6 +256,8 @@ class ResidentFigure {
   }
   setVisible(visible:boolean,labelStyle:'exploration'|'photo'|'hidden') {
     this.model.root.visible=visible;
+    this.label.position.copy(this.labelAnchor);
+    this.labelLeader.visible=false;
     this.label.visible=visible&&labelStyle==='exploration';
     if(this.photoName)this.photoName.sprite.visible=false;
     if(visible&&labelStyle==='photo'){
@@ -250,9 +266,13 @@ class ResidentFigure {
       sprite.visible=true;
     }
   }
+  get explorationLabel() {
+    return this.label.visible ? {id:this.role.id,sprite:this.label,leader:this.labelLeader} : null;
+  }
   dispose() {
     this.disposed=true;this.model.root.removeFromParent();this.model.dispose();this.badge?.dispose();
     this.label.removeFromParent();this.label.material.map?.dispose();this.label.material.dispose();
+    this.labelLeader.removeFromParent();this.labelLeader.geometry.dispose();this.labelLeader.material.dispose();
     this.disposePhotoName();
     this.card.remove();
   }
@@ -479,6 +499,8 @@ export class BothouseResidents {
         return f.findBench(available);
       },getModel,f===walkingFigure?walkFrame:undefined);
     }
+    if(labelStyle==='exploration') layOutExplorationLabels(
+      Array.from(this.figures.values(),f=>f.explorationLabel).filter(label=>label!==null),camera,innerWidth,innerHeight);
   }
   /** Opt-in frame evidence; uses the same transforms rendered in the game. */
   snapshot(camera:T.Camera) {
@@ -489,7 +511,9 @@ export class BothouseResidents {
       root.traverse(node=>{if(node instanceof T.Mesh)meshes++;if(node instanceof T.Sprite)sprites++;});
       const badge=root.getObjectByName('public-portrait-badge') as T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>|undefined;
       const badgeImage=badge?.visible?badge.material.map?.image as HTMLImageElement|undefined:undefined;
+      const label=f.explorationLabel;
       return {id:f.role.id,model:root.name,body:root.uuid,badge:badgeImage?.getAttribute('src')??null,look:f.key,activity:f.role.activity,position:root.position.toArray(),
+        explorationLabel:label?{...explorationLabelBox(label.sprite,camera,innerWidth,innerHeight),leader:label.leader.visible}:null,
         rotation:root.quaternion.toArray(),armAngle:root.getObjectByName('upper1')!.rotation.z,
         moving:f.motion.moving,meshes,sprites,center:center.toArray(),benchPose:f.benchPose,occupiedBench:f.occupiedBench?.id??null,
         kneeAngle:root.getObjectByName('knee1')!.rotation.x,ledgerVisible:root.getObjectByName('work-ledger')!.visible,
