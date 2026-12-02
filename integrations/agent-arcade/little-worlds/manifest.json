@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "2c6ae2a3866da34db4f49330fef6fd993babe8b1",
-  "worldTree": "bc90d51a806f4dd71c7270385ec60239bdb16106",
-  "patchSHA256": "47707086c0f8b3c3ebf6706561cce9c9cb3452673f365e171bbd4ce82a1fe76c",
+  "worldRevision": "d1d381fd310dccedd9fc98ed7c9a790f71947a4e",
+  "worldTree": "bb190cb2b1b76902818a909a24ca3bac6c087488",
+  "patchSHA256": "102408df29afeaa8f908104e16b882ab75a04653a8ffe18c88ce089c55f45d74",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -667,14 +667,14 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "49f9d8488f25fe51e1f981046880fc6cf2718f76",
-      "sha256": "8590b415c16d75f9cb0934693e9378a4083b4f770aa029ccf0750ad89a20dd47"
+      "blob": "6b065f19d63485962671303077225ce4b8fdea5e",
+      "sha256": "4841222ee7f632b89324984b677d2ba1783ff490ec148c433f3689f23982115e"
     },
     {
       "action": "M",
       "path": "src/client/messages.ts",
-      "blob": "23f40cc0a28b8faa7584e350cf870b39a0438844",
-      "sha256": "60403452161b331d4234813e7262bbb38ff18ac1a0b34129b4ea6582b407e3df"
+      "blob": "2a02c61ee0ce1cbe487451a9b54981b69e44c31d",
+      "sha256": "046ecd659f537feadfdcb8c509885016ec8aa2cafd18d158898e2ccccfb43ad2"
     },
     {
       "action": "A",
@@ -685,8 +685,8 @@
     {
       "action": "M",
       "path": "src/client/photo-mode.css",
-      "blob": "f4480f71c30b9cf9661d4159ab3bf44b2ddd09e5",
-      "sha256": "a5545e1fcd6b126aacb80a4d65ef76c684ef9f5fd730a033e39541257dc3d771"
+      "blob": "edc74ef5fb3b922e8b17f4fdf4fb86c5467a4e1a",
+      "sha256": "15492262ce430112dbc8c56ffac4e595d0521510b084f86b3b6364a6a3681bbf"
     },
     {
       "action": "M",
@@ -847,8 +847,8 @@
     {
       "action": "M",
       "path": "src/client/world-guide.ts",
-      "blob": "848546fa244af5659a030c1491a0020eda07ed2b",
-      "sha256": "da7c4b2e6c1b534bc11b8df435e7f74b8e07343ff1a3f33bebde65ccaa77219e"
+      "blob": "95a781be5a88d9051a71560f3dcb22a1632603e2",
+      "sha256": "adce6adf1844ee7958193f7318adbe097b7620e468b7d085bc297e8b6c3ee18d"
     },
     {
       "action": "A",

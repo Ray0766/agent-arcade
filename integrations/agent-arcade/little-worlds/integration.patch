@@ -1310,7 +1310,7 @@ index 7a870819b29ebed6159a71a69de0600400265e76..bf706cd6fa139b03cabbd15bbdea1995
 +  language = saved === 'en' || saved === 'zh' ? saved : fallback;
    document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'en';
 diff --git a/src/client/main.ts b/src/client/main.ts
-index 0639a7b2e636be2963ca2599618308f12632025a..49f9d8488f25fe51e1f981046880fc6cf2718f76 100644
+index 0639a7b2e636be2963ca2599618308f12632025a..6b065f19d63485962671303077225ce4b8fdea5e 100644
 --- a/src/client/main.ts
 +++ b/src/client/main.ts
 @@ -26,14 +26,17 @@ import { mountOnboarding } from './onboarding.ts';
@@ -1562,6 +1562,15 @@ index 0639a7b2e636be2963ca2599618308f12632025a..49f9d8488f25fe51e1f981046880fc6c
    raycaster.setFromCamera(new T.Vector2(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1),renderCamera());
    const hit=raycaster.intersectObject(world.globe)[0];
    if(hit) {target=logicalNormal(hit.point.normalize());destinationRing.position.copy(surfacePoint(target,.05));destinationRing.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),surfaceNormal(target));}
+@@ -623,7 +729,7 @@ const menu=$<HTMLDialogElement>('menu-dialog');
+ const menuQualityHost=document.createElement('div');menu.querySelector('.menu-note')!.before(menuQualityHost);mountQualitySettings(menuQualityHost);
+ const replayGuide=document.createElement('button');replayGuide.id='open-village-guide';setText(replayGuide,'Village guide');
+ $('help').after(replayGuide);replayGuide.onclick=()=>{menu.close();clearInput();tutorial?.replay();};
+-function openPauseMenu(){if(homeInterior?.active||homeTransition||menu.open)return;worldGuide.close();closeResidentConversation();clearInput();flight?.clear();menu.showModal();void savePosition(true);}
++function openPauseMenu(){if(homeInterior?.active||homeTransition||menu.open)return;worldGuide.close();closeResidentConversation();clearInput();flight?.clear();updateGroupPhotoOptions();menu.showModal();void savePosition(true);}
+ $('open-menu').onclick=openPauseMenu;
+ mountSceneShortcuts({scene:()=>renderer.domElement,canOpenMenu:()=>!!state&&!state.appearanceRequired&&online&&!worldPending&&!sceneLoadingActive()&&!homeInterior?.active&&!homeTransition&&!photoPaused&&!worldGuide.talking&&!speakingResident&&!colony?.paused,openMenu:openPauseMenu,releaseMouse:()=>clearInput()});
+ $('close-menu').onclick=$('resume').onclick=()=>menu.close();
 @@ -698,15 +804,164 @@ async function interact() {
      player.greet(elapsed);
    }catch(error){failed(error);}finally{busy=false;action.disabled=false;}
@@ -1772,7 +1781,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..49f9d8488f25fe51e1f981046880fc6c
 +  playerPhotoControls.frame(playerPhoto?presence.photoSession(now):undefined,
 +    playerPhoto&&menu.open&&canTakeVisitPhoto()?presence.photoInvitePeer(walker.up)??undefined:undefined,playerPhoto,menu.open);
 +  visitPhotoButton.hidden=!canTakeVisitPhoto();
-+  if(visitPhotoButton.hidden)groupPhotoButton.hidden=true;
++  if(visitPhotoButton.hidden&&(!groupPhotoButton.hidden||!groupPhotoOptions.hidden))setGroupPhotoOptions([]);
 +  if (benchRest && (!visitVisible || !groundWorld || !standing?.grounded ||
 +    !canUseOutdoorBench(groundWorld) || bothouseResidents.occupiesBench(benchRest.id) || !canSceneInput() || overview || indoorRoomView.room ||
 +    colony?.savedObjectModel(benchRest.id) !== benchRest.model || walker.up.angleTo(benchRest.footing) > .002 ||
@@ -1868,7 +1877,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..49f9d8488f25fe51e1f981046880fc6c
    if(uiTick>.1) {
 +    paintCourtyardWalk(!!visitVisible&&!paused&&!overview&&!benchRest);
 +    paintPlayerWave();
-+    if(menu.open)updateGroupPhotoButton();
++    if(menu.open)updateGroupPhotoOptions();
      renderer.domElement.dataset.publicCounts=JSON.stringify(world.scenery.userData.publicCounts??null);renderer.domElement.dataset.townStats=JSON.stringify(world.scenery.userData.townStats??null);renderer.domElement.dataset.practical=JSON.stringify(practical.stats());if(renderer.domElement.dataset.renderCpuMs!==undefined)renderer.domElement.dataset.lightLevels=JSON.stringify(practical.group.children.filter((o):o is T.Light=>o instanceof T.Light).map(o=>o.userData.fullIntensity?o.intensity/o.userData.fullIntensity:0));renderer.domElement.dataset.textureFormat=worldMaterials().textureFormat;renderer.domElement.dataset.scanFormats=JSON.stringify(worldMaterials().scanStats().map(s=>s.format));
      safeGround.hidden=state?.flight.mode!=='ground'||state?.location?.kind==='interior';safeGround.disabled=!online||sceneLoadingActive();
      renderer.domElement.dataset.appearanceRequired=String(!!state.appearanceRequired);renderer.domElement.dataset.characterVariant=String(player.root.userData.characterVariant);renderer.domElement.dataset.appearance=JSON.stringify(player.root.userData.appearance);
@@ -1957,7 +1966,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..49f9d8488f25fe51e1f981046880fc6c
  photoMode=new PhotoMode({renderer,
    ready:()=>!sceneLoadingActive()&&!!walker&&online&&!homeTransition&&!departure&&!colony?.paused,
    flush:async()=>{if(homeInterior?.active){await homeInterior.flush();await homeInterior.flush();}else if(flight?.active)await flight.flush();else await savePosition(true);await queue;},
-@@ -1059,12 +1424,94 @@ photoMode=new PhotoMode({renderer,
+@@ -1059,12 +1424,128 @@ photoMode=new PhotoMode({renderer,
        const bearing=camera.position.clone().normalize();view.position.copy(bearing.multiplyScalar(distance));view.up.copy(walker.north);view.lookAt(target);
      }
      view.updateProjectionMatrix();view.updateMatrixWorld(true);
@@ -1974,20 +1983,53 @@ index 0639a7b2e636be2963ca2599618308f12632025a..49f9d8488f25fe51e1f981046880fc6c
 +photoButton.after(visitPhotoButton);
 +const groupPhotoButton=document.createElement('button');groupPhotoButton.id='open-group-photo';groupPhotoButton.hidden=true;
 +setText(groupPhotoButton,'Take a photo together');
-+visitPhotoButton.after(groupPhotoButton);
++const groupPhotoOptions=document.createElement('section');groupPhotoOptions.id='group-photo-options';groupPhotoOptions.hidden=true;
++const groupPhotoHeading=document.createElement('h2');groupPhotoHeading.id='group-photo-options-title';setText(groupPhotoHeading,'Choose a resident for the photo');
++groupPhotoOptions.setAttribute('aria-labelledby',groupPhotoHeading.id);
++const groupPhotoChoices=document.createElement('div');groupPhotoChoices.className='group-photo-choices';
++groupPhotoOptions.append(groupPhotoHeading,groupPhotoChoices);
++visitPhotoButton.after(groupPhotoButton,groupPhotoOptions);
 +const playerPhotoControls=new PlayerPhotoControls(visitPhotoButton,canUsePlayerPhotoControls,openPlayerGroupPhoto);
-+function nearbyGroupPhotoResident() {
-+  if(!groundWorld||!walker||!standing?.grounded||benchRest||!canTakeVisitPhoto())return null;
-+  return bothouseResidents.nearbyPhotoResidents(groundWorld,walker.up,renderCamera())
-+    .find(({root})=>frameGroupPhoto(groundWorld!,player.root.position,root.position,bothouseResidents.photoBystanders(root),innerWidth/innerHeight,false))??null;
++function nearbyGroupPhotoResidents() {
++  const world=groundWorld;
++  if(!world||!walker||!standing?.grounded||benchRest||!canTakeVisitPhoto())return [];
++  return bothouseResidents.nearbyPhotoResidents(world,walker.up,renderCamera())
++    .filter(({root})=>frameGroupPhoto(world,player.root.position,root.position,bothouseResidents.photoBystanders(root),innerWidth/innerHeight,false));
 +}
-+function updateGroupPhotoButton(){
-+  const subject=nearbyGroupPhotoResident();
-+  groupPhotoButton.hidden=!subject;
-+  if(subject){
-+    groupPhotoButton.dataset.residentId=subject.id;
-+    setText(groupPhotoButton,`Take a photo with ${subject.name}`);
++let groupPhotoOptionsKey='';
++function setGroupPhotoOptions(subjects:readonly {id:string;name:string}[],recentId:string|null=null){
++  const ordered=[...subjects].sort((a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id));
++  const totals=new Map<string,number>(),occurrences=new Map<string,number>();
++  for(const {name} of ordered)totals.set(name,(totals.get(name)??0)+1);
++  const choices=ordered.map(({id,name})=>{
++    const occurrence=(occurrences.get(name)??0)+1;occurrences.set(name,occurrence);
++    return {id,name:totals.get(name)!>1?`${name} · ${occurrence}`:name,recent:id===recentId};
++  }).sort((a,b)=>Number(b.recent)-Number(a.recent));
++  const key=JSON.stringify(choices);
++  if(key===groupPhotoOptionsKey)return;
++  groupPhotoOptionsKey=key;
++  const focused=document.activeElement instanceof HTMLButtonElement&&(document.activeElement===groupPhotoButton||groupPhotoChoices.contains(document.activeElement))
++    ? document.activeElement.dataset.residentId : undefined;
++  groupPhotoButton.hidden=choices.length!==1;
++  groupPhotoOptions.hidden=choices.length<2;
++  if(choices.length===1){
++    groupPhotoButton.dataset.residentId=choices[0].id;
++    setText(groupPhotoButton,`Take a photo with ${choices[0].name}`);
++  }else delete groupPhotoButton.dataset.residentId;
++  const buttons=choices.length<2?[]:choices.map(({id,name,recent})=>{
++    const button=document.createElement('button');button.type='button';button.dataset.residentId=id;
++    const label=document.createElement('span');setText(label,`Take a photo with ${name}`);button.append(label);
++    if(recent){const badge=document.createElement('small');setText(badge,'Recently found');button.append(badge);}
++    button.onclick=()=>openGroupPhoto(id);
++    return button;
++  });
++  groupPhotoChoices.replaceChildren(...buttons);
++  if(focused&&menu.open){
++    (buttons.find(button=>button.dataset.residentId===focused)??(choices.length===1?groupPhotoButton:$('resume'))).focus();
 +  }
++}
++function updateGroupPhotoOptions(){
++  setGroupPhotoOptions(nearbyGroupPhotoResidents(),worldGuide.recentResidentId);
 +}
 +function groupPhotoView(world:GroundWorld,subject:T.Object3D,width:number,height:number,realPlayer=false):PhotoView|null{
 +  const bystanders=bothouseResidents.photoBystanders(subject);
@@ -2029,12 +2071,13 @@ index 0639a7b2e636be2963ca2599618308f12632025a..49f9d8488f25fe51e1f981046880fc6c
 +  if(!view(innerWidth,innerHeight)){notice('Move to clear ground near the host and try again.');return;}
 +  void photoMode?.open('group',allowed,view,()=>presence.confirmPhotoSession(session));
 +}
-+groupPhotoButton.onclick=()=>{
-+  const subject=nearbyGroupPhotoResident(),world=groundWorld, epoch=state?.location?.visitEpoch??0;
-+  if(!subject||!world||subject.id!==groupPhotoButton.dataset.residentId){updateGroupPhotoButton();notice('Move to clear ground near the resident and try again.');return;}
++function openGroupPhoto(id:string){
++  const subject=nearbyGroupPhotoResidents().find(candidate=>candidate.id===id),world=groundWorld,epoch=state?.location?.visitEpoch??0;
++  if(!subject||!world){updateGroupPhotoOptions();notice('Move to clear ground near the resident and try again.');return;}
 +  void photoMode?.open('group',()=>groundWorld===world&&(state?.location?.visitEpoch??0)===epoch&&canTakeVisitPhoto()
 +    &&bothouseResidents.photoResident(world,subject.id)===subject.root,(width,height)=>groupPhotoView(world,subject.root,width,height));
-+};
++}
++groupPhotoButton.onclick=()=>{if(groupPhotoButton.dataset.residentId)openGroupPhoto(groupPhotoButton.dataset.residentId);};
 +function canTakeVisitPhoto() {
 +  const planet=colony?.universe?.currentPlanet;
 +  return !!(online&&colony?.syncing&&!worldPending&&!sceneLoadingActive()&&!homeTransition&&!departure
@@ -2056,7 +2099,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..49f9d8488f25fe51e1f981046880fc6c
  async function startInitialVisit(){
    initialStateReady=false;welcomeCommitted=false;welcome.stage('connecting');
 diff --git a/src/client/messages.ts b/src/client/messages.ts
-index d70699bd82d9f5a8977872996503a0f5100d8343..23f40cc0a28b8faa7584e350cf870b39a0438844 100644
+index d70699bd82d9f5a8977872996503a0f5100d8343..2a02c61ee0ce1cbe487451a9b54981b69e44c31d 100644
 --- a/src/client/messages.ts
 +++ b/src/client/messages.ts
 @@ -1,6 +1,8 @@
@@ -2068,7 +2111,7 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..23f40cc0a28b8faa7584e350cf870b39
    'Show kit': '展开建造工具',
    'Hide kit': '收起建造工具',
    "Your traveller": "我的旅人",
-@@ -219,6 +221,24 @@ export const messages: Record<string, string> = {
+@@ -219,6 +221,26 @@ export const messages: Record<string, string> = {
    "Your home is ready. Walk to its door to enter.": "家已经准备好了，走到门口即可进入。",
    "Could not set up this home.": "暂时无法设置家园。",
    "Photo mode": "照片模式",
@@ -2089,11 +2132,13 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..23f40cc0a28b8faa7584e350cf870b39
 +  "Take a photo together": "一起合影",
 +  "Together": "同框合影",
 +  "Both faces are in view.": "两人已入镜。",
++  "Choose a resident for the photo": "选择合影对象",
++  "Recently found": "刚找到",
 +  "Move to clear ground near the resident and try again.": "请走到居民附近的空地，再试一次。",
    "Back to exploring": "返回探索",
    "Current view": "当前视角",
    "Whole scene": "全景",
-@@ -232,6 +252,13 @@ export const messages: Record<string, string> = {
+@@ -232,6 +254,13 @@ export const messages: Record<string, string> = {
    "Drag to orbit. Your world stays as you left it.": "拖动环绕取景，世界保持原样。",
    "Rendering your photo\u2026": "正在生成照片…",
    "Photo saved. Keep exploring or try another view.": "照片已保存，可以继续探索或换个角度。",
@@ -2107,7 +2152,7 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..23f40cc0a28b8faa7584e350cf870b39
    "Could not open photo mode.": "暂时无法进入照片模式。",
    "Photo export is unavailable.": "当前无法导出照片。",
    "Photo export failed.": "照片导出失败。",
-@@ -1031,6 +1058,18 @@ export const messages: Record<string, string> = {
+@@ -1031,6 +1060,18 @@ export const messages: Record<string, string> = {
    "A little world awaits": "一颗小星球在等你",
    "Find a blank planet, make it yours, and invite the world in.": "找一颗空白星球，安个家，欢迎大家来做客。",
    "Make this my planet": "认领这颗星球",
@@ -2126,7 +2171,7 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..23f40cc0a28b8faa7584e350cf870b39
    "Build on my planet": "在我的星球建造",
    "Mark my planet ↗": "标记我的星球 ↗",
    "Try a delivery": "体验投递任务",
-@@ -1172,6 +1211,27 @@ export const messages: Record<string, string> = {
+@@ -1172,6 +1213,27 @@ export const messages: Record<string, string> = {
    "Saving your change…": "正在保存改动…",
    "Connection lost. Building is paused.": "连接已断开，建造已暂停。",
    "Tap an open spot on the planet, then save.": "点击星球上的空地，然后保存。",
@@ -2154,7 +2199,7 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..23f40cc0a28b8faa7584e350cf870b39
    "Object selected. Move, rotate or remove it.": "已选中物件，可以移动、旋转或移除。",
    "Saving…": "正在保存…",
    "Save changes": "保存改动",
-@@ -1233,6 +1293,7 @@ export const messages: Record<string, string> = {
+@@ -1233,6 +1295,7 @@ export const messages: Record<string, string> = {
  
  // Third tuple item lists system-term slots. Other slots, including user names, stay verbatim.
  export const patterns: readonly (readonly [string, string, (readonly number[])?])[] = [
@@ -2162,7 +2207,7 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..23f40cc0a28b8faa7584e350cf870b39
    ["Fly to {0}? Your current trip stays unchanged until you confirm.","飞往 {0}？确认前不会改变当前旅程。"],
    ["Main planet · {0}","主星球 · {0}"], ["My planet · {0}","我的星球 · {0}"], ["Neighbour · {0}","邻居星球 · {0}"], ["Unclaimed · {0}","未认领 · {0}"],
    ["{0} · Your saved home","{0} · 你保存的家园"], ["{0} · Public starport","{0} · 公共星港"], ["{0} · Visit only · building belongs to its owner","{0} · 可参观，建筑由主人管理"], ["{0} · An unclaimed world to explore","{0} · 可探索的未认领星球"],
-@@ -1293,6 +1354,15 @@ export const patterns: readonly (readonly [string, string, (readonly number[])?]
+@@ -1293,6 +1356,15 @@ export const patterns: readonly (readonly [string, string, (readonly number[])?]
      "Turn: {0}°",
      "朝向：{0}°"
    ],
@@ -2762,10 +2807,10 @@ index fb01ffaebf2bdb880563ee0e1fdbbc7a26ddaae6..287c1a8548eab7ccc3c0faed110f0b45
      root.visible = input.visible !== false;
      details.visible = input.quality === 'beautiful' && diagnostics.detailTriangles > 0;
 diff --git a/src/client/world-guide.ts b/src/client/world-guide.ts
-index f533e71cfc73d2be94e83498c99214dc9d9a3057..848546fa244af5659a030c1491a0020eda07ed2b 100644
+index f533e71cfc73d2be94e83498c99214dc9d9a3057..95a781be5a88d9051a71560f3dcb22a1632603e2 100644
 --- a/src/client/world-guide.ts
 +++ b/src/client/world-guide.ts
-@@ -6,21 +6,67 @@ import type { GroundWorld } from '../shared/physics/world.ts';
+@@ -6,21 +6,69 @@ import type { GroundWorld } from '../shared/physics/world.ts';
  import type { Universe } from '../shared/planets.ts';
  import {distance,type Vec3} from '../shared/world.ts';
  import {BOARD_RADIUS,portPoint} from '../shared/ports.ts';
@@ -2818,7 +2863,9 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..848546fa244af5659a030c1491a0020e
 +  let residentPlan: {anchor:Vec3; world:GroundWorld; targets:ReturnType<typeof residentGuideTargets>; index:number} | null = null;
 +  let notice: {kind:keyof typeof residentNotice; until:number; resident?:ResidentGuideEntry} | null = null;
 +  let lastRosterPaint = '';
++  let recentResidentArrival: {id:string; planet:string; epoch:number|undefined; until:number} | null = null;
 +  function clearResidentVisit() {
++    recentResidentArrival = null;
 +    if (minimapDockVisit) {
 +      minimapDockVisit = null;
 +      selected = null;
@@ -2836,7 +2883,7 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..848546fa244af5659a030c1491a0020e
    const actor=courier('fern');actor.root.name='world-guide';actor.root.visible=false;scene.add(actor.root);
    const route=createTutorialRoute(scene,{surfacePoint(normal,offset=0){const w=current?.world;return normal.clone().setLength(w?w.support(normal.toArray() as Vec3,w.radius(normal.toArray() as Vec3)+.45).radius+offset:10+offset);}});
    const open=document.createElement('button');open.id='world-guide-open';open.type='button';document.querySelector('.minimal-bar')?.append(open);
-@@ -28,69 +74,325 @@ export function createWorldGuide(scene: T.Scene, release: () => void) {
+@@ -28,69 +76,332 @@ export function createWorldGuide(scene: T.Scene, release: () => void) {
    const homeOpen=document.createElement('button');homeOpen.id='world-guide-home';homeOpen.type='button';homeOpen.hidden=true;document.body.append(homeOpen);
    const homeChat=document.createElement('button');homeChat.id='world-guide-chat-home';homeChat.type='button';homeChat.hidden=true;document.body.append(homeChat);
    const bubble=document.createElement('section');bubble.id='world-guide-dialog';bubble.hidden=true;bubble.dataset.i18nVerbatim='';bubble.setAttribute('role','dialog');bubble.setAttribute('aria-modal','false');bubble.setAttribute('aria-labelledby','world-guide-title');
@@ -2880,6 +2927,9 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..848546fa244af5659a030c1491a0020e
 +    }
 +  }
 +  function finishResident(kind?: keyof typeof residentNotice, resident?: ResidentGuideEntry) {
++    if (kind === 'arrived' && resident && current) {
++      recentResidentArrival = { id:resident.id, planet:routePlanet, epoch:routeVisitEpoch, until:current.time + 60 };
++    }
 +    residentId = null;
 +    residentPlan = null;
 +    topic = 'home';
@@ -3075,7 +3125,7 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..848546fa244af5659a030c1491a0020e
 -  return {get active(){return selected!==null;},get talking(){return talking;},close,findShip(){if(!current?.visible)return;select('visit');show();el<HTMLDetailsElement>('help').open=true;},frame(input:Frame){
 -    ai.tick(!chat.hidden);current=input;chatOpen.disabled=!input.visible;open.disabled=menuOpen.disabled=!input.visible;homeOpen.hidden=!input.visible||!input.indoor||!input.universe.player.location||input.universe.player.location.kind!=='interior';
 -    homeChat.hidden=homeOpen.hidden;
-+  return {get active(){return selected!==null;},get talking(){return talking;},close,clearResidentVisit,
++  return {get active(){return selected!==null;},get talking(){return talking;},get recentResidentId(){return recentResidentArrival?.id??null;},close,clearResidentVisit,
 +  get minimapVisible() { return talking && !bubble.hidden; },
 +  minimapCourtyard,
 +  startMinimapResidentRoute(world: GroundWorld, epoch: number, id: string) {
@@ -3126,6 +3176,10 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..848546fa244af5659a030c1491a0020e
 +      input = { ...input, residentRoster: [] };
 +    }
 +    ai?.tick(!chat.hidden);current=input;chatOpen.disabled=!input.visible;open.disabled=menuOpen.disabled=!input.visible;homeOpen.hidden=!input.visible||!input.indoor||!input.universe.player.location||input.universe.player.location.kind!=='interior';
++    if (recentResidentArrival && (input.time >= recentResidentArrival.until || currentPlanet.id !== recentResidentArrival.planet
++      || player.location?.visitEpoch !== recentResidentArrival.epoch || !input.residentRoster.some(entry => entry.id === recentResidentArrival?.id))) {
++      recentResidentArrival = null;
++    }
 +    homeChat.hidden=homeOpen.hidden||(embedded&&!hostChat);
      if(talking&&(!input.visible||input.roomKey!==roomKey||!!document.querySelector('dialog[open]')))close();
 -    if(selected&&routePlanet!==input.universe.currentPlanet.id){selected=null;route.root.visible=false;}
@@ -4066,10 +4120,10 @@ index 9fd97606d63b4700b2f17dbc8175a41cac00f1aa..b4d41b5cf5d525daddaef02fdafca634
 +  }
  }
 diff --git a/src/client/photo-mode.css b/src/client/photo-mode.css
-index 37ae003931fd121bb03bef8214204195d3d5faf0..f4480f71c30b9cf9661d4159ab3bf44b2ddd09e5 100644
+index 37ae003931fd121bb03bef8214204195d3d5faf0..edc74ef5fb3b922e8b17f4fdf4fb86c5467a4e1a 100644
 --- a/src/client/photo-mode.css
 +++ b/src/client/photo-mode.css
-@@ -5,3 +5,9 @@ body.photo-mode>:not(#world):not(#photo-mode):not(script):not(style){visibility:
+@@ -5,3 +5,14 @@ body.photo-mode>:not(#world):not(#photo-mode):not(script):not(style){visibility:
  #photo-mode h2{font-size:24px;margin:3px 0}#photo-mode button,#photo-mode select{font:inherit;border:1px solid #bac5b4;background:#f5efde;color:#294b43;border-radius:10px;min-height:44px;padding:10px 16px;cursor:pointer}#photo-mode button[aria-pressed=true]{background:#d6e0cb}#photo-mode .primary{background:#315e50;color:#fff6df}#photo-mode button:disabled{opacity:.55;cursor:wait}
  .photo-tools{position:absolute;bottom:max(24px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(660px,calc(100% - 36px));box-sizing:border-box;padding:16px 20px;border:1px solid #e9e8d6;border-radius:18px;background:#f5efdceb;box-shadow:0 12px 40px #203d3026;backdrop-filter:blur(12px);display:grid;gap:12px}.photo-views,.photo-export{display:flex;gap:8px;justify-content:center}.photo-tools label{display:flex;align-items:center;gap:14px;font-size:13px}.photo-tools input{width:100%;accent-color:#416d58}.photo-tools p{font-size:12px;margin:0;text-align:center;line-height:1.5}.photo-export>*{flex:1}
  @media(max-width:600px){#photo-mode header{inset:18px 18px auto}#photo-mode h2{font-size:19px}#photo-mode button,#photo-mode select{font-size:12px;padding:8px 10px}.photo-tools{padding:12px;gap:10px}.photo-views>*{flex:1}.photo-tools p{font-size:11px}}
@@ -4079,6 +4133,11 @@ index 37ae003931fd121bb03bef8214204195d3d5faf0..f4480f71c30b9cf9661d4159ab3bf44b
 +.photo-tools .photo-resident-names[hidden]{display:none}
 +.photo-options>label[hidden]{display:none}
 +.photo-resident-names input[type=checkbox]{width:auto;margin:0}
++#group-photo-options { grid-column: 1 / -1; padding: 8px; border: 1px solid var(--ui-dialog-border); border-radius: 6px; }
++#group-photo-options h2 { margin: 0 0 7px; font: 600 12px system-ui; }
++.group-photo-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
++.group-photo-choices button { display: grid; place-content: center; gap: 3px; overflow-wrap: anywhere; }
++.group-photo-choices small { display: block; color: var(--ui-muted); font-size: 10px; }
 diff --git a/spec/home-interior-view.test.ts b/spec/home-interior-view.test.ts
 index dfb67eff73917c4c0465af233eace6eea4fdccd9..3f01aff3d6e6cb2437d48aa556ee1620e7d6ab5e 100644
 --- a/spec/home-interior-view.test.ts
