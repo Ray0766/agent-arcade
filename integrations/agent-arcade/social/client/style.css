@@ -458,4 +458,7 @@ dialog{border:1px solid var(--line);border-radius:20px;padding:16px;color:var(--
 button.message-quote { display:block; width:100%; font:inherit; color:inherit; background:transparent; border-block:0; border-inline-end:0; cursor:pointer; }
 .message-quote strong { display:block; font-size:.85em; }
 .reply-target:not([hidden]) { display:flex; align-items:center; gap:.5rem; grid-column:1/-1; }
-.reply-target span { flex:1; }
+.reply-target span { flex:1; min-width:0; }
+.message-quote:has(>.reply-thumbnail) { display:flex; align-items:center; gap:.55rem; }
+.message-quote-copy { min-width:0; }
+.reply-thumbnail { flex:none; width:52px; height:42px; border-radius:7px; object-fit:contain; background:var(--paper); }
