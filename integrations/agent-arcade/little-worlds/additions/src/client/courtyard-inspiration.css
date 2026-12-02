@@ -58,3 +58,42 @@ body:has(#courtyard-inspiration[open]) #menu-dialog::backdrop { background: tran
   background: transparent;
   font-size: 13px;
 }
+
+.courtyard-inspiration-path {
+  display: grid;
+  gap: 6px;
+  padding-block-start: 10px;
+  border-top: 1px solid var(--ui-dialog-border);
+}
+.courtyard-inspiration-path[hidden], #courtyard-bed-path-preview[hidden] { display: none; }
+.courtyard-inspiration-path label { font-size: 13px; font-weight: 650; }
+.courtyard-inspiration-path select {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 42px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--ui-dialog-border);
+  border-radius: 6px;
+  background: var(--ui-choice);
+  color: var(--ui-dialog-text);
+  font: inherit;
+}
+#courtyard-bed-path-preview {
+  position: fixed;
+  z-index: 20;
+  inset-inline-start: max(16px, env(safe-area-inset-left));
+  inset-block-end: max(52px, env(safe-area-inset-bottom));
+  box-sizing: border-box;
+  width: min(315px, calc(100vw - 32px));
+  padding: 14px;
+  color: var(--ui-dialog-text);
+  background: var(--ui-choice);
+  border: 1px solid var(--ui-dialog-border);
+  border-radius: 8px;
+}
+#courtyard-bed-path-preview h2 { font-size: 16px; margin: 0; }
+#courtyard-bed-path-preview p { font-size: 13px; line-height: 1.5; margin: 6px 0 10px; }
+#courtyard-bed-path-preview div { display: flex; flex-wrap: wrap; gap: 8px; }
+#courtyard-bed-path-preview button { min-height: 44px; }
+body:has(#courtyard-bed-path-preview:not([hidden])) #builder { visibility: hidden; }

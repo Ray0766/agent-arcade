@@ -40,29 +40,8 @@ export function courtyardRecommendation(planet: PlanetView, world: GroundWorld, 
 
 function plan(planet: PlanetView, world: GroundWorld, object: PlacedObject, kind: RecommendationKind, hash: string): CourtyardRecommendation | null {
   if (!courtyardVisit({ ...planet, mine: false }, world)?.landmark) return null;
-  const parts = planet.blueprints?.[hash];
-  const field = fieldOf(planet.environment, world.baseRadius);
-  if (!parts?.length) return null;
-  const transform = placedTransform({ dir: object.position, yaw: object.rotation }, structureFit(parts, object.position, object.rotation, field));
-  const origin = new Vector3(...transform.position), rotation = new Quaternion(...transform.quaternion);
-  const radius = world.baseRadius, pivot = pivotOf(parts);
-  const anchorKind = kind === 'bed' ? 'garden.bed' : 'garden.tree';
-  const stands: Vec3[] = [];
-  for (const part of parts) {
-    if (part.part !== anchorKind) continue;
-    const anchor = new Vector3(...partTransform(part, pivot).position);
-    anchor.y += kind === 'bed' ? .58 : 1.15;
-    const point = anchor.applyQuaternion(rotation).add(origin), normal = point.clone().normalize();
-    for (const offset of [1.28, 1.52]) for (let i = 0; i < 12; i++) {
-      const angle = i * Math.PI / 6;
-      const position = fromLocal(normal.toArray(), [Math.cos(angle) * offset, Math.sin(angle) * offset], radius);
-      const pose = world.pose(position);
-      if (world.blocked(pose)) continue;
-      const eye = new Vector3(...position).multiplyScalar(pose.radius + .92);
-      const aim = kind === 'bed' ? point : point.clone().addScaledVector(eye.clone().projectOnPlane(normal).normalize(), .56);
-      if (world.cameraDistance(eye, aim, .04) + .055 >= eye.distanceTo(aim)) stands.push(position);
-    }
-  }
+  const stands = recommendationStands(planet, world, object, kind, hash);
+  const radius = world.baseRadius;
   const lanes = courtyardRoutes(planet);
   const availableSegments = TUTORIAL_NAVIGATION_BUDGET.homeSegments - lanes.reduce((sum, lane) => sum + lane.points.length - 1, 0);
   if (availableSegments < 1) return null;
@@ -94,4 +73,32 @@ function plan(planet: PlanetView, world: GroundWorld, object: PlacedObject, kind
     }
   }
   return null;
+}
+
+export function recommendationStands(planet: PlanetView, world: GroundWorld, object: PlacedObject, kind: RecommendationKind, hash: string, paving=false): Vec3[] {
+  const parts = planet.blueprints?.[hash];
+  const field = fieldOf(planet.environment, world.baseRadius);
+  if (!parts?.length) return [];
+  const transform = placedTransform({ dir: object.position, yaw: object.rotation }, structureFit(parts, object.position, object.rotation, field));
+  const origin = new Vector3(...transform.position), rotation = new Quaternion(...transform.quaternion);
+  const radius = world.baseRadius, pivot = pivotOf(parts);
+  const anchorKind = kind === 'bed' ? 'garden.bed' : 'garden.tree';
+  const stands: Vec3[] = [];
+  for (const part of parts) {
+    if (part.part !== anchorKind) continue;
+    const anchor = new Vector3(...partTransform(part, pivot).position);
+    anchor.y += kind === 'bed' ? .58 : 1.15;
+    const point = anchor.applyQuaternion(rotation).add(origin), normal = point.clone().normalize();
+    const angles = paving ? 24 : 12;
+    for (const offset of (paving ? [1.28, 1.52, 1.7] : [1.28, 1.52])) for (let i = 0; i < angles; i++) {
+      const angle = i * Math.PI * 2 / angles;
+      const position = fromLocal(normal.toArray(), [Math.cos(angle) * offset, Math.sin(angle) * offset], radius);
+      const pose = world.pose(position);
+      if (world.blocked(pose)) continue;
+      const eye = new Vector3(...position).multiplyScalar(pose.radius + .92);
+      const aim = kind === 'bed' ? point : point.clone().addScaledVector(eye.clone().projectOnPlane(normal).normalize(), .56);
+      if (world.cameraDistance(eye, aim, .04) + .055 >= eye.distanceTo(aim)) stands.push(position);
+    }
+  }
+  return stands;
 }
