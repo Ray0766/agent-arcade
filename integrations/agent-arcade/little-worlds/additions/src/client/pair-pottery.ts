@@ -10,6 +10,7 @@ type Site = { version: string; peer: string };
 type Choose = (workId: string, intent: PotteryChoice) => Promise<boolean>;
 
 export class PairPotteryWheel {
+  photo?: Pick<import('./pottery-photo-eligibility.ts').PotteryPhotoEligibility,'available'|'open'>;
   private readonly panel = document.createElement('section');
   private readonly invite = document.createElement('button');
   private readonly heading = document.createElement('strong');
@@ -87,7 +88,9 @@ export class PairPotteryWheel {
     this.canvas.hidden=!active||this.renderUnavailable;
     this.caption.hidden=!active;
     if(active&&!this.renderUnavailable)this.draw(s.pottery!,now,zh);
-    const key=JSON.stringify([s,this.pending,this.failure,zh]);
+    const canPhotograph=s.phase==='done'&&!this.pending&&this.photo?.available(s.id);
+    const key=JSON.stringify([s,this.pending,this.failure,zh,!!canPhotograph]);
+
     if(key===this.key)return;
     this.key=key;
     if(active){
@@ -133,6 +136,7 @@ export class PairPotteryWheel {
       button('cancel',tr('取消合捏','Cancel'),cancel);
     }else{
       this.status.textContent=this.failure===s.id?tr('还没有完成选择，可以重试。','Your choice was not saved. Try again.'):tr('两只同款陶罐已定稿。','Your matching pair is finished.');
+      if(canPhotograph)button('photo',tr('拍下定稿陶罐','Photograph the finished pot'),()=>void this.photo?.open(s.id));
       if(this.choose){
         const decide=async(intent:PotteryChoice)=>{
           if(this.pending===s.id||this.shown?.id!==s.id)return;
