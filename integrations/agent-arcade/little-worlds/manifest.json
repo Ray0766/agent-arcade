@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "847a76e9257d62942cdfc3c3b2c89ded0e8d9603",
-  "worldTree": "f59f1c5c5b4b9405b50df578d35a8c99a9307501",
-  "patchSHA256": "47707086c0f8b3c3ebf6706561cce9c9cb3452673f365e171bbd4ce82a1fe76c",
+  "worldRevision": "0b1542d28d925e4ee3ee8e8fd17c6c844702cb2d",
+  "worldTree": "4168a1e5b8852df3f7f132d45c92eefdf77bb14c",
+  "patchSHA256": "1aa47b7664ddda1bd38060b0f067ae1705c0e2bfa7cec83fc4d3189ebd8b0690",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -559,8 +559,8 @@
     {
       "action": "A",
       "path": "src/client/bothouse-residents.ts",
-      "blob": "60f7205b6dd5ad906c1f1b8af20354f519335ae6",
-      "sha256": "a444e93cd9d2e56e83731988bff10b7a66e9bb96125ce525aba73a693bd288fe"
+      "blob": "4d271db010fbed90df711d8504ac8b893b5597fc",
+      "sha256": "24c2c29fce44de97fc44244deda0848271c886291541ecf37ae0fa7a2535144f"
     },
     {
       "action": "A",
@@ -667,8 +667,8 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "49f9d8488f25fe51e1f981046880fc6cf2718f76",
-      "sha256": "8590b415c16d75f9cb0934693e9378a4083b4f770aa029ccf0750ad89a20dd47"
+      "blob": "378cf6b54ba1e4174ab474b523a7f8a81cc521fd",
+      "sha256": "0ce93f7c1ba8a9608c0650977d9743b1e3a3c456e11251250a5e2726a7f06aef"
     },
     {
       "action": "M",
@@ -765,6 +765,12 @@
       "path": "src/client/resident-guide-target.ts",
       "blob": "2c540910c6360de3573cc54c4535131993b2a4f2",
       "sha256": "f6d3ee0a62d8e5ded9ea3c2466745aacd72f968987af9cbe6dcccb7154c66396"
+    },
+    {
+      "action": "A",
+      "path": "src/client/resident-watering.ts",
+      "blob": "32751e79f95a9fdc97f38f85fe020ffb683c5790",
+      "sha256": "469f3ebc46ce9fb973188cae5490c7afcaeaad9f316328638be49ea95273a071"
     },
     {
       "action": "M",

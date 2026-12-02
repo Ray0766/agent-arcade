@@ -1310,7 +1310,7 @@ index 7a870819b29ebed6159a71a69de0600400265e76..bf706cd6fa139b03cabbd15bbdea1995
 +  language = saved === 'en' || saved === 'zh' ? saved : fallback;
    document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'en';
 diff --git a/src/client/main.ts b/src/client/main.ts
-index 0639a7b2e636be2963ca2599618308f12632025a..49f9d8488f25fe51e1f981046880fc6cf2718f76 100644
+index 0639a7b2e636be2963ca2599618308f12632025a..378cf6b54ba1e4174ab474b523a7f8a81cc521fd 100644
 --- a/src/client/main.ts
 +++ b/src/client/main.ts
 @@ -26,14 +26,17 @@ import { mountOnboarding } from './onboarding.ts';
@@ -1752,7 +1752,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..49f9d8488f25fe51e1f981046880fc6c
 +  const visitVisible=online&&colony?.syncing&&!document.hidden&&!graphicsLost&&!worldPending&&!state?.appearanceRequired&&state?.flight.mode==='ground'&&state.location?.kind!=='interior'&&!homeTransition&&garden?.id===activePlanet&&garden.claimed&&garden.kind==='garden';
 +  const landedGarden=online&&colony?.syncing&&state?.flight.mode==='ground'&&garden?.kind==='garden'&&garden.claimed?garden.id:null;
 +  if (!visitVisible || photoPaused) interaction.removeAttribute('data-visitor-greeting');
-+  bothouseResidents.frame(visitVisible?groundWorld:null,landedGarden,state?.location?.visitEpoch??0,now,!!garden?.mine&&garden.id===activePlanet&&online,garden?.objects);
++  bothouseResidents.frame(visitVisible?groundWorld:null,landedGarden,state?.location?.visitEpoch??0,now,!!garden?.mine&&garden.id===activePlanet&&online,garden?.objects,garden?.homeManifest);
 +  if (!visitVisible || flight?.active) bothouseResidents.stopCourtyardWalk();
 +  if (!visitVisible || photoPaused || flight?.active) paintCourtyardWalk(false);
 +  if (measureCamera) renderer.domElement.dataset.courtyardWalk=JSON.stringify(bothouseResidents.courtyardCompanion);
