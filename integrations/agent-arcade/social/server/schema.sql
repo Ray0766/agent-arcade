@@ -150,6 +150,13 @@ CREATE TABLE IF NOT EXISTS members (
   PRIMARY KEY(chat,account)
 );
 CREATE INDEX IF NOT EXISTS membership_by_account ON members(account,chat);
+CREATE TABLE IF NOT EXISTS group_announcement_acknowledgments (
+  chat TEXT NOT NULL REFERENCES group_announcements(chat) ON DELETE CASCADE,
+  account TEXT NOT NULL,
+  revision TEXT NOT NULL,
+  PRIMARY KEY(chat,account),
+  FOREIGN KEY(chat,account) REFERENCES members(chat,account) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS conversation_membership_revisions (
   chat TEXT NOT NULL, account TEXT NOT NULL, revision TEXT NOT NULL,
   PRIMARY KEY(chat,account),

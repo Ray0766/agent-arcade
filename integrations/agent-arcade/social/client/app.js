@@ -4442,6 +4442,25 @@ async function showGroupAnnouncement(){
   panel.append(el('p','正在读取群公告…','minor'));
   const current=()=>scope===dialogGeneration&&visit===chatVisit&&epoch===generation&&chat===id;
   let state;
+  const pendingLabel=el('p',null,'minor');
+  function paintPending(pending){
+    pendingLabel.textContent=pending===0?'所有成员均已确认。':`还有 ${pending} 位成员待确认。`;
+  }
+  let refreshing=false;
+  const refresh=setInterval(async()=>{
+    if(refreshing||!current()||!pendingLabel.isConnected||document.hidden)return;
+    refreshing=true;
+    try{
+      const latest=await api(route,undefined,{expectedAccount:account});
+      if(current()&&pendingLabel.isConnected&&latest.announcement?.revision===state.announcement?.revision){
+        state.pending=latest.pending;
+        paintPending(state.pending);
+      }
+    }catch{
+      // Keep the last successful count until the next refresh.
+    }finally{refreshing=false;}
+  },2500);
+  dialogCleanup=()=>clearInterval(refresh);
   function render(){
     panel.className='announcement-reader';
     const {announcement,canManage}=state;
@@ -4451,7 +4470,20 @@ async function showGroupAnnouncement(){
         el('p',announcement.author+'　'+time(announcement.updatedAt,dayStamp)+' '+time(announcement.updatedAt,clockTime),'minor'));
     }else panel.append(el('p','本群还没有公告。','minor'));
     actions.replaceChildren();
-    if(!canManage)return;
+    if(!canManage){
+      if(announcement){
+        if(state.acknowledged)actions.append(el('p','你已确认本版公告。','minor'));
+        else{
+          const confirm=button('我知道了',()=>void save('acknowledge',undefined,confirm),'primary');
+          actions.append(confirm);
+        }
+      }
+      return;
+    }
+    if(announcement){
+      paintPending(state.pending);
+      panel.append(pendingLabel);
+    }
     actions.append(button(announcement?'编辑公告':'发布公告',edit,'primary'));
     if(announcement)actions.append(button('撤下公告',confirmWithdrawal));
   }
@@ -4459,10 +4491,16 @@ async function showGroupAnnouncement(){
     control.disabled=true;
     error.textContent='';
     try{
-      const saved=await api(route,{expectedAccount:account,action,text,revision:state.announcement?.revision??null},
+      const saved=await api(route,{expectedAccount:account,action,text,revision:state.announcement?.revision??null,
+        ...(action==='acknowledge'&&{membershipRevision:state.membershipRevision})},
         {expectedAccount:account});
       if(!current())return;
       state=saved;
+      if(action==='acknowledge'){
+        render();
+        $('#dialog-close').focus({preventScroll:true});
+        return;
+      }
       conversation=saved.conversation;
       showChatHeader();
       render();
@@ -4470,7 +4508,12 @@ async function showGroupAnnouncement(){
     }catch(failure){
       if(!current())return;
       if(failure.status===403||failure.status===404){closeDialog();void sync();return;}
-      error.textContent=failure.message==='group_announcement_changed'?'群公告有新版本。请复制草稿，重新打开后再保存。':'暂时无法保存群公告，请重试。';
+      if(action==='acknowledge'&&failure.status===409){
+        void showGroupAnnouncement();
+        return;
+      }
+      error.textContent=failure.message==='group_announcement_changed'?'群公告有新版本。请复制草稿，重新打开后再保存。':
+        action==='acknowledge'?'暂时无法确认群公告，请重试。':'暂时无法保存群公告，请重试。';
     }finally{control.disabled=false;}
   }
   function edit(){
