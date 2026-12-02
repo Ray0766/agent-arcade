@@ -177,9 +177,13 @@
  <div class="call-compact-person">
   <strong id="call-compact-name"></strong>
   <p id="call-compact-status" role="status"></p>
+  <p id="call-compact-peer-muted" role="status" hidden></p>
  </div>
- <button id="call-restore" type="button" class="outline" aria-controls="live-call">恢复</button>
- <button id="call-compact-end" type="button" class="outline">挂断</button>
+ <div class="call-compact-actions">
+  <button id="call-compact-mic" type="button" class="outline" aria-label="麦克风静音" aria-pressed="false" hidden>静音</button>
+  <button id="call-restore" type="button" class="outline" aria-controls="live-call">恢复</button>
+  <button id="call-compact-end" type="button" class="outline">挂断</button>
+ </div>
 </section>
 <noscript>请启用 JavaScript 后打开 Agent Arcade 好友。</noscript>
 </body>

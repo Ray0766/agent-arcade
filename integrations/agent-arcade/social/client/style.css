@@ -497,8 +497,11 @@ body > #call-compact { position: fixed; z-index: 15; top: max(.65rem, env(safe-a
 #call-compact-avatar .avatar { width: 2.05rem; height: 2.05rem; border-radius: .6rem; }
 .call-compact-person { display: grid; flex: 1; min-width: 0; gap: .1rem; line-height: 1.25; }
 #call-compact-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .9rem; }
-#call-compact-status { color: var(--muted); font-size: .78rem; overflow-wrap: anywhere; }
+#call-compact-status, #call-compact-peer-muted { color: var(--muted); font-size: .78rem; overflow-wrap: anywhere; }
+.call-compact-actions { display: flex; align-items: center; gap: .3rem; flex: none; }
 #call-compact button { padding-inline: .55rem; }
+.call-compact-actions button { min-height: 44px; white-space: nowrap; }
+#call-compact-mic[aria-pressed="true"] { background: var(--select); border-color: var(--plum); }
 #call-compact-end { color: light-dark(#932c3f, #ff9eac); }
 @media (max-width: 480px) {
   #live-call { right: .65rem; bottom: .65rem; max-width: calc(100vw - 1.3rem); padding: .65rem; }
