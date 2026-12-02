@@ -25,8 +25,11 @@ function wave(samples) {
 export async function beginVoiceRecording(signal) {
   if (!navigator.mediaDevices?.getUserMedia || !globalThis.AudioWorkletNode) throw Error('voice_unsupported');
   const stream = await navigator.mediaDevices.getUserMedia({audio:true, video:false});
-  let context, recorder, timer, stopTimer;
+  let context, recorder, timer, stopTimer, rejectCapture;
+  const abortResult=()=>rejectCapture(signal.reason);
   function release() {
+    signal.removeEventListener('abort',release);
+    signal.removeEventListener('abort',abortResult);
     clearTimeout(timer);
     clearTimeout(stopTimer);
     stream.getTracks().forEach(track => track.stop());
@@ -51,10 +54,9 @@ export async function beginVoiceRecording(signal) {
     source.connect(recorder).connect(mute).connect(context.destination);
     await context.resume();
     signal.throwIfAborted();
-    let rejectCapture;
     const result = new Promise((resolve, reject) => {
       rejectCapture = reject;
-      signal.addEventListener('abort', () => reject(signal.reason), {once:true});
+      signal.addEventListener('abort', abortResult, {once:true});
       recorder.addEventListener('processorerror', () => reject(Error('voice_capture')), {once:true});
       stream.getAudioTracks().forEach(track => track.addEventListener('ended', () => reject(Error('voice_capture')), {once:true}));
       recorder.port.onmessage = ({data}) => {

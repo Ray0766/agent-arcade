@@ -2734,17 +2734,24 @@ function voiceDialog(title, audio, nodes, id) {
   audio.controlsList?.add('nodownload','noremoteplayback');
   const controller=new AbortController();
   let url;
-  dialogCleanup=()=>{
-    controller.abort();
+  function clearPreview(){
+    audio.hidden=true;
     audio.pause();
+    if(!url)return;
     audio.removeAttribute('src');
     audio.load();
-    if(url)URL.revokeObjectURL(url);
+    URL.revokeObjectURL(url);
+    url=undefined;
+  }
+  dialogCleanup=()=>{
+    controller.abort();
+    clearPreview();
   };
   return {
     signal:controller.signal,
+    clearPreview,
     preview(blob) {
-      if(url)URL.revokeObjectURL(url);
+      clearPreview();
       url=URL.createObjectURL(blob);
       audio.src=url;
       audio.hidden=false;
@@ -2956,23 +2963,24 @@ async function toggleVoice(message,control) {
 }
 
 let recorderLoadAttempt=0;
-const recorderUnavailable='录音组件暂时加载失败。可以继续发文字，或取消后再点「录音」重试。';
-$('#record-voice').addEventListener('click',async()=>{
+const recorderUnavailable='录音组件暂时加载失败。请点「重新录音」重试。';
+$('#record-voice').addEventListener('click',()=>{
   if(!canAttach(conversation))return;
   stopVoicePlayback();
   const id=chat, account=user.number;
   const audio=el('audio',null,'voice-player'), status=el('p','正在加载录音组件…','minor');
   audio.controls=true;audio.hidden=true;status.setAttribute('role','status');
-  let capture, recording;
+  let capture, recording, voice;
   const stop=button('停止录音',()=>{
     stop.disabled=true;
     capture.stop();
   });
   stop.disabled=true;
   const cancel=button('取消录音',closeDialog);
+  const rerecord=button('重新录音',()=>void record());
   const send=button('发送语音',async()=>{
     if(!recording||signal.aborted||send.disabled)return;
-    send.disabled=true;cancel.disabled=true;
+    send.disabled=cancel.disabled=rerecord.disabled=true;
     $('#dialog-error').textContent='';
     status.textContent='正在发送…';
     try {
@@ -2984,51 +2992,68 @@ $('#record-voice').addEventListener('click',async()=>{
     } catch(error) {
       if(signal.aborted)return;
       send.disabled=false;cancel.disabled=false;
+      // If delivery is uncertain, retries must keep the original client ID.
+      rerecord.disabled=error.status!==422;
       status.textContent='';
       $('#dialog-error').textContent=[401,403,404,409].includes(error.status)?
         '账号或会话权限已改变，请重新打开会话。':error.status===422?
-        '无法发送这段录音，请取消后重新录制。':'暂时无法确认发送结果，请重试这段录音。';
+        '无法发送这段录音，请点「重新录音」。':'暂时无法确认发送结果，请重试这段录音。';
     }
   },'primary');
   send.hidden=true;
-  const actions=el('div',null,'actions');actions.append(stop,cancel,send);
-  const {signal,preview}=voiceDialog('录制语音',audio,[status,audio,actions],id);
-  const attempt=recorderLoadAttempt;
-  let recorder;
-  try {
-    recorder=await import(attempt ? './voice-recorder.js?retry='+attempt : './voice-recorder.js');
-  } catch {
-    // A browser can keep a failed module load for the lifetime of the page.
-    if(recorderLoadAttempt===attempt)recorderLoadAttempt++;
-    if(!signal.aborted){
-      stop.hidden=true;
-      status.textContent=recorderUnavailable;
+  const actions=el('div',null,'actions');actions.append(stop,cancel,rerecord,send);
+  const {signal,preview,clearPreview}=voiceDialog('录制语音',audio,[status,audio,actions],id);
+  async function record(){
+    if(signal.aborted)return;
+    const restoreFocus=document.activeElement===rerecord;
+    clearPreview();
+    recording=capture=undefined;
+    send.hidden=rerecord.hidden=true;
+    stop.hidden=false;stop.disabled=true;
+    status.textContent='正在加载录音组件…';
+    $('#dialog-error').textContent='';
+    if(restoreFocus)cancel.focus();
+    const attempt=recorderLoadAttempt;
+    try {
+      let recorder;
+      try {
+        recorder=await import(attempt ? './voice-recorder.js?retry='+attempt : './voice-recorder.js');
+      } catch {
+        // A browser can keep a failed module load for the lifetime of the page.
+        if(recorderLoadAttempt===attempt)recorderLoadAttempt++;
+        throw Error('voice_module');
+      }
+      if(signal.aborted)return;
+      status.textContent='正在请求使用麦克风…';
+      capture=await recorder.beginVoiceRecording(signal);
+      if(signal.aborted){await capture.result;return;}
+      status.textContent='录音中，最多 30 秒。';
+      stop.disabled=false;
+      if(restoreFocus&&document.activeElement===cancel)stop.focus();
+      const blob=await capture.result;
+      if(signal.aborted)return;
+      recording=blob;
+      voice={mime:'audio/wav',clientId:clientNonce()};
+      preview(recording);
+      send.hidden=false;
+      status.textContent='可以先试听，再发送。';
+    } catch(error) {
+      if(signal.aborted)return;
+      status.textContent=error.message==='voice_module'?recorderUnavailable:error.name==='NotAllowedError'?
+        '麦克风未获允许。请在系统或浏览器设置中允许使用，再重新录音。':
+        error.name==='NotFoundError'?'没有找到麦克风。请连接麦克风后重新录音。':
+        error.message==='voice_unsupported'?'这个页面无法录音。请从 App 或 HTTPS 地址打开会话。':
+        error.message==='voice_duration'?'录音太短。请点「重新录音」，再录一句。':'无法录音。请检查麦克风后重新录音。';
+    } finally{
+      if(!signal.aborted){
+        const focusReview=document.activeElement===stop||document.activeElement===document.body;
+        stop.hidden=true;
+        rerecord.hidden=false;
+        if(focusReview)rerecord.focus();
+      }
     }
-    return;
   }
-  if(signal.aborted)return;
-  status.textContent='正在请求使用麦克风…';
-  const voice={mime:'audio/wav',clientId:clientNonce()};
-  try {
-    capture=await recorder.beginVoiceRecording(signal);
-    signal.throwIfAborted();
-    status.textContent='录音中，最多 30 秒。';
-    stop.disabled=false;
-    const blob=await capture.result;
-    if(signal.aborted)return;
-    recording=blob;
-    preview(recording);
-    stop.hidden=true;send.hidden=false;
-    status.textContent='可以先试听，再发送。';
-  } catch(error) {
-    if(signal.aborted)return;
-    stop.hidden=true;
-    status.textContent=error.message==='voice_module'?recorderUnavailable:error.name==='NotAllowedError'?
-      '麦克风未获允许。请在系统或浏览器设置中允许使用，再重新录音。':
-      error.name==='NotFoundError'?'没有找到麦克风。请连接麦克风后重新录音。':
-      error.message==='voice_unsupported'?'这个页面无法录音。请从 App 或 HTTPS 地址打开会话。':
-      error.message==='voice_duration'?'录音太短。请取消后重新录一句。':'无法录音。请检查麦克风后重新录音。';
-  }
+  void record();
 });
 function showOriginalImage(message) {
   if(chat!==message.conversationId||!visibleHistory().some(row=>row.id===message.id&&!row.removed))return;
