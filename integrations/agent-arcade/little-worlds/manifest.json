@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "ed66df6acfe71d004ffc8fc59524eab737d88426",
-  "worldTree": "f9465df9a8cab4a3330c3addaa6c6679481da1ad",
-  "patchSHA256": "779aa7f9814586dbe9babb5e42a731c72cfd35b14e3fd59b580a85a00c2b1be0",
+  "worldRevision": "9d4d814d9907706ac3a513fa10070ab79f0a5433",
+  "worldTree": "087b8fc36c0563a3a69fefabb6392f50cca3e58b",
+  "patchSHA256": "08b8fadeee9fde37092e998fa39ea01fa492a6d418108aee140c052411733bd5",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -559,8 +559,8 @@
     {
       "action": "A",
       "path": "src/client/bothouse-residents.ts",
-      "blob": "32041322abd24e939ecbea7df5abbe7e08a3a6fe",
-      "sha256": "294ab1ccccaed76e94dee5bb59f06256f00da7069afbf6c692c67f8092779a71"
+      "blob": "ab410363eef34367aa75753bd3aab71c5300a13a",
+      "sha256": "4093b0a4c1b46ce1258e91e3e7f3611be21120a23ba1df533ab108d293afa1d7"
     },
     {
       "action": "A",
@@ -671,6 +671,12 @@
       "sha256": "8692d09cccf6396fda0f704c0719aff2859dddf79b271209ea89ab74c582c8de"
     },
     {
+      "path": "src/client/group-photo-framing.ts",
+      "action": "A",
+      "blob": "00c57a5fd8de341c65965b307b0f291fb09bca0a",
+      "sha256": "ebe994b0d93e69cf3eda0d08c7c7050c84ac9168972cb1c438b99583effb3d88"
+    },
+    {
       "action": "M",
       "path": "src/client/harbour.ts",
       "blob": "353faeb78c3b1508899eece2aebc32edcf831162",
@@ -709,14 +715,14 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "b7a6ec4a544c5176e185080b8fdae52578971fc1",
-      "sha256": "e60b570c17009bc3c597bd8ee43bfbb4246345ebf3f2b48053040c85b9959f28"
+      "blob": "a0ecacbf1f107e696f7cca0a560f72fd0a2d1e6f",
+      "sha256": "6abd9845f62bcc96b93a88f84d93fea305e8f8b544166a7f974c8875aef75d0e"
     },
     {
       "action": "M",
       "path": "src/client/messages.ts",
-      "blob": "c06032823bcd95a69ccc1c96b45c86ed1f8d78ab",
-      "sha256": "546278b1a4d435a67cb191ece83f67a4b7715a8b4d98d9a916a3d88252dc1a00"
+      "blob": "664bf1dc7a640086aa9892a83e096f458cde99e0",
+      "sha256": "cc3be7ccfe53bf9cccb03d2fd42f700c10dec7cc67c44f0732f245d1c193da30"
     },
     {
       "action": "A",
@@ -727,14 +733,14 @@
     {
       "action": "M",
       "path": "src/client/photo-mode.css",
-      "blob": "2e44da8cc037900e2f2cfbad0c57a04420d83cb8",
-      "sha256": "2dd982be2cbda4ce7ec522d3eb002ef71def69a0475ae5d1cc65bc61e48412b5"
+      "blob": "d1415c48e56f83326328a2afb4a30541ebeef97d",
+      "sha256": "4f0958d5ea1df90c44dcf06a433a7ed05f9ace53994cfa89d70fec61ab54d976"
     },
     {
       "action": "M",
       "path": "src/client/photo-mode.ts",
-      "blob": "b827ccc218a09106f5a68c9da855fa10b73cc7eb",
-      "sha256": "c1ede7c5fe6c639d06bd755e1a042187d68a7e0ddd4fdd0717b3ffba99ebe63c"
+      "blob": "5ad93e90a6fedde0bf1151e437b1614da7605684",
+      "sha256": "3246209257cd6da848902c41419a31830a2049c84203489884f67d47049f57bb"
     },
     {
       "action": "A",
@@ -953,6 +959,12 @@
       "sha256": "678a5f413e603d901792ee882d5aaa04de2e0da8ae21362476340e7edce6d926"
     },
     {
+      "path": "src/client/workshop-photo.ts",
+      "action": "A",
+      "blob": "4e74dd80ae34e13fdadf1b5411818a7751377428",
+      "sha256": "6921085042fd5c317ee506b0920c165baba2a06c8568824a8ee23eacd075da07"
+    },
+    {
       "action": "M",
       "path": "src/client/world-guide.css",
       "blob": "23d5274adbd1e01642809c8912a722af63f80019",
@@ -1059,6 +1071,12 @@
       "action": "A",
       "blob": "33643a7c799d22be01c24f58a2f2ed26126c7ee6",
       "sha256": "b8dad265fe7b14304ad94e4c0b1b9c7216b9f1f9913966fa4cd2aeaad2c25745"
+    },
+    {
+      "path": "src/shared/district-layout.ts",
+      "action": "M",
+      "blob": "9b229d85bc3cac476e6908f294aa04061b09dd07",
+      "sha256": "5aad47cd42b280b57d73ddda7fe378e15c3d90c9c159c9bc0a5ea9c2758e03df"
     },
     {
       "action": "A",
