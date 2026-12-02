@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "a9aed84fc5384b22057c337cb584ed39e4a40944",
-  "worldTree": "f4a3a2f7a98599396196126f1f07fe8931993d54",
-  "patchSHA256": "cf33b6fd51705757a79bd8174faaf5245665952ccb7d7ee5dedee2e90f8f901e",
+  "worldRevision": "dfe39f9e8de0c79660512e9209fabfdd700b3a0f",
+  "worldTree": "1d129717b4f93784efba5b44feb9b6f1ac3666e4",
+  "patchSHA256": "c320ffe00b3338cf9f5ae80240499c40a261b3b356c62f9a0cbdde8c248acd72",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -631,8 +631,8 @@
     {
       "path": "src/client/courtyard-planting-art.ts",
       "action": "A",
-      "blob": "d504835419b4e6ad64d7a529f41c5a70ec89ea73",
-      "sha256": "957f9fc5b29f65919285b3d399e92bddd3510bb4ed7bbebbe8383601ce38050c"
+      "blob": "f7ee14084ed4a49931e2acbc63f7f42a323bd242",
+      "sha256": "5c10dc369f614c2616a940683ce59fd909e28dd531d0afc1ef5c8e20d882c521"
     },
     {
       "action": "M",
@@ -685,20 +685,20 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "d600774ce215de37218c420bd92cbb1942eea171",
-      "sha256": "2d1173a0aef6003d3dc8d5300b214321c85db02dbdef8e3529cbd5a971fd2585"
+      "blob": "c7968ea9c747549843eef454bfa1661b3f5e2e47",
+      "sha256": "56aa3415d58592e61f4e9cbce19e5f824be1ddf0a3e1814eb548d5a2fa809f2c"
     },
     {
       "action": "M",
       "path": "src/client/messages.ts",
-      "blob": "7dc10578834c6ce7733cfc0d86cf27baaadb5b6d",
-      "sha256": "0c101bb264bf7d0d0dee08ffec98cf0b6a8903164c115a913768c28fe7902fd6"
+      "blob": "c06032823bcd95a69ccc1c96b45c86ed1f8d78ab",
+      "sha256": "546278b1a4d435a67cb191ece83f67a4b7715a8b4d98d9a916a3d88252dc1a00"
     },
     {
       "action": "A",
       "path": "src/client/nature-art.ts",
-      "blob": "7253374d42a14846ebf9cc63fca6a39e4c7e8b38",
-      "sha256": "8d62ebe38a8a227909661483e0532b1e1af181c26b7adc83d34e6595ec7c7cf1"
+      "blob": "ff51d6007084fa4a8ac030d73b9113f8ce8b58f3",
+      "sha256": "29b0dd240448a1463c97d329100dd2db6bed90efa8d8fad8a75d796d6c810315"
     },
     {
       "action": "M",
@@ -871,8 +871,32 @@
     {
       "path": "src/client/visitor-flower-bouquet.ts",
       "action": "A",
-      "blob": "99d767e2d53be85aa4f5d82e0215f1a5aed5c09a",
-      "sha256": "a47604d01d563cc0bd92ff36cf5118e191b73dce75f253d3eac484d5735f1bdb"
+      "blob": "dbeaa14b1656308bc7e8fc197fb53c554e3f78cd",
+      "sha256": "a8bb18f1cc278e112c5700c003239ee9531c57d8115246fea7fb9fb054988fe8"
+    },
+    {
+      "path": "src/client/visitor-hand-slot.ts",
+      "action": "A",
+      "blob": "e4c50accff30ecb1d2739fbb4aff697cadd2d3ba",
+      "sha256": "1f1b31152a3d170e41ea16c8f2231a42dd21a5830f8aed0b2e9459a26a9afe07"
+    },
+    {
+      "path": "src/client/visitor-leaf-pickup-contract.ts",
+      "action": "A",
+      "blob": "f64004286c7dcef3324645c1a25e8bf2f4e6a5d9",
+      "sha256": "fb109b30f5ee151329f3768f020e11d912360b6be41f51a54739d4c8984a9354"
+    },
+    {
+      "path": "src/client/visitor-leaf-pickup.css",
+      "action": "A",
+      "blob": "854407bee7a901a2dcc258d33b2ab7fe15ba2817",
+      "sha256": "3363bc49713e6df161cca1f6d1d538bd1e865e7bba82eadaa782a44d2d47d150"
+    },
+    {
+      "path": "src/client/visitor-leaf-pickup.ts",
+      "action": "A",
+      "blob": "7c3aefe0468bfeefd00805361b5d2d0981889296",
+      "sha256": "0d51107c785adfb24187b408d1ac86b4dfd19143d89c18067e6c4201e24754c6"
     },
     {
       "path": "src/client/visitor-watering.ts",
