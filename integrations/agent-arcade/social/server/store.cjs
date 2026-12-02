@@ -766,7 +766,7 @@ class SocialStore {
     const sender=params.has('sender')?number(params.get('sender')):null;
     const from=params.get('from'),until=params.get('until');
     const type=params.get('type'),listenStatus=params.get('listenStatus');
-    if(type!==null&&type!=='voice')fail(400,'history_type','消息类型无效');
+    if(type!==null&&!['voice','event'].includes(type))fail(400,'history_type','消息类型无效');
     if(listenStatus!==null&&(type!=='voice'||!['listened','unlistened'].includes(listenStatus)))
       fail(400,'history_type','语音收听状态无效');
     if(from!==null||until!==null){
@@ -777,19 +777,25 @@ class SocialStore {
     }
     if(!query&&!sender&&!from&&!type)fail(400,'invalid_text','请选择日期或发送人，或填写关键词');
     const before=readId('before',Number.MAX_SAFE_INTEGER), limit=20;
-    const typeClause=type==='voice'?' AND v.message IS NOT NULL':'';
+    const typeClause=type==='voice'?' AND v.message IS NOT NULL':
+      type==='event'?' AND e.message IS NOT NULL':'';
     const listenClause=listenStatus===null?'':` AND u.kind='human' AND heard.message IS ${listenStatus==='listened'?'NOT ':''}NULL`;
     const matches=this.all(`SELECT m.id,m.body AS text,m.created AS createdAt,u.name AS sender,v.duration_ms AS durationMs,
+      e.message AS eventMessage,
       CASE WHEN v.message IS NOT NULL AND u.kind='human' THEN heard.message IS NOT NULL END AS listened
       FROM messages m JOIN users u ON u.number=m.sender
       LEFT JOIN message_voices v ON v.message=m.id
+      LEFT JOIN group_message_events e ON e.message=m.id AND e.chat=m.chat
       LEFT JOIN voice_listens heard ON heard.message=v.message AND heard.account=?
       WHERE m.chat=? AND m.id>? AND m.id<? AND m.removed=0
         AND (? IS NULL OR m.sender=?) AND (? IS NULL OR (m.created>=? AND m.created<?))
         AND (? IS NULL OR instr(lower(m.body),lower(?))>0)${typeClause}${listenClause}
       ORDER BY m.id DESC LIMIT ?`,a,id,chat.since,before,sender,sender,from,from,until,query,query,limit+1);
-    const results=matches.slice(0,limit).map(({durationMs,listened,...row})=>durationMs===null?row:
-      {...row,category:'voice',durationMs,...(listened!==null&&{listened:Boolean(listened)})});
+    const results=matches.slice(0,limit).map(({durationMs,listened,eventMessage,...row})=>{
+      if(eventMessage!==null)return {...row,text:row.text.slice(groupEventPrefix.length),category:'event'};
+      if(durationMs===null)return row;
+      return {...row,category:'voice',durationMs,...(listened!==null&&{listened:Boolean(listened)})};
+    });
     return {...scope,results,next:matches.length>limit?results.at(-1).id:null};
   }
   historyPage(a,id,params) {

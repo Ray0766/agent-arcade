@@ -2695,6 +2695,7 @@ historySearchButton?.addEventListener('click',()=>{
   dateLabel.append(day);
   const typeLabel=el('label','消息类型'),messageType=el('select');
   messageType.append(new Option('全部类型',''),new Option('语音','voice'));
+  if(conversation.type==='group')messageType.append(new Option('活动','event'));
   typeLabel.append(messageType);
   const listenStatusLabel=el('label','收听状态'),listenStatus=el('select');
   listenStatus.append(new Option('全部状态',''),new Option('已听完','listened'),new Option('还没听完','unlistened'));
@@ -2787,6 +2788,7 @@ historySearchButton?.addEventListener('click',()=>{
         }else highlightHistoryHit(snippet,hit.text,filters.q);
         const open=button('',()=>void jumpTo(hit.id),'history-search-hit');
         const author=el('span',hit.sender+'　'+time(hit.createdAt),'minor');
+        if(hit.category==='event')author.append(' · 活动');
         if(hit.category==='voice'){
           author.append(' · 语音');
           if(typeof hit.listened==='boolean')author.append(' · '+(hit.listened?'已听完':'还没听完'));
