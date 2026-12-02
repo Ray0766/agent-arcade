@@ -2,8 +2,8 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "dfe39f9e8de0c79660512e9209fabfdd700b3a0f",
-  "worldTree": "1d129717b4f93784efba5b44feb9b6f1ac3666e4",
+  "worldRevision": "30efda7280fd5268c41bedfa36fc5ebf99807e56",
+  "worldTree": "3f66bdf86bb63cda9902f10396b420b638a32a08",
   "patchSHA256": "c320ffe00b3338cf9f5ae80240499c40a261b3b356c62f9a0cbdde8c248acd72",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
@@ -647,6 +647,18 @@
       "sha256": "8692d09cccf6396fda0f704c0719aff2859dddf79b271209ea89ab74c582c8de"
     },
     {
+      "action": "A",
+      "path": "src/client/golden-leaf-rubbing.css",
+      "blob": "28ba264a9a250e60fda2eeca4bc6046a70cac5b7",
+      "sha256": "53b14effd41c40ac317d0ff0a2503c40bfb34f753142e328176881cf9d8a41ac"
+    },
+    {
+      "action": "A",
+      "path": "src/client/golden-leaf-rubbing.ts",
+      "blob": "e0cfed6b01f6da2db95da5f8ba0018d0faf0ed4a",
+      "sha256": "c7d7269fcbfcc977c99794a8fa25864b40784484ee6b7cf0884722a24914a2d4"
+    },
+    {
       "action": "M",
       "path": "src/client/harbour.ts",
       "blob": "353faeb78c3b1508899eece2aebc32edcf831162",
@@ -697,8 +709,8 @@
     {
       "action": "A",
       "path": "src/client/nature-art.ts",
-      "blob": "ff51d6007084fa4a8ac030d73b9113f8ce8b58f3",
-      "sha256": "29b0dd240448a1463c97d329100dd2db6bed90efa8d8fad8a75d796d6c810315"
+      "blob": "b20939be49960b4a058d0fd2a51eeb0d759f2e6d",
+      "sha256": "54e9f43409c740cc6fe8dc142aad4655b784437dad3ad9d249e890f44d23c454"
     },
     {
       "action": "M",
@@ -893,10 +905,10 @@
       "sha256": "3363bc49713e6df161cca1f6d1d538bd1e865e7bba82eadaa782a44d2d47d150"
     },
     {
-      "path": "src/client/visitor-leaf-pickup.ts",
       "action": "A",
-      "blob": "7c3aefe0468bfeefd00805361b5d2d0981889296",
-      "sha256": "0d51107c785adfb24187b408d1ac86b4dfd19143d89c18067e6c4201e24754c6"
+      "path": "src/client/visitor-leaf-pickup.ts",
+      "blob": "1c3203e8ba33c687ba4d852a2aa97d352edfa7e8",
+      "sha256": "68456448fd5b6bb8ba9ea1a5e675308543f057c9e1930938a2fed60cab7c0e4e"
     },
     {
       "path": "src/client/visitor-watering.ts",

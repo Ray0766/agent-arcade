@@ -157,13 +157,15 @@ export function courtyardFoliage(kind: 'flowers' | 'tree' | 'bush', golden: bool
   return group;
 }
 
+export const GOLDEN_LEAF_CUTOUT = { x: 39, y: 42, width: 30, height: 31 };
+
 /** One leaf from the existing Bush_Common atlas, with the canopy's gold tint. */
 export function goldenTreeLeaf() {
   const geometry = new T.PlaneGeometry(.34, .39);
   const uv = geometry.getAttribute('uv');
+  const { x, y, width, height } = GOLDEN_LEAF_CUTOUT;
   for (let index = 0; index < uv.count; index++) {
-    // The isolated top-left leaf in the 256px cutout texture.
-    uv.setXY(index, (39 + 30 * uv.getX(index)) / 256, (73 - 31 * uv.getY(index)) / 256);
+    uv.setXY(index, (x + width * uv.getX(index)) / 256, (y + height * (1 - uv.getY(index))) / 256);
   }
   const mesh = new T.Mesh(geometry, goldenFoliage(materialFor('leaves-twistedtree-c', true)));
   mesh.name = 'golden-leaf';
