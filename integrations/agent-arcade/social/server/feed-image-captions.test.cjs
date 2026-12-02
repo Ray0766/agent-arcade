@@ -38,11 +38,35 @@ test('image captions keep their positions, retry identity and audience across a 
   assert.throws(()=>publish({...body,imageCaptions:body.imageCaptions.toReversed()}),{code:'feed_conflict'});
   assert.equal(store.friendPostImage(reader,id,'2').caption,null);
   assert.equal(store.friendPostImage(reader,id,'3').caption,projection[2].caption);
+  const change=(position,expectedCaption,caption)=>({position,expectedCaption,caption});
+  const edit=(changes,account=author,target=id)=>store.transaction(()=>store.editFriendPost(account,target,{
+    expectedAccount:account,expectedText:body.text,text:body.text,captionEdits:changes
+  }));
+  const second=change(2,'','我们在桥头会合。');
+  assert.throws(()=>edit([second],reader),{code:'unknown_post'});
+  for(const invalid of [change(4,'','越界'),change('2','','无效位置'),change(2,'','🌸'.repeat(251))]){
+    assert.throws(()=>edit([invalid]),error=>error.status===400);
+  }
+  assert.equal(edit([second]).text,'散步记事');
+  assert.equal(edit([second]).images[1].caption,second.caption);
+  assert.throws(()=>edit([change(1,projection[0].caption,''),change(2,'','过期的修改')]),{code:'feed_edit_conflict'});
+  assert.deepEqual(store.readFriendPost(reader,id).images,[projection[0],{position:2,caption:second.caption},projection[2]]);
+  assert.equal(edit([change(2,second.caption,'')]).images[1].caption,undefined);
+  const amended=change(3,projection[2].caption,'在东桥看花猫。');
+  edit([amended]);
+  store.db.close();store=new SocialStore(file);
+  assert.equal(publish(body).images[2].caption,amended.caption);
+  assert.throws(()=>publish({...body,imageCaptions:[projection[0].caption,'',amended.caption]}),{code:'feed_conflict'});
+  edit([second],author,String(legacy.id));
+  assert.equal(publish(original).id,legacy.id);
+  assert.equal(store.friendPostImage(reader,String(legacy.id),'2').caption,second.caption);
   store.makeFriendPostPrivate(author,id,{expectedAccount:author});
   assert.throws(()=>store.readFriendPost(reader,id),{code:'unknown_post'});
   assert.throws(()=>store.friendPostImage(reader,id,'3'),{code:'unknown_post_image'});
   assert(store.friendAuthorAlbum(reader,author,null).photos.every(photo=>photo.id!==post.id));
-  assert.equal(store.friendPostImage(author,id,'3').caption,projection[2].caption);
+  assert.equal(store.friendPostImage(author,id,'3').caption,amended.caption);
   store.deleteFriendPost(author,id,{expectedAccount:author});
   assert.equal(store.one('SELECT count(*) AS n FROM friend_post_image_captions WHERE post=?',id).n,0);
+  assert.equal(store.one('SELECT count(*) AS n FROM friend_post_caption_origins WHERE post=?',id).n,0);
+  assert.throws(()=>edit([second]),{code:'unknown_post'});
 });
