@@ -526,3 +526,6 @@ button.message-quote { display:block; width:100%; font:inherit; color:inherit; b
 .bookmark-note-editor:not([hidden]) { display:grid; gap:.4rem; width:100%; }
 .bookmark-note-editor label { display:grid; gap:.25rem; }
 .bookmark-photo-note { white-space:pre-wrap; overflow-wrap:anywhere; }
+.my-group-events .history-search-hit{overflow-wrap:anywhere}
+.my-group-event-date{display:flex;flex-wrap:wrap;align-items:baseline;gap:.15rem .55rem}
+.my-group-event-date small{color:var(--muted)}

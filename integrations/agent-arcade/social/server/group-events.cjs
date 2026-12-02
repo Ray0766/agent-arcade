@@ -17,11 +17,15 @@ function singleLine(input,limit){
   return input.trim();
 }
 
+function eventInstant(value){
+  return typeof value==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/u.test(value)&&
+    Number.isFinite(Date.parse(value))&&new Date(value).toISOString()===value;
+}
+
 function meetingDetails(body){
   const location=singleLine(body.location,160);
   const {startsAt,timeZone}=body;
-  if(typeof startsAt!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/u.test(startsAt)||
-     !Number.isFinite(Date.parse(startsAt))||new Date(startsAt).toISOString()!==startsAt)
+  if(!eventInstant(startsAt))
     fail(400,'event_invalid','请核对集合日期和时间');
   if(typeof timeZone!=='string'||timeZone.length>100||!/^[a-zA-Z][a-zA-Z0-9_+/-]*$/u.test(timeZone))
     fail(400,'event_invalid','请选择集合地时区');
@@ -88,4 +92,29 @@ function editEvent(store,account,chatId,message,body){
   return {event:store.eventSummaries(account,chatId,[message])[message]};
 }
 
-module.exports={createEvent,setAttendance,editEvent};
+function myUpcomingEvents(store,account,params){
+  if(params.get('account')!==account)fail(409,'event_session','账号已切换，请重新打开我的活动');
+  const at=params.get('afterStartsAt'),cursor=params.get('afterId');
+  const afterId=Number(cursor),limit=20;
+  if((at!==null||cursor!==null)&&(!eventInstant(at)||!/^\d+$/u.test(cursor)||!Number.isSafeInteger(afterId)||afterId<1))
+    fail(400,'cursor','活动位置无效');
+  const rows=store.all(`WITH upcoming AS (
+    SELECT m.id,e.chat AS chatId,c.title AS groupName,m.body,
+      coalesce(edit.starts_at,e.starts_at) AS startsAt,coalesce(edit.time_zone,e.time_zone) AS timeZone,
+      coalesce(edit.location,e.location) AS location
+    FROM group_event_attendees a
+    JOIN members viewer ON viewer.chat=a.chat AND viewer.account=a.account
+    JOIN group_message_events e ON e.message=a.message AND e.chat=a.chat
+    JOIN messages m ON m.id=e.message AND m.chat=e.chat
+    JOIN chats c ON c.id=e.chat AND c.type='group'
+    LEFT JOIN group_event_edits edit ON edit.message=e.message
+    WHERE a.account=? AND m.id>viewer.since AND m.removed=0
+  )
+  SELECT * FROM upcoming WHERE startsAt>? AND (? IS NULL OR (startsAt,id)>(?,?))
+  ORDER BY startsAt,id LIMIT ?`,account,new Date().toISOString(),at,at,afterId,limit+1);
+  const events=rows.slice(0,limit).map(({body,...event})=>({...event,title:body.slice(groupEventPrefix.length)}));
+  const last=events.at(-1);
+  return {events,next:rows.length>limit?{afterStartsAt:last.startsAt,afterId:last.id}:null};
+}
+
+module.exports={createEvent,setAttendance,editEvent,myUpcomingEvents};
