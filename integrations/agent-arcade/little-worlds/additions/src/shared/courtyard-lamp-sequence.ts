@@ -39,21 +39,34 @@ export function lampPuzzleReachable(planet:PlanetView, world:GroundWorld, refs:r
   const key=[a,b].map(lamp=>lamp.id+'/'+lamp.version).join('|');
   const proven=cache.get(key);
   if(proven!==undefined)return proven;
+  const result=lampStandsConnected(planet,world,sign.position,a,b);
+  if(cache.size>=24)cache.clear();
+  cache.set(key,result);
+  return result;
+}
+
+/** The first station uses the same stand sampling and road graph as publication. */
+export function firstLampReachable(planet:PlanetView,world:GroundWorld,lamp:PlacedObject){
+  const sign=courtyardLandmark({...planet,mine:false},world);
+  return !!sign&&lampStandsConnected(planet,world,sign.position,lamp);
+}
+
+function lampStandsConnected(planet:PlanetView,world:GroundWorld,sign:Vec3,a:PlacedObject,b?:PlacedObject){
   const radius=world.baseRadius;
-  const stands=(lamp:PlacedObject, other:PlacedObject) => {
+  const stands=(lamp:PlacedObject, other?:PlacedObject) => {
     const result:Vec3[]=[];
     for(let index=0;index<12;index++){
       const angle=index*Math.PI/6;
       const point=fromLocal(lamp.position,[1.12*Math.cos(angle),1.12*Math.sin(angle)],radius);
       const pose=world.pose(point);
       if(!world.blocked(pose)&&lampWithinReach(world,pose,lamp)&&
-         distance(point,other.position,radius)>distance(point,lamp.position,radius))result.push(point);
+         (!other||distance(point,other.position,radius)>distance(point,lamp.position,radius)))result.push(point);
     }
-    return result.sort((x,y)=>distance(sign.position,x,radius)-distance(sign.position,y,radius));
+    return result.sort((x,y)=>distance(sign,x,radius)-distance(sign,y,radius));
   };
-  const first=stands(a,b), second=stands(b,a);
+  const first=stands(a,b), second=b?stands(b,a):[];
   const roads=courtyardRoutes(planet).flatMap(route=>route.points);
-  const nodes=[sign.position,...first,...second,...roads.filter(point=>distance(point,sign.position,radius)<19)];
+  const nodes=[sign,...first,...second,...roads.filter(point=>distance(point,sign,radius)<19)];
   const seen=new Set([0]), frontier=[0];
   while(frontier.length){
     const index=frontier.shift()!;
@@ -63,10 +76,7 @@ export function lampPuzzleReachable(planet:PlanetView, world:GroundWorld, refs:r
          !(index===0 && walkableTutorialConnection(world,nodes[index],nodes[j],[])))continue;
       seen.add(j);frontier.push(j);
     }
-    if(first.some((_,i)=>seen.has(i+1))&&second.some((_,i)=>seen.has(i+first.length+1)))break;
+    if(first.some((_,i)=>seen.has(i+1))&&(!b||second.some((_,i)=>seen.has(i+first.length+1))))break;
   }
-  const result=first.some((_,i)=>seen.has(i+1))&&second.some((_,i)=>seen.has(i+first.length+1));
-  if(cache.size>=24)cache.clear();
-  cache.set(key,result);
-  return result;
+  return first.some((_,i)=>seen.has(i+1))&&(!b||second.some((_,i)=>seen.has(i+first.length+1)));
 }

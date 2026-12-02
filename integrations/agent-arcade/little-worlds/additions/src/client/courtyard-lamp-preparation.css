@@ -1,0 +1,16 @@
+#courtyard-lamp-preparation:not([hidden]) {
+  margin-block: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-dialog-border);
+  border-radius: 9px;
+  background: var(--ui-panel);
+  color: var(--ink);
+}
+#courtyard-lamp-preparation p { margin: 5px 0; }
+#lamp-preparation-status[data-result="good"], #lamp-preparation-status[data-result="firstOK"] {
+  border-inline-start: 3px solid #559484; padding-inline-start: 8px;
+}
+#lamp-preparation-status[data-result="bad"], #lamp-preparation-status[data-result="firstBad"] {
+  border-inline-start: 3px solid #bc8b45; padding-inline-start: 8px;
+}
+#lamp-preparation-action { min-height: 40px; }
