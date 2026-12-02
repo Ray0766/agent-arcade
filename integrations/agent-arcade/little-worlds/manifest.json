@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "b6faa87072672202d1a366de064437f332cf1ec4",
-  "worldTree": "a7aede4e7a43379aa9037f403e237377464102de",
-  "patchSHA256": "8955eb26fadd4573b4eb0b4273498f8c57fc3b16f9e91e602c6ddc0f49740abd",
+  "worldRevision": "59dbbdac447e487cd89af4ddcab767f43249e8e7",
+  "worldTree": "2d85b07da51e707855a732911fde11613031d94d",
+  "patchSHA256": "c44ccec5a9edffb90225b30080771517751cb6b82429e56dc20b1708a46757f8",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -213,6 +213,12 @@
       "path": "spec/nature-art.test.ts",
       "blob": "fa524691cf301daa1856d65a12dc75defb55451e",
       "sha256": "a05f3fcb05d68645464be8b05d8da5dc6ee83177c927b018b0ecd32b24a74735"
+    },
+    {
+      "path": "spec/presence.test.ts",
+      "action": "M",
+      "blob": "ac77442cbb33884f647252b05e91165973344b8f",
+      "sha256": "3098f4e0953486ac5e88e6ccb1456d9af3bb0d36c86ecb2f8d00f07e15152ab6"
     },
     {
       "action": "M",
@@ -643,14 +649,14 @@
     {
       "action": "M",
       "path": "src/client/immersive.css",
-      "blob": "e105b6154ddb86628236176c1c1543a12d4a091f",
-      "sha256": "7525bdbf8c276beb6b20a6ebb208ee6f1675996607af259fc13d8b97a29ba158"
+      "blob": "bc01897675a738bfe98794826cd0336c87ad9cbf",
+      "sha256": "a7b24d17a3907f231e418cf7071a1b7ff66e8ce3f65b00d148f01dc1d9f0a855"
     },
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "f44f5a81270da02a11e562bb4c4739c73ae59cbe",
-      "sha256": "64dab07727541f5aac225c234d30d384c7290f5d7bba9b09d614d642c02b4e80"
+      "blob": "756e3791dbf321345a48cef532a33b48c3fa002d",
+      "sha256": "7f17c7f2792e718c95e93baf4ecc2546dbaa3b4c0cc7a6e67e70188f214644a2"
     },
     {
       "action": "M",
@@ -693,6 +699,12 @@
       "path": "src/client/planet-minimap.ts",
       "blob": "7bfc93ab4335c5807d506235dc4a7460389761a6",
       "sha256": "253ba23b83a7fa2a6ac7114755cca44bfdec203b3491c0dc3c923a1cf857051c"
+    },
+    {
+      "path": "src/client/presence.ts",
+      "action": "M",
+      "blob": "8acc38602a3a07168e73a50bf09090c5dd02d6ae",
+      "sha256": "0a13e637168be4637f37167ce9626e1804187c9540b951bd93d50bb10cea4e34"
     },
     {
       "action": "M",
@@ -877,8 +889,8 @@
     {
       "action": "M",
       "path": "src/server/index.ts",
-      "blob": "e4d054a91c00d77aa2a9c17b150fda8a06a15475",
-      "sha256": "014113509c49f6e2616d5904c4a9224a31abd54006a3853ccd79b236dc5fc697"
+      "blob": "cc7db49d617878cdf8594bb96394443cf1dca942",
+      "sha256": "8705c7eaddeabf363ee72786d4718850e093055be10a5d3a73e9f6eb786c4520"
     },
     {
       "action": "A",
@@ -891,6 +903,12 @@
       "path": "src/server/planets.ts",
       "blob": "b4fb62da4c54828ab8fd282430162c771bd0d2b4",
       "sha256": "d0bbf37531cd37fee908f3971eaf4b7a7f295376b11d292cf4516d17566a6f73"
+    },
+    {
+      "path": "src/server/presence.ts",
+      "action": "M",
+      "blob": "89c296a23cbd1742eecaf451b1d35a01ad9e77e8",
+      "sha256": "f05e7c4db57a926a302d87a1c86e44c67a2a3e0d44954354765b8e3f154251a6"
     },
     {
       "action": "A",
@@ -927,6 +945,12 @@
       "path": "src/shared/planets.ts",
       "blob": "289bee97e274cd249b0d48f3fa56855ec06e8e1a",
       "sha256": "ee2337c3af7ec859ec1b66e90d9d407769484e8079b46b60c97b9282346d9af9"
+    },
+    {
+      "path": "src/shared/presence.ts",
+      "action": "M",
+      "blob": "7a38b5c7490f3a03f60db63c7ea7b09126240ff5",
+      "sha256": "24594120cd266072bca09579be3092ea92e6b4e1c2ff7683509b9650252b4481"
     },
     {
       "action": "A",
