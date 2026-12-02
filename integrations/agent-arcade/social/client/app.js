@@ -4489,6 +4489,13 @@ function groupPollCard(message){
     const high=Math.max(...poll.options.map(option=>option.count));
     const tied=high>0&&poll.options.filter(option=>option.count===high).length>1;
     card.append(el('small','最终计票 · '+poll.total+' 票'+(tied?' · 最高票并列':''),'minor'));
+    if(context&&conversation.ownerNumber===context.account){
+      const draft=button('用结果起草公告',()=>{
+        if(context.current())void showGroupAnnouncement({sourcePollMessageId:message.id});
+      },'outline group-poll-action');
+      draft.dataset.pollAction=message.id+'/draft';
+      card.append(draft);
+    }
   }else if(context&&poll.canClose){
     const close=button('结束投票',()=>confirmGroupPollClose(message),'outline group-poll-action');
     close.dataset.pollAction=message.id+'/close';
@@ -4671,9 +4678,23 @@ function confirmRemoveMember(group, member) {
   ],group.id);
   cancel.focus();
 }
-async function showGroupAnnouncement(){
+function closedPollAnnouncementDraft(poll){
+  if(!poll?.closed||!poll.options.length)return;
+  const highest=Math.max(...poll.options.map(option=>option.count));
+  const leaders=poll.options.filter(option=>option.count===highest);
+  const tied=highest>0&&leaders.length>1;
+  const summary=highest===0?'本次投票无人投票。':tied?
+    leaders.length+' 个选项并列最高票。':'得票最多：'+leaders[0].text+'。';
+  const needsDecision=highest===0||tied;
+  const results=poll.options.map(option=>option.text+'：'+option.count+' 票'+
+    (tied&&option.count===highest?'（并列）':''));
+  return {text:[poll.question,...results,summary].join('\n'),
+    hint:needsDecision?'请在正文中补上最终安排，再发布公告。':''};
+}
+async function showGroupAnnouncement({sourcePollMessageId}={}){
   if(conversation?.type!=='group'||!chat)return;
   const id=chat,account=user.number,visit=chatVisit,epoch=generation;
+  const sourceMembership=membershipRevision;
   const route='/groups/'+encodeURIComponent(id)+'/announcement';
   const panel=el('div',null,'announcement-reader');
   const actions=el('div',null,'actions announcement-controls');
@@ -4693,14 +4714,15 @@ async function showGroupAnnouncement(){
     }else panel.append(el('p','本群还没有公告。','minor'));
     actions.replaceChildren();
     if(!canManage)return;
-    actions.append(button(announcement?'编辑公告':'发布公告',edit,'primary'));
+    actions.append(button(announcement?'编辑公告':'发布公告',()=>edit(),'primary'));
     if(announcement)actions.append(button('撤下公告',confirmWithdrawal));
   }
-  async function save(action,text,control){
+  async function save(action,text,control,pollSource){
     control.disabled=true;
     error.textContent='';
     try{
-      const saved=await api(route,{expectedAccount:account,action,text,revision:state.announcement?.revision??null},
+      const saved=await api(route,{expectedAccount:account,action,text,revision:state.announcement?.revision??null,
+        ...(pollSource&&{sourcePollMessageId:pollSource,membershipRevision:sourceMembership})},
         {expectedAccount:account});
       if(!current())return;
       state=saved;
@@ -4714,15 +4736,21 @@ async function showGroupAnnouncement(){
       error.textContent=failure.message==='group_announcement_changed'?'群公告有新版本。请复制草稿，重新打开后再保存。':'暂时无法保存群公告，请重试。';
     }finally{control.disabled=false;}
   }
-  function edit(){
+  function edit(sourceText,pollSource,hint){
     const form=el('form',null,'announcement-editor');
     const label=el('label','公告正文');
     const input=el('textarea');
     input.required=true;input.maxLength=1000;input.rows=5;
-    input.value=state.announcement?.text??'';
+    input.value=sourceText??state.announcement?.text??'';
     label.append(input);
+    if(hint){
+      const note=el('p',hint,'minor');
+      note.id='announcement-poll-decision';
+      input.setAttribute('aria-describedby',note.id);
+      input.after(note);
+    }
     const buttons=el('div',null,'actions announcement-controls');
-    const submit=el('button',state.announcement?'保存修改':'发布公告','primary');
+    const submit=el('button',state.announcement?(sourceText===undefined?'保存修改':'发布新版'):'发布公告','primary');
     submit.type='submit';
     buttons.append(submit,button('取消',render));
     form.append(label,buttons);
@@ -4730,10 +4758,13 @@ async function showGroupAnnouncement(){
       event.preventDefault();
       if(!current()||submit.disabled)return;
       if(!input.value.trim()){error.textContent='请填写公告正文。';input.focus();return;}
-      void save('save',input.value,submit);
+      if(hint&&input.value.trim()===sourceText){error.textContent=hint;input.focus();return;}
+      if(Array.from(input.value.trim()).length>1000){error.textContent='公告正文最多 1000 字。';input.focus();return;}
+      void save('save',input.value,submit,pollSource);
     });
     panel.className='';
     panel.replaceChildren(form);actions.replaceChildren();error.textContent='';
+    if(Array.from(input.value.trim()).length>1000)error.textContent='公告正文最多 1000 字，请缩短后发布。';
     input.focus();
   }
   function confirmWithdrawal(){
@@ -4744,7 +4775,20 @@ async function showGroupAnnouncement(){
   }
   try{
     state=await api(route,undefined,{expectedAccount:account});
-    if(current())render();
+    if(!current())return;
+    const target=sourcePollMessageId;
+    if(target===undefined||!state.canManage){render();return;}
+    const source=await api(thread(id)+'/history-search?'+
+      new URLSearchParams({account,around:String(target)}),undefined,{expectedAccount:account}).catch(()=>null);
+    if(!current())return;
+    const row=source?.messages.find(message=>message.id===target);
+    if(source?.membershipRevision===sourceMembership&&membershipRevision===sourceMembership&&
+       source?.anchor===target&&row?.conversationId===id&&!row.removed){
+      const draft=closedPollAnnouncementDraft(row.poll);
+      if(draft){edit(draft.text,target,draft.hint);return;}
+    }
+    render();
+    error.textContent='这条投票尚未结束或已不可查看。';
   }catch(failure){
     if(!current())return;
     panel.replaceChildren(el('p',failure.status===404?'群会话权限已变化。':'暂时无法读取群公告。','minor'));
