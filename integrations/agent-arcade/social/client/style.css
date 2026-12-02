@@ -471,3 +471,8 @@ button.message-quote { display:block; width:100%; font:inherit; color:inherit; b
 .album-sender-filter{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:12px;width:min(100%,340px);margin-bottom:16px;color:var(--muted);font-size:.9rem}
 .album-sender-filter select{width:100%;min-width:0;min-height:44px;padding:0 .65rem;font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:8px}
 .album-sender-filter select:focus-visible{outline:2px solid var(--plum);outline-offset:2px}
+
+.album-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:8px 16px;margin-bottom:16px}
+.album-filter{display:grid;grid-template-columns:3em minmax(0,1fr);align-items:center;gap:8px;color:var(--muted);font-size:.9rem}
+.album-filter select{width:100%;min-width:0;min-height:44px;padding:0 .65rem;font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:8px}
+.album-filter select:focus-visible{outline:2px solid var(--plum);outline-offset:2px}
