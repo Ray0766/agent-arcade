@@ -1222,7 +1222,7 @@ function replyThumbnailUrl(messageId){
 }
 let draftReplyLookup;
 function olderDraftReply(messageId){
-  if(!replyThumbnailUrl(messageId))return;
+  if(!canAttach(conversation)||!membershipRevision||removedMessages.has(messageId))return;
   const account=user.number,id=chat,visit=chatVisit,revision=membershipRevision;
   const key=JSON.stringify([account,id,visit,revision,messageId]);
   if(draftReplyLookup?.key===key)return draftReplyLookup.row;
@@ -1232,7 +1232,8 @@ function olderDraftReply(messageId){
     if(draftReplyLookup!==lookup||user?.number!==account||chatVisit!==visit||chat!==id||
       membershipRevision!==revision||!canAttach(conversation)||drafts.get(id)?.replyTo!==messageId||
       page.anchor!==messageId||page.membershipRevision!==revision||page.historyFloor!==historyFloor)return;
-    lookup.row=page.messages.find(row=>row.id===messageId&&isReplyPhoto(row));
+    lookup.row=page.messages.find(row=>row.id===messageId&&!row.removed&&
+      (isReplyPhoto(row)||row.attachment?.type==='file'));
     if(lookup.row)showReplyTarget();
   }).catch(()=>{});
 }
@@ -1245,10 +1246,11 @@ function showReplyTarget() {
   if(!id||unavailable)draftReplyLookup=undefined;
   const row=id&&!unavailable&&(visibleHistory().find(row=>row.id===id)||
     (historyContext&&messages.find(row=>row.id===id))||olderDraftReply(id));
-  const photo=isReplyPhoto(row);
-  const excerpt=photo?(row.attachment.caption||'照片'):row?.text;
+  const photo=isReplyPhoto(row),file=row?.attachment?.type==='file';
+  const excerpt=file?'文件 · '+row.attachment.name:
+    row?[...(photo?(row.attachment.caption||'照片'):row.text)].slice(0,80).join(''):'';
   holder.querySelector('span').textContent=!id?'':unavailable?'原消息已移除':
-    row?'回复 '+row.sender.displayName+' · '+[...excerpt].slice(0,80).join(''):'已选原消息，发送时附上引用';
+    row?'回复 '+row.sender.displayName+' · '+excerpt:'已选原消息，发送时附上引用';
   const thumbnail=photo?replyThumbnailUrl(id):undefined;
   if(holder.dataset.thumbnail!==(thumbnail??'')){
     holder.dataset.thumbnail=thumbnail??'';
