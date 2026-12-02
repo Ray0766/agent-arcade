@@ -197,9 +197,11 @@ function planetPublishers({store,bothouse,socialOrigin,env=process.env}){
     const session=store.one(`SELECT s.account FROM world_visit_checks v JOIN sessions s ON s.digest=v.session
       WHERE v.access=? AND s.expires>?`,hash(access),Date.now());
     if(!session)problem('session');
-    const home=store.one('SELECT account,visits FROM friend_world_homes WHERE issuer=? AND world=? AND planet=?',
-      socialOrigin(),origin,planetId);
-    return {allowed:!!home&&home.visits!=='closed'&&home.account!==session.account&&!!store.direct(session.account,home.account)};
+    const home=store.one(`SELECT h.account,h.visits,u.name AS displayName FROM friend_world_homes h
+      JOIN users u ON u.number=h.account AND u.kind='human' WHERE h.issuer=? AND h.world=? AND h.planet=?`,socialOrigin(),origin,planetId);
+    if(!home||home.visits==='closed'||home.account===session.account||!store.direct(session.account,home.account))return {allowed:false};
+    const displayName=home.displayName.trim();
+    return displayName?{allowed:true,displayName}:{allowed:true};
   }
   const pairingRevision=account=>store.one('SELECT revision FROM bothouse_links WHERE account=?',account)?.revision??null;
   const storedPublisher=account=>store.one(`SELECT account,session,planet,source AS sourceId,token,pairing_revision AS pairingRevision
