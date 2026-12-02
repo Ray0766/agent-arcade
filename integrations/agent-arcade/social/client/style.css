@@ -477,6 +477,8 @@ button.message-quote { display:block; width:100%; font:inherit; color:inherit; b
 .history-search-author strong{font-size:.95rem}
 .history-search-category{font-size:.75rem;color:var(--ink);background:var(--tint);border-radius:5px;padding:1px 5px}
 dialog:has(.mentions-inbox){width:min(95vw,640px);padding:clamp(14px,2.25vw,24px)}
+.mention-return-footer{display:flex;justify-content:flex-end}
+.reminder-return-actions button{font-size:.82rem;min-height:36px;padding-inline:.55rem}
 .mentions-inbox-group{color:var(--plum);font-size:.82rem;font-weight:620;overflow-wrap:anywhere}
 .history-search-account,.history-search-meta time{font-size:.79rem;color:var(--muted)}
 .history-search-meta time{white-space:nowrap;font-variant-numeric:tabular-nums}
