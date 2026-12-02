@@ -617,10 +617,13 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
           return res.end(JSON.stringify(answer));
         }
         if(req.method==='GET'&&key==='friend-planet'){
-          if(req.headers['x-social-account']!==undefined&&req.headers['x-social-account']!==account)
+          const summary=url.searchParams.get('available')==='1'&&url.searchParams.get('summary')==='1';
+          if((summary||req.headers['x-social-account']!==undefined)&&req.headers['x-social-account']!==account)
             fail(409,'planet_session','账号已切换，请重新打开好友私聊。');
           const peer=number(url.searchParams.get('number'));
-          const answer=url.searchParams.get('available')==='1'?await residents.availableFriendPlanet(account,peer):residents.friendPlanet(account,peer);
+          const answer=summary?await residents.friendPlanetSummary(account,peer,sessionDigest(req)):
+            url.searchParams.get('available')==='1'?await residents.availableFriendPlanet(account,peer):residents.friendPlanet(account,peer);
+          if(summary)res.setHeader('Cache-Control','no-store');
           if(current(store,req)!==account)fail(409,'planet_session','账号已切换，请重新打开好友私聊。');
           res.setHeader('Content-Type','application/json; charset=utf-8');
           return res.end(JSON.stringify(answer));

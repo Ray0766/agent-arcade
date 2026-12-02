@@ -63,16 +63,19 @@ function planetPublishers({store,bothouse,socialOrigin,env=process.env}){
   function issueTicket(account,session,body){
     if(account!==body.expectedAccount)problem('session');
     if(!origin||body.worldOrigin!==origin)problem('config');
+    return mintTicket({account,session});
+  }
+  function mintTicket(grant){
     const now=Date.now();
     let pendingForSession=0;
-    for(const [key,grant] of tickets){
-      if(grant.expires<=now)tickets.delete(key);
-      else if(grant.session===session)pendingForSession++;
+    for(const [key,entry] of tickets){
+      if(entry.expires<=now)tickets.delete(key);
+      else if(entry.session===grant.session)pendingForSession++;
     }
     if(pendingForSession>=12)problem('busy');
     if(tickets.size>=4096)problem('busy');
     const ticket=randomBytes(32).toString('hex');
-    tickets.set(ticket,{account,session,expires:now+60000});
+    tickets.set(ticket,{...grant,expires:now+60000});
     return {ticket};
   }
   const hash=value=>createHash('sha256').update(value).digest('hex');
@@ -82,16 +85,20 @@ function planetPublishers({store,bothouse,socialOrigin,env=process.env}){
     if(!grant||worldOrigin!==origin||!origin)problem('binding');
     tickets.delete(ticket);
     if(grant.expires<=Date.now()||!sessionAlive(grant))problem('session');
+    // The directory ticket stays server-side and may only redeem for the read-only home route.
+    if(grant.directory&&(visitorCheck||!sameDirectoryGrant(grant.account,grant.directory)))problem('binding');
     let instance=store.one('SELECT id FROM world_friends_instance WHERE singleton=1');
     if(!instance){
+      if(grant.directory)problem('binding');
       store.run('INSERT OR IGNORE INTO world_friends_instance VALUES(1,?)',randomUUID());
       instance=store.one('SELECT id FROM world_friends_instance WHERE singleton=1');
     }
-    const row=homeRow(grant.account);
+    const subject=grant.directory?.number??grant.account;
+    const row=grant.directory?null:homeRow(subject);
     // Only the configured world receives this separate, read-only capability.
     const visitAccess=visitorCheck?hash('friends-world-visit/v1\0'+grant.session):undefined;
     if(visitAccess)store.run('INSERT OR IGNORE INTO world_visit_checks VALUES(?,?)',hash(visitAccess),grant.session);
-    return {account:grant.account,worldOrigin,instanceId:instance.id,visitAccess,
+    return {account:subject,worldOrigin,instanceId:instance.id,visitAccess,
       legacy:row?.resident_source?{sourceId:row.resident_source,planetId:row.planet}:null};
   }
   function visits(account){
@@ -144,8 +151,46 @@ function planetPublishers({store,bothouse,socialOrigin,env=process.env}){
       }).catch(()=>false).finally(()=>{healthFlight=undefined;});
     const online=await healthFlight;
     const latest=friendPlanet(account,number);
+    if(latest.planetId!==destination.planetId)return {...latest,planetId:null};
     if(!online)fail(503,'planet_offline','小星球暂时无法连接。');
-    return latest.planetId===destination.planetId?{...latest,available:true}:{...latest,planetId:null};
+    return {...latest,available:true};
+  }
+  function sameDirectoryGrant(account,{number,planetId,revision}){
+    return friendPlanet(account,number).planetId===planetId&&homeRow(number)?.revision===revision;
+  }
+  async function friendPlanetSummary(account,number,session){
+    if(store.user(account).kind!=='human')fail(403,'friends_only','请从真人好友的通讯录打开。');
+    const revision=homeRow(number)?.revision;
+    const destination=await availableFriendPlanet(account,number);
+    if(!destination.available)return destination;
+    const directory={number,planetId:destination.planetId,revision};
+    const grant={account,session,directory};
+    if(!sessionAlive(grant))problem('session');
+    if(!sameDirectoryGrant(account,directory))return {account,number,worldOrigin:origin,planetId:null};
+    const {ticket}=mintTicket(grant);
+    let home,redeemed=false,readFailed=false;
+    try{
+      const response=await fetch(origin+'/api/friends-home',{method:'POST',redirect:'error',
+        headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(2500),
+        body:JSON.stringify({ticket,expectedAccount:number})});
+      if(response.ok){
+        home=await response.json();
+        redeemed=!tickets.has(ticket);
+      }
+      else{
+        await response.body?.cancel();
+        readFailed=response.status>=500;
+      }
+    }catch{readFailed=true;}
+    finally{tickets.delete(ticket);}
+    if(!sessionAlive(grant))problem('session');
+    if(!sameDirectoryGrant(account,directory))return {account,number,worldOrigin:origin,planetId:null};
+    if(readFailed)fail(503,'planet_offline','小星球暂时无法连接。');
+    if(!redeemed||home?.ok!==true||home.account!==number||home.planetId!==destination.planetId)
+      return {account,number,worldOrigin:origin,planetId:null};
+    const name=typeof home.planetName==='string'?home.planetName.trim():'';
+    const planetName=name&&Array.from(name).length<=32&&!/[<>\u0000-\u001f\u007f]/u.test(name)?name:null;
+    return {...destination,planetName};
   }
   function visitStatus(access,{worldOrigin,planetId}){
     if(!origin||worldOrigin!==origin||!validPlanet(planetId)||!/^[a-f0-9]{64}$/u.test(access))problem('binding');
@@ -352,7 +397,7 @@ function planetPublishers({store,bothouse,socialOrigin,env=process.env}){
     store.run(`UPDATE friend_world_homes SET visits='closed',revision=revision+1
       WHERE account=? AND issuer=? AND world=? AND visits='residents'`,account,socialOrigin(),origin);
   }
-  return {start,view,change,friendPlanet,availableFriendPlanet,issueTicket,redeemTicket,visits,shareVisits,visitStatus,unpair,
+  return {start,view,change,friendPlanet,availableFriendPlanet,friendPlanetSummary,issueTicket,redeemTicket,visits,shareVisits,visitStatus,unpair,
     endSession:d=>{if(d)cancel(j=>j.session===d);},
     close:()=>{
       closed=true;tickets.clear();pending.clear();
