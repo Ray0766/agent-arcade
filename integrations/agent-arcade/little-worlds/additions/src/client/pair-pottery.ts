@@ -4,17 +4,39 @@ import type { PairCommand, PairView } from '../shared/courtyard-pair.ts';
 import { HOME_POTTERY_GLAZES, type HomePottery } from '../shared/home.ts';
 import type { PotteryChoice } from '../shared/pair-pottery.ts';
 import { buildHomePottery } from './home-furniture-models.ts';
+import { sourceText } from './i18n.ts';
 import './pair-pottery.css';
 
 type Site = { version: string; peer: string };
 type Choose = (workId: string, intent: PotteryChoice) => Promise<boolean>;
+function isArrivalTip(notice: HTMLElement) {
+  const message=sourceText(notice);
+  return message==='Follow the village guide to meet Mica. You can skip it at any time.'||
+    message==='You are on your friend’s planet. Open the guide to find the public courtyard or residents.'||
+    (message.startsWith('You landed on “')&&message.endsWith('Open the guide to find the public courtyard or residents.'));
+}
+
+function makeRole(role: PairView['role']) {
+  const root = document.createElement('section');
+  root.className = 'pair-pottery-role';
+  root.dataset.role = role;
+  const title = document.createElement('h3'), value = document.createElement('p'), status = document.createElement('small');
+  value.className = 'pair-pottery-value';
+  status.className = 'pair-pottery-role-status';
+  const inputs = document.createElement('div');
+  inputs.className = 'pair-pottery-inputs';
+  root.append(title, value, status, inputs);
+  return { root, title, value, status, inputs };
+}
 
 export class PairPotteryWheel {
   private readonly panel = document.createElement('section');
   private readonly invite = document.createElement('button');
-  private readonly heading = document.createElement('strong');
+  private readonly heading = document.createElement('h2');
+  private readonly layout = document.createElement('div');
+  private readonly roles = { owner: makeRole('owner'), guest: makeRole('guest') };
   private readonly controls = document.createElement('div');
-  private readonly caption = document.createElement('small');
+  private readonly caption = document.createElement('figcaption');
   private readonly status = document.createElement('p');
   private readonly canvas = document.createElement('canvas');
   private renderUnavailable = false;
@@ -29,21 +51,33 @@ export class PairPotteryWheel {
   private site?: Site;
   private pending?: string;
   private failure?: string;
+  private returnFocus?: HTMLElement;
+  private readonly notice = document.getElementById('notice');
   private lastDraw = 0;
   private readonly renderSize = new T.Vector2();
   constructor(host: HTMLElement, private readonly send: (cmd: PairCommand) => void,
       invite: (peer: string, version: string) => void, private readonly choose?: Choose) {
     this.panel.id='pair-pottery-wheel';
+    this.panel.tabIndex=-1;
+    this.heading.id='pair-pottery-title';
+    this.panel.setAttribute('aria-labelledby',this.heading.id);
     this.panel.dataset.i18nVerbatim='';
     this.panel.hidden=this.invite.hidden=true;
     this.invite.type='button';
     this.invite.id='invite-pair-pottery';
-    this.invite.onclick=()=>{if(this.site)invite(this.site.peer,this.site.version);};
+    this.invite.onclick=()=>{if(this.site){this.returnFocus=this.invite;invite(this.site.peer,this.site.version);}};
     host.append(this.invite);
     this.status.setAttribute('role','status');
     this.canvas.setAttribute('role','img');
     this.controls.className='pair-pottery-tools';
-    this.panel.append(this.heading,this.canvas,this.caption,this.status,this.controls);
+    const stage=document.createElement('figure'),footer=document.createElement('div');
+    stage.className='pair-pottery-stage';
+    footer.className='pair-pottery-footer';
+    stage.append(this.canvas,this.caption);
+    this.layout.className='pair-pottery-layout';
+    this.layout.append(this.roles.owner.root,stage,this.roles.guest.root);
+    footer.append(this.status,this.controls);
+    this.panel.append(this.heading,this.layout,footer);
     document.body.append(this.panel);
     const sunlight=new T.DirectionalLight('#fff0d7',2);
     sunlight.position.set(1,1.8,1.4);
@@ -75,17 +109,22 @@ export class PairPotteryWheel {
     const invitation=tr('邀好友合捏陶罐','Shape a pair of pots');
     if(this.invite.textContent!==invitation)this.invite.textContent=invitation;
     const s=view?.site.kind==='pottery'?view:undefined;
-    if(this.shown?.id!==s?.id){this.pending=undefined;this.failure=undefined;}
+    if(this.shown?.id!==s?.id){
+      this.pending=undefined;this.failure=undefined;
+      const focused=document.activeElement;
+      if(s&&focused instanceof HTMLElement&&focused!==document.body&&!this.panel.contains(focused))this.returnFocus=focused;
+    }
     this.shown=s;
     const finished=s?.phase==='done'&&s.finished?.includes(s.role);
     this.panel.hidden=!s||!!finished;
+    const active=!!s&&!finished&&s.phase!=='invited'&&!!s.pottery;
+    this.focusWheel(active);
     if(!s||finished){
       if(this.model){disposeObject3D(this.model);this.model=undefined;}
       this.shape='';this.key='';return;
     }
-    const active=s.phase!=='invited'&&!!s.pottery;
+    this.layout.hidden=!active;
     this.canvas.hidden=!active||this.renderUnavailable;
-    this.caption.hidden=!active;
     if(active&&!this.renderUnavailable)this.draw(s.pottery!,now,zh);
     const key=JSON.stringify([s,this.pending,this.failure,zh]);
     if(key===this.key)return;
@@ -93,13 +132,25 @@ export class PairPotteryWheel {
     if(active){
       const pot=s.pottery!;
       const glaze={original:tr('原釉','Original'),celadon:tr('青瓷','Celadon'),terracotta:tr('陶土红','Terracotta')}[pot.glaze];
-      this.caption.textContent=[glaze,tr('腹 ','Belly ')+Math.round(pot.belly*100)+'%',tr('口 ','Rim ')+Math.round(pot.mouth*100)+'%'].join(' · ');
+      this.caption.textContent=glaze;
+      this.caption.dataset.glaze=pot.glaze;
+      for(const role of ['owner','guest'] as const){
+        const item=this.roles[role],mine=s.role===role;
+        item.root.toggleAttribute('data-mine',mine);
+        item.title.textContent=(role==='owner'?tr('房主','Host'):tr('访客','Visitor'))+(mine?tr(' · 你',' · You'):'');
+        item.value.textContent=(role==='owner'?tr('罐腹 ','Belly '):tr('罐口 ','Rim '))+
+          Math.round((role==='owner'?pot.belly:pot.mouth)*100)+'%';
+        const confirmed=s.phase==='done'||s.confirmed.includes(role);
+        item.status.textContent=confirmed?tr('已确认','Confirmed'):tr('待确认','Awaiting confirmation');
+        item.status.toggleAttribute('data-confirmed',confirmed);
+      }
     }
-    const focused=document.activeElement instanceof HTMLElement?document.activeElement.dataset.clay:undefined;
+    const focused=document.activeElement instanceof HTMLElement&&this.panel.contains(document.activeElement)?document.activeElement.dataset.clay:undefined;
     this.controls.replaceChildren();
-    const button=(id:string,label:string,fn:()=>void)=>{
+    this.roles.owner.inputs.replaceChildren();this.roles.guest.inputs.replaceChildren();
+    const button=(id:string,label:string,fn:()=>void,parent=this.controls)=>{
       const el=document.createElement('button');el.type='button';el.textContent=label;
-      el.dataset.clay=id;el.onclick=fn;this.controls.append(el);return el;
+      el.dataset.clay=id;el.onclick=fn;parent.append(el);return el;
     };
     const base={id:s.id,revision:s.revision};
     const cancel=()=>this.send({...base,action:'cancel'});
@@ -113,14 +164,16 @@ export class PairPotteryWheel {
       const field=s.role==='owner'?'belly':'mouth';
       const label=document.createElement('label');
       label.textContent=field==='belly'?tr('罐腹宽度','Belly width'):tr('罐口宽度','Mouth width');
+      const controls=this.roles[s.role].inputs;
       const input=document.createElement('input');input.type='range';input.min='0';input.max='1';input.step='.01';
       input.value=String(s.pottery[field]);input.dataset.clay=field;
+      input.setAttribute('aria-valuetext',Math.round(s.pottery[field]*100)+'%');
       input.onchange=()=>this.send({...base,action:'shape',edit:{field,value:input.valueAsNumber}});
-      label.append(input);this.controls.append(label);
+      label.append(input);controls.append(label);
       if(s.role==='guest'){
         const glazes={original:tr('原釉','Original'),celadon:tr('青瓷','Celadon'),terracotta:tr('陶土红','Terracotta')};
         for(const glaze of HOME_POTTERY_GLAZES){
-          const b=button(glaze,glazes[glaze],()=>this.send({...base,action:'shape',edit:{field:'glaze',value:glaze}}));
+          const b=button(glaze,glazes[glaze],()=>this.send({...base,action:'shape',edit:{field:'glaze',value:glaze}}),controls);
           b.setAttribute('aria-pressed',String(s.pottery.glaze===glaze));
         }
       }
@@ -148,7 +201,30 @@ export class PairPotteryWheel {
         button('skip',tr('只参与，不留','Participate only'),()=>void decide('skip')).disabled=!!this.pending;
       }else button('finish',tr('收起轮盘','Close wheel'),()=>this.send({...base,action:'finishPottery'}));
     }
-    if(focused)this.controls.querySelector<HTMLElement>('[data-clay="'+focused+'"]')?.focus({preventScroll:true});
+    if(focused){
+      const retained=this.panel.querySelector<HTMLElement>('[data-clay="'+focused+'"]:not([disabled])');
+      (retained??this.panel).focus({preventScroll:true});
+    }
+  }
+
+  private focusWheel(active:boolean){
+    const wasActive=this.panel.hasAttribute('data-focused');
+    if(this.notice&&(active||wasActive)){
+      this.notice.toggleAttribute('data-pottery-hide-tip',active&&isArrivalTip(this.notice));
+    }
+    if(active===wasActive)return;
+    this.panel.toggleAttribute('data-focused',active);
+    if(active){
+      if(document.pointerLockElement)document.exitPointerLock();
+      this.panel.focus({preventScroll:true});
+    }else{
+      if(document.activeElement===document.body||this.panel.contains(document.activeElement)){
+        const previous=this.returnFocus;
+        const target=previous?.isConnected&&previous.getClientRects().length?previous:document.querySelector<HTMLElement>('#world canvas');
+        target?.focus({preventScroll:true});
+      }
+      this.returnFocus=undefined;
+    }
   }
 
   private draw(pottery:HomePottery,now:number,zh:boolean){

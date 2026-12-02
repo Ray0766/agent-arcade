@@ -2,8 +2,8 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "ace61966eaf2b76bafb437ca5f72856a5d9e1ccb",
-  "worldTree": "498d78227bb26f23fac19f1ce3c653060b62a43c",
+  "worldRevision": "bdc7cb1a71a3654bcc8bfc22db4b072a7b7e3af7",
+  "worldTree": "6cdb64873619dc04fffceb201369d17d71fe749c",
   "patchSHA256": "1d32cdeb073c6ba35843d74957166bf8bb2ed8f109acc34ab2749cb61eeb44c4",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
@@ -847,14 +847,14 @@
     {
       "path": "src/client/pair-pottery.css",
       "action": "A",
-      "blob": "63df0c246f48d3f44016541c65b01bbbf646c7c2",
-      "sha256": "323d7dd2a60b72b4a1eeb4720bd0d841be0cf0c88ded97e276911d99135ebc47"
+      "blob": "9ad89aa4fcd00c0369f030e034915ae85d4380fd",
+      "sha256": "689e749e7039452ae28bd5faf5079bbdd7c93d7fd5d66f4ed907b611a5a5a2a6"
     },
     {
       "path": "src/client/pair-pottery.ts",
       "action": "A",
-      "blob": "e100df5a86d8a0a38e19482d2b276f4da2aee4c2",
-      "sha256": "65dd2e95f2f38649a700dc44334101bcff7beeea473b00268269efd4a214c130"
+      "blob": "52024a0443e2187b41eec50c6080b47e5c6fa0e7",
+      "sha256": "fa1dd19ebe24edfd43ad053a07f483db20f901e8c5da6215e3532e2b7ef38041"
     },
     {
       "action": "M",
