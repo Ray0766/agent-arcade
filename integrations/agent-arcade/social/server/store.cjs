@@ -3,7 +3,7 @@
 const {attribution}=require('./public-reactions.cjs');
 
 const { DatabaseSync } = require('node:sqlite');
-const { randomUUID } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const {AI_NUMBER,AI_DRAGON_NUMBER,AI_JU_NUMBER,providerForRole}=require('./ai-roles.cjs');
@@ -27,6 +27,10 @@ const feedbackWithReplies = `SELECT ${feedbackColumns},reply_text AS replyText,r
   FROM feedback LEFT JOIN feedback_replies ON feedback_replies.feedback_id=feedback.id`;
 const feedPageSize = 30;
 const isPostId=id=>/^[1-9]\d*$/u.test(id)&&Number.isSafeInteger(Number(id));
+const postBodyDigest=text=>createHash('sha256').update(text).digest('hex');
+function friendPostText(value,hasImages){
+  return hasImages&&typeof value==='string'&&!value.trim()?'':string(value,1000,'动态');
+}
 // Both the timeline and the report endpoint use the same audience.
 const feedAuthors=`WITH authors(number,kind) AS (
   SELECT $viewer,'human'
@@ -295,14 +299,16 @@ class SocialStore {
     if(Object.keys(body).some(key=>!['clientId','text','expectedAccount'].includes(key))||
         typeof body.clientId!=='string'||!/^[A-Za-z0-9_-]{8,100}$/u.test(body.clientId))
       fail(400,'feed_request','发布请求无效');
-    const text=images.length&&typeof body.text==='string'&&!body.text.trim()?'':string(body.text,1000,'动态');
+    const text=friendPostText(body.text,images.length>0);
     const existing=this.one('SELECT id,body,created,removed_at FROM friend_posts WHERE author=? AND nonce=?',a,body.clientId);
     if(existing) {
       if(existing.removed_at)fail(409,'feed_removed','这条动态已经删除');
       const saved=this.all('SELECT digest FROM friend_post_images WHERE post=? ORDER BY position',existing.id);
-      if(existing.body!==text||saved.length!==images.length||saved.some(({digest},index)=>digest!==images[index].digest))
+      const original=this.one('SELECT published_digest FROM friend_post_edit_origins WHERE post=?',existing.id);
+      const sameText=original?original.published_digest===postBodyDigest(text):existing.body===text;
+      if(!sameText||saved.length!==images.length||saved.some(({digest},index)=>digest!==images[index].digest))
         fail(409,'feed_conflict','此编号已用于另一条动态');
-      return this.friendPostView(existing.id,text,existing.created,author);
+      return this.friendPostView(existing.id,existing.body,existing.created,author);
     }
     const createdAt=now();
     const {lastInsertRowid:id}=this.run('INSERT INTO friend_posts(author,nonce,body,created) VALUES(?,?,?,?)',
@@ -318,6 +324,25 @@ class SocialStore {
       fail(404,'unknown_post','没有找到这条动态');
     this.hideFriendPost(id);
     return {ok:true};
+  }
+  editFriendPost(a,id,{expectedAccount,expectedText,text,...extra}) {
+    if(expectedAccount!==a)fail(409,'feed_session','账号已切换，请重新打开好友动态');
+    const author=this.user(a);
+    if(author.kind!=='human')fail(403,'feed_human_only','此入口仅供真人账号管理动态');
+    if(Object.keys(extra).length||typeof expectedText!=='string'||expectedText.length>2000)
+      fail(400,'feed_request','编辑请求无效');
+    const post=isPostId(id)&&this.one('SELECT body,created FROM friend_posts WHERE id=? AND author=? AND removed_at IS NULL',id,a);
+    if(!post)fail(404,'unknown_post','没有找到这条动态');
+    const hasImages=!!this.one('SELECT 1 FROM friend_post_images WHERE post=? LIMIT 1',id);
+    const updated=friendPostText(text,hasImages);
+    if(post.body!==updated){
+      if(post.body!==expectedText)fail(409,'feed_edit_conflict','动态已在别处更新');
+      // Preserve the original publish retry without retaining the previous wording.
+      this.run('INSERT INTO friend_post_edit_origins(post,published_digest) VALUES(?,?) ON CONFLICT(post) DO NOTHING',
+        id,postBodyDigest(post.body));
+      this.run('UPDATE friend_posts SET body=? WHERE id=?',updated,id);
+    }
+    return this.friendPostView(Number(id),updated,post.created,author);
   }
   hideFriendPost(id) {
     this.run("UPDATE friend_posts SET body='',removed_at=? WHERE id=? AND removed_at IS NULL",now(),id);

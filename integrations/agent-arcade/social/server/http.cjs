@@ -162,6 +162,8 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     return commentsRoute(store,a,id,method,params,body);
   if (root==='friend-feed'&&parts.length===3&&method==='POST'&&action==='delete')
     return store.deleteFriendPost(a,id,body);
+  if (root==='friend-feed'&&parts.length===3&&method==='POST'&&action==='edit')
+    return {post:store.editFriendPost(a,id,body)};
   if (root==='friend-feed'&&parts.length===3&&method==='POST'&&action==='report')
     return {report:store.reportFriendPost(a,id,body.reason)};
   if (root === 'friend-requests' && parts.length === 3 && method === 'POST' && ['accept','decline'].includes(action))

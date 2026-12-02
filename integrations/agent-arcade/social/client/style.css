@@ -480,3 +480,10 @@ button.message-quote { display:block; width:100%; font:inherit; color:inherit; b
   border: 1px solid var(--line);
   border-radius: 12px;
 }
+.feed-post-owner-actions { display: flex; }
+.feed-post-owner-actions button { padding-inline: .5rem; }
+#post-edit-content {
+  min-height: 8rem;
+  resize: vertical;
+  line-height: 1.6;
+}
