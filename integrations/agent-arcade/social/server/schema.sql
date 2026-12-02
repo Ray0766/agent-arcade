@@ -180,6 +180,28 @@ CREATE TABLE IF NOT EXISTS ai_appointment_messages (
   message INTEGER PRIMARY KEY REFERENCES messages(id), reply INTEGER REFERENCES messages(id)
 );
 CREATE INDEX IF NOT EXISTS ai_appointment_drafts_until ON ai_appointment_drafts(until);
+CREATE TABLE IF NOT EXISTS conversation_pins (
+  chat TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+  account TEXT NOT NULL REFERENCES users(number) ON DELETE CASCADE,
+  pinned INTEGER NOT NULL CHECK(pinned IN (0,1)),
+  PRIMARY KEY(chat,account)
+);
+-- Keep an explicit unpin on revoked conversations so another legacy profile cannot restore it.
+CREATE TRIGGER IF NOT EXISTS revoke_member_pin AFTER DELETE ON members
+WHEN EXISTS(SELECT 1 FROM chats WHERE id=OLD.chat)
+  AND EXISTS(SELECT 1 FROM users WHERE number=OLD.account)
+BEGIN
+  INSERT INTO conversation_pins(chat,account,pinned) VALUES(OLD.chat,OLD.account,0)
+    ON CONFLICT(chat,account) DO UPDATE SET pinned=0;
+END;
+CREATE TRIGGER IF NOT EXISTS revoke_friend_pins AFTER INSERT ON removed_friends
+BEGIN
+  INSERT INTO conversation_pins(chat,account,pinned)
+    SELECT chat,account,0 FROM members WHERE chat=NEW.chat
+    ON CONFLICT(chat,account) DO UPDATE SET pinned=0;
+END;
+INSERT OR IGNORE INTO conversation_pins(chat,account,pinned)
+  SELECT m.chat,m.account,0 FROM members m JOIN removed_friends f ON f.chat=m.chat;
 CREATE TABLE IF NOT EXISTS conversation_reads (
   chat TEXT NOT NULL, account TEXT NOT NULL, through INTEGER NOT NULL CHECK(through>=0),
   PRIMARY KEY(chat,account),
