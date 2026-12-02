@@ -1,3 +1,4 @@
+import { cleanPhotoCopy } from './photo-copy.js';
 import { mountConversationList } from './conversation-list.js';
 import { quoteControl,focusOriginal } from './message-reply.js';
 import { VoiceQueuePlayer } from './voice-queue-player.js';
@@ -31,7 +32,7 @@ const readThrough=new Map(), readFlights=new Map();
 let inlineVoice, messageAction;
 let messageSelection;
 const pendingForwards=new Map();
-let forwardPickerDismiss;
+let dialogDismiss;
 let feedScope='friends', feedCursor=null, feedRead=0, pendingPost;
 let feedRoles=[], feedFollowFlight=false;
 const postDraftKey='arcade.friendPost.pending';
@@ -2246,7 +2247,7 @@ function showForwardPicker(singlePhoto,{onCancel}={}){
     closeDialog();
   };
   if(photo){
-    forwardPickerDismiss=cancelPicker;
+    dialogDismiss=cancelPicker;
   }
   function choose(selectedTarget){
     const targets=conversations.filter(item=>{
@@ -2698,7 +2699,7 @@ composer.addEventListener('submit',async event=>{
 });
 const wideMembers=matchMedia('(min-width: 1024px)');
 function closeDialog() {
-  forwardPickerDismiss=undefined;
+  dialogDismiss=undefined;
   const returnToMembers=dialog.open&&dialog.dataset.memberPanel!==undefined&&dialog.contains(document.activeElement);
   delete dialog.dataset.memberPanel;
   ++dialogGeneration;dialogGroup=dialogMessage=undefined;
@@ -2707,15 +2708,15 @@ function closeDialog() {
   $('#dialog-body').replaceChildren();
   if(returnToMembers&&!$('#members').hidden)$('#members').focus({preventScroll:true});
 }
-$('#dialog-close').addEventListener('click',()=>forwardPickerDismiss?forwardPickerDismiss():closeDialog());
+$('#dialog-close').addEventListener('click',()=>dialogDismiss?dialogDismiss():closeDialog());
 dialog.addEventListener('cancel',event=>{
   // File pickers can bubble their own cancel event through the dialog.
   if(event.target!==dialog)return;
   event.preventDefault();
-  if(forwardPickerDismiss)forwardPickerDismiss();else closeDialog();
+  if(dialogDismiss)dialogDismiss();else closeDialog();
 });
 function openDialog(title, nodes, groupId, memberPanel=false) {
-  forwardPickerDismiss=undefined;
+  dialogDismiss=undefined;
   const dock=memberPanel&&wideMembers.matches;
   if(dialog.open&&dock===dialog.matches(':modal'))dialog.close();
   if(memberPanel)dialog.dataset.memberPanel=groupId;
@@ -3418,7 +3419,172 @@ screenshotControl?.addEventListener('click',event=>{
   delete screenshotControl.dataset.arcadeSnipRequest;
   photoDialog(true,undefined,request);
 });
+function photoPrivacyChoice(hint){
+  const label=el('label',null,'photo-privacy-choice'),input=el('input'),detail=el('small');
+  input.type='checkbox';
+  input.setAttribute('aria-label','移除拍摄信息');
+  detail.id='photo-privacy-detail';
+  input.setAttribute('aria-describedby',detail.id);
+  label.append(input,el('span','移除拍摄信息'),detail);
+  const render=()=>{detail.textContent=input.checked?hint:'原图可能包含拍摄时间、设备型号和位置。';};
+  input.addEventListener('change',render);
+  render();
+  return {label,input,render};
+}
+
+async function preparePostImage(file){
+  if(!(file instanceof File)||!file.size||file.size>4*1024*1024)throw Error('图片须在 4 MB 以内。');
+  if(!['image/png','image/jpeg'].includes(file.type))throw Error('请选择静态 PNG 或 JPEG。');
+  const url=await readImageData(file);
+  const image=new Image();image.src=url;
+  try{await image.decode();}catch{throw Error('无法打开所选图片，请重新选择。');}
+  return {file,url};
+}
+
+function canSelectLocalPhotoBatch(meta){
+  return user?.kind==='human'&&canAttach(meta)&&meta.photoBatchRevision&&meta.members.length>0&&
+    meta.members.every(member=>member.kind==='human')&&(meta.type==='group'||meta.members.length===2);
+}
+
+function localPhotoBatchDialog(){
+  const id=chat,visit=chatVisit,epoch=generation,account=user.number,revision=membershipRevision;
+  const meta=conversation,peer=meta.members.find(member=>member.number!==account);
+  const form=el('form',null,'local-photo-batch');
+  const input=el('input');
+  input.type='file';input.accept='image/png,image/jpeg';input.multiple=true;input.hidden=true;
+  const chooseFiles=button('选择图片',()=>input.click(),'outline local-photo-choose');
+  const recipient=el('p',null,'local-photo-recipient');
+  recipient.append(el('strong','发送到「'+meta.title+'」'),el('small',meta.type==='group'?'群聊 · '+meta.members.length+' 位成员':'私聊 · '+peer.number));
+  const hint=el('p','最多选择 3 张 PNG 或 JPEG，每张不超过 4 MiB。','minor');
+  const list=el('ol',null,'local-photo-selection');
+  const privacy=photoPrivacyChoice('仅处理发送副本，移除拍摄时间、设备和位置等信息。画面内容保留。');
+  privacy.label.hidden=true;
+  const cancel=button('取消',()=>{if(!busy)closeDialog();},'outline');
+  const submit=el('button','发送图片','primary');submit.type='submit';
+  const actions=el('div',null,'actions');actions.append(cancel,submit);
+  form.append(recipient,chooseFiles,input,hint,list,privacy.label,actions);
+  const scope=openDialog('发送图片',[form],id);
+  const current=()=>scope===dialogGeneration&&visit===chatVisit&&epoch===generation&&chat===id&&routeId()===id;
+  const eligible=()=>revision&&membershipRevision===revision&&canSelectLocalPhotoBatch(conversation)&&
+    conversation.photoBatchRevision===meta.photoBatchRevision;
+  const feedback=$('#dialog-error');
+  let selected=[],selecting=false,busy=false,prepared,selectionSerial=0;
+  dialogDismiss=()=>{if(!busy)closeDialog();};
+  function refresh(){
+    submit.disabled=selecting||busy||!selected.length;
+    submit.textContent=busy?'正在发送…':prepared?'重试发送':selected.length>1?'发送 '+selected.length+' 张图片':'发送图片';
+    chooseFiles.disabled=input.disabled=busy||Boolean(prepared);
+    chooseFiles.textContent=selected.length?'重新选图':'选择图片';
+    privacy.label.hidden=!selected.length;
+    privacy.input.disabled=busy||Boolean(prepared);
+    cancel.disabled=busy;
+    for(const row of selected){
+      row.caption.readOnly=busy||Boolean(prepared);
+      row.remove.disabled=busy||Boolean(prepared);
+    }
+  }
+  function renderSelection(){
+    for(const [index,row] of selected.entries()){
+      row.heading.textContent=(index+1)+'. '+row.file.name;
+      row.caption.setAttribute('aria-label','第 '+(index+1)+' 张图片配文');
+      row.remove.setAttribute('aria-label','移除第 '+(index+1)+' 张图片');
+    }
+    list.replaceChildren(...selected.map(row=>row.item));
+    refresh();
+  }
+  function photoEntry({file,url}){
+    const item=el('li',null,'local-photo-item');
+    const image=el('img');image.alt='';image.src=url;
+    const heading=el('strong',null,'chat-file-name');
+    const caption=el('textarea');caption.rows=2;caption.maxLength=500;caption.placeholder='配文（选填）';
+    const label=el('label');label.append(heading,caption);
+    const remove=button('移除',()=>{
+      if(busy||prepared)return;
+      const index=selected.indexOf(row);
+      selected.splice(index,1);
+      renderSelection();
+      (selected[index]?.remove??selected.at(-1)?.remove??chooseFiles).focus();
+      feedback.textContent='';
+    },'outline');
+    const row={file,url,item,heading,caption,remove};
+    item.append(image,label,remove);
+    return row;
+  }
+  input.addEventListener('change',async()=>{
+    const files=[...input.files];
+    input.value='';
+    if(!current()||!files.length)return;
+    const serial=++selectionSerial;
+    feedback.textContent='';
+    if(files.length>3){
+      selecting=false;
+      feedback.textContent='一次最多发送 3 张图片，请重新选择。';
+      refresh();return;
+    }
+    selecting=true;refresh();
+    try{
+      const photos=await Promise.all(files.map(async file=>{
+        try{return await preparePostImage(file);}
+        catch(error){throw Error(file.name+'：'+error.message);}
+      }));
+      if(!current()||serial!==selectionSerial)return;
+      selected=photos.map(photoEntry);
+      renderSelection();
+    }catch(error){
+      if(current()&&serial===selectionSerial)feedback.textContent=error.message;
+    }finally{
+      if(current()&&serial===selectionSerial){selecting=false;refresh();}
+    }
+  });
+  form.addEventListener('submit',async event=>{
+    event.preventDefault();
+    if(!current()||submit.disabled)return;
+    feedback.textContent='';
+    if(!eligible()){feedback.textContent=textError(Error('file_session'));return;}
+    busy=true;refresh();
+    let batchError;
+    try{
+      if(!prepared){
+        const photos=[];
+        for(const row of selected){
+          const file=privacy.input.checked?await cleanPhotoCopy(row.file,row.url):row.file;
+          if(!current())return;
+          photos.push({file,caption:row.caption.value.trim()});
+        }
+        prepared={account,chatId:id,revision:meta.photoBatchRevision,clientId:clientNonce(),photos};
+      }
+      if(!eligible())throw Error('file_session');
+      let messages;
+      if(prepared.photos.length===1){
+        const {file,caption}=prepared.photos[0];
+        const {message}=await api(thread(id)+(caption?'/captioned-images':'/images'),file,{expectedAccount:account,
+          image:{mime:file.type,clientId:prepared.clientId,caption,revision}});
+        messages=[message];
+      }else{
+        const {sendChatPhotoBatch,chatPhotoBatchError}=await import('./chat-photo-batch.js');
+        if(!current())return;
+        if(!eligible())throw Error('file_session');
+        batchError=chatPhotoBatchError;
+        ({messages}=await sendChatPhotoBatch(api,prepared));
+      }
+      if(!current())return;
+      merge(messages,'end');
+      closeDialog();
+      void sync();
+    }catch(error){
+      if(!current())return;
+      if([400,413,415,422].includes(error.status)||error.message==='image_caption')prepared=undefined;
+      feedback.textContent=batchError?batchError(error):textError(error);
+    }finally{
+      busy=false;
+      if(current())refresh();
+    }
+  });
+  refresh();
+}
+
 function photoDialog(screenshot,droppedFile,snipRequest){
+  if(!screenshot&&!droppedFile&&canSelectLocalPhotoBatch(conversation))return localPhotoBatchDialog();
   if(!canSendPhoto(conversation))return;
   const id=chat, visit=chatVisit, epoch=generation, account=user.number;
   const revision=membershipRevision;

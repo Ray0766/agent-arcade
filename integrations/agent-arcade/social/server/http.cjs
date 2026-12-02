@@ -22,7 +22,7 @@ const {createAiFeed} = require('./ai-feed.cjs');
 
 const {createAiProactive} = require('./ai-proactive.cjs');
 const {readFileUpload}=require('./file-upload.cjs');
-const {readImageUpload,readAvatarUpload,readFeedPostUpload} = require('./image-upload.cjs');
+const {readImageUpload,readAvatarUpload,readFeedPostUpload,readChatPhotoBatch} = require('./image-upload.cjs');
 const {bundledSticker,bundledStickerOptions}=require('./bundled-stickers.cjs');
 const {readVoiceUpload} = require('./voice-upload.cjs');
 const {createAiVoice} = require('./ai-voice.cjs');
@@ -496,6 +496,16 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
         res.setHeader('Content-Length',file.bytes.byteLength);
         res.setHeader('Cross-Origin-Resource-Policy','same-origin');
         return res.end(file.bytes);
+      }
+      if(collection==='conversations'&&parts.length===3&&action==='image-batches'&&req.method==='POST'){
+        const account=current(store,req);
+        if(req.headers['x-social-account']!==account)fail(409,'image_session','账号已切换，请重新打开会话');
+        if(!store.conversation(account,chat).photoBatchRevision)fail(403,'image_human_only','当前会话不可发送多张照片');
+        const batch=await readChatPhotoBatch(req);
+        if(current(store,req)!==account)fail(409,'image_session','账号已切换，请重新打开会话');
+        const result=store.transaction(()=>store.sendChatPhotoBatch(account,chat,batch));
+        res.setHeader('Content-Type','application/json; charset=utf-8');
+        return res.end(JSON.stringify(result));
       }
       if(collection==='conversations'&&parts.length===3&&['images','captioned-images'].includes(action)&&req.method==='POST') {
         const account=current(store,req);
