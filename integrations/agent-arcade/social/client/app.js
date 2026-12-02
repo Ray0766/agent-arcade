@@ -4437,6 +4437,7 @@ function groupEventDate({startsAt,timeZone,timeZoneLabel}){
   return {main:weekday+' '+clock,detail:fullDate+' · '+(zone||timeZone)};
 }
 function groupEventError(error){
+  if(error.message==='event_registration_changed')return '报名已变化，请核对当前活动后再确认到场。';
   if(error.message==='event_invalid')return '请检查活动名称、集合时间和地点。';
   if(['event_session','event_human_only','group_required','unknown_chat'].includes(error.message))return '群成员身份已变化，请重新打开群聊。';
   if(error.message==='unknown_event')return '这条活动已不可查看。';
@@ -4456,20 +4457,30 @@ function groupEventCard(message){
   const dateValue=el('dd');
   dateValue.append(when,el('small',date.detail,'group-event-zone'));
   facts.append(el('dt','时间'),dateValue,el('dt','地点'),el('dd',event.location));
-  const roster=el('p',event.total+' 人参加','minor group-event-participants');
+  const roster=el('div',null,'minor group-event-participants');
+  roster.append(el('strong',event.total+' 人参加'));
   const names=event.participants;
   if(names.length){
     const nameCounts=new Map();
     for(const {displayName} of names)nameCounts.set(displayName,(nameCounts.get(displayName)??0)+1);
-    const labels=names.map(({displayName,number})=>nameCounts.get(displayName)>1?displayName+'（'+number+'）':displayName);
-    roster.append(' · '+labels.join('、'));
+    for(const [arrived,label] of [[true,'已到'],[false,'未确认到场']]){
+      const labels=names.filter(person=>Boolean(person.arrived)===arrived)
+        .map(({displayName,number})=>nameCounts.get(displayName)>1?displayName+'（'+number+'）':displayName);
+      if(labels.length)roster.append(el('span',label+' · '+labels.join('、')));
+    }
   }
   const response=el('div',null,'group-event-response');
-  response.append(el('span',event.myAttending?'你已参加':'你未参加',
+  response.append(el('span',event.myArrived?'你已到场':event.myAttending?'你已参加':'你未参加',
     event.myAttending?'minor group-event-joined':'minor'));
   if(groupMessageContext()){
+    if(event.myRegistration){
+      const arrival=button(event.myArrived?'撤销到场':'我到了',
+        ()=>void changeGroupEventResponse(message.id,'arrival',!event.myArrived),event.myArrived?'outline':'primary');
+      if(state?.busy)arrival.setAttribute('aria-disabled','true');
+      response.append(arrival);
+    }
     const change=button(event.myAttending?'取消参加':'参加',
-      ()=>void changeGroupEventAttendance(message.id,!event.myAttending),event.myAttending?'outline':'primary');
+      ()=>void changeGroupEventResponse(message.id,'attendance',!event.myAttending),event.myAttending?'text-button':'primary');
     change.dataset.eventAction=message.id;
     if(state?.busy)change.setAttribute('aria-disabled','true');
     response.append(change);
@@ -4492,35 +4503,39 @@ function applyGroupEventUpdates(updates){
     const latest=updates[row.id];
     if(!row.event||row.removed||!(latest?.version>row.event.version))return row;
     const pending=groupEventResponses.get(row.id);
-    if(pending?.error&&pending.attending===latest.myAttending)groupEventResponses.delete(row.id);
+    if(pending?.error&&(latest[pending.field]===pending.value||
+      pending.field==='myArrived'&&latest.myRegistration!==pending.registration))groupEventResponses.delete(row.id);
     return {...row,event:latest};
   });
   messages=update(messages);
   if(historyContext)historyContext.messages=update(historyContext.messages);
   return visibleHistory().some((row,index)=>row!==before[index]);
 }
-async function changeGroupEventAttendance(id,attending){
+async function changeGroupEventResponse(id,action,value){
   const context=groupMessageContext();
   const row=visibleHistory().find(item=>item.id===id&&!item.removed);
   const previous=groupEventResponses.get(id);
-  if(!context||!row?.event||previous?.busy||row.event.myAttending===attending)return;
-  const clientId=previous?.attending===attending?previous.clientId:clientNonce();
-  const state={attending,clientId,busy:true};
+  const arrival=action==='arrival',field=arrival?'myArrived':'myAttending';
+  const registration=arrival?row?.event?.myRegistration:undefined;
+  if(!context||!row?.event||previous?.busy||row.event[field]===value||arrival&&!registration)return;
+  const clientId=previous?.field===field&&previous.value===value&&previous.registration===registration?previous.clientId:clientNonce();
+  const state={field,value,registration,clientId,busy:true};
   groupEventResponses.set(id,state);
   renderHistory('keep');
   const {account,revision}=context;
   try{
-    const {event}=await api(thread(context.id)+'/messages/'+id+'/attendance',
-      {expectedAccount:account,membershipRevision:revision,clientId,attending},{expectedAccount:account});
+    const payload=arrival?{arrived:value,registration}:{attending:value};
+    const {event}=await api(thread(context.id)+'/messages/'+id+'/'+action,
+      {expectedAccount:account,membershipRevision:revision,clientId,...payload},{expectedAccount:account});
     if(!context.current())return;
     groupEventResponses.delete(id);
     applyGroupEventUpdates({[id]:event});
   }catch(error){
     if(!context.current())return;
     const latest=visibleHistory().find(item=>item.id===id&&!item.removed)?.event;
-    if(latest?.myAttending===attending)groupEventResponses.delete(id);
+    if(latest?.[field]===value)groupEventResponses.delete(id);
     else state.error=groupEventError(error);
-    if(['unknown_event','event_session'].includes(error.message))void sync();
+    if(['unknown_event','event_session','event_registration_changed'].includes(error.message))void sync();
   }finally{
     if(context.current()){state.busy=false;renderHistory('keep');}
   }
