@@ -936,4 +936,5 @@ class SocialStore {
     return {id:receipt,status:'open',...(includeMedia&&{sharedMedia:r.mediaMime})};
   }
 }
-module.exports = { SocialStore, fail, number, string, AI_NUMBER, AI_DRAGON_NUMBER, feedbackWithReplies };
+module.exports = { SocialStore, fail, number, string, AI_NUMBER, AI_DRAGON_NUMBER, feedbackWithReplies,
+  feedAuthors,feedAuthorPosts,feedPostVisible };

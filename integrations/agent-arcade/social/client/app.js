@@ -831,6 +831,22 @@ function openFeedImage(post,position,album) {
   })();
 }
 
+function feedCommentsContext(account,epoch){
+  return {account,api,el,button,openDialog,closeDialog,clientNonce,textError,feedImageUrl,
+    current:scope=>generation===epoch&&tab==='feed'&&dialogGeneration===scope,
+    refresh:notice=>loadFeed(null,notice,true)};
+}
+async function showFeedRepliesInbox(){
+  const account=user?.number,epoch=generation;
+  if(!account||tab!=='feed')return;
+  const {openComments,openFeedReplyInbox}=await import('./feed-comments.js');
+  if(generation!==epoch||tab!=='feed')return;
+  const context=feedCommentsContext(account,epoch);
+  openFeedReplyInbox({...context,time,openTarget:anchor=>{
+    openComments(anchor.post,{...context,anchor,backToInbox:showFeedRepliesInbox});
+  }});
+}
+
 const albumYearStamp=new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'long',day:'numeric'});
 function appendAlbumPhoto(list,days,createdAt,control){
   const date=new Date(createdAt),day=date.toDateString();
@@ -1014,9 +1030,7 @@ function feedPost(post) {
       const account=user.number,epoch=generation;
       const {openComments}=await import('./feed-comments.js');
       if(generation!==epoch||tab!=='feed'||!entry.isConnected)return;
-      openComments(post,{account,api,el,button,openDialog,closeDialog,clientNonce,textError,
-        current:scope=>generation===epoch&&tab==='feed'&&dialogGeneration===scope,
-        refresh:notice=>loadFeed(null,notice,true)});
+      openComments(post,feedCommentsContext(account,epoch));
     },control),'report-action');
     actions.append(control);
     if(comments.childElementCount)entry.append(comments);
@@ -1398,6 +1412,8 @@ function confirmDeletePost(post) {
 document.querySelectorAll('[data-feed-scope]').forEach(node=>
   node.addEventListener('click',()=>goFeed(node.dataset.feedScope)));
 $('#refresh-feed').addEventListener('click',()=>void loadFeed());
+const feedRepliesButton=button('回复我的',()=>void perform(showFeedRepliesInbox,feedRepliesButton),'text-button');
+$('#refresh-feed').before(feedRepliesButton);
 $('#older-posts').addEventListener('click',()=>{if(feedCursor!==null)void loadFeed(feedCursor);});
 $('#compose-post').addEventListener('click',showPostComposer);
 const thread = id => '/conversations/'+encodeURIComponent(id);
