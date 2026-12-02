@@ -4480,7 +4480,7 @@ function editMyGroupNickname(group,member){
   });
 }
 
-async function contactGroupMember(group,member,control,memberScope) {
+async function contactGroupMember(group,member,control,memberScope,backToMembers) {
   const account=user.number,visit=chatVisit;
   const active=()=>user?.number===account&&chatVisit===visit&&chat===group.id;
   const path='/groups/'+encodeURIComponent(group.id)+'/member-contact/'+encodeURIComponent(member.number);
@@ -4491,7 +4491,7 @@ async function contactGroupMember(group,member,control,memberScope) {
     if(state.chat){openDirect(state.chat);return;}
     const identity=el('div',null,'request'),actions=el('div');
     identity.append(el('strong',state.person.displayName),el('p',state.person.number,'minor'));
-    const back=button('返回群成员',()=>showGroupMembers(conversation));
+    const back=button('返回群成员',backToMembers);
     const scope=openDialog('好友申请',[identity,actions,back],group.id);
     const render=({chat:direct,incoming:received,outgoing:sent})=>{
       if(direct){openDirect(direct);return;}
@@ -4513,9 +4513,19 @@ async function contactGroupMember(group,member,control,memberScope) {
   },control,memberScope);
 }
 
-function showGroupMembers(group,{mentionOnly=false}={}) {
+function showGroupMembers(group,{mentionOnly=false,query}={}) {
   if(!group||group.type!=='group')return;
+  const previousSearch=!mentionOnly&&dialog.open&&dialog.dataset.memberPanel===group.id?
+    dialog.querySelector('.group-member-search input'):null;
+  const restoreFocus=previousSearch&&document.activeElement===previousSearch;
+  const search=field('查找群成员','memberSearch',undefined,query??previousSearch?.value??'');
+  search.node.classList.add('group-member-search');
+  search.input.type='search';
+  search.input.required=false;
+  search.input.autocomplete='off';
+  search.input.placeholder='群名片、昵称或账号';
   const list=el('div'), actions=el('div',null,'actions');
+  const rows=new Map();
   for(const member of group.members) {
     const card=el('div',null,mentionOnly?'request':'request group-member-row');
     if(!mentionOnly)card.append(avatar(member.displayName,member.number));
@@ -4523,7 +4533,8 @@ function showGroupMembers(group,{mentionOnly=false}={}) {
       el('p',member.number+(member.number===group.ownerNumber?'　群主':''),'minor'),
       button(mentionLabel(member),()=>pickMention(member,group.id,scope)));
     if(!mentionOnly&&member.kind==='human'&&member.number!==user.number){
-      const contact=button('联系',()=>void contactGroupMember(group,member,contact,scope));
+      const contact=button('联系',()=>void contactGroupMember(group,member,contact,scope,
+        ()=>showGroupMembers(conversation,{query:search.input.value})));
       contact.setAttribute('aria-label','联系 '+groupMemberName(member)+'（'+member.number+'）');
       card.append(contact);
     }
@@ -4537,12 +4548,27 @@ function showGroupMembers(group,{mentionOnly=false}={}) {
       remove.setAttribute('aria-label','移出群聊 '+member.displayName+'（'+member.number+'）');
       card.append(remove);
     }
-    list.append(card);
+    rows.set(member.number,card);
   }
+  const status=el('p',null,'minor');
+  status.setAttribute('role','status');
+  const filter=()=>{
+    const term=search.input.value.trim();
+    const matches=term?rankMentionMembers(group.members,term):group.members;
+    list.replaceChildren(...matches.map(member=>rows.get(member.number)));
+    status.textContent=matches.length?'':'没有找到匹配的群成员。';
+    status.hidden=Boolean(matches.length);
+  };
+  search.input.addEventListener('input',filter);
+  filter();
   actions.append(button('添加成员',()=>showMemberPicker(group),'primary'),
     button('群内 AI',()=>showGroupAi(group)));
   if(group.ownerNumber!==user.number) actions.append(button('退出群聊',()=>confirmLeaveGroup(group)));
-  const scope=openDialog(mentionOnly?'点名群成员':'群成员',mentionOnly?[list]:[actions,list],group.id,!mentionOnly);
+  const scope=openDialog(mentionOnly?'点名群成员':'群成员',mentionOnly?[list]:[actions,search.node,status,list],group.id,!mentionOnly);
+  if(restoreFocus){
+    search.input.focus({preventScroll:true});
+    search.input.setSelectionRange(previousSearch.selectionStart,previousSearch.selectionEnd);
+  }
 }
 wideMembers.addEventListener('change',()=>{
   if(dialog.open&&dialog.dataset.memberPanel===chat)showGroupMembers(conversation);
