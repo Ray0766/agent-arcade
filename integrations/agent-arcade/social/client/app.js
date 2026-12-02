@@ -27,7 +27,8 @@ let friends = [], incoming = [], outgoing = [], conversations = [], syncFlight, 
 let chatVisit=0, moderationCursor=0, historyFloor=0, historyAfter=0, dialogMessage, dialogGroup, dialogCleanup;
 let membershipRevision, historyContext, historyFinder;
 let socialVisible=true;
-const calls=mountLiveCalls({api,account:()=>user?.number,chat:()=>chat,goChat,
+const calls=mountLiveCalls({api,account:()=>user?.number,chat:()=>chat,routeChat:routeId,goChat,
+  captureOrigin:captureCallOrigin,originTitle:callOriginTitle,openOrigin:openCallOrigin,
   peerAvatar:({peer,displayName,avatarRevision})=>personAvatar({number:peer,displayName,avatarRevision,kind:'human'})});
 const readThrough=new Map(), readFlights=new Map();
 let inlineVoice, messageAction;
@@ -667,15 +668,69 @@ function routeId() {
   if(!location.hash.startsWith('#chat/')) return undefined;
   try { return decodeURIComponent(location.hash.slice(6)) || undefined; } catch {return undefined;}
 }
-async function goChat(id,focusEditor=false,expectedAccount) {
+async function goChat(id,focusEditor=false,expectedAccount,{historyTarget,preserveRead=false}={}) {
   tab='messages';
   const route='#chat/'+encodeURIComponent(id);
   if(location.hash!==route) window.history.pushState(null,'',route);
-  await openChat(id,expectedAccount);
+  await openChat(id,expectedAccount,false,{historyTarget,preserveRead});
   const active=document.activeElement;
   if(focusEditor&&chat===id&&conversation&&!dialog.open&&
      (active===document.body||active.id==='back'||active.dataset.chatId===id)){
     (messageBox.readOnly?historyView:messageBox).focus({preventScroll:true});
+  }
+}
+let preserveChatReadState=false;
+function visibleMessageIds(limit){
+  const viewport=historyView.getBoundingClientRect(), ids=[];
+  for(const bubble of historyView.querySelectorAll('[data-history-message]')){
+    const rect=bubble.getBoundingClientRect();
+    if(rect.top>=viewport.bottom)break;
+    if(rect.bottom>viewport.top)ids.push(Number(bubble.dataset.historyMessage));
+    if(ids.length===limit)break;
+  }
+  return ids;
+}
+
+function captureCallOrigin(call) {
+  if(call.account!==user?.number||tab!=='messages'||routeId()!==chat||chat===call.chat||
+     !conversation||conversation.friendRemoved||!membershipRevision)return;
+  const anchor=visibleMessageIds(12).find(id=>!removedMessages.has(id));
+  const row=anchor&&historyView.querySelector('[data-history-message="'+anchor+'"]');
+  return {account:call.account,callId:call.id,id:chat,revision:membershipRevision,floor:historyFloor,
+    ...(row&&{anchor,offset:row.getBoundingClientRect().top-historyView.getBoundingClientRect().top})};
+}
+function callOriginTitle(origin) {
+  if(origin.account!==user?.number)return;
+  const item=conversations.find(row=>row.id===origin.id);
+  if(item&&!item.friendRemoved&&item.draftAnchor?.revision===origin.revision&&item.draftAnchor.floor===origin.floor)
+    return item.title;
+}
+async function openCallOrigin(origin,stillReturning){
+  const epoch=generation,visit=chatVisit,route=location.hash;
+  const current=()=>generation===epoch&&chatVisit===visit&&location.hash===route&&stillReturning();
+  if(!callOriginTitle(origin))return false;
+  const path=thread(origin.id);
+  const options={expectedAccount:origin.account};
+  try{
+    let page;
+    if(origin.anchor){
+      const params=new URLSearchParams({account:origin.account,around:origin.anchor});
+      try{page=await api(path+'/history-search?'+params,undefined,options);}
+      catch(error){if(error.status!==404)throw error;}
+    }
+    if(!current())return;
+    const access=page??(await api(path+'/messages?limit=1&removedAfter=latest',undefined,options)).moderation;
+    if(!current())return;
+    if(access?.membershipRevision!==origin.revision||access.historyFloor!==origin.floor||!callOriginTitle(origin))
+      return false;
+    const historyTarget=page?.anchor===origin.anchor&&page?.messages.some(row=>row.id===origin.anchor&&!row.removed)?
+      {...page,callReadingOffset:origin.offset}:undefined;
+    await goChat(origin.id,false,origin.account,{historyTarget,preserveRead:true});
+    return routeId()===origin.id&&conversation?.id===origin.id;
+  }catch(error){
+    if(!current())return;
+    if(error.status===401||error.status===403||error.status===404)return false;
+    $('#sync-status').textContent=textError(error);
   }
 }
 function goTab(next) {
@@ -689,6 +744,7 @@ function goTab(next) {
 }
 function forgetConversation(id) {
   conversations=conversations.filter(item=>item.id!==id);
+  calls.routeChanged();
   if(dialogGroup===id)closeDialog();
   if(chat===id) {
     goTab('messages');
@@ -1679,8 +1735,10 @@ $('#ai-proactive').addEventListener('click',async()=>{
     if(current())body.textContent=textError(error);
   }
 });
-async function openChat(id,expectedAccount,reload=false) {
+async function openChat(id,expectedAccount,reload=false,{historyTarget,preserveRead=false}={}) {
   if(!user) return;
+  calls.routeChanged();
+  preserveChatReadState=preserveRead;
   if(!reload&&id===chat && (conversation||!id)) {renderDirectory();showChatHeader();return;}
   stopVoicePlayback();
   if(dialogMessage||chat&&dialogGroup===chat)closeDialog();
@@ -1727,7 +1785,33 @@ async function openChat(id,expectedAccount,reload=false) {
     historyAfter=messages.at(-1)?.id??0;
     readThrough.set(id,Math.max(readThrough.get(id)??0,conversation.readThrough??0));
     showChatHeader();
-    renderHistory('end');
+    if(historyTarget){
+      if(historyTarget.historyFloor===historyFloor&&historyTarget.membershipRevision===membershipRevision&&
+        !conversation.friendRemoved&&!messages.some(row=>row.removed&&(row.id===historyTarget.anchor||row.id===historyTarget.sourceId))){
+        displayOriginal(historyTarget,historyTarget.anchor);
+        if(Number.isFinite(historyTarget.callReadingOffset)){
+          const anchor=historyView.querySelector('[data-history-message="'+historyTarget.anchor+'"]');
+          if(anchor)historyView.scrollTop+=anchor.getBoundingClientRect().top-historyView.getBoundingClientRect().top-
+            historyTarget.callReadingOffset;
+        }
+      }else{
+        historyContext={messages,older};
+        renderHistory('end');
+        $('#send-error').textContent='会话权限已变化，请重新查找原消息。';
+      }
+      return;
+    }
+    if(!data.unreadContext)renderHistory('end');
+    const first=data.firstUnread;
+    const firstRow=first&&!data.unreadContext&&historyView.querySelector('[data-history-message="'+first+'"]');
+    if(first&&(data.unreadContext||!firstRow||firstRow.getBoundingClientRect().top<historyView.getBoundingClientRect().top-1)){
+      const page=data.unreadContext;
+      historyContext={anchor:first,unread:true,messages:page?.messages??messages,older:page?.older??older};
+      renderHistory('keep');
+      const start=historyView.querySelector('.unread-reading-start');
+      start?.scrollIntoView({block:'start',behavior:'instant'});
+      historyView.querySelector('[data-history-message="'+first+'"]')?.focus({preventScroll:true});
+    }
     void loadChatPortrait(id,visit);
     if(matchMedia('(max-width: 680px)').matches&&document.activeElement===document.body)
       $('#back').focus({preventScroll:true});
@@ -1758,7 +1842,7 @@ async function loadChatPortrait(id,visit) {
   }
 }
 async function acknowledgeRead() {
-  if(!user||!chat||historyContext||historyFinder||!Number.isSafeInteger(conversation?.readThrough)||!socialVisible||document.hidden||readFlights.has(chat))return;
+  if(!user||!chat||preserveChatReadState||historyContext||historyFinder||!Number.isSafeInteger(conversation?.readThrough)||!socialVisible||document.hidden||readFlights.has(chat))return;
   const id=chat, epoch=generation, expectedAccount=user.number;
   const through=messages.findLast(row=>row.id<=historyAfter&&row.sender.number!==expectedAccount&&!row.removed)?.id;
   if(!(through>(readThrough.get(id)??0)))return;
@@ -1843,7 +1927,9 @@ function sameRun(a,b){
   const first=new Date(a.createdAt),last=new Date(b.createdAt);
   return first.toDateString()===last.toDateString()&&last-first>=0&&last-first<300000;
 }
+const liveHistoryReturn=el('div',null,'history-live-return');
 function renderHistory(scroll) {
+  const floatingLatest=historyContext?.fromCall;
   const oldTop=historyView.scrollTop, oldHeight=historyView.scrollHeight;
   const imageButtons=new Map([...historyView.querySelectorAll('[data-image-id]')]
     .map(node=>[Number(node.dataset.imageId),node]));
@@ -1857,7 +1943,7 @@ function renderHistory(scroll) {
   const nodes=[];
   const paused=conversation?.cloudChat?.enabled===false;
   const rows=visibleHistory();
-  if(historyContext)nodes.push(latestHistoryButton);
+  if(historyContext&&!floatingLatest)nodes.push(latestHistoryButton);
   if(historyContext?.older??older) nodes.push(olderButton);
   if(!rows.length) nodes.push(empty(conversation?.requiresAiCloudConsent?'在上方开启云聊天后，就可以和她打招呼。':'还没有消息。先打个招呼。'));
   for(const [index,message] of rows.entries()) {
@@ -1974,6 +2060,10 @@ function renderHistory(scroll) {
     if(!message.removed&&message.aiReply==='pending'&&!paused)content.append(el('p','正在等 AI 回复…','meta'));
     if(!message.removed&&message.reactions?.length)content.append(messageReactionSummary(message));
     nodes.push(bubble);
+  }
+  if(floatingLatest){
+    liveHistoryReturn.append(latestHistoryButton);
+    nodes.push(liveHistoryReturn);
   }
   historyView.replaceChildren(...nodes);
   if(focusedOlder&&olderButton.isConnected)olderButton.focus({preventScroll:true});
@@ -2268,6 +2358,7 @@ async function sync() {
     const changed=JSON.stringify([friends,incoming,outgoing,conversations])!==JSON.stringify([people.friends,requests.incoming,requests.outgoing,threads.conversations]);
     const removedFriend=tab==='feed'&&friends.some(friend=>friend.kind==='human'&&!people.friends.some(next=>next.number===friend.number));
     friends=people.friends;incoming=requests.incoming;outgoing=requests.outgoing;conversations=threads.conversations;
+    calls.routeChanged();
     renderReconnectAction();
     const accessible=new Set(conversations.map(item=>item.id));
     const removedDrafts=[...drafts.keys()].filter(id=>!accessible.has(id));
@@ -2640,7 +2731,7 @@ function highlightHistoryHit(element,text,query){
   element.append(text.slice(i,end).toWellFormed(),end<text.length?'…':'');
 }
 function displayOriginal(page,messageId){
-  historyContext={anchor:messageId,messages:mergeHistoryRows(page.messages,[],false),older:page.older};
+  historyContext={anchor:messageId,messages:mergeHistoryRows(page.messages,[],false),older:page.older,fromCall:Number.isFinite(page.callReadingOffset)};
   resetOlderPage();
   renderHistory('end');
   focusOriginal(historyView.querySelector('[data-history-message="'+messageId+'"]'));

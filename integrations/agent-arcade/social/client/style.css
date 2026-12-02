@@ -513,7 +513,13 @@ body > #call-compact { position: fixed; z-index: 15; top: max(.65rem, env(safe-a
 #call-compact-status { color: var(--muted); font-size: .78rem; overflow-wrap: anywhere; }
 #call-compact button { padding-inline: .55rem; }
 #call-compact-end { color: light-dark(#932c3f, #ff9eac); }
+.call-return { max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
+#call-compact:has(#call-compact-return:not([hidden])) { flex-wrap: wrap; }
+#call-compact-return { flex-basis: 100%; min-height: 36px; text-align: start; }
 @media (max-width: 480px) {
   #live-call { right: .65rem; bottom: .65rem; max-width: calc(100vw - 1.3rem); padding: .65rem; }
   #call-status { font-size: .94rem; }
 }
+
+.history-live-return{position:sticky;bottom:0;z-index:2;flex:none;height:0;pointer-events:none}
+.history-live-return .history-latest{position:absolute;top:auto;inset-inline-end:0;bottom:4px;min-height:44px;pointer-events:auto;box-shadow:0 2px 8px #48253726}
