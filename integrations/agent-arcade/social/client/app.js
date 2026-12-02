@@ -308,6 +308,7 @@ function textError(error) {
   if (error.message === 'feed_audience') return '请选择动态可见范围。';
   if (error.message === 'feed_group_changed') return '分组名单已变化，请核对刷新后的名单再确认发布。';
   if (error.message === 'feed_image_limit') return '每条动态最多 3 张图片，每张不超过 4 MB。';
+  if (error.message === 'feed_image_caption') return '请检查每张图片的说明。每项最多 500 字。';
   if (error.message === 'feed_upload_busy') return '动态图片上传正忙，请稍后重试。';
   if (error.message === 'image_format') return '请选择静态 PNG 或 JPEG。';
   if (error.message === 'image_too_large') return '图片文件或分辨率过大，请选择较小的图片。';
@@ -1326,6 +1327,13 @@ function showPostComposer() {
   clearUnavailable.hidden=true;
   selectionControls.append(picker,selectionStatus,clearUnavailable);
   const gallery=el('div',null,'feed-images');
+  const captionPanel=el('div',null,'post-photo-caption-editor');
+  const captionLabel=el('label');captionLabel.htmlFor='post-photo-caption';
+  const captionInput=el('textarea');captionInput.id='post-photo-caption';captionInput.maxLength=500;
+  captionInput.rows=2;
+  const captionDone=button('完成',()=>editPhotoCaption(undefined),'outline');
+  captionPanel.append(captionLabel,captionInput,captionDone);
+  captionPanel.hidden=true;
   const submit=el('button','发布动态','primary');submit.type='submit';
   const cancel=button('收起',closeDialog);
   const discard=button('丢弃草稿',()=>{
@@ -1369,22 +1377,26 @@ function showPostComposer() {
   draftNotice.hidden=!record;
   draftNotice.textContent='已恢复草稿。';
   label.htmlFor=input.id;
-  form.append(author,audience,audienceHint,groupPanel,draftNotice,label,input,files,selectionControls,note,gallery,actions,discardCheck);
+  form.append(author,audience,audienceHint,groupPanel,draftNotice,label,input,files,selectionControls,note,gallery,captionPanel,actions,discardCheck);
   const scope=openDialog('发动态',[form]);
   const sameSession=()=>epoch===generation&&user?.number===account;
   const current=()=>scope===dialogGeneration&&sameSession();
   const status=$('#dialog-error');
-  let selected=[],reading=false,unavailable=false;
+  let selected=[],reading=false,unavailable=false,editingPhotoId;
+  const captions=new Map(Object.entries(record?.photoCaptions??{})
+    .filter(([,caption])=>typeof caption==='string'&&caption.length<=500));
+
   dialogCleanup=()=>{selected=[];};
   input.focus();
   input.setSelectionRange(input.value.length,input.value.length);
 
-  function saveDraft(){
+  function saveDraft(photoCaptionChanged=false){
     validatePostText(input);
     const audience=visibility.value,group=audience==='group'?groupId:undefined;
-    if(!current()||input.value===(record?.text??'')&&audience===(record?.audience??'friends')&&group===record?.groupId)return;
+    if(!current()||!photoCaptionChanged&&input.value===(record?.text??'')&&audience===(record?.audience??'friends')&&group===record?.groupId)return;
     const retrying=groupRetry();
-    record={...record,text:input.value,id:clientNonce(),audience,groupId:group};
+    record={...record,text:input.value,id:clientNonce(),audience,groupId:group,
+      ...(photoCaptionChanged&&{photoCaptions:captionDraft()})};
     if(retrying&&audience==='group')paintGroup();
     writePostDraft(account,record);
     discard.hidden=false;
@@ -1398,6 +1410,7 @@ function showPostComposer() {
       Array.isArray(prior.expectedRecipients)&&prior.expectedRecipients.length?prior:null;
   }
   function refreshSubmit(){
+    captionInput.readOnly=captionDone.disabled=reading||Boolean(postPublishFlight);
     submit.disabled=reading||unavailable||Boolean(postPublishFlight)||
       (visibility.value==='group'&&(groupLoading||!approve.checked||!recipients.length));
   }
@@ -1460,14 +1473,58 @@ function showPostComposer() {
       }
     }
   }
+  function draftStillCurrent(){
+    if(readPostDraft(account)?.id===record?.id)return true;
+    status.textContent='草稿已在另一窗口更新，请收起后重新打开。';
+    return false;
+  }
+  function captionDraft(){
+    return Object.fromEntries(selected.filter(({photoId})=>captions.has(photoId))
+      .map(({photoId})=>[photoId,captions.get(photoId)]));
+  }
+  function paintCaptionEditor(){
+    const position=selected.findIndex(item=>item.photoId===editingPhotoId);
+    if(position<0)editingPhotoId=undefined;
+    captionPanel.hidden=position<0;
+    if(position>=0){
+      captionLabel.textContent='第 '+(position+1)+' 张图片说明（选填）';
+      captionInput.value=captions.get(editingPhotoId)??'';
+    }
+    for(const toggle of gallery.querySelectorAll('[data-edit-photo-caption]')){
+      const id=toggle.dataset.editPhotoCaption,filled=Boolean(captions.get(id)?.trim());
+      toggle.setAttribute('aria-expanded',String(id===editingPhotoId));
+      toggle.textContent=filled?'编辑说明':'添加说明';
+    }
+  }
+  function editPhotoCaption(id){
+    const previous=editingPhotoId;
+    editingPhotoId=id;
+    paintCaptionEditor();
+    if(id)captionInput.focus();
+    else gallery.querySelector('[data-edit-photo-caption="'+previous+'"]')?.focus({preventScroll:true});
+  }
+  function savePhotoCaption(){
+    if(!current()||!editingPhotoId||captionInput.readOnly||!draftStillCurrent())return;
+    const value=captionInput.value;
+    if((captions.get(editingPhotoId)??'')===value)return;
+    if(value)captions.set(editingPhotoId,value);
+    else captions.delete(editingPhotoId);
+    saveDraft(true);
+    const toggle=gallery.querySelector('[data-edit-photo-caption="'+editingPhotoId+'"]');
+    if(toggle)toggle.textContent=value.trim()?'编辑说明':'添加说明';
+  }
+  captionInput.addEventListener('input',event=>{if(!event.isComposing)savePhotoCaption();});
+  captionInput.addEventListener('compositionend',savePhotoCaption);
+
   function renderPreviews(){
     selectionStatus.textContent=unavailable?'草稿图片暂无法读取。正文仍在。':
       selected.length?'已选 '+selected.length+' 张图片':'未添加图片';
     clearUnavailable.hidden=!unavailable;
     refreshSubmit();
     gallery.replaceChildren();
-    selected.forEach(({url},index)=>{
+    selected.forEach(({url,photoId},index)=>{
       const tile=el('div',null,'feed-image-preview'), preview=el('img');
+      tile.dataset.postPhotoId=photoId;
       preview.alt='所选图片 '+(index+1);preview.src=url;
       const remove=button('移除',()=>{
         if(reading||files.disabled)return;
@@ -1476,8 +1533,15 @@ function showPostComposer() {
         (gallery.children[index]?.querySelector('button')??picker).focus();
       });
       remove.setAttribute('aria-label','移除第 '+(index+1)+' 张图片');
-      tile.append(preview,remove);gallery.append(tile);
+      tile.append(preview,remove);
+      const explain=button('',()=>editPhotoCaption(editingPhotoId===photoId?undefined:photoId),'outline post-photo-caption-toggle');
+      explain.setAttribute('aria-label','第 '+(index+1)+' 张图片说明');
+      explain.setAttribute('aria-controls',captionInput.id);
+      explain.dataset.editPhotoCaption=photoId;
+      tile.append(explain);
+      gallery.append(tile);
     });
+    paintCaptionEditor();
   }
 
   function releaseImages(id){
@@ -1499,9 +1563,11 @@ function showPostComposer() {
     unavailable=false;
     picker.disabled=false;
     selected=next;
+    const kept=new Set(next.map(item=>item.photoId));
+    for(const id of captions.keys())if(!kept.has(id))captions.delete(id);
     record=next.length||input.value||visibility.value!=='friends'?
       {id:clientNonce(),text:input.value,audience:visibility.value,
-        ...(visibility.value==='group'&&{groupId}),...(id&&{imageId:id})}:null;
+        ...(visibility.value==='group'&&{groupId}),...(id&&{imageId:id,photoCaptions:captionDraft()})}:null;
     if(visibility.value==='group')paintGroup();
     writePostDraft(account,record);
     releaseImages(oldId);
@@ -1510,10 +1576,10 @@ function showPostComposer() {
     renderPreviews();
     if(!id)return;
     selectionStatus.textContent='正在保存草稿图片…';
-    const files=next.map(item=>item.file);
-    const completion=saveDraftImages(key,id,files,()=>sameSession()&&storageScope&&
+    const photos=next.map(({photoId,file})=>({photoId,file}));
+    const completion=saveDraftImages(key,id,photos,()=>sameSession()&&storageScope&&
       (localStorage.getItem(storageScope.root)??'')===storageScope.epoch&&readLocalDraft(key)?.imageId===id).catch(()=>false);
-    const memory={key,id,files,completion};
+    const memory={key,id,photos,completion};
     postDraftImageMemory=memory;
     void completion.then(saved=>{
       if(saved&&postDraftImageMemory===memory)postDraftImageMemory=undefined;
@@ -1533,9 +1599,9 @@ function showPostComposer() {
     selectionStatus.textContent='正在恢复草稿图片…';
     try{
       const memory=postDraftImageMemory?.key===key&&postDraftImageMemory.id===id?postDraftImageMemory:undefined;
-      const stored=memory?.files??await readDraftImages(key,id);
+      const stored=memory?.photos??await readDraftImages(key,id);
       if(!Array.isArray(stored)||!stored.length||stored.length>3)throw Error('draft_images');
-      const previews=await Promise.all(stored.map(preparePostImage));
+      const previews=await Promise.all(stored.map(async ({photoId,file})=>({...await preparePostImage(file),photoId})));
       if(!current())return;
       if(readPostDraft(account)?.imageId!==id)throw Error('draft_images_changed');
       selected=previews;
@@ -1551,7 +1617,7 @@ function showPostComposer() {
     }
   }
   input.addEventListener('input',event=>{if(!event.isComposing)saveDraft();});
-  input.addEventListener('compositionend',saveDraft);
+  input.addEventListener('compositionend',()=>saveDraft());
   visibility.addEventListener('change',()=>{
     saveDraft();
     if(visibility.value==='group')void loadGroups();
@@ -1578,7 +1644,7 @@ function showPostComposer() {
       for(const file of picked){
         const image=await preparePostImage(file);
         if(!current())return;
-        additions.push(image);
+        additions.push({...image,photoId:clientNonce()});
       }
       changeImages([...selected,...additions]);
     }catch(error){
@@ -1594,6 +1660,7 @@ function showPostComposer() {
     event.preventDefault();
     if(!current()||submit.disabled||unavailable||postPublishFlight)return;
     const text=input.value.trim();
+    const imageCaptions=selected.map(({photoId})=>(captions.get(photoId)??'').trim());
     if(!text&&!selected.length){
       status.textContent='请填写正文或添加图片。';
       return;
@@ -1606,12 +1673,13 @@ function showPostComposer() {
     const payload=audience==='group'?groupRetry()??{...fresh,groupId,expectedRecipients:recipients}:
       !selected.length&&draft?.text===text&&(draft.audience??'friends')===audience?draft:fresh;
     if(!selected.length||audience==='group')savePostAttempt(payload);
-    const attempt=selected.length?{...payload,selection:selected}:payload;
+    const attempt=selected.length?{...payload,selection:selected,imageCaptions}:payload;
     postPublishFlight=attempt;
     renderPostDraftEntry();
     discardCheck.hidden=true;
     input.readOnly=visibility.disabled=files.disabled=picker.disabled=discard.disabled=cancel.disabled=true;
     groupSelect.disabled=approve.disabled=refreshGroups.disabled=true;
+    captionInput.readOnly=captionDone.disabled=true;
     const removals=gallery.querySelectorAll('button');
     removals.forEach(control=>control.disabled=true);
     void perform(async()=>{
@@ -1622,6 +1690,7 @@ function showPostComposer() {
           upload.append('expectedAccount',account);
           upload.append('clientId',attempt.clientId);
           upload.append('audience',attempt.audience);
+          if(attempt.imageCaptions.some(Boolean))upload.append('imageCaptions',JSON.stringify(attempt.imageCaptions));
           if(attempt.audience==='group'){
             upload.append('groupId',attempt.groupId);
             upload.append('expectedRecipients',JSON.stringify(attempt.expectedRecipients));

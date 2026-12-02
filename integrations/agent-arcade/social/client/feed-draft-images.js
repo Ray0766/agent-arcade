@@ -35,15 +35,19 @@ async function snapshot(key,mode,change){
 }
 
 export function readDraftImages(key,id){
-  return snapshot(key,'readonly',(_store,record)=>record?.id===id?record.files:undefined);
+  return snapshot(key,'readonly',(_store,record)=>{
+    if(record?.id!==id)return undefined;
+    if(record.photos)return record.photos;
+    return record.files?.map((file,index)=>({photoId:id+':'+index,file}));
+  });
 }
 
-export function saveDraftImages(key,id,files,current){
+export function saveDraftImages(key,id,photos,current){
   return snapshot(key,'readwrite',store=>{
     // Check after taking the write transaction. A newer edit, discard or logout
     // may have superseded this request while IndexedDB was opening.
     if(!current())return false;
-    store.put({id,files},key);
+    store.put({id,photos},key);
     return true;
   });
 }
