@@ -30,7 +30,7 @@ export function mountConversationList(directory, render, savePin, hasUnread, mar
   search.hidden = true;
   const input = build('input','');
   input.type = 'search';
-  input.placeholder = '搜索会话';
+  input.placeholder = '搜索会话或群成员';
   input.setAttribute('aria-label','搜索会话');
   input.setAttribute('aria-controls',directory.id);
   input.autocomplete = 'off';
@@ -240,7 +240,7 @@ export function mountConversationList(directory, render, savePin, hasUnread, mar
       if (!visible) close();
       search.hidden = !visible;
     },
-    render(items,drawRow,empty,draftOf) {
+    render(items,drawRow,empty,draftOf,searchFields=item=>[item.title]) {
       const focus = document.activeElement;
       const oldRow = focus?.closest('.conversation-row');
       const oldId = oldRow?.dataset.id;
@@ -248,10 +248,18 @@ export function mountConversationList(directory, render, savePin, hasUnread, mar
       // The server already sorts by activity. Preserve that order inside each
       // bucket and change only the pinned/unpinned rank (OpenIM conversationSort).
       pinned=new Set(items.filter(item=>item.pinned&&!item.friendRemoved).map(item=>item.id));
-      const matching = items.filter(item=>(!unreadOnly||hasUnread(item))&&(!query||normalName(item.title).includes(query)));
+      const matching = items.filter(item=>(!unreadOnly||hasUnread(item))&&
+        (!query||searchFields(item).some(value=>normalName(value??'').includes(query))));
+      const groupNames=new Map();
+      if(query)for(const item of matching){
+        if(item.type!=='group')continue;
+        const title=normalName(item.title);
+        groupNames.set(title,(groupNames.get(title)??0)+1);
+      }
       matching.sort((a,b)=>Number(pinned.has(b.id))-Number(pinned.has(a.id)));
       const rows = matching.map(item=>{
-        const row = drawRow(item);
+        const sameGroupName=item.type==='group'&&groupNames.get(normalName(item.title))>1;
+        const row = drawRow(item,sameGroupName);
         const name = row.querySelector('strong');
         const wrapper = build('div','conversation-row');
         wrapper.dataset.id = item.id;
