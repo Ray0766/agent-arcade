@@ -20,14 +20,35 @@ const words = {
 };
 
 let displayImage: T.Texture | undefined;
-export function buildHomePuzzleDisplay(pieces: HomePuzzlePieces): T.Group {
-  if (!displayImage) {
+export function savedWorkshopPuzzleUrl(tableId: string, digest: string) {
+  return '/api/home/workshop-puzzle?' + new URLSearchParams({ tableId, version: digest });
+}
+
+type PuzzlePhoto = { digest: string; image: Blob; width: number; height: number };
+
+export async function loadWorkshopPuzzlePhoto(url: string, signal: AbortSignal): Promise<PuzzlePhoto | null> {
+  const response = await fetch(url,{cache:'no-store',signal});
+  if (response.status===204) return null;
+  const digest = /^"([a-f0-9]{64})"$/.exec(response.headers.get('etag')??'')?.[1];
+  if (!response.ok || !digest || response.headers.get('content-type')!=='image/png') throw Error('Photo unavailable');
+  const image=await response.blob(), bitmap=await createImageBitmap(image);
+  try { return { digest,image,width:bitmap.width,height:bitmap.height }; }
+  finally { bitmap.close(); }
+}
+
+export function buildHomePuzzleDisplay(pieces: HomePuzzlePieces, photoUrl?: string): T.Group {
+  if (!photoUrl && !displayImage) {
     displayImage = new T.TextureLoader().load(courtyard);
     displayImage.colorSpace = T.SRGBColorSpace;
   }
   const board = new T.Group();
+  const image=photoUrl ? new T.TextureLoader().load(photoUrl,texture=>{
+    const {width,height}=texture.image as HTMLImageElement;
+    if(width&&height)board.scale.z=(880/605)/(width/height);
+  }) : displayImage!;
+  if(photoUrl){image.colorSpace=T.SRGBColorSpace;image.userData.ownedResource=true;}
   const trayMaterial = new T.MeshStandardMaterial({ color: '#75523e', roughness: .9 });
-  const pieceMaterial = new T.MeshStandardMaterial({ map: displayImage, roughness: .85 });
+  const pieceMaterial = new T.MeshStandardMaterial({ map: image, roughness: .85 });
   trayMaterial.userData.ownedResource = pieceMaterial.userData.ownedResource = true;
   const tray = new T.Mesh(new T.BoxGeometry(.436, .012, .304), trayMaterial);
   tray.position.y = .756;
@@ -59,6 +80,7 @@ export class HomeCourtyardPuzzle {
   private readonly reference = document.createElement('img');
   private readonly completed = document.createElement('img');
   private readonly status = document.createElement('p');
+  private readonly photoNote = document.createElement('p');
   private readonly tiles = HOME_PUZZLE_START.map((_, slot) => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -73,6 +95,9 @@ export class HomeCourtyardPuzzle {
   private selected: number | null = null;
   private table: string | null = null;
   private labels = words.en;
+  private zh = false;
+  private photoUrl: string | null = null;
+  private firstPhotoSave = false;
 
   constructor() {
     this.dialog.id = 'home-courtyard-puzzle';
@@ -83,6 +108,7 @@ export class HomeCourtyardPuzzle {
     this.closeButton.id = 'home-puzzle-close';
     this.closeButton.onclick = () => this.close();
     this.dialog.oncancel = event => { if (this.saving) event.preventDefault(); };
+    this.dialog.onclose = () => { if (!this.dialog.open) this.releasePhoto(); };
     this.keepButton.type = this.clearButton.type = 'button';
     this.keepButton.id = 'home-puzzle-keep';
     this.clearButton.id = 'home-puzzle-clear';
@@ -96,7 +122,8 @@ export class HomeCourtyardPuzzle {
     this.board.className = 'home-puzzle-board';
     this.board.style.setProperty('--courtyard-image', `url("${courtyard}")`);
     const guide = document.createElement('figure');
-    guide.append(this.reference, this.caption);
+    this.photoNote.className = 'home-puzzle-photo-note';
+    guide.append(this.reference, this.caption, this.photoNote);
     this.reference.src = this.completed.src = courtyard;
     workingArea.append(this.board, guide);
     this.status.setAttribute('role', 'status');
@@ -113,18 +140,33 @@ export class HomeCourtyardPuzzle {
 
   get tableId() { return this.dialog.open ? this.table : null; }
 
-  open(tableId: string, saved: HomePuzzlePieces | undefined, save: (pieces: HomePuzzlePieces | null) => Promise<void>) {
+  open(tableId: string, saved: HomePuzzlePieces | undefined, save: (pieces: HomePuzzlePieces | null) => Promise<void>, photo?: PuzzlePhoto) {
     if (this.dialog.open) return;
+    this.releasePhoto();
     this.table = tableId;
     this.save = save;
-    this.labels = document.documentElement.lang.startsWith('zh') ? words.zh : words.en;
-    this.title.textContent = this.labels.title;
+    this.zh = document.documentElement.lang.startsWith('zh');
+    this.labels = this.zh ? words.zh : words.en;
+    this.title.textContent = photo ? (this.zh ? '我的工坊照片拼图' : 'My workshop photo puzzle') : this.labels.title;
     this.closeButton.textContent = this.labels.close;
     this.keepButton.textContent = this.labels.keep;
     this.clearButton.textContent = this.labels.clear;
     this.clearButton.hidden = !saved;
     this.caption.textContent = this.labels.reference;
-    this.reference.alt = this.completed.alt = this.labels.alt;
+    this.firstPhotoSave=!!photo&&!saved;
+    this.photoNote.hidden=!photo;
+    if(photo){
+      this.photoUrl=URL.createObjectURL(photo.image);
+      this.dialog.style.setProperty('--home-puzzle-aspect', `${photo.width} / ${photo.height}`);
+      this.photoNote.textContent=saved
+        ? (this.zh ? '这局继续用留桌时的原照片。' : 'This puzzle keeps the original photo you left on the table.')
+        : (this.zh ? '留在桌上会保留这张原图。首次留桌前若换照，需收起后从新照片开局。'
+          : 'Leaving the puzzle on the table keeps this photo. If you replace the study photo first, reopen the puzzle to use the new one.');
+    }
+    const image=this.photoUrl??courtyard;
+    this.board.style.setProperty('--courtyard-image', `url("${image}")`);
+    this.reference.src = this.completed.src = image;
+    this.reference.alt = this.completed.alt = photo ? (this.zh ? '本人留存的工坊照片' : 'My workshop photo') : this.labels.alt;
     this.initial = saved ?? HOME_PUZZLE_START;
     this.positions = [...this.initial];
     this.selected = null;
@@ -134,7 +176,17 @@ export class HomeCourtyardPuzzle {
   }
 
   close() { if (this.dialog.open) this.dialog.close(); }
-  dispose() { this.close(); this.dialog.remove(); }
+  dispose() { this.close(); this.releasePhoto(); this.dialog.remove(); }
+
+  private releasePhoto() {
+    if (!this.photoUrl) return;
+    this.reference.removeAttribute('src');
+    this.completed.removeAttribute('src');
+    this.board.style.removeProperty('--courtyard-image');
+    this.dialog.style.removeProperty('--home-puzzle-aspect');
+    URL.revokeObjectURL(this.photoUrl);
+    this.photoUrl=null;
+  }
 
   private pick(slot: number) {
     if (this.saving) return;
@@ -153,7 +205,9 @@ export class HomeCourtyardPuzzle {
     if (complete && !this.completed.isConnected) this.board.replaceChildren(this.completed);
     if (!complete && !this.tiles[0].isConnected) this.board.replaceChildren(...this.tiles);
     this.board.classList.toggle('complete', complete);
-    this.status.textContent = complete ? this.labels.done : this.selected === null ? this.labels.instruction : this.labels.selected;
+    this.status.textContent = complete
+      ? (this.photoUrl ? (this.zh ? '拼好了。这是你拍的工坊原照。' : 'Puzzle complete. Here is your original workshop photo.') : this.labels.done)
+      : this.selected === null ? this.labels.instruction : this.labels.selected;
     this.updateActions();
     this.tiles.forEach((tile, slot) => {
       const piece = this.positions[slot];
@@ -165,7 +219,7 @@ export class HomeCourtyardPuzzle {
 
   private updateActions() {
     this.closeButton.disabled = this.clearButton.disabled = this.saving;
-    this.keepButton.disabled = this.saving || this.positions.every((piece, index) => piece === this.initial[index]);
+    this.keepButton.disabled = this.saving || (!this.firstPhotoSave && this.positions.every((piece, index) => piece === this.initial[index]));
     for (const tile of this.tiles) tile.disabled = this.saving;
   }
 
@@ -177,8 +231,12 @@ export class HomeCourtyardPuzzle {
     try {
       await this.save(pieces);
       this.close();
-    } catch {
+    } catch (error) {
       this.status.textContent = this.labels.failed;
+      if(error instanceof Error && error.message==='Clear the existing photo puzzle before keeping a different photo.')
+        this.status.textContent=this.zh ? '另一张照片仍留在桌上。清掉使用原照片的桌面后，才能留这一张。' : error.message;
+      if(error instanceof Error && error.message==='Your study photo changed before you left this puzzle on the table.')
+        this.status.textContent=this.zh ? '书房照片已换，本局还未留桌。收起后可以用新照片开局。' : error.message;
     } finally {
       this.saving = false;
       this.updateActions();

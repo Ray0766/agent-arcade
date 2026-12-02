@@ -63,7 +63,7 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   grid-template-rows: repeat(2, minmax(0, 1fr));
-  aspect-ratio: 1000 / 625;
+  aspect-ratio: var(--home-puzzle-aspect, 1000 / 625);
   gap: 4px;
   padding: 5px;
   border: 1px solid #5e4535;
@@ -93,7 +93,8 @@
   outline-offset: -8px;
 }
 #home-courtyard-puzzle .home-puzzle-board.complete { display: block; }
-#home-courtyard-puzzle img { display: block; width: 100%; aspect-ratio: 1000 / 625; }
+#home-courtyard-puzzle img { display: block; width: 100%; aspect-ratio: var(--home-puzzle-aspect, 1000 / 625); }
+#home-courtyard-puzzle .home-puzzle-photo-note { margin: 8px 0 0; font-size: .82rem; line-height: 1.5; }
 #home-courtyard-puzzle figure { margin: 0; padding: 5px; background: #fbf5e4; border: 1px solid #bdab87; }
 #home-courtyard-puzzle figcaption { padding: 5px 2px 1px; color: #41564b; }
 #home-courtyard-puzzle .home-puzzle-status {
