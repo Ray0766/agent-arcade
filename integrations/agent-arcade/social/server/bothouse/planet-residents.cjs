@@ -58,7 +58,9 @@ function planetPublishers({store,bothouse,socialOrigin,env=process.env}){
     finally{if(response&&!response.bodyUsed)await response.body?.cancel();}
   }
   const tickets=new Map();
-  const homeRow=account=>store.one('SELECT * FROM friend_world_homes WHERE account=? AND issuer=? AND world=?',account,socialOrigin(),origin);
+  const homeRow=account=>store.one(`SELECT h.*,s.account IS NOT NULL AS restricted
+    FROM friend_world_homes h LEFT JOIN selected_visit_homes s USING(account,issuer,world)
+    WHERE h.account=? AND h.issuer=? AND h.world=?`,account,socialOrigin(),origin);
   const validPlanet=id=>typeof id==='string'&&/^p-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(id);
   function issueTicket(account,session,body){
     if(account!==body.expectedAccount)problem('session');
@@ -101,43 +103,109 @@ function planetPublishers({store,bothouse,socialOrigin,env=process.env}){
     return {account:subject,worldOrigin,instanceId:instance.id,visitAccess,
       legacy:row?.resident_source?{sourceId:row.resident_source,planetId:row.planet}:null};
   }
-  function visits(account){
+  function visitMode(row){
+    if(!row?.planet)return 'closed';
+    if(row.visits==='closed')return row.restricted?'selected':'closed';
+    return 'all'; // Explicit sharing and legacy resident-linked sharing follow the current friendship.
+  }
+  const currentVisitors=`FROM active_feed_friendships f JOIN users u ON u.number=f.account AND u.kind='human'
+    LEFT JOIN selected_visit_friends g ON g.account=f.owner AND g.issuer=? AND g.world=?
+      AND g.visitor=f.account AND g.friendship_revision=f.revision
+    WHERE f.owner=? AND f.account<>f.owner`;
+  function audience(account){
+    const row=homeRow(account),mode=visitMode(row);
+    const rows=store.all(`SELECT u.number,u.name AS displayName,f.revision,g.visitor IS NOT NULL AS selected
+      ${currentVisitors} ORDER BY u.number`,socialOrigin(),origin,account);
+    const revision=hash(JSON.stringify([account,socialOrigin(),origin,row?.revision??0,rows.map(r=>[r.number,r.revision])]));
+    return {account,sharing:mode!=='closed',mode,revision,
+      friends:rows.map(({number,displayName})=>({number,displayName})),
+      selectedNumbers:mode==='selected'?rows.filter(r=>r.selected).map(r=>r.number):[]};
+  }
+  function visits(account,detailed=false){
+    if(detailed){
+      // A deferred read transaction pins the home and the relationship generations to one snapshot.
+      store.db.exec('BEGIN');
+      try{return audience(account);}finally{store.db.exec('ROLLBACK');}
+    }
     const row=homeRow(account);
-    return {account,sharing:!!row?.planet&&row.visits!=='closed'};
+    return {account,sharing:visitMode(row)!=='closed'};
   }
   async function shareVisits(account,session,body){
     if(account!==body.expectedAccount)problem('session');
     if(!origin||body.worldOrigin!==origin)problem('config');
-    if(typeof body.sharing!=='boolean')problem('binding');
+    const detailed=Object.hasOwn(body,'mode');
+    const mode=detailed?body.mode:body.sharing?'all':'closed';
+    const numbers=detailed?body.selectedNumbers:[];
+    if(detailed){
+      if(!['closed','all','selected'].includes(mode)||typeof body.revision!=='string'||Object.hasOwn(body,'sharing')||
+        !Array.isArray(numbers)||numbers.some(n=>typeof n!=='string')||
+        numbers.length!==new Set(numbers).size||(mode!=='selected'&&numbers.length))
+        fail(400,'planet_audience','请选择有效的访友范围。');
+    }else if(typeof body.sharing!=='boolean'||Object.hasOwn(body,'selectedNumbers')||Object.hasOwn(body,'revision'))problem('binding');
     const keys=[account,socialOrigin(),origin];
-    if(!body.sharing){
-      store.run(`INSERT INTO friend_world_homes(account,issuer,world,visits) VALUES(?,?,?,'closed')
-        ON CONFLICT(account,issuer,world) DO UPDATE SET visits='closed',revision=revision+1`,...keys);
-      return visits(account);
+    const initial=homeRow(account);
+    function checkAudience(current){
+      if(body.revision!==current.revision)fail(409,'planet_revision','好友或来访设置已变化，请重新核对。');
+      const candidates=new Set(current.friends.map(r=>r.number));
+      if(numbers.some(n=>!candidates.has(n)))fail(403,'friends_only','只能选择当前真人好友。');
     }
-    const revision=homeRow(account)?.revision;
-    const {ticket}=issueTicket(account,session,body);
-    let verified;
-    try{
-      const response=await fetch(origin+'/api/friends-home',{method:'POST',redirect:'error',
-        headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(6000),body:JSON.stringify({ticket,expectedAccount:account})});
-      if(!response.ok)problem('unavailable');
-      verified=await response.json();
-    }catch(error){if(error.status)throw error;problem('unavailable');}
-    finally{tickets.delete(ticket);}
-    if(!sessionAlive({account,session})||homeRow(account)?.revision!==revision)problem('session');
-    if(verified?.ok!==true||verified.account!==account||!validPlanet(verified.planetId))
-      fail(409,'planet_home','请先在自己的星球建立家园，再允许好友拜访。');
-    store.run(`INSERT INTO friend_world_homes(account,issuer,world,visits,planet) VALUES(?,?,?,'allowed',?)
-      ON CONFLICT(account,issuer,world) DO UPDATE SET visits='allowed',revision=revision+1,
-      resident_source=CASE WHEN planet=excluded.planet THEN resident_source END,planet=excluded.planet`,...keys,verified.planetId);
-    return visits(account);
+    let planet=initial?.planet??null;
+    const before=detailed?visits(account,true):null;
+    if(detailed)checkAudience(before);
+    // Removing a visitor from a known home must work during a world outage.
+    const narrowing=mode==='selected'&&validPlanet(planet)&&
+      (before.mode==='all'||numbers.every(n=>before.selectedNumbers.includes(n)));
+    if(mode!=='closed'&&!narrowing){
+      const {ticket}=issueTicket(account,session,body);
+      let verified;
+      try{
+        const response=await fetch(origin+'/api/friends-home',{method:'POST',redirect:'error',
+          headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(6000),body:JSON.stringify({ticket,expectedAccount:account})});
+        if(!response.ok)problem('unavailable');
+        verified=await response.json();
+      }catch(error){if(error.status)throw error;problem('unavailable');}
+      finally{tickets.delete(ticket);}
+      if(verified?.ok!==true||verified.account!==account||!validPlanet(verified.planetId))
+        fail(409,'planet_home','请先在自己的星球建立家园，再允许好友拜访。');
+      planet=verified.planetId;
+    }
+    return store.transaction(()=>{
+      if((detailed||mode!=='closed')&&!sessionAlive({account,session}))problem('session');
+      if(detailed)checkAudience(audience(account));
+      if(homeRow(account)?.revision!==initial?.revision)problem('session');
+      store.run(`INSERT INTO friend_world_homes(account,issuer,world,visits,planet) VALUES(?,?,?,?,?)
+        ON CONFLICT(account,issuer,world) DO UPDATE SET visits=excluded.visits,revision=revision+1,
+        resident_source=CASE WHEN planet=excluded.planet THEN resident_source END,planet=excluded.planet`,
+        ...keys,mode==='all'?'allowed':'closed',planet);
+      if(mode==='selected'){
+        store.run('INSERT INTO selected_visit_homes VALUES(?,?,?)',...keys);
+        for(const number of numbers)store.run(`INSERT INTO selected_visit_friends
+          SELECT ?,?,?,f.account,f.revision FROM active_feed_friendships f WHERE f.owner=? AND f.account=?`,
+          ...keys,account,number);
+      }
+      return detailed?audience(account):visits(account);
+    });
+  }
+  function permittedHome(visitor,owner,planet){
+    // Both Friends navigation and the world's in-visit check use the same snapshot.
+    return store.one(`SELECT h.planet,u.name AS displayName FROM friend_world_homes h
+      JOIN users u ON u.number=h.account AND u.kind='human'
+      JOIN active_feed_friendships f ON f.owner=h.account AND f.account=$visitor AND f.account<>h.account
+      JOIN users v ON v.number=f.account AND v.kind='human'
+      LEFT JOIN selected_visit_friends g ON g.account=h.account AND g.issuer=h.issuer AND g.world=h.world
+        AND g.visitor=f.account AND g.friendship_revision=f.revision
+      WHERE h.issuer=$issuer AND h.world=$world AND h.planet IS NOT NULL
+        AND (${owner===null?'h.planet=$target':'h.account=$target'})
+        AND (h.visits IN ('allowed','residents') OR g.visitor IS NOT NULL)
+        AND NOT EXISTS (SELECT 1 FROM friend_world_homes other WHERE other.issuer=h.issuer
+          AND other.world=h.world AND other.planet=h.planet AND other.account<>h.account)`,
+      {$issuer:socialOrigin(),$world:origin,$target:owner??planet,$visitor:visitor});
   }
   function friendPlanet(account,number){
     if(number===account||!store.direct(account,number)||store.user(number).kind!=='human')
       fail(403,'friends_only','请从真人好友的私聊打开。');
-    const row=homeRow(number);
-    return {account,number,worldOrigin:origin,planetId:row&&row.visits!=='closed'?row.planet:null};
+    const home=permittedHome(account,number,null);
+    return {account,number,worldOrigin:origin,planetId:home?.planet??null};
   }
   let healthFlight;
   async function availableFriendPlanet(account,number){
@@ -197,9 +265,8 @@ function planetPublishers({store,bothouse,socialOrigin,env=process.env}){
     const session=store.one(`SELECT s.account FROM world_visit_checks v JOIN sessions s ON s.digest=v.session
       WHERE v.access=? AND s.expires>?`,hash(access),Date.now());
     if(!session)problem('session');
-    const home=store.one(`SELECT h.account,h.visits,u.name AS displayName FROM friend_world_homes h
-      JOIN users u ON u.number=h.account AND u.kind='human' WHERE h.issuer=? AND h.world=? AND h.planet=?`,socialOrigin(),origin,planetId);
-    if(!home||home.visits==='closed'||home.account===session.account||!store.direct(session.account,home.account))return {allowed:false};
+    const home=permittedHome(session.account,null,planetId);
+    if(!home)return {allowed:false};
     const displayName=home.displayName.trim();
     return displayName?{allowed:true,displayName}:{allowed:true};
   }

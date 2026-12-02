@@ -557,9 +557,13 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
             collection==='conversations'&&(!action||action==='messages')))
           fail(409,'account_changed','请回到当前账号');
         if((key==='world-session-ticket'&&req.method==='POST')||key==='planet-visits'){
+          const audience=key==='planet-visits'&&req.method==='GET'&&url.searchParams.get('audience')==='1';
+          if(audience&&req.headers['x-social-account']!==account)
+            fail(409,'planet_session','账号已切换，请重新打开自己的小星球。');
           const answer=key==='world-session-ticket'?residents.issueTicket(account,sessionDigest(req),body):
-            req.method==='GET'?residents.visits(account):await residents.shareVisits(account,sessionDigest(req),body);
+            req.method==='GET'?residents.visits(account,audience):await residents.shareVisits(account,sessionDigest(req),body);
           if(current(store,req)!==account)fail(409,'planet_session','账号已切换，请重新打开自己的小星球。');
+          res.setHeader('Cache-Control','no-store');
           res.setHeader('Content-Type','application/json; charset=utf-8');
           return res.end(JSON.stringify(answer));
         }
