@@ -11,6 +11,7 @@ export function mountLiveCalls({api,account,goChat,chat,peerAvatar}){
   const compact=get('call-compact'), dock=get('call-compact-dock');
   const collapseButton=get('call-collapse'), restoreButton=get('call-restore');
   const compactEnd=get('call-compact-end'), compactStatus=get('call-compact-status');
+  const compactMic=get('call-compact-mic');
   const device=crypto.randomUUID?.();
   let active, dismissed, compactChat, revision=0, polling=false, dialing=false;
   const route='/calls/'+device;
@@ -146,6 +147,20 @@ export function mountLiveCalls({api,account,goChat,chat,peerAvatar}){
     if(videoStatus.textContent!==announcement)videoStatus.textContent=announcement;
     updateCompactStatus(notice||'视频通话中');
   }
+  function syncCompactMic(){
+    const muted=micButton.getAttribute('aria-pressed')==='true';
+    compactMic.hidden=micButton.hidden;
+    compactMic.disabled=micButton.disabled||micButton.getAttribute('aria-disabled')==='true';
+    compactMic.setAttribute('aria-pressed',String(muted));
+    compactMic.textContent=muted?'取消静音':'静音';
+  }
+  // Keep one action and presentation source, including after a device switch.
+  new MutationObserver(syncCompactMic).observe(micButton,{attributes:true,
+    attributeFilter:['hidden','disabled','aria-pressed','aria-disabled']});
+  compactMic.onclick=()=>{
+    if(!compactMic.hidden&&!compactMic.disabled)micButton.click();
+  };
+  syncCompactMic();
   function updateCompactStatus(message){
     if(compactStatus.textContent!==message)compactStatus.textContent=message;
   }
