@@ -6,6 +6,7 @@ export function mountLiveCalls({api,account,goChat,chat,routeChat,peerAvatar,cap
   const panel=get('live-call'), remote=get('call-remote'), local=get('call-local');
   const micButton=get('call-mic'), cameraButton=get('call-camera'), feedback=get('call-media-error');
   const stage=get('call-video-stage'), peerCard=get('call-peer-card');
+  const incomingAvatar=get('call-incoming-avatar');
   const peerCamera=get('call-peer-camera'), videoStatus=get('call-video-status');
   const compact=get('call-compact'), dock=get('call-compact-dock');
   const collapseButton=get('call-collapse'), restoreButton=get('call-restore');
@@ -17,8 +18,14 @@ export function mountLiveCalls({api,account,goChat,chat,routeChat,peerAvatar,cap
   function controls(message,{incoming=false,terminal=false}={}){
     panel.hidden=false;
     get('call-status').textContent=message;
+    if(incoming)incomingAvatar.hidden=false;
+    else clearIncomingAvatar();
     get('call-accept').hidden=!incoming;
     get('call-end').textContent=terminal?'关闭':incoming?'拒绝':'挂断';
+  }
+  function clearIncomingAvatar(){
+    incomingAvatar.hidden=true;
+    incomingAvatar.replaceChildren();
   }
   function toggleLabel(button,state,pressed,off){
     button.lastElementChild.textContent=state;
@@ -170,6 +177,7 @@ export function mountLiveCalls({api,account,goChat,chat,routeChat,peerAvatar,cap
     old?.stream?.getTracks().forEach(track=>track.stop());
     old?.openingCamera?.stop();
     feedback.textContent='';
+    clearIncomingAvatar();
     videoStatus.textContent='';
     stage.hidden=true;
     stage.dataset.picture='false';
@@ -369,7 +377,9 @@ export function mountLiveCalls({api,account,goChat,chat,routeChat,peerAvatar,cap
         get('call-peer-name').textContent=data.displayName;
       }
       const type=data.kind==='video'?'视频':'语音';
-      controls(data.outgoing?'正在呼叫 '+data.displayName+' · '+type:data.displayName+' 邀请你'+type+'通话',{incoming:!data.outgoing});
+      const incoming=!data.outgoing&&!data.accepted;
+      if(incoming)incomingAvatar.replaceChildren(peerAvatar(data));
+      controls(data.outgoing?'正在呼叫 '+data.displayName+' · '+type:data.displayName+' 邀请你'+type+'通话',{incoming});
       get('call-play').hidden=true;
     }
     const c=active;
