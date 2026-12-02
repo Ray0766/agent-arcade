@@ -166,6 +166,8 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     return commentsRoute(store,a,id,method,params,body);
   if(root==='friend-feed'&&parts.length===3&&action==='like'&&method==='POST')
     return changeFeedLike(store,a,id,body);
+  if(root==='friend-feed'&&parts.length===3&&action==='album'&&method==='GET')
+    return store.friendAuthorAlbum(a,id,params.get('before'));
   if (root==='friend-feed'&&parts.length===3&&method==='POST'&&action==='delete')
     return store.deleteFriendPost(a,id,body);
   if (root==='friend-feed'&&parts.length===3&&method==='POST'&&action==='report')
@@ -493,6 +495,8 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
       }
       if(collection==='friend-feed'&&parts.length===4&&action==='images'&&req.method==='GET'){
         const account=current(store,req);
+        if(req.headers['x-social-account']!==undefined&&req.headers['x-social-account']!==account)
+          fail(409,'feed_session','账号已切换，请重新打开好友动态');
         const file=store.friendPostImage(account,chat,message);
         res.setHeader('Content-Type',file.mime);
         res.setHeader('Content-Length',file.bytes.byteLength);

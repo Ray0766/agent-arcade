@@ -29,6 +29,53 @@ function client(base) {
   };
 }
 
+test('author album pages contain only visible images by that author',async t=>{
+  const store=new SocialStore(':memory:');
+  const server=createServer(store).listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(async()=>{
+    await new Promise(resolve=>server.close(resolve));
+    store.db.close();
+  });
+  const base=()=> 'http://127.0.0.1:'+server.address().port;
+  const author=client(base),friend=client(base),other=client(base);
+  const owner='album_owner',viewer='album_viewer',stranger='album_stranger';
+  for(const [session,number] of [[author,owner],[friend,viewer],[other,stranger]])
+    await session('/register',{number,password:'synthetic album test',displayName:'合成同名'});
+  const album='/friend-feed/'+owner+'/album';
+  const unavailable=await other(album,undefined,404);
+  assert.deepEqual(await other('/friend-feed/no_such_author/album',undefined,404),unavailable);
+  const {request}=await author('/friend-requests',{number:viewer});
+  const {conversation}=await friend('/friend-requests/'+request.id+'/accept',{});
+  const photo={mime:'image/png',bytes:Buffer.from('fixture database blob'),digest:'album-test-fixture'};
+  const publish=(account,index,images)=>store.transaction(()=>store.publishFriendPost(account,{
+    text:'合成动态',clientId:'test_album_'+index,expectedAccount:account,
+  },images));
+  const posts=Array.from({length:13},(_,index)=>publish(owner,index,index===12?[photo,photo]:[photo]));
+  publish(owner,'text_only',[]);
+  publish(viewer,'other_author',[photo]);
+  const first=await friend(album);
+  assert.equal(first.account,viewer);
+  assert.equal(first.author,owner);
+  assert.equal(first.photos.length,13);
+  assert.deepEqual(first.photos.slice(0,2).map(({id,position})=>[id,position]),[[posts[12].id,1],[posts[12].id,2]]);
+  assert.equal(first.nextBefore,posts[1].id);
+  const second=await friend(album+'?before='+first.nextBefore);
+  assert.deepEqual(second.photos.map(({id,position})=>[id,position]),[[posts[0].id,1]]);
+  assert.equal(second.nextBefore,null);
+  assert.deepEqual(store.friendPostImage(viewer,String(posts[0].id),'1').bytes,Uint8Array.from(photo.bytes));
+  await author('/friend-feed/'+posts[0].id+'/delete',{expectedAccount:owner});
+  assert.deepEqual((await friend(album+'?before='+first.nextBefore)).photos,[]);
+  assert.throws(()=>store.friendPostImage(viewer,String(posts[0].id),'1'),{code:'unknown_post_image'});
+  const direct='/conversations/'+conversation.id;
+  const {moderation}=await author(direct+'/messages?removedAfter=latest');
+  await author(direct+'/remove-friend',{expectedAccount:owner,number:viewer,revision:moderation.membershipRevision});
+  assert.deepEqual(await friend(album,undefined,404),unavailable);
+  assert.deepEqual(await friend(album+'?before='+first.nextBefore,undefined,404),unavailable);
+  assert.throws(()=>store.friendPostImage(viewer,String(posts[12].id),'1'),{code:'unknown_post_image'});
+  assert.equal((await author(album)).photos.length,13);
+});
+
 test('feed likes are idempotent, private to the current audience and durable',async t=>{
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'arcade-feed-likes-'));
   const file=path.join(dir,'social.sqlite');
