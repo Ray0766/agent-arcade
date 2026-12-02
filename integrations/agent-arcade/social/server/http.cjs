@@ -212,6 +212,15 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     if (parts.length === 3 && action === 'messages') {
       if (method === 'GET') {
         const page=store.historyPage(a,id,params);
+        if(params.get('resumeUnread')==='1'&&!params.has('before')&&!params.has('after')&&page.messages.length){
+          page.firstUnread=store.firstUnreadMessage(a,id);
+          if(page.firstUnread<page.messages[0].id){
+            const context=store.historySearch(a,id,new URLSearchParams({account:a,around:page.firstUnread}));
+            context.messages=store.withMessageReactions(a,id,store.withReplyPreviews(a,id,context.messages)
+              .map(message=>personal.withVoiceOffer(a,message)));
+            page.unreadContext=context;
+          }
+        }
         const visible=store.withReplyPreviews(a,id,page.messages).map(message=>personal.withVoiceOffer(a,message));
         const ids=params.has('reactionIds')?params.get('reactionIds').split(','):[];
         if(ids.length>100||ids.some(value=>!(/^[1-9]\d*$/u.test(value)&&Number.isSafeInteger(Number(value)))))
