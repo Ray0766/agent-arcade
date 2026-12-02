@@ -1336,6 +1336,7 @@ function showPostComposer() {
   clearUnavailable.hidden=true;
   selectionControls.append(picker,selectionStatus,clearUnavailable);
   const gallery=el('div',null,'feed-images post-composer-gallery');
+  const privacy=photoPrivacyChoice('发布时移除全部配图的拍摄时间、设备和位置等信息。画面内容保留。');
   const compositionNotice=el('p','已构图的图片重新编码时会移除拍摄信息。','minor');
   compositionNotice.hidden=true;
   const orderStatus=el('p',null,'sr-only');
@@ -1383,6 +1384,9 @@ function showPostComposer() {
     record={text:retry.text,id:retry.clientId,audience:retry.audience??'friends',groupId:retry.groupId};
     writePostDraft(account,record);
   }
+  privacy.input.checked=record?.cleanPhotos===true;
+  privacy.render();
+  privacy.label.hidden=true;
   input.value=record?.text??'';
   visibility.value=record?.audience??'friends';
   let groupId=typeof record?.groupId==='string'?record.groupId:'',groups,members,people,groupRead=0,groupLoading=false,recipients=[];
@@ -1390,7 +1394,7 @@ function showPostComposer() {
   draftNotice.hidden=!record;
   draftNotice.textContent='已恢复草稿。';
   label.htmlFor=input.id;
-  form.append(author,audience,audienceHint,groupPanel,draftNotice,label,input,files,selectionControls,note,gallery,captionPanel,orderStatus,compositionNotice,actions,discardCheck);
+  form.append(author,audience,audienceHint,groupPanel,draftNotice,label,input,files,selectionControls,note,gallery,captionPanel,orderStatus,privacy.label,compositionNotice,actions,discardCheck);
   const scope=openDialog('发动态',[form]);
   const sameSession=()=>epoch===generation&&user?.number===account;
   const current=()=>scope===dialogGeneration&&sameSession();
@@ -1406,9 +1410,10 @@ function showPostComposer() {
   function saveDraft(photoCaptionChanged=false){
     validatePostText(input);
     const audience=visibility.value,group=audience==='group'?groupId:undefined;
-    if(!current()||!photoCaptionChanged&&input.value===(record?.text??'')&&audience===(record?.audience??'friends')&&group===record?.groupId)return;
+    const cleanPhotos=privacy.input.checked;
+    if(!current()||!photoCaptionChanged&&input.value===(record?.text??'')&&audience===(record?.audience??'friends')&&group===record?.groupId&&cleanPhotos===(record?.cleanPhotos===true))return;
     const retrying=groupRetry();
-    record={...record,text:input.value,id:clientNonce(),audience,groupId:group,
+    record={...record,text:input.value,id:clientNonce(),audience,groupId:group,cleanPhotos,
       ...(photoCaptionChanged&&{photoCaptions:captionDraft()})};
     if(retrying&&audience==='group')paintGroup();
     writePostDraft(account,record);
@@ -1427,6 +1432,7 @@ function showPostComposer() {
     for(const control of gallery.querySelectorAll('button'))
       control.disabled=blocked||control.hasAttribute('data-order-boundary');
 
+    privacy.input.disabled=blocked;
     captionInput.readOnly=captionDone.disabled=blocked;
     submit.disabled=blocked||unavailable||
       (visibility.value==='group'&&(groupLoading||!approve.checked||!recipients.length));
@@ -1579,6 +1585,7 @@ function showPostComposer() {
   }
 
   function renderPreviews(){
+    privacy.label.hidden=!selected.length;
     compositionNotice.hidden=!selected.some(item=>item.adjusted);
     selectionStatus.textContent=unavailable?'草稿图片暂无法读取。正文仍在。':
       selected.length?'已选 '+selected.length+' 张图片':'未添加图片';
@@ -1662,7 +1669,7 @@ function showPostComposer() {
     const kept=new Set(next.map(item=>item.photoId));
     for(const id of captions.keys())if(!kept.has(id))captions.delete(id);
     record=next.length||input.value||visibility.value!=='friends'?
-      {id:clientNonce(),text:input.value,audience:visibility.value,
+      {id:clientNonce(),text:input.value,audience:visibility.value,cleanPhotos:privacy.input.checked,
         ...(visibility.value==='group'&&{groupId}),...(id&&{imageId:id,photoCaptions:captionDraft()})}:null;
     if(visibility.value==='group'){
       const confirmed=approve.checked,previousRecipients=recipients;
@@ -1724,6 +1731,7 @@ function showPostComposer() {
     }
   }
   input.addEventListener('input',event=>{if(!event.isComposing)saveDraft();});
+  privacy.input.addEventListener('change',()=>saveDraft());
   input.addEventListener('compositionend',()=>saveDraft());
   visibility.addEventListener('change',()=>{
     saveDraft();
@@ -1780,8 +1788,9 @@ function showPostComposer() {
     const payload=audience==='group'?groupRetry()??{...fresh,groupId,expectedRecipients:recipients}:
       !selected.length&&draft?.text===text&&(draft.audience??'friends')===audience?draft:fresh;
     if(!selected.length||audience==='group')savePostAttempt(payload);
-    const attempt=selected.length?{...payload,selection:selected,imageCaptions}:payload;
+    const attempt=selected.length?{...payload,selection:selected,imageCaptions,cleanPhotos:privacy.input.checked}:payload;
     postPublishFlight=attempt;
+    privacy.input.disabled=true;
     renderPostDraftEntry();
     discardCheck.hidden=true;
     input.readOnly=visibility.disabled=files.disabled=picker.disabled=discard.disabled=cancel.disabled=true;
@@ -1803,7 +1812,8 @@ function showPostComposer() {
             upload.append('expectedRecipients',JSON.stringify(attempt.expectedRecipients));
           }
           for(const item of attempt.selection){
-            const file=item.adjusted?.file??item.file;
+            const file=item.adjusted?.file??(attempt.cleanPhotos?await cleanPhotoCopy(item.file,item.url):item.file);
+            if(!current()||!draftStillCurrent())return;
             upload.append('images',file,file.type==='image/png'?'image.png':'image.jpg');
           }
           await api('/friend-feed',upload,{expectedAccount:account,timeoutMs:60000});
@@ -1824,6 +1834,7 @@ function showPostComposer() {
         throw error;
       }finally{
         input.readOnly=visibility.disabled=files.disabled=picker.disabled=discard.disabled=cancel.disabled=false;
+        privacy.input.disabled=false;
         removals.forEach(control=>control.disabled=control.hasAttribute('data-order-boundary'));
         groupSelect.disabled=!groups;
         approve.disabled=refreshGroups.disabled=groupLoading;
