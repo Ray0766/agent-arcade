@@ -173,6 +173,8 @@ dialog:has(.original-image){width:min(96vw,960px)}
 .history-search-hit{width:100%;text-align:start;display:grid;gap:4px}
 .history-search-snippet{white-space:pre-wrap;overflow-wrap:anywhere}.history-search-snippet mark{background:var(--tint);color:var(--ink);text-decoration:underline}
 .history .history-latest{position:sticky;top:0;z-index:1;background:var(--paper)}
+.history-live-return{position:sticky;bottom:0;z-index:2;flex:none;height:0;pointer-events:none}
+.history-live-return .history-latest{position:absolute;top:auto;inset-inline-end:0;bottom:4px;min-height:44px;pointer-events:auto;box-shadow:0 2px 8px #48253726}
 .bubble.history-anchor .body,.bubble.history-anchor .image-bubble,.bubble.history-anchor .voice-bubble,.bubble.history-anchor .web-results{outline:2px solid var(--plum);outline-offset:3px}
 .save-chat-image{justify-self:start;display:inline-flex;align-items:center;min-height:44px;padding:0 .85rem;border:1px solid var(--line);border-radius:12px;color:var(--plum);background:var(--paper);text-decoration:none}
 .empty{display:grid;place-content:center;justify-items:center;text-align:center;gap:11px;color:var(--muted);padding:27px 12px}.chat-empty img{width:77px;height:64px;object-fit:contain}

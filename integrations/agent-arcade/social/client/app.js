@@ -1799,6 +1799,7 @@ const latestHistoryButton=button('回到最新消息',()=>{
   historyView.focus({preventScroll:true});
   void acknowledgeRead();
 },'outline history-latest');
+const liveHistoryReturn=el('div',null,'history-live-return');
 function visibleHistory(){return historyContext?.messages??messages;}
 function voiceOfferControls(message) {
   const {revision}=message.personalVoiceOffer;
@@ -1848,10 +1849,11 @@ function renderHistory(scroll) {
   const focusedReaction=document.activeElement?.dataset?.messageReaction;
   const focusedAnchor=document.activeElement?.classList.contains('history-anchor')?historyContext?.anchor:undefined;
   const focusedOlder=document.activeElement===olderButton;
+  const focusedLatest=historyContext?.liveArrival&&document.activeElement===latestHistoryButton;
   const nodes=[];
   const paused=conversation?.cloudChat?.enabled===false;
   const rows=visibleHistory();
-  if(historyContext)nodes.push(latestHistoryButton);
+  if(historyContext&&!historyContext.liveArrival)nodes.push(latestHistoryButton);
   if(historyContext?.older??older) nodes.push(olderButton);
   if(!rows.length) nodes.push(empty(conversation?.requiresAiCloudConsent?'在上方开启云聊天后，就可以和她打招呼。':'还没有消息。先打个招呼。'));
   for(const [index,message] of rows.entries()) {
@@ -1947,7 +1949,12 @@ function renderHistory(scroll) {
     if(!message.removed&&message.reactions?.length)content.append(messageReactionSummary(message));
     nodes.push(bubble);
   }
+  if(historyContext?.liveArrival){
+    liveHistoryReturn.append(latestHistoryButton);
+    nodes.push(liveHistoryReturn);
+  }
   historyView.replaceChildren(...nodes);
+  if(focusedLatest&&latestHistoryButton.isConnected)latestHistoryButton.focus({preventScroll:true});
   if(focusedOlder&&olderButton.isConnected)olderButton.focus({preventScroll:true});
   if(!resolveMessageAction())messageActions.hidePopover();
   if(focusedVoice?.isConnected)focusedVoice.focus({preventScroll:true});
@@ -2175,7 +2182,7 @@ function merge(rows,scroll,removedIds=[],intoContext=false){
   if(visibleHistory()!==before||scroll==='prepend')renderHistory(historyContext&&!intoContext?'keep':scroll);
 }
 async function syncHistory(loadOlder=false) {
-  const context=historyContext;
+  let context=historyContext;
   if(!chat||!conversation||loadOlder&&!(context?.older??older)) return true;
   if(loadOlder ? olderFlight : historyFlight) return false;
   const id=chat, epoch=generation, visit=chatVisit, lock={};
@@ -2191,7 +2198,11 @@ async function syncHistory(loadOlder=false) {
     const reactionIds=loadOlder?'':visibleReactionIds(), reactionAtStart=reactionMutation;
     const data=await api(thread(id)+'/messages?'+cursor+'&limit='+pageSize+'&removedAfter='+moderationCursor+
       (reactionIds?'&reactionIds='+reactionIds:''),undefined,{expectedAccount:user.number});
-    if(generation!==epoch||chatVisit!==visit||loadOlder&&historyContext!==context) return false;
+    if(generation!==epoch||chatVisit!==visit) return false;
+    if(loadOlder&&historyContext!==context){
+      if(context||!historyContext?.liveArrival||olderFlight!==lock)return false;
+      context=historyContext; // This older page still belongs to the ordinary reading window.
+    }
     if(data.moderation&&(data.moderation.historyFloor!==historyFloor||
       data.moderation.membershipRevision!==membershipRevision)){
       // Membership or its visible-history floor changed.
@@ -2201,12 +2212,22 @@ async function syncHistory(loadOlder=false) {
       return false;
     }
     moderationCursor=Math.max(moderationCursor,data.moderation?.cursor??0);
+    const distanceFromEnd=historyView.scrollHeight-historyView.scrollTop-historyView.clientHeight;
+    const nearEnd=distanceFromEnd<100;
     if(loadOlder){
       if(context)context.older=data.messages.length===pageSize;
       else older=data.messages.length===pageSize;
       olderButton.textContent='加载更早消息';
-    }else historyAfter=Math.max(historyAfter,data.messages.at(-1)?.id??0);
-    const nearEnd=historyView.scrollHeight-historyView.scrollTop-historyView.clientHeight<100;
+    }else{
+      if(!historyContext&&distanceFromEnd>2&&data.messages.some(row=>
+        row.id>historyAfter&&!row.removed&&row.sender.number!==user.number)){
+        // Keep the mounted rows and their focus until the reader returns to the live history.
+        historyContext={messages,older,liveArrival:true};
+        liveHistoryReturn.append(latestHistoryButton);
+        historyView.append(liveHistoryReturn);
+      }
+      historyAfter=Math.max(historyAfter,data.messages.at(-1)?.id??0);
+    }
     merge(data.messages,loadOlder?'prepend':nearEnd?'end':'keep',data.moderation?.removedIds,loadOlder&&!!context);
     if(reactionAtStart===reactionMutation)applyReactionUpdates(data.reactionUpdates);
     if(!loadOlder&&nearEnd)void acknowledgeRead();
