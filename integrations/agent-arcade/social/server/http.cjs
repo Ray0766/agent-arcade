@@ -566,7 +566,8 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
         if(req.method==='GET'&&key==='friend-planet'){
           if(req.headers['x-social-account']!==undefined&&req.headers['x-social-account']!==account)
             fail(409,'planet_session','账号已切换，请重新打开好友私聊。');
-          const answer=await residents.friendPlanet(account,number(url.searchParams.get('number')));
+          const peer=number(url.searchParams.get('number'));
+          const answer=url.searchParams.get('available')==='1'?await residents.availableFriendPlanet(account,peer):residents.friendPlanet(account,peer);
           if(current(store,req)!==account)fail(409,'planet_session','账号已切换，请重新打开好友私聊。');
           res.setHeader('Content-Type','application/json; charset=utf-8');
           return res.end(JSON.stringify(answer));

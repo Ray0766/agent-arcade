@@ -1232,6 +1232,29 @@ window.arcadeWorldVisit?.onPhotoPreview?.(photo=>{
   photoDialog(false,new File([photo.bytes],'访友合影.png',{type:'image/png'}),undefined,departure);
 });
 const visitFriendPlanet=$('#visit-friend-planet');
+let visitLookup;
+function visitDestination(account,number){
+  return api('/friend-planet?available=1&number='+encodeURIComponent(number),undefined,{expectedAccount:account,timeoutMs:3500});
+}
+async function refreshVisitEntry(){
+  const account=user?.number,visit=chatVisit;
+  const friend=conversation?.type==='direct'&&!conversation.friendRemoved&&
+    conversation.members.find(p=>p.kind==='human'&&p.number!==account);
+  if(!account||!friend||typeof window.arcadeWorldVisit?.open!=='function'){
+    visitLookup=undefined;
+    visitFriendPlanet.hidden=true;
+    return;
+  }
+  if(visitLookup?.visit===visit)return;
+  const lookup=visitLookup={visit};
+  try{
+    const peer=await visitDestination(account,friend.number);
+    if(visitLookup===lookup&&chatVisit===visit&&user?.number===account)
+      visitFriendPlanet.hidden=!(peer.account===account&&peer.number===friend.number&&peer.available===true&&peer.planetId);
+  }catch{
+    if(visitLookup===lookup)visitFriendPlanet.hidden=true;
+  }finally{if(visitLookup===lookup)visitLookup=undefined;}
+}
 visitFriendPlanet?.addEventListener('click',async()=>{
   const visit=chatVisit,account=user?.number;
   const friend=conversation?.type==='direct'&&conversation.members.find(p=>p.kind==='human'&&p.number!==account);
@@ -1244,13 +1267,15 @@ visitFriendPlanet?.addEventListener('click',async()=>{
   visitFriendPlanet.disabled=true;
   feedback.textContent='';
   try{
-    const destination=await api('/friend-planet?number='+encodeURIComponent(friend.number),undefined,{expectedAccount:account});
+    visitLookup=undefined;
+    const destination=await visitDestination(account,friend.number);
     if(chatVisit!==visit||user?.number!==account)return;
     if(destination.account!==account||destination.number!==friend.number){
       feedback.textContent='好友或账号已变更，请重新打开私聊。';
       return;
     }
-    if(!destination.planetId){
+    if(destination.available!==true||!destination.planetId){
+      visitFriendPlanet.hidden=true;
       feedback.textContent='这位好友目前没有共享可拜访的星球。';
       return;
     }
@@ -1268,12 +1293,14 @@ visitFriendPlanet?.addEventListener('click',async()=>{
     const answer=await window.arcadeWorldVisit.open({account,number:friend.number,visitId});
     if(chatVisit!==visit||user?.number!==account)return;
     if(answer?.state!=='opened'){
+      visitFriendPlanet.hidden=true;
       visitPhotoDeparture=undefined;
       feedback.textContent=answer?.state==='unavailable'?'这位好友目前没有共享可拜访的星球。':
         answer?.state==='changed'?'好友或账号已变更，请重新打开私聊。':'小星球暂时无法连接，请稍后再试。';
     }
   }catch(error){
     if(chatVisit!==visit||user?.number!==account)return;
+    visitFriendPlanet.hidden=true;
     if(error.message==='friends_only')void openChat(chat,account,true);
     else feedback.textContent='小星球暂时无法连接，请稍后再试。';
   }finally{visitFriendPlanet.disabled=false;}
@@ -1387,6 +1414,8 @@ function showChatHeader() {
   composer.hidden=!available;
   const chatAvatar=$('#chat-avatar');
   if(!available) {
+    visitLookup=undefined;
+    visitFriendPlanet.hidden=true;
     chatAvatar.replaceChildren();
     showMention();
     closeMentionSuggestions();
@@ -1412,7 +1441,7 @@ function showChatHeader() {
   const avatarSeed=aiPeer?.number??meta.id;
   const builtinArt=roleArt.get(aiPeer?.number);
   const humanPeer=meta.type==='direct'&&peer?.kind==='human'?peer:null;
-  if(visitFriendPlanet)visitFriendPlanet.hidden=!humanPeer||meta.friendRemoved;
+
   if(removeFriendControl)removeFriendControl.hidden=!humanPeer||meta.friendRemoved;
   const artwork=builtinArt?'./art/'+builtinArt+'.png':
     aiPeer&&chatPortrait?.visit===chatVisit&&chatPortrait.number===aiPeer.number?chatPortrait.data:humanAvatarUrl(humanPeer);
@@ -1746,6 +1775,7 @@ async function openChat(id,expectedAccount,reload=false) {
     readThrough.set(id,Math.max(readThrough.get(id)??0,conversation.readThrough??0));
     showChatHeader();
     renderHistory('end');
+    void refreshVisitEntry();
     void loadChatPortrait(id,visit);
     if(matchMedia('(max-width: 680px)').matches&&document.activeElement===document.body)
       $('#back').focus({preventScroll:true});
@@ -2278,6 +2308,7 @@ async function sync() {
       void loadFeed();
     }
     if(chat&&conversation) {
+      if(socialVisible&&!document.hidden&&!visitFriendPlanet.disabled)void refreshVisitEntry();
       const active=conversations.find(item=>item.id===chat);
       if(active) {
         if(active.friendRemoved!==conversation.friendRemoved){
@@ -2301,7 +2332,10 @@ async function sync() {
     const received = await syncHistory();
     if(received&&generation===epoch&&syncFlight===lock) setReceiveStatus();
   } catch(error) {
-    if(generation===epoch&&syncFlight===lock) setReceiveStatus(error);
+    if(generation===epoch&&syncFlight===lock){
+      visitLookup=undefined;visitFriendPlanet.hidden=true;
+      setReceiveStatus(error);
+    }
   } finally {if(syncFlight===lock)syncFlight=undefined;}
 }
 setInterval(()=>{if(socialVisible&&!document.hidden)void sync();},2500);
