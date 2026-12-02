@@ -21,6 +21,12 @@ export class PairedNellRound {
   constructor(id:string,version:number,proposer:string) {
     this.id=id; this.version=version; this.proposer=proposer;
   }
+  static walking(id:string, proposer:string) {
+    const round = new PairedNellRound(id,1,proposer);
+    round.phase = 'walking';
+    return round;
+  }
+  get togetherAtFinish() { return this.phase === 'done' && this.leftTable.size === 0; }
   private side(player:string):NellSide { return player===this.proposer?'left':'right'; }
   stillAtTable(player:string,near:boolean) { return this.phase==='done'||!this.ready.has(this.side(player))||near; }
   view(player:string,near:boolean):PairedNellView|undefined {

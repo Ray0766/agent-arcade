@@ -5,5 +5,6 @@ export interface PairedQuayView {
   id: string; version: number; phase: QuayPhase;
   role: QuayRole | null; myReady: boolean; peerReady: boolean; atBench: boolean;
   turn: number; locked: boolean;
+  nextStop?: import('./paired-next-stop.ts').PairedNextStopView;
 }
 export interface PairedQuayCommand { action: 'repair'; id: string; version: number; move: QuayAction }
