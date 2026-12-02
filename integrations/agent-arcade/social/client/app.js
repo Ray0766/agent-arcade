@@ -1400,6 +1400,7 @@ function showChatHeader() {
     chatAvatar.replaceChildren(humanPeer?personAvatar(humanPeer):avatar(meta.title,avatarSeed,artwork));
   }
   $('#members').hidden=meta.type!=='group';
+  if($('#group-highlights'))$('#group-highlights').hidden=meta.type!=='group';
   $('#ai-cloud').hidden=legacyPersonal?!cloud?.enabled:!cloud&&!awaitingAiConsent;
   if(personalAiProfileButton)personalAiProfileButton.hidden=meta.personalAiOwner!==true;
   const search=$('#ai-web-search');
@@ -2074,9 +2075,63 @@ function showMessageActions(id,control){
   favorite.hidden=row.attachment?.type!=='image';
   favorite.disabled=false;favorite.textContent='收藏为表情';
   $('#message-action-status').textContent='';
+  prepareMessageHighlight(row);
   messageActions.showPopover({source:control});
   positionMessageActions();
   messageActions.querySelector('button:not([hidden])').focus();
+}
+function prepareMessageHighlight(row){
+  const control=$('#message-highlight');
+  if(!control)return;
+  control.hidden=conversation?.type!=='group'||conversation.ownerNumber!==user.number||!membershipRevision;
+  if(control.hidden)return;
+  const id=chat,account=user.number,revision=membershipRevision,epoch=generation,action=messageAction;
+  const route='/groups/'+encodeURIComponent(id)+'/highlights';
+  const current=()=>generation===epoch&&chat===id&&messageAction===action&&membershipRevision===revision&&
+    messageActions.matches(':popover-open')&&!removedMessages.has(row.id);
+  let active;
+  const label=()=>active?'取消群精华':'设为群精华';
+  async function read(){
+    control.disabled=true;
+    control.textContent='读取精华状态…';
+    try{
+      const state=await api(route+'?'+new URLSearchParams({account,message:row.id}));
+      if(!current())return;
+      if(state.membershipRevision!==revision)throw Error('highlight_session');
+      active=state.active;
+      control.textContent=label();
+    }catch{
+      if(current())control.textContent='重试读取精华状态';
+    }finally{
+      if(current()){
+        control.disabled=false;
+        positionMessageActions();
+      }
+    }
+  }
+  control.onclick=async()=>{
+    if(!current())return;
+    if(active===undefined)return read();
+    control.disabled=true;
+    const status=$('#message-action-status');
+    status.textContent='';
+    try{
+      const result=await api(route,{expectedAccount:account,membershipRevision:revision,message:row.id,active:!active});
+      if(!current())return;
+      active=result.active;
+      control.textContent=label();
+      status.textContent=active?'已设为群精华。':'已取消群精华。';
+    }catch(error){
+      if(current())status.textContent=error.status===404?'原消息已移除或不可查看。':
+        error.message==='highlight_session'?'会话权限已变化，请重新打开群聊。':textError(error);
+    }finally{
+      if(current()){
+        control.disabled=false;
+        positionMessageActions();
+      }
+    }
+  };
+  void read();
 }
 messageActions.addEventListener('toggle',event=>{
   if(event.newState==='closed'){
@@ -2167,6 +2222,17 @@ function merge(rows,scroll,removedIds=[],intoContext=false){
   for(const row of rows)if(row.removed)removedMessages.add(row.id);
   if(removedIds.length)showReplyTarget();
   historyFinder?.removeResults();
+  if(dialogGroup===chat&&(removedIds.length||rows.some(row=>row.removed))){
+    const highlights=dialog.querySelector('.group-highlights');
+    for(const entry of [...(highlights?.children??[])]){
+      if(removedMessages.has(Number(entry.dataset.highlightMessage))){
+        if(entry.contains(document.activeElement))$('#dialog-close').focus();
+        entry.remove();
+      }
+    }
+    if(highlights&&!highlights.childElementCount)
+      $('#group-highlights-status').textContent='暂无可查看的群精华。';
+  }
   if(dialogMessage?.chatId===chat&&removedMessages.has(dialogMessage.messageId))closeDialog();
   if(inlineVoice&&removedMessages.has(inlineVoice.id))stopVoicePlayback();
   const before=visibleHistory();
@@ -4422,6 +4488,71 @@ function confirmRemoveMember(group, member) {
   ],group.id);
   cancel.focus();
 }
+function showGroupHighlights(){
+  if(!chat||conversation?.type!=='group'||!membershipRevision)return;
+  const id=chat,account=user.number,epoch=generation,visit=chatVisit,revision=membershipRevision,floor=historyFloor;
+  const route='/groups/'+encodeURIComponent(id)+'/highlights';
+  const list=el('ul',null,'group-highlights');
+  const status=el('p','正在读取群精华…','minor');
+  status.id='group-highlights-status';
+  status.setAttribute('role','status');
+  const more=button('加载更多',()=>void load(),'outline');
+  more.hidden=true;
+  const scope=openDialog('群精华',[list,status,more],id);
+  const current=()=>dialog.open&&dialogGeneration===scope&&generation===epoch&&visit===chatVisit&&
+    membershipRevision===revision&&historyFloor===floor;
+  let before=null;
+
+  function add(row){
+    const entry=el('li');
+    entry.dataset.highlightMessage=row.id;
+    const jump=button('',()=>{
+      if(!current()||removedMessages.has(row.id))return;
+      closeDialog();
+      void locateQuotedMessage(row.id);
+    },'group-highlight-jump');
+    jump.title='定位原消息';
+    const meta=el('span',null,'group-highlight-meta');
+    meta.append(el('strong',row.sender),el('time',time(row.createdAt,reportDate)));
+    const label=el('span',row.image?'图片':row.text||'群消息','group-highlight-excerpt');
+    jump.append(meta,label,el('span','查看原消息','group-highlight-target'));
+    entry.append(jump);
+    list.append(entry);
+  }
+  async function load(){
+    if(!current()||more.disabled)return;
+    more.disabled=true;
+    const params=new URLSearchParams({account});
+    if(before!==null)params.set('before',before);
+    try{
+      const page=await api(route+'?'+params);
+      if(!current())return;
+      if(page.membershipRevision!==revision||page.historyFloor!==floor)throw Error('highlight_session');
+      for(const row of page.items)if(!removedMessages.has(row.id))add(row);
+      before=page.nextBefore;
+      more.hidden=before===null;
+      more.textContent='加载更多';
+      status.textContent=list.childElementCount?'':conversation.ownerNumber===account?
+        '暂无群精华。可从消息操作菜单加入。':'暂无可查看的群精华。';
+    }catch(error){
+      if(!current())return;
+      if(error.status===404||error.status===403||error.message==='highlight_session'){
+        list.replaceChildren();
+        more.hidden=true;
+        status.textContent='群会话权限已变化，请重新打开群聊。';
+      }else{
+        more.hidden=false;
+        more.textContent='重新读取';
+        status.textContent='暂时无法读取群精华。';
+      }
+    }finally{
+      if(current())more.disabled=false;
+    }
+  }
+  void load();
+}
+$('#group-highlights')?.addEventListener('click',showGroupHighlights);
+
 function showGroupMembers(group,{mentionOnly=false}={}) {
   if(!group||group.type!=='group')return;
   const list=el('div'), actions=el('div',null,'actions');

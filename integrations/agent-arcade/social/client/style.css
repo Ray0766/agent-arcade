@@ -459,3 +459,40 @@ button.message-quote { display:block; width:100%; font:inherit; color:inherit; b
 .message-quote strong { display:block; font-size:.85em; }
 .reply-target:not([hidden]) { display:flex; align-items:center; gap:.5rem; grid-column:1/-1; }
 .reply-target span { flex:1; }
+.group-highlights {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.group-highlights li + li { border-top: 1px solid var(--line); }
+.group-highlight-jump {
+  display: grid;
+  gap: .35rem;
+  width: 100%;
+  padding: .875rem .75rem;
+  border: 0;
+  border-inline-start: 2px solid var(--tint);
+  border-radius: 0 8px 8px 0;
+  text-align: start;
+}
+.group-highlight-jump:hover { background: var(--select); }
+.group-highlight-meta {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: .15rem .75rem;
+  font-size: .8rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.group-highlight-meta strong { color: var(--ink); }
+.group-highlight-excerpt {
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.group-highlight-target {
+  color: var(--plum);
+  font-size: .8rem;
+  font-weight: 600;
+}
