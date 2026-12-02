@@ -30,7 +30,7 @@ function createConversationWeb(store,fetcher){
     if(typeof body.enabled!=='boolean'||body.revision!==previous.revision)
       fail(409,'web_search_changed','网页搜索设置已变化，请重新打开会话设置');
     if(body.enabled===previous.enabled)return {conversation};
-    if(body.enabled&&conversation.type==='direct'&&!conversation.cloudChat?.enabled)
+    if(body.enabled&&conversation.type==='direct'&&!conversation.sharedRole&&!conversation.cloudChat?.enabled)
       fail(409,'ai_cloud_off','请先恢复这段 AI 私聊');
     store.run(`INSERT INTO ai_web_search_settings VALUES(?,?,?)
       ON CONFLICT(chat) DO UPDATE SET enabled=excluded.enabled,revision=excluded.revision`,
@@ -42,7 +42,7 @@ function createConversationWeb(store,fetcher){
     for(const controller of pending.get(chat)??[])controller.abort();
   }
 
-  async function reply(chat,intent,{signal,assertCurrent,needsMention=false}){
+  async function reply(chat,intent,{signal,assertCurrent,needsMention=false,authorize}){
     const before=setting(chat);
     if(intent.capability)return before.enabled?
       '这里可以查公开网页，有结果会附来源链接。我不能直接打开任意网页阅读。':
@@ -63,8 +63,13 @@ function createConversationWeb(store,fetcher){
       if(setting(chat).revision!==before.revision)throw Error('Web search setting changed');
     };
     try{
+      const searchFetch=authorize?async(url,options)=>{
+        if(!await authorize())controller.abort();
+        assertAllowed();
+        return (fetcher??globalThis.fetch)(url,options);
+      }:fetcher;
       const rows=await publicWebSearch(MWMBL_SEARCH_ENDPOINT,intent.query,
-        {signal:active,website:intent.website,assertCurrent:assertAllowed,fetcher});
+        {signal:active,website:intent.website,assertCurrent:assertAllowed,fetcher:searchFetch});
       assertAllowed();
       if(!rows.length)return '这次没找到相关的公开网页。';
       return {sources:rows.map(({title,url})=>({title,url})),

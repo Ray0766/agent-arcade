@@ -676,6 +676,12 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
           res.setHeader('Content-Type','application/json; charset=utf-8');
           return res.end(JSON.stringify(output));
         }
+        if(req.method==='POST'&&collection==='conversations'&&parts.length===3&&
+            action==='web-search'&&body.enabled===true){
+          const role=store.conversation(account,chat).sharedRole;
+          if(role&&(!(await bothouse?.resolveMember(account,role))?.configured||current(store,req)!==account))
+            fail(403,'bothouse_unavailable','请先确认这位角色仍分享给你');
+        }
         const preparedTask=req.method==='POST'&&collection==='conversations'&&action==='messages'&&parts.length===3
           ? await workOrders.prepare(account,chat,body):undefined;
         if(preparedTask&&current(store,req)!==account)fail(409,'message_session','账号已切换，请重新打开会话');
@@ -703,7 +709,7 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
           const {message,directTurn,groupTurn,personalTurn,bothouseTurn}=result;
           aiGroup.cancelStale();
           if(message.task||workOrders.view(message.id))workOrders.wake();
-          const delivered=bothouseTurn?await bothouse.finish(bothouseTurn):null;
+          const delivered=bothouseTurn?await bothouse.finish(bothouseTurn,web):null;
           let reply;
           try {
             reply=personalTurn?await personal.finish(personalTurn):directTurn?await ai.finish(message,directTurn):groupTurn?await aiGroup.finish(groupTurn):appointments.replyFor(message.id);
