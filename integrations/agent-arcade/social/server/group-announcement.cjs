@@ -18,6 +18,13 @@ function groupAnnouncement(store,account,id,method,body){
     store.run('DELETE FROM group_announcements WHERE chat=?',id);
   }else{
     if(body.action!=='save')fail(400,'group_announcement_action','请选择公告操作');
+    if(body.sourcePollMessageId!==undefined){
+      if(body.membershipRevision!==group.membershipRevision)
+        fail(409,'group_announcement_membership','群成员身份已变更，请重新打开公告');
+      const source=body.sourcePollMessageId;
+      if(!Number.isSafeInteger(source)||source<1||!store.pollSummaries(account,id,[source])[source]?.closed)
+        fail(404,'unknown_poll','这条投票尚未结束或已不可查看');
+    }
     const text=string(body.text,1000,'群公告');
     store.run(`INSERT INTO group_announcements(chat,author,body,updated,revision) VALUES(?,?,?,?,?)
       ON CONFLICT(chat) DO UPDATE SET author=excluded.author,body=excluded.body,
