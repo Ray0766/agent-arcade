@@ -1,13 +1,12 @@
 import * as T from 'three';
 import { distance } from '../shared/world.ts';
-import { isCourtyardRadio } from '../shared/courtyard-radio.ts';
+import { isCourtyardRadio, RADIO_REACH, RADIO_EYE_HEIGHT, RADIO_AIM_HEIGHT } from '../shared/courtyard-radio.ts';
 import type { PlacedObject } from '../shared/planets.ts';
 import type { GroundWorld, GroundPose } from '../shared/physics/world.ts';
 import { COURTYARD_RADIO_TRACKS, type CourtyardRadioAudio, type CourtyardRadioTrack, type RadioAudioStatus } from './ambient-music.ts';
 import { setCourtyardRadioIndicator } from './courtyard-radio-art.ts';
 import { RadioPhrase } from './radio-phrase.ts';
 
-const REACH = 2.15;
 type Radio = { object: PlacedObject; model: T.Group };
 type RadioScene = {
   world: GroundWorld;
@@ -86,16 +85,16 @@ export class VisitorCourtyardRadio {
     this.nearby = null;
     if (canOffer && !world.blocked(pose)) {
       const up = new T.Vector3(...pose.position);
-      const eye = up.multiplyScalar(pose.radius + 1.16);
-      let reach = REACH;
+      const eye = up.multiplyScalar(pose.radius + RADIO_EYE_HEIGHT);
+      let reach = RADIO_REACH;
       for (const object of objects) {
         if (!isCourtyardRadio(object)) continue;
         const gap = distance(pose.position, object.position, world.baseRadius);
-        if (gap > REACH || (gap > reach && active?.object.id !== object.id)) continue;
+        if (gap > RADIO_REACH || (gap > reach && active?.object.id !== object.id)) continue;
         const model = getModel(object.id);
         const body = model?.getObjectByName('courtyard-radio');
         if (!model?.visible || !model.parent || !body) continue;
-        const point = body.localToWorld(new T.Vector3(0, .18, 0));
+        const point = body.localToWorld(new T.Vector3(0, RADIO_AIM_HEIGHT, 0));
         if (world.cameraDistance(eye, point, .02) + .05 < eye.distanceTo(point)) continue;
         this.nearby = { object, model };
         if (this.active?.object.id === object.id) break;

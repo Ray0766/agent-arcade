@@ -1,6 +1,6 @@
 import * as T from 'three';
 import radioUrl from '../assets/kenney-furniture/radio.glb?url';
-import { CHEST } from '../assets/claude-geometry/blueprint/parts/home/furniture.ts';
+import { RADIO_MOUNT } from '../shared/courtyard-radio.ts';
 import { fitFurnitureModel } from './home-furniture-models.ts';
 
 let loading: Promise<void> | undefined;
@@ -22,7 +22,7 @@ export function prepareCourtyardRadio() {
 export function addCourtyardRadio(root: T.Group) {
   const radio = new T.Group();
   radio.name = 'courtyard-radio';
-  radio.position.set(0, CHEST.top, .18);
+  radio.position.set(...RADIO_MOUNT);
   let fallback: T.Mesh<T.BoxGeometry, T.MeshStandardMaterial> | undefined;
   if (model) radio.add(model.clone(true));
   else {

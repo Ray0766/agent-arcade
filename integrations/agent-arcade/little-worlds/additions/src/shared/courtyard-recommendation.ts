@@ -3,6 +3,7 @@ import { placedTransform } from '../assets/claude-geometry/blueprint/placement.t
 import { partTransform, pivotOf } from './blueprint-model.ts';
 import { structureFit } from './blueprints.ts';
 import { courtyardRoutes, courtyardVisit } from './courtyard-arrival.ts';
+import { isCourtyardRadio, RADIO_MOUNT, RADIO_AIM_HEIGHT, RADIO_EYE_HEIGHT, RADIO_REACH } from './courtyard-radio.ts';
 import { courtyardPlanting } from './courtyard-plantings.ts';
 import type { HomeSurfaceRoute } from './home-layout.ts';
 import type { PlanetView, PlacedObject } from './planets.ts';
@@ -12,7 +13,7 @@ import { canWalkTutorialConnector, projectTutorialRoute, TUTORIAL_NAVIGATION_BUD
 import { fieldOf } from './terrain.ts';
 import type { Vec3 } from './world.ts';
 
-export type RecommendationKind = 'bed' | 'golden-tree';
+export type RecommendationKind = 'bed' | 'golden-tree' | 'radio';
 export interface CourtyardRecommendation {
   objectId: string;
   kind: RecommendationKind;
@@ -20,6 +21,7 @@ export interface CourtyardRecommendation {
 }
 
 export function recommendationKind(object: PlacedObject): RecommendationKind | undefined {
+  if (isCourtyardRadio(object)) return 'radio';
   const kind = object.kind === 'structure' ? courtyardPlanting(object.blueprintHash) : undefined;
   if (kind === 'bed' || kind === 'golden-tree') return kind;
 }
@@ -47,20 +49,31 @@ function plan(planet: PlanetView, world: GroundWorld, object: PlacedObject, kind
   const origin = new Vector3(...transform.position), rotation = new Quaternion(...transform.quaternion);
   const radius = world.baseRadius, pivot = pivotOf(parts);
   const anchorKind = kind === 'bed' ? 'garden.bed' : 'garden.tree';
+  const anchors = kind === 'radio' ? [new Vector3(...RADIO_MOUNT).add(new Vector3(0, RADIO_AIM_HEIGHT, 0))]
+    : parts.filter(part => part.part === anchorKind).map(part => {
+      const anchor = new Vector3(...partTransform(part, pivot).position);
+      anchor.y += kind === 'bed' ? .58 : 1.15;
+      return anchor;
+    });
+  const neighbours = kind === 'radio' ? planet.objects.filter(item => item.id !== object.id && isCourtyardRadio(item)) : [];
   const stands: Vec3[] = [];
-  for (const part of parts) {
-    if (part.part !== anchorKind) continue;
-    const anchor = new Vector3(...partTransform(part, pivot).position);
-    anchor.y += kind === 'bed' ? .58 : 1.15;
+  for (const anchor of anchors) {
     const point = anchor.applyQuaternion(rotation).add(origin), normal = point.clone().normalize();
     for (const offset of [1.28, 1.52]) for (let i = 0; i < 12; i++) {
       const angle = i * Math.PI / 6;
       const position = fromLocal(normal.toArray(), [Math.cos(angle) * offset, Math.sin(angle) * offset], radius);
       const pose = world.pose(position);
       if (world.blocked(pose)) continue;
-      const eye = new Vector3(...position).multiplyScalar(pose.radius + .92);
-      const aim = kind === 'bed' ? point : point.clone().addScaledVector(eye.clone().projectOnPlane(normal).normalize(), .56);
-      if (world.cameraDistance(eye, aim, .04) + .055 >= eye.distanceTo(aim)) stands.push(position);
+      if (kind === 'radio') {
+        const gap = arc(position, object.position, radius);
+        if (gap > RADIO_REACH || neighbours.some(other => arc(position, other.position, radius) <= gap)) continue;
+        const eye = new Vector3(...position).multiplyScalar(pose.radius + RADIO_EYE_HEIGHT);
+        if (world.cameraDistance(eye, point, .02) + .05 >= eye.distanceTo(point)) stands.push(position);
+      } else {
+        const eye = new Vector3(...position).multiplyScalar(pose.radius + .92);
+        const aim = kind === 'bed' ? point : point.clone().addScaledVector(eye.clone().projectOnPlane(normal).normalize(), .56);
+        if (world.cameraDistance(eye, aim, .04) + .055 >= eye.distanceTo(aim)) stands.push(position);
+      }
     }
   }
   const lanes = courtyardRoutes(planet);

@@ -3,6 +3,7 @@ import type { Universe } from '../shared/planets.ts';
 import { recommendationKind, type RecommendationKind } from '../shared/courtyard-recommendation.ts';
 
 export function recommendationName(kind: RecommendationKind, zh: boolean) {
+  if (kind === 'radio') return zh ? '到收音机接奏' : 'Play a phrase at the radio';
   return kind === 'bed' ? (zh ? '到白石花圃搭花' : 'Arrange flowers at the stone bed') : (zh ? '到金叶树下拾叶' : 'Pick up a leaf by the golden tree');
 }
 
@@ -55,7 +56,7 @@ export function createCourtyardRecommendationControls(parent: HTMLElement, save:
         const totals = new Map<RecommendationKind, number>();
         const counts = new Map<RecommendationKind, number>();
         for (const { kind } of choices) totals.set(kind, (totals.get(kind) ?? 0) + 1);
-        select.replaceChildren(new Option(zh ? '选择已摆放的花圃或树' : 'Choose a saved bed or tree', ''),
+        select.replaceChildren(new Option(zh ? '选择已摆放的花圃、树或收音机' : 'Choose a placed bed, tree or radio', ''),
           ...choices.map(({id, kind}) => {
             const index = (counts.get(kind) ?? 0) + 1;
             counts.set(kind, index);
