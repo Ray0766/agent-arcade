@@ -618,6 +618,10 @@ class SocialStore {
     if(kind?!bookmarkable:!row.text.trim()&&!row.webResults?.length)
       fail(400,'bookmark_type','请选择文字、链接、图片、真人语音或文件消息');
   }
+  messageBookmarkStatus(a,chat,message) {
+    this.requireBookmarkSource(a,chat,message);
+    return {saved:Boolean(this.one('SELECT 1 FROM message_bookmarks WHERE account=? AND message=?',a,message))};
+  }
   saveMessageBookmark(a,chat,message) {
     this.requireBookmarkSource(a,chat,message);
     this.run('INSERT INTO message_bookmarks(account,message) VALUES(?,?) ON CONFLICT(account,message) DO NOTHING',a,message);
