@@ -221,6 +221,10 @@ CREATE TABLE IF NOT EXISTS group_highlights (
   chat TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
   message INTEGER NOT NULL UNIQUE REFERENCES messages(id) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS group_highlight_reasons (
+  highlight INTEGER PRIMARY KEY REFERENCES group_highlights(id) ON DELETE CASCADE,
+  reason TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS group_highlights_page ON group_highlights(chat,id);
 CREATE TABLE IF NOT EXISTS message_stickers (
   message INTEGER PRIMARY KEY REFERENCES message_images(message) ON DELETE CASCADE,
