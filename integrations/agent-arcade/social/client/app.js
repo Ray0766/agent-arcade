@@ -1005,7 +1005,9 @@ function feedPost(post) {
   if(Array.isArray(post.recentComments)){
     const comments=el('div',null,'post-comments');
     for(const row of post.recentComments){
-      const line=el('p');line.append(el('strong',row.author.displayName+'：'),document.createTextNode(row.text));
+      const line=el('p');
+      const recipient=row.replyTo?.unavailable?' 回复一条不可查看的评论':row.replyTo?' 回复 '+row.replyTo.author.displayName:'';
+      line.append(el('strong',row.author.displayName+recipient+'：'),document.createTextNode(row.text));
       line.title=row.author.number;comments.append(line);
     }
     const control=button('评论',()=>void perform(async()=>{

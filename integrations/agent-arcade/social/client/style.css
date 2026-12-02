@@ -214,6 +214,17 @@ dialog{border:1px solid var(--line);border-radius:20px;padding:16px;color:var(--
 .post-comments{margin-inline-start:52px;overflow-wrap:anywhere}
 .post-comments p{white-space:pre-wrap;line-height:1.6}
 .post-comments button{margin-top:4px}
+.feed-comment-post{padding-inline-start:0}
+.feed-comment-post:empty{display:none}
+.feed-comment-list,.feed-comment-row,.feed-comment-quote{min-width:0;overflow-wrap:anywhere}
+.feed-comment-row{padding:.35rem 0 .7rem;border-bottom:1px solid var(--line)}
+.feed-comment-row:focus{outline:2px solid var(--plum);outline-offset:2px}
+.feed-comment-head{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.4rem}
+.feed-comment-recipient{color:var(--plum);font-size:.85rem;margin-bottom:.25rem}
+.feed-comment-text,.feed-comment-quote p{white-space:pre-wrap;line-height:1.55}
+.feed-comment-quote{border-inline-start:3px solid var(--plum);background:var(--wash);border-radius:4px;padding:.5rem .65rem 0}
+.feed-comment-quote p{margin-top:.3rem}
+.feed-comment-quote button{padding-inline:0}
 .feed-post-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-inline-start:52px}
 .feed-like{display:inline-flex;align-items:center;gap:.35rem}
 .feed-like-icon{font-size:1.1rem;line-height:1}
