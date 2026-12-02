@@ -43,9 +43,19 @@ const savedStickerVisibility=`FROM saved_stickers s JOIN messages m ON m.id=s.me
   JOIN members viewer ON viewer.chat=m.chat AND viewer.account=s.account
   WHERE s.account=? AND m.removed=0 AND m.id>viewer.since`;
 
+function historyHasLink(text) {
+  // Match the HTTP(S) tokens and trailing punctuation used by bookmarkText in client/app.js.
+  for(const match of text.matchAll(/https?:\/\/[^\s<>"，。；！？、]+/gi)){
+    const token=match[0].replace(/[.,!?;)\]]+$/,'');
+    if(URL.canParse(token)&&new URL(token).hostname)return true;
+  }
+  return false;
+}
+
 class SocialStore {
   constructor(filename) {
     this.db = new DatabaseSync(filename);
+    this.db.function('history_has_link',{deterministic:true},text=>Number(historyHasLink(text)));
     const oldVoiceTable=this.one("SELECT 1 FROM sqlite_schema WHERE name='message_voices' AND type='table'");
     this.db.exec(fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));
     if(this.one('PRAGMA user_version').user_version===0)this.transaction(()=>{
@@ -721,7 +731,7 @@ class SocialStore {
       if(!/^[1-9]\d*$/u.test(raw)||!Number.isSafeInteger(value))fail(400,'cursor','消息位置无效');
       return value;
     };
-    const filters=['q','sender','from','until','before'];
+    const filters=['q','sender','from','until','before','type'];
     if(params.has('senders')){
       if(params.has('around')||filters.some(key=>params.has(key)))fail(400,'cursor','请选择一种查询方式');
       const senders=this.all(`SELECT u.number,u.name AS displayName FROM users u JOIN (
@@ -743,22 +753,26 @@ class SocialStore {
     }
     const query=params.has('q')?string(params.get('q'),100,'搜索关键词'):null;
     const sender=params.has('sender')?number(params.get('sender')):null;
-    const from=params.get('from'),until=params.get('until');
+    const from=params.get('from'),until=params.get('until'),type=params.get('type');
+    if(type!==null&&!['link','sticker'].includes(type))fail(400,'history_type','消息类型无效');
     if(from!==null||until!==null){
       const valid=value=>/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u.test(value)&&
         Number.isFinite(Date.parse(value))&&new Date(value).toISOString()===value;
       if(!valid(from)||!valid(until)||until<=from||Date.parse(until)-Date.parse(from)>48*3600000)
         fail(400,'history_date','搜索日期无效');
     }
-    if(!query&&!sender&&!from)fail(400,'invalid_text','请选择日期或发送人，或填写关键词');
+    if(!query&&!sender&&!from&&!type)fail(400,'invalid_text','请选择消息类型、日期或发送人，或填写关键词');
     const before=readId('before',Number.MAX_SAFE_INTEGER), limit=20;
-    const matches=this.all(`SELECT m.id,m.body AS text,m.created AS createdAt,u.name AS sender
-      FROM messages m JOIN users u ON u.number=m.sender
+    const typeClause=type==='link'?' AND s.message IS NULL AND history_has_link(m.body)':
+      type==='sticker'?' AND s.message IS NOT NULL':'';
+    const matches=this.all(`SELECT m.id,m.body AS text,s.label AS stickerLabel,m.created AS createdAt,u.name AS sender,m.sender AS senderNumber
+      FROM messages m JOIN users u ON u.number=m.sender LEFT JOIN message_stickers s ON s.message=m.id
       WHERE m.chat=? AND m.id>? AND m.id<? AND m.removed=0
         AND (? IS NULL OR m.sender=?) AND (? IS NULL OR (m.created>=? AND m.created<?))
-        AND (? IS NULL OR instr(lower(m.body),lower(?))>0)
+        AND (? IS NULL OR instr(lower(coalesce(s.label,m.body)),lower(?))>0)${typeClause}
       ORDER BY m.id DESC LIMIT ?`,id,chat.since,before,sender,sender,from,from,until,query,query,limit+1);
-    const results=matches.slice(0,limit);
+    const results=matches.slice(0,limit).map(({stickerLabel,...row})=>stickerLabel!==null?
+      {...row,text:stickerLabel,category:'sticker'}:{...row,...(historyHasLink(row.text)&&{category:'link'})});
     return {...scope,results,next:matches.length>limit?results.at(-1).id:null};
   }
   historyPage(a,id,params) {
