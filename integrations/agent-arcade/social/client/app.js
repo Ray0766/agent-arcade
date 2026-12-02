@@ -953,52 +953,17 @@ async function openFeed(scope,author=null) {
 
 const feedImageUrl=(post,position)=>'./api/v1/friend-feed/'+post.id+'/images/'+position;
 
-function openFeedImage(post,position,album) {
-  if(!album&&post.images.length>1){
-    const account=user.number,epoch=generation,author=feedAuthor;
-    const active=()=>user?.number===account&&generation===epoch&&tab==='feed'&&feedAuthor===author;
-    const photos=post.images.map(({position})=>({id:post.id,createdAt:post.createdAt,position}));
-    const page={index:0,photos,nextBefore:null};
-    const index=photos.findIndex(photo=>photo.position===position);
-    openFeedPhotoViewer(post.author,page,index,{account,active,restoreFocus:photo=>{
-      const tile=feedPosts.querySelector('[data-feed-post="'+photo.id+'"] [data-feed-photo="'+photo.position+'"]');
-      tile?.focus({preventScroll:true});
-      tile?.scrollIntoView({block:'nearest'});
-    }});
-    return;
-  }
-  const image=el('img',null,'original-image');
-  const stage=el('div');
-  image.alt='动态原图 '+position;
-  const status=el('p',null,'minor');status.setAttribute('role','status');
-  const unavailable=()=>{
-    stage.replaceChildren();
-    status.textContent=album?'这张动态原图已不可查看。返回相册可刷新当前页。':'这张动态原图已不可查看，请刷新动态。';
-  };
-  image.addEventListener('error',unavailable,{once:true});
-  const header=album?el('div',null,'album-original-header'):null;
-  if(header){
-    header.dataset.albumAuthor=album.author;
-    header.append(button('返回作者相册',album.back,'text-button'),el('span',time(post.createdAt,albumYearStamp),'minor'));
-  }
-  const scope=openDialog('动态原图',header?[header,stage,status]:[stage,status]);
-  header?.querySelector('button').focus();
-  status.textContent='正在读取原图…';
-  const controller=new AbortController(),account=user.number;
-  dialogCleanup=()=>controller.abort();
-  // A same-URL img can reuse its decoded thumbnail inside the document.
-  // Recheck access with the service whenever the original is opened.
-  void (async()=>{
-    try{
-      const {dataUrl,caption}=await readAlbumOriginal({id:post.id,position},account,controller.signal);
-      if(scope!==dialogGeneration||controller.signal.aborted||user?.number!==account)return;
-      stage.replaceChildren(feedOriginalContent(image,caption));
-      image.src=dataUrl;
-      status.textContent='';
-    }catch{
-      if(scope===dialogGeneration&&!controller.signal.aborted)unavailable();
-    }
-  })();
+function openFeedImage(post,position) {
+  const account=user.number,epoch=generation,author=feedAuthor;
+  const active=()=>user?.number===account&&generation===epoch&&tab==='feed'&&feedAuthor===author;
+  const photos=post.images.map(({position})=>({id:post.id,createdAt:post.createdAt,position}));
+  const page={index:0,photos,nextBefore:null};
+  const index=photos.findIndex(photo=>photo.position===position);
+  openFeedPhotoViewer(post.author,page,index,{account,active,restoreFocus:photo=>{
+    const tile=feedPosts.querySelector('[data-feed-post="'+photo.id+'"] [data-feed-photo="'+photo.position+'"]');
+    tile?.focus({preventScroll:true});
+    tile?.scrollIntoView({block:'nearest'});
+  }});
 }
 
 async function readAlbumOriginal(photo,account,signal) {
@@ -1025,26 +990,38 @@ function feedOriginalContent(image,caption){
   return figure;
 }
 
-function openFeedPhotoViewer(author,initialPage,initialIndex,{account,active,restoreFocus}) {
-  const {photos}=initialPage;
-  let index=initialIndex,request;
-  const stage=el('div',null,'album-original-stage'),status=el('p',null,'minor');
-  status.setAttribute('role','status');
-  const header=el('div',null,'album-original-header'),date=el('time',null,'minor');
+function openFeedPhotoViewer(author,initialPage,initialIndex,{account,active,readPage,listedPages,back,restoreFocus,openSource}) {
+  let page=initialPage,index=initialIndex,request,crossing=false,revoked=false;
+  const visitedPages=new Map(listedPages);
+  const unavailableEdges=new Set();
+  const header=el('div',null,'album-original-header');
   header.dataset.albumAuthor=author.number;
+  const date=el('time',null,'minor');
+  const backButton=back&&button('返回作者相册',()=>back(page,index,visitedPages),'text-button');
+  if(backButton)header.append(backButton);
   header.append(date);
+  if(openSource)header.append(button('查看所属动态',()=>{
+    if(current())openSource(page,index,visitedPages);
+  },'text-button'));
+  const stage=el('div'),status=el('p',null,'minor');
+  status.setAttribute('role','status');
   const navigation=el('div',null,'album-original-navigation');
-  const previous=button('上一张',()=>move(-1)),next=button('下一张',()=>move(1));
+  const previous=button('上一张',()=>void move(-1)),next=button('下一张',()=>void move(1));
   const position=el('p',null,'minor');
   position.setAttribute('aria-live','polite');
   navigation.append(previous,position,next);
-  const scope=openDialog('动态原图',[header,stage,navigation,status]);
+  const single=!back&&page.photos.length===1;
+  const scope=openDialog('动态原图',single?[stage,status]:[header,stage,navigation,status]);
   const current=()=>active()&&scope===dialogGeneration;
-  function move(step){
-    const target=index+step;
-    if(!current()||target<0||target>=photos.length)return;
-    index=target;
-    void show();
+  const edge=step=>page.index+'/'+step;
+  function canMove(step){
+    if(revoked)return false;
+    if(step<0?index>0:index<page.photos.length-1)return true;
+    return !unavailableEdges.has(edge(step))&&(step<0?page.index>0:page.nextBefore!==null);
+  }
+  function paintNavigation(){
+    previous.setAttribute('aria-disabled',String(crossing||!canMove(-1)));
+    next.setAttribute('aria-disabled',String(crossing||!canMove(1)));
   }
   function onKey(event){
     if(!current()||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
@@ -1059,25 +1036,24 @@ function openFeedPhotoViewer(author,initialPage,initialIndex,{account,active,res
     if(restoreFocus&&dialogGeneration===scope+1){
       // closeDialog runs cleanup before releasing the modal and its focus trap.
       requestAnimationFrame(()=>{
-        if(!dialog.open&&dialogGeneration===scope+1&&active())restoreFocus(photos[index]);
+        if(!dialog.open&&dialogGeneration===scope+1&&active())restoreFocus(page.photos[index]);
       });
     }
   };
-  $('#dialog-close').focus();
+  (backButton??$('#dialog-close')).focus();
   async function show(){
     request?.abort();
     const controller=new AbortController();
     request=controller;
-    const photo=photos[index],image=el('img',null,'original-image');
+    const photo=page.photos[index],image=el('img',null,'original-image');
     date.dateTime=photo.createdAt;
     date.textContent=time(photo.createdAt,albumYearStamp);
-    position.textContent=(index+1)+' / '+photos.length;
-    previous.setAttribute('aria-disabled',String(index===0));
-    next.setAttribute('aria-disabled',String(index===photos.length-1));
+    const counter=(index+1)+' / '+page.photos.length;
+    position.textContent=back?'第 '+(page.index+1)+' 页 · 本页 '+counter:counter;
     image.alt=date.textContent+'的第 '+photo.position+' 张动态原图';
     stage.replaceChildren();
     status.textContent='正在读取原图…';
-    const stillSelected=()=>current()&&!controller.signal.aborted;
+    const stillSelected=()=>current()&&!controller.signal.aborted&&!revoked;
     const showUnavailable=()=>{
       if(!stillSelected())return;
       stage.replaceChildren();
@@ -1087,11 +1063,56 @@ function openFeedPhotoViewer(author,initialPage,initialIndex,{account,active,res
     try{
       const {dataUrl,caption}=await readAlbumOriginal(photo,account,controller.signal);
       if(!stillSelected())return;
-      image.src=dataUrl;
       stage.replaceChildren(feedOriginalContent(image,caption));
+      image.src=dataUrl;
       status.textContent='';
     }catch{showUnavailable();}
   }
+  async function move(step){
+    if(!current()||crossing||!canMove(step))return;
+    const target=index+step;
+    if(target>=0&&target<page.photos.length){
+      index=target;
+    }else{
+      const sourcePage=page;
+      crossing=true;
+      paintNavigation();
+      try{
+        for(let targetPage=page.index+step;targetPage>=0;targetPage+=step){
+          const before=step>0?page.nextBefore:undefined;
+          const cached=visitedPages.get(targetPage);
+          const data=cached&&(step<0||cached.before===before)?cached:await readPage(targetPage,before);
+          if(!current())return;
+          if(data.photos.length){
+            visitedPages.set(data.index,data);
+            page=data;
+            index=step<0?data.photos.length-1:0;
+            break;
+          }
+          if(step>0)break;
+        }
+        if(page===sourcePage){
+          unavailableEdges.add(edge(step));
+          return;
+        }
+      }catch(error){
+        if(!current())return;
+        if(error.message==='unknown_album'||error.message==='feed_session'){
+          revoked=true;
+          request?.abort();
+          stage.replaceChildren();
+          status.textContent='这位作者的动态相册已不可查看。';
+        }else status.textContent='暂时无法翻页，请重试。';
+        return;
+      }finally{
+        crossing=false;
+        if(current())paintNavigation();
+      }
+    }
+    paintNavigation();
+    void show();
+  }
+  paintNavigation();
   void show();
 }
 
@@ -1131,7 +1152,7 @@ function showAuthorAlbum(author){
   const list=el('div',null,'author-album'),status=el('p',null,'minor');
   list.dataset.albumAuthor=author.number;
   status.setAttribute('role','status');
-  const pages=[null],actions=el('div',null,'actions');
+  const pages=[null],listedPages=new Map(),actions=el('div',null,'actions');
   let page=0,scope;
   const previous=button('上一页',()=>void read(page-1));
   const next=button('更早照片',()=>void read(page+1));
@@ -1139,10 +1160,69 @@ function showAuthorAlbum(author){
   actions.append(previous,next,retry);
   const active=()=>epoch===generation&&tab==='feed'&&user?.number===account;
   const current=()=>active()&&scope===dialogGeneration;
+  const photoKey=photo=>photo.id+'/'+photo.position;
+  async function readPage(index,before=pages[index]){
+    const path='/friend-feed/'+encodeURIComponent(author.number)+'/album';
+    const data=await api(path+(before===null?'':'?before='+before),undefined,{expectedAccount:account});
+    if(data.account!==account||data.author!==author.number)throw new Error('feed_session');
+    return {index,before,photos:data.photos,nextBefore:data.nextBefore};
+  }
   function open(focusPhoto,scroll){
     if(!active())return;
     scope=openDialog(title,[list,status,actions]);
     void read(page,focusPhoto,scroll);
+  }
+  function viewPhoto(data,index,albumScroll,originPage=data.index){
+    function back(last,lastIndex,visited){
+      for(const entry of visited.values()){
+        pages[entry.index]=entry.before;
+        listedPages.set(entry.index,entry);
+      }
+      page=last.index;
+      open(photoKey(last.photos[lastIndex]),page===originPage?albumScroll:0);
+    }
+    async function openSource(last,lastIndex,visited){
+      if(!active())return;
+      const photo=last.photos[lastIndex];
+      const body=el('div'),notice=el('p','正在读取动态…','minor');
+      notice.setAttribute('role','status');
+      const backToAlbum=button('返回作者相册',()=>back(last,lastIndex,visited),'text-button');
+      const backToPhoto=button('返回这张照片',()=>void readPost(true),'text-button');
+      backToPhoto.hidden=true;
+      const detail=openDialog('所属动态',[backToPhoto,backToAlbum,body,notice]);
+      backToAlbum.focus();
+      async function readPost(returning){
+        body.replaceChildren();
+        backToPhoto.hidden=true;
+        notice.hidden=backToAlbum.hidden=false;
+        try{
+          const result=await api('/friend-feed/'+photo.id,undefined,{expectedAccount:account});
+          if(!active()||detail!==dialogGeneration)return;
+          const post=result.post;
+          if(result.account!==account||post?.id!==photo.id||post.author.number!==author.number||
+             !post.images?.some(image=>image.position===photo.position))throw new Error('unknown_post');
+          if(returning){
+            for(const [key,value] of visited)listedPages.set(key,value);
+            viewPhoto(last,lastIndex,albumScroll,originPage);
+            return;
+          }
+          const comments=await api('/friend-feed/'+photo.id+'/comments',undefined,{expectedAccount:account});
+          if(!active()||detail!==dialogGeneration)return;
+          if(comments.account!==account)throw new Error('feed_session');
+          body.append(feedPost({...post,recentComments:comments.comments.slice(0,2).reverse()}));
+          notice.hidden=backToAlbum.hidden=true;
+          backToPhoto.hidden=false;
+          backToPhoto.focus();
+        }catch(error){
+          if(active()&&detail===dialogGeneration){
+            notice.textContent=error.message==='unknown_post'?'这条动态已删除或不再可见。':textError(error);
+            backToAlbum.focus();
+          }
+        }
+      }
+      await readPost(false);
+    }
+    openFeedPhotoViewer(author,data,index,{account,active,readPage,listedPages,back,openSource});
   }
   async function read(index,focusPhoto,scroll=0){
     const requestScope=scope,hadFocus=actions.contains(document.activeElement);
@@ -1151,37 +1231,42 @@ function showAuthorAlbum(author){
     previous.hidden=next.hidden=retry.hidden=true;
     status.textContent='正在读取相册…';
     try{
-      const path='/friend-feed/'+encodeURIComponent(author.number)+'/album';
-      const data=await api(path+(pages[page]===null?'':'?before='+pages[page]),undefined,{expectedAccount:account});
+      const data=await readPage(index);
       if(requestScope!==scope||!current())return;
-      if(data.account!==account||data.author!==author.number)throw new Error('feed_session');
+      listedPages.set(index,data);
       const days=new Map();
       let target;
-      for(const photo of data.photos){
-        const photoKey=photo.id+'/'+photo.position;
+      data.photos.forEach((photo,photoIndex)=>{
         const tile=button('查看原图',()=>{
           if(!current())return;
-          const scroll=dialog.scrollTop;
-          openFeedImage(photo,photo.position,{author:author.number,back:()=>open(photoKey,scroll)});
+          viewPhoto(data,photoIndex,dialog.scrollTop);
         },'album-photo');
         tile.setAttribute('aria-label','查看'+time(photo.createdAt,albumYearStamp)+' '+time(photo.createdAt,clockTime)+'的第 '+photo.position+' 张原图');
         const thumbnail=el('img');
         thumbnail.alt='';thumbnail.loading='lazy';
         thumbnail.addEventListener('error',()=>{
+          const wasFocused=document.activeElement===tile;
           tile.remove();
-          if(current()&&!list.querySelector('button'))status.textContent='当前页的照片已不可查看。';
+          if(!current())return;
+          const first=list.querySelector('button');
+          if(!first)status.textContent='当前页的照片已不可查看。';
+          if(wasFocused)(first??dialog.querySelector('header button'))?.focus();
         },{once:true});
         thumbnail.src=feedImageUrl(photo,photo.position);
         tile.replaceChildren(thumbnail);
         appendAlbumPhoto(list,days,photo.createdAt,tile);
-        if(photoKey===focusPhoto)target=tile;
-      }
+        if(photoKey(photo)===focusPhoto)target=tile;
+      });
       pages[page+1]=data.nextBefore;
       previous.hidden=page===0;
       next.hidden=data.nextBefore===null;
       status.textContent=data.photos.length?'':'当前页暂无可查看的动态照片。';
       dialog.scrollTop=scroll;
-      if(focusPhoto||hadFocus)(target??list.querySelector('button')??dialog.querySelector('header button'))?.focus({preventScroll:true});
+      if(focusPhoto||hadFocus){
+        const focus=target??list.querySelector('button')??dialog.querySelector('header button');
+        focus?.focus({preventScroll:true});
+        focus?.scrollIntoView({block:'nearest'});
+      }
     }catch(error){
       if(requestScope!==scope||!current())return;
       if(error.message==='unknown_album'||error.message==='feed_session'){
