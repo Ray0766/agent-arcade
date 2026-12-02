@@ -6,7 +6,7 @@ const {once}=require('node:events');
 const {SocialStore}=require('./store.cjs');
 const {createServer}=require('./http.cjs');
 
-async function pollGroup(t){
+async function pollGroup(t,groupTitle='周日河边小队'){
   const store=new SocialStore(':memory:');
   const server=createServer(store).listen(0,'127.0.0.1');
   t.after(async()=>{await new Promise(resolve=>server.close(resolve));store.db.close();});
@@ -22,7 +22,7 @@ async function pollGroup(t){
   }
   const direct=store.decide(peer,store.request(owner,peer).id,true).conversation.id;
   store.decide(third,store.request(owner,third).id,true);
-  const group=store.createGroup(owner,'周日河边小队',[peer,third]).id;
+  const group=store.createGroup(owner,groupTitle,[peer,third]).id;
   async function request(account,route,body,status=200,chat=group){
     const response=await fetch(base+'/conversations/'+chat+route,{method:body?'POST':'GET',
       headers:{Cookie:cookies.get(account),'Content-Type':'application/json','X-Social-Account':account},
@@ -141,4 +141,72 @@ test('group event attendance follows the original message and current group memb
   store.run("UPDATE messages SET removed=1,body='' WHERE id=?",id);
   assert.deepEqual((await request(owner,update)).eventUpdates,{});
   await request(peer,route,signup,404);
+});
+
+test('preparation claims follow the original group text, each member and the current history floor',async t=>{
+  const {store,owner,peer,third,guest,direct,group,request,write}=await pollGroup(t,'周末河边散步');
+  const source=store.send(owner,group,{text:'周日十点半在北门集合，蓝色长椅见。',clientId:'preparation-source'});
+  const create={...write(owner,'preparation-create'),sourceMessageId:source.id,title:'出发前准备'};
+  const count=()=>store.one('SELECT count(*) n FROM messages WHERE chat=?',group).n;
+  await request(owner,'/messages');
+  assert.equal(count(),1);
+  await request(owner,'/preparations',create,400,direct);
+  store.decide(guest,store.request(owner,guest).id,true);
+  store.addMembers(owner,group,[guest]);
+  const [{message},retry]=await Promise.all([request(owner,'/preparations',create),request(owner,'/preparations',create)]);
+  assert.deepEqual(message,retry.message);
+  assert.equal(message.quote.id,source.id);
+  assert.deepEqual(message.preparation.entries,[]);
+  assert.equal(count(),2);
+  await request(owner,'/preparations',{...create,title:'另一次准备'},409);
+  await request(peer,'/preparations',{...write(peer,'another-card'),sourceMessageId:message.id,title:'另一次准备'},400);
+  const route='/messages/'+message.id+'/preparation';
+  const view=async account=>(await request(account,route+'?account='+account)).preparation;
+  const claim=(account,nonce,expectedVersion,item,ready=false)=>({...write(account,nonce),expectedVersion,item,ready});
+  const thermos=claim(peer,'claim-thermos',0,'保温壶');
+  const {preparation:joined}=await request(peer,route,thermos);
+  assert.deepEqual(joined.entries,[{number:peer,displayName:'周宁',item:'保温壶',ready:false}]);
+  await request(third,route,thermos,409);
+  await request(third,route,claim(third,'claim-paper-cups',0,'纸杯'),409);
+  await request(third,route,claim(third,'claim-paper-cups',1,'纸杯'));
+  await request(peer,route,claim(peer,'thermos-ready',2,'保温壶',true));
+  await request(third,route,claim(third,'cups-quantity',3,'三个纸杯'));
+  const current=await view(owner);
+  assert.equal(current.version,4);
+  assert.deepEqual(current.entries,[
+    {number:peer,displayName:'周宁',item:'保温壶',ready:true},
+    {number:third,displayName:'陈屿',item:'三个纸杯',ready:false}
+  ]);
+  assert.deepEqual((await request(peer,route,thermos)).preparation,current);
+  await request(peer,route,{...thermos,ready:true},409);
+  await request(third,route,{...claim(third,'write-for-peer',4,'新物品'),account:peer},400);
+  const around=await request(owner,'/history-search?account='+owner+'&around='+message.id);
+  assert.deepEqual(around.messages.find(m=>m.id===message.id).preparation,current);
+  assert.equal(around.messages.find(m=>m.id===source.id).text,source.text);
+  const updates='/messages?after='+message.id+'&reactionIds='+message.id+'&preparationUpdates=1';
+  assert.deepEqual((await request(peer,updates)).preparationUpdates[message.id],current);
+  await request(guest,route+'?account='+guest,undefined,404);
+  const hidden=(await request(guest,'/messages')).messages.find(m=>m.id===message.id);
+  assert.deepEqual(hidden.quote,{unavailable:true});
+  assert.equal(hidden.preparation,undefined);
+  await request(third,route+'?account='+peer,undefined,409);
+  await request(owner,route+'?account='+owner,undefined,400,direct);
+  const other=store.createGroup(owner,'另一散步群',[peer,third]).id;
+  await request(owner,route+'?account='+owner,undefined,404,other);
+  const withdrawn=(await request(peer,route,claim(peer,'release-thermos',4,null))).preparation;
+  assert.deepEqual(withdrawn.entries,current.entries.slice(1));
+  const back=(await request(peer,route,claim(peer,'reclaim-thermos',5,'保温壶'))).preparation;
+  assert.deepEqual(back.entries.map(x=>x.number),[third,peer]);
+  store.remove(owner,group,third,false);
+  assert.deepEqual((await view(owner)).entries.map(x=>x.number),[peer]);
+  await request(third,route+'?account='+third,undefined,404);
+  store.addMembers(owner,group,[third]);
+  await request(third,route+'?account='+third,undefined,404);
+  await request(third,route,claim(third,'old-card-after-rejoin',7,'纸杯'),404);
+  store.recallMessage(owner,group,source.id,{expectedAccount:owner,revision:create.membershipRevision});
+  await request(peer,route,thermos,404);
+  await request(owner,'/preparations',create,404);
+  await request(owner,route+'?account='+owner,undefined,404);
+  assert.deepEqual((await request(owner,updates)).preparationUpdates,{});
+  assert.equal(count(),2);
 });

@@ -1858,6 +1858,7 @@ function renderHistory(scroll) {
   const focusedAction=document.activeElement?.dataset?.messageAction;
   const focusedReaction=document.activeElement?.dataset?.messageReaction;
   const focusedAnchor=document.activeElement?.classList.contains('history-anchor')?historyContext?.anchor:undefined;
+  const focusedPreparation=document.activeElement?.dataset?.preparationAction;
   const focusedEvent=document.activeElement?.dataset?.eventAction;
   const focusedPollOption=document.activeElement?.dataset?.pollOption;
   const focusedOlder=document.activeElement===olderButton;
@@ -1934,6 +1935,8 @@ function renderHistory(scroll) {
         paintVoice(control,message.attachment.durationMs);
       }
       content.append(meta,control);
+    }else if(message.preparationCard&&!message.removed){
+      content.append(meta,message.preparation?groupPreparationCard(message):el('p','接龙已不可查看。','minor'));
     }else if(message.event&&!message.removed){
       content.append(meta,groupEventCard(message));
     }else if(message.poll&&!message.removed){
@@ -1957,7 +1960,7 @@ function renderHistory(scroll) {
       results.append(info);
       content.append(meta,results);
     }else content.append(meta,textBubble(message,text));
-    if(message.quote&&!message.removed)meta.after(quoteControl(message.quote,locateQuotedMessage));
+    if(message.quote&&!message.preparationCard&&!message.removed)meta.after(quoteControl(message.quote,locateQuotedMessage));
     if(mine&&!message.removed&&message.personalVoiceOffer)content.append(voiceOfferControls(message));
     if(message.imageQuestion){
       const photo=rows.find(row=>row.id===message.imageQuestion.image&&row.attachment?.type==='image'&&!row.removed);
@@ -1971,6 +1974,7 @@ function renderHistory(scroll) {
     nodes.push(bubble);
   }
   historyView.replaceChildren(...nodes);
+  if(focusedPreparation)historyView.querySelector('[data-preparation-action="'+focusedPreparation+'"]')?.focus({preventScroll:true});
   if(focusedEvent)historyView.querySelector('[data-event-action="'+focusedEvent+'"]')?.focus({preventScroll:true});
   if(focusedPollOption)historyView.querySelector('[data-poll-option="'+focusedPollOption+'"]')?.focus({preventScroll:true});
   if(focusedOlder&&olderButton.isConnected)olderButton.focus({preventScroll:true});
@@ -2095,7 +2099,8 @@ function showMessageActions(id,control){
   const reply=$('#reply-message');
   if(reply)reply.hidden=messageBox.readOnly||sending.has(chat)||!$('#reply-target');
   $('#copy-message').hidden=!!row.attachment;
-  $('#recall-message').hidden=!canUseMessageRecall()||row.sender.number!==user.number||
+  $('#preparation-from-message').hidden=!canStartGroupPreparation(row);
+  $('#recall-message').hidden=!!row.poll||!!row.event||!!row.preparationCard||!canUseMessageRecall()||row.sender.number!==user.number||
     !row.text.trim()||!!(row.attachment||row.task||row.imageQuestion);
   const favorite=$('#save-message-sticker');
   favorite.hidden=row.attachment?.type!=='image';
@@ -2308,6 +2313,7 @@ async function syncHistory(loadOlder=false) {
     const reactionIds=loadOlder?'':visibleReactionIds(), reactionAtStart=reactionMutation;
     const data=await api(thread(id)+'/messages?'+cursor+'&limit='+pageSize+'&removedAfter='+moderationCursor+
       (reactionIds?'&reactionIds='+reactionIds:'')+
+      (reactionIds&&visibleHistory().some(row=>row.preparationCard)?'&preparationUpdates=1':'')+
       (reactionIds&&visibleHistory().some(row=>row.event)?'&eventUpdates=1':'')+
       (reactionIds&&visibleHistory().some(row=>row.poll)?'&pollUpdates=1':''),undefined,{expectedAccount:user.number});
     if(generation!==epoch||chatVisit!==visit||loadOlder&&historyContext!==context) return false;
@@ -2329,7 +2335,8 @@ async function syncHistory(loadOlder=false) {
     merge(data.messages,loadOlder?'prepend':nearEnd?'end':'keep',data.moderation?.removedIds,loadOlder&&!!context,data.moderation?.recalledIds);
     const pollChanged=applyPollUpdates(data.pollUpdates);
     const eventChanged=applyGroupEventUpdates(data.eventUpdates);
-    if(pollChanged||eventChanged)renderHistory('keep');
+    const preparationChanged=applyGroupPreparationUpdates(data.preparationUpdates,reactionIds);
+    if(pollChanged||eventChanged||preparationChanged)renderHistory('keep');
     if(reactionAtStart===reactionMutation)applyReactionUpdates(data.reactionUpdates);
     if(!loadOlder&&nearEnd)void acknowledgeRead();
     return true;
@@ -4520,6 +4527,217 @@ function groupMessageContext(){
   if(user?.kind!=='human'||conversation?.type!=='group'||!membershipRevision)return;
   const id=chat,account=user.number,epoch=generation,visit=chatVisit,revision=membershipRevision;
   return {id,account,revision,current:()=>generation===epoch&&chatVisit===visit&&chat===id&&membershipRevision===revision};
+}
+function canStartGroupPreparation(row){
+  return Boolean(groupMessageContext()&&socialVisible&&routeId()===chat&&!messageBox.readOnly&&
+    row?.conversationId===chat&&row.sender?.kind==='human'&&!row.removed&&!removedMessages.has(row.id)&&
+    row.text.trim()&&!row.attachment&&!row.poll&&!row.event&&!row.preparationCard&&!row.selfCard&&!row.planetInvite&&
+    !row.forwardRecord&&!row.forwarded&&!row.callRecord&&!row.task&&!row.aiReply&&!row.imageQuestion&&
+    !row.webResults?.length);
+}
+function groupPreparationError(error){
+  if(error.status===403||error.status===404)return '原约定或接龙已不可查看。';
+  if(error.status===400||error.status===422)return '请填写 1 到 80 字的单行文字。';
+  return textError(error);
+}
+function groupPreparationRoster(entries){
+  if(!entries.length)return el('p','还没有人认领。','group-preparation-empty');
+  const list=el('ul',null,'group-preparation-roster');
+  const members=new Map(conversation?.members.map(person=>[person.number,person.displayName]));
+  const named=entries.map(entry=>{
+    const name=members.get(entry.number);
+    return {...entry,label:name&&name!==entry.displayName?name+'（'+entry.displayName+'）':entry.displayName};
+  });
+  const counts=new Map();
+  for(const {label} of named)counts.set(label,(counts.get(label)??0)+1);
+  for(const {number,label,item,ready} of named){
+    const row=el('li'),details=el('div',null,'group-preparation-item');
+    const name=counts.get(label)>1?label+'（'+number+'）':label;
+    details.append(el('strong',item),el('span',name));
+    const state=el('span',ready?'已备好':'待准备','group-preparation-state');
+    state.toggleAttribute('data-ready',ready);
+    row.append(details,state);
+    list.append(row);
+  }
+  return list;
+}
+function groupPreparationCard(message){
+  const {title,entries,sourceMessageId}=message.preparation;
+  const card=el('section',null,'group-event-card group-preparation-card');
+  card.append(el('small','准备接龙','minor'),el('h3',title),groupPreparationRoster(entries.slice(0,4)));
+  if(entries.length>4)card.append(el('p','共 '+entries.length+' 人认领','group-preparation-empty'));
+  const context=groupMessageContext();
+  if(context){
+    const actions=el('div',null,'group-event-response');
+    const source=button('查看原约定',()=>void locateQuotedMessage(sourceMessageId),'text-button group-preparation-source');
+    const own=entries.some(entry=>entry.number===context.account);
+    const open=button(entries.length>4?'查看全部 / 我的认领':own?'修改我的认领':'认领物品',
+      ()=>showGroupPreparationEditor(message,open),'outline');
+    open.dataset.preparationAction=message.id;
+    actions.append(source,open);
+    card.append(actions);
+  }
+  return card;
+}
+function applyGroupPreparationUpdates(updates,requested=Object.keys(updates??{}).join(',')){
+  if(!updates)return false;
+  const requestedIds=new Set(requested.split(','));
+  const before=visibleHistory();
+  const update=rows=>rows.map(row=>{
+    if(row.removed||!row.preparationCard||!requestedIds.has(String(row.id)))return row;
+    const latest=updates[row.id]??null;
+    if(!latest)return row.preparation?{...row,preparation:null}:row;
+    const previous=row.preparation;
+    if(previous&&(latest.version<previous.version||
+       latest.version===previous.version&&JSON.stringify(latest.entries)===JSON.stringify(previous.entries)))return row;
+    return {...row,preparation:latest};
+  });
+  messages=update(messages);
+  if(historyContext)historyContext.messages=update(historyContext.messages);
+  return visibleHistory().some((row,index)=>row!==before[index]);
+}
+$('#preparation-from-message').addEventListener('click',()=>{
+  const source=resolveMessageAction(),context=groupMessageContext();
+  if(!canStartGroupPreparation(source))return;
+  messageActions.hidePopover();
+  const form=el('form',null,'group-preparation-form');
+  const title=field('接龙名称','title',80,'出发前准备');
+  const submit=el('button','发起接龙','primary');
+  submit.type='submit';
+  const cancel=button('取消',()=>closeDialog(),'outline');
+  const feedback=el('p',null,'feedback');
+  feedback.setAttribute('role','status');
+  const actions=el('div',null,'actions');
+  actions.append(cancel,submit);
+  form.append(el('blockquote',source.text),title.node,feedback,actions);
+  const scope=openDialog('发起准备接龙',[form],context.id);
+  dialogMessage={chatId:context.id,messageId:source.id};
+  const current=()=>context.current()&&socialVisible&&routeId()===context.id&&dialog.open&&scope===dialogGeneration;
+  let busy=false,prepared;
+  dialogDismiss=()=>{if(!busy)closeDialog();};
+  title.input.select();
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    if(busy||!current()||!title.input.value.trim())return;
+    prepared??={title:title.input.value.trim(),sourceMessageId:source.id,clientId:clientNonce(),
+      expectedAccount:context.account,membershipRevision:context.revision};
+    busy=submit.disabled=cancel.disabled=title.input.readOnly=true;
+    try{
+      const {message}=await api(thread(context.id)+'/preparations',prepared,{expectedAccount:context.account});
+      if(!current())return;
+      closeDialog();
+      merge([message],'keep');
+      await locateQuotedMessage(message.id);
+    }catch(error){
+      if(!current())return;
+      if(error.status>=400&&error.status<500)prepared=undefined;
+      feedback.textContent=groupPreparationError(error);
+    }finally{
+      if(current()){
+        busy=submit.disabled=cancel.disabled=false;
+        title.input.readOnly=Boolean(prepared);
+        submit.textContent=prepared?'重试发起':'发起接龙';
+      }
+    }
+  };
+});
+function showGroupPreparationEditor(message,trigger){
+  const context=groupMessageContext();
+  if(!context)return;
+  const {id}=message;
+  const endpoint=thread(context.id)+'/messages/'+id+'/preparation';
+  const options={expectedAccount:context.account};
+  const requestScope={expectedAccount:context.account,membershipRevision:context.revision};
+  const roster=el('div');
+  const form=el('form',null,'group-preparation-form');
+  const item=field('我负责的物品','item',80);
+  const readyLabel=el('label',null,'group-preparation-ready'),ready=el('input');
+  ready.type='checkbox';
+  readyLabel.append(ready,'已备好');
+  const submit=el('button','保存认领','primary');submit.type='submit';
+  const remove=button('取消我的认领',()=>void save(null,false),'text-button');
+  const feedback=el('p',null,'feedback');feedback.setAttribute('role','status');
+  const reload=button('重新读取接龙',()=>void refresh(true),'outline');
+  const actions=el('div',null,'actions');actions.append(remove,reload,submit);
+  form.append(item.node,readyLabel,feedback,actions);
+  const scope=openDialog(message.preparation.title,[roster,form],context.id);
+  dialogMessage={chatId:context.id,messageId:id};
+  const current=()=>context.current()&&socialVisible&&routeId()===context.id&&dialog.open&&scope===dialogGeneration;
+  let latest=message.preparation,busy=false,stale=true,prepared;
+  const own=()=>latest.entries.find(entry=>entry.number===context.account);
+  const paint=()=>{
+    item.input.readOnly=busy||Boolean(prepared);
+    ready.disabled=busy||Boolean(prepared);
+    submit.disabled=busy||stale;
+    submit.textContent=prepared?'重试保存':'保存认领';
+    remove.hidden=!own()||Boolean(prepared);
+    remove.disabled=busy||stale;
+    reload.hidden=!stale;
+    reload.disabled=busy;
+  };
+  const updateCard=preparation=>{
+    if(!preparation){
+      roster.replaceChildren();
+      item.input.value='';
+      ready.checked=false;
+    }
+    if(applyGroupPreparationUpdates({[id]:preparation}))renderHistory('keep');
+  };
+  async function refresh(keepInput){
+    busy=true;
+    paint();
+    try{
+      const {preparation}=await api(endpoint+'?'+new URLSearchParams({account:context.account}),undefined,options);
+      if(!current())return;
+      latest=preparation;
+      stale=false;
+      roster.replaceChildren(groupPreparationRoster(latest.entries));
+      if(!keepInput){
+        item.input.value=own()?.item??'';
+        ready.checked=own()?.ready??false;
+      }
+      updateCard(latest);
+      feedback.textContent=keepInput?'已读取最新接龙。核对后可保存。':'';
+      item.input.focus();
+    }catch(error){
+      if(current()){
+        if(error.status===403||error.status===404)updateCard(null);
+        feedback.textContent=groupPreparationError(error);
+      }
+    }finally{
+      busy=false;
+      if(current())paint();
+    }
+  }
+  async function save(value,done){
+    if(!current()||busy||stale||value==='')return;
+    prepared??={...requestScope,expectedVersion:latest.version,clientId:clientNonce(),item:value,ready:done};
+    busy=true;
+    paint();
+    try{
+      const {preparation}=await api(endpoint,prepared,options);
+      if(!current())return;
+      closeDialog();
+      updateCard(preparation);
+      historyView.querySelector('[data-preparation-action="'+id+'"]')?.focus({preventScroll:true});
+    }catch(error){
+      if(!current())return;
+      if(error.status>=400&&error.status<500)prepared=undefined;
+      if(error.message==='preparation_changed'||error.status===403||error.status===404)stale=true;
+      if(error.status===403||error.status===404)updateCard(null);
+      feedback.textContent=error.message==='preparation_changed'?
+        '接龙有新变化。请重新读取，核对后再保存。':groupPreparationError(error);
+    }finally{
+      busy=false;
+      if(current())paint();
+    }
+  }
+  dialogDismiss=()=>{
+    if(!busy){closeDialog();if(trigger.isConnected)trigger.focus({preventScroll:true});}
+  };
+  form.onsubmit=event=>{event.preventDefault();void save(item.input.value.trim(),ready.checked);};
+  roster.append(groupPreparationRoster(latest.entries));
+  void refresh(false);
 }
 function groupEventDate(startsAt,timeZone){
   return new Intl.DateTimeFormat('zh-CN',{timeZone,year:'numeric',month:'long',day:'numeric',

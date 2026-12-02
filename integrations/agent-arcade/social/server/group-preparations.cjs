@@ -1,0 +1,75 @@
+'use strict';
+
+const {createHash}=require('node:crypto');
+const {fail,plainBookmarkText,preparationLabel}=require('./store.cjs');
+const {checkWriter}=require('./group-events.cjs');
+
+function line(value,label){
+  if(typeof value!=='string'||!value.isWellFormed()||/[\x00-\x1f\x7f\u2028\u2029]/u.test(value))
+    fail(400,'preparation_invalid',label+'须为单行文字');
+  const text=value.trim();
+  if(!text||Array.from(text).length>80)fail(400,'preparation_invalid',label+'限 1 至 80 字');
+  return text;
+}
+
+function card(store,account,chat,id){
+  const result=store.preparationSummaries(account,chat,[id])[id];
+  if(!result)fail(404,'unknown_preparation','这张接龙或来源消息已不可查看');
+  return result;
+}
+
+function createPreparation(store,account,chat,body){
+  const {since}=checkWriter(store,account,chat,body);
+  const {sourceMessageId,clientId,membershipRevision}=body,title=line(body.title,'接龙标题');
+  const row=Number.isSafeInteger(sourceMessageId)&&store.one(
+    'SELECT * FROM messages WHERE chat=? AND id=? AND id>? AND removed=0',chat,sourceMessageId,since);
+  if(!row)fail(404,'preparation_source','这条来源消息已不可查看');
+  const [source]=store.withGroupCards(account,chat,[store.message(row)]);
+  if(!plainBookmarkText(source,row.body))fail(400,'preparation_source','请选择本群的一条普通文字');
+  const message=store.send(account,chat,{clientId,membershipRevision,text:preparationLabel,replyTo:sourceMessageId},sent=>{
+    store.run('INSERT INTO group_preparations(message,chat,title) VALUES(?,?,?)',sent.id,chat,title);
+  });
+  const preparation=store.preparationSummaries(account,chat,[message.id])[message.id];
+  if(!preparation||preparation.title!==title)fail(409,'message_conflict','此编号已用于另一条消息或接龙');
+  const [visible]=store.withReplyPreviews(account,chat,[{...message,preparationCard:true,preparation}]);
+  return {message:visible};
+}
+
+function readPreparation(store,account,chat,id,params){
+  if(params.get('account')!==account)fail(409,'preparation_session','账号已切换，请重新打开群聊');
+  store.group(account,chat);
+  return {preparation:card(store,account,chat,id)};
+}
+
+// The HTTP dispatcher commits the receipt and resulting claim in one transaction.
+function setClaim(store,account,chat,id,body){
+  checkWriter(store,account,chat,body);
+  const {expectedVersion,ready,clientId}=body;
+  if(typeof ready!=='boolean'||!Number.isSafeInteger(expectedVersion)||expectedVersion<0||
+     (body.item===null&&ready)||Object.keys(body).some(key=>
+       !['expectedAccount','membershipRevision','clientId','expectedVersion','item','ready'].includes(key)))
+    fail(400,'preparation_invalid','请核对自己的认领物品和准备状态');
+  const item=body.item===null?null:line(body.item,'物品');
+  const preparation=card(store,account,chat,id);
+  const digest=createHash('sha256').update(JSON.stringify([id,expectedVersion,item,ready])).digest('hex');
+  const receipt=store.one('SELECT digest FROM group_preparation_receipts WHERE account=? AND nonce=?',account,clientId);
+  if(receipt){
+    if(receipt.digest!==digest)fail(409,'message_conflict','此编号已用于另一次认领操作');
+    return {preparation};
+  }
+  if(preparation.version!==expectedVersion)fail(409,'preparation_changed','接龙已变化，请重新核对');
+  store.run('INSERT INTO group_preparation_receipts(account,nonce,message,digest) VALUES(?,?,?,?)',
+    account,clientId,id,digest);
+  if(item===null){
+    // Deletion, including membership removal, advances the version via the same trigger.
+    store.run('DELETE FROM group_preparation_claims WHERE message=? AND account=?',id,account);
+  }else{
+    const change=store.run(`INSERT INTO group_preparation_claims(message,chat,account,item,ready) VALUES(?,?,?,?,?)
+      ON CONFLICT(message,account) DO UPDATE SET item=excluded.item,ready=excluded.ready
+      WHERE item<>excluded.item OR ready<>excluded.ready`,id,chat,account,item,Number(ready));
+    if(change.changes)store.run('UPDATE group_preparations SET version=version+1 WHERE message=?',id);
+  }
+  return {preparation:card(store,account,chat,id)};
+}
+
+module.exports={createPreparation,readPreparation,setClaim};

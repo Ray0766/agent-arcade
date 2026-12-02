@@ -1,4 +1,5 @@
 'use strict';
+const groupPreparations=require('./group-preparations.cjs');
 const groupEvents=require('./group-events.cjs');
 const groupPolls=require('./group-polls.cjs');
 const {stockTaskReceiver}=require('./bothouse/stock-tasks.cjs');
@@ -211,6 +212,11 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     }
     if (parts.length === 3 && action === 'appointments' && ['GET','POST'].includes(method))
       return method==='GET'?appointments.view(a,id):appointments.save(a,id,body);
+    if(parts.length===3&&action==='preparations'&&method==='POST')return groupPreparations.createPreparation(store,a,id,body);
+    if(parts.length===5&&action==='messages'&&sub==='preparation'&&/^[1-9]\d*$/u.test(msg)&&Number.isSafeInteger(Number(msg))){
+      if(method==='GET')return groupPreparations.readPreparation(store,a,id,Number(msg),params);
+      if(method==='POST')return groupPreparations.setClaim(store,a,id,Number(msg),body);
+    }
     if(parts.length===3&&action==='events'&&method==='POST')return groupEvents.createEvent(store,a,id,body);
     if(parts.length===5&&action==='messages'&&sub==='attendance'&&method==='POST'&&/^[1-9]\d*$/u.test(msg)&&Number.isSafeInteger(Number(msg)))
       return groupEvents.setAttendance(store,a,id,Number(msg),body);
@@ -225,6 +231,7 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
         if(ids.length>100||ids.some(value=>!(/^[1-9]\d*$/u.test(value)&&Number.isSafeInteger(Number(value)))))
           fail(400,'cursor','消息位置无效');
         return {...page,messages:store.withMessageReactions(a,id,visible),
+          ...(ids.length&&params.get('preparationUpdates')==='1'&&{preparationUpdates:store.preparationSummaries(a,id,ids.map(Number))}),
           ...(ids.length&&params.get('eventUpdates')==='1'&&{eventUpdates:store.eventSummaries(a,id,ids.map(Number))}),
           ...(ids.length&&params.get('pollUpdates')==='1'&&{pollUpdates:store.pollSummaries(a,id,ids.map(Number))}),
           ...(ids.length&&{reactionUpdates:store.reactionSummaries(a,id,ids.map(Number))})};
@@ -713,7 +720,7 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
         if(req.method==='POST'&&(parts[0]==='groups'||parts[0]==='conversations'||parts[0]==='personal-ai'))personal.cancelStale();
         if(req.method==='POST'&&parts[0]==='personal-ai')ai.cancelStalePersonal();
         if(req.method==='POST'&&parts[0]==='groups')aiGroup.cancelStale();
-        if(result.message&&!result.message.poll&&!result.message.event){
+        if(result.message&&!result.message.poll&&!result.message.event&&!result.message.preparation){
           const {message,directTurn,groupTurn,personalTurn,bothouseTurn}=result;
           aiGroup.cancelStale();
           if(message.task||workOrders.view(message.id))workOrders.wake();

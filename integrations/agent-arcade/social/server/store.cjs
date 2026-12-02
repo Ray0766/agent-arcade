@@ -27,6 +27,11 @@ const feedbackWithReplies = `SELECT ${feedbackColumns},reply_text AS replyText,r
   FROM feedback LEFT JOIN feedback_replies ON feedback_replies.feedback_id=feedback.id`;
 const groupEventPrefix='[群活动] ';
 const groupPollPrefix='[群投票] ';
+const preparationLabel='[准备接龙]';
+const forwardableText=(message,body)=>!message.attachment&&!message.task&&!message.imageQuestion&&!message.selfCard&&!message.forwardRecord&&
+  !message.preparationCard&&!message.webResults?.length&&Boolean(body.trim())&&Array.from(body).length<=4000;
+const plainBookmarkText=(message,body)=>forwardableText(message,body)&&
+  !message.callRecord&&!message.planetInvite&&!message.poll&&!message.event;
 const feedPageSize = 30;
 const isPostId=id=>/^[1-9]\d*$/u.test(id)&&Number.isSafeInteger(Number(id));
 // Both the timeline and the report endpoint use the same audience.
@@ -480,7 +485,8 @@ class SocialStore {
     const webResults=!r.removed&&r.nonce.startsWith('ai-reply-')&&
       this.one('SELECT sources FROM message_web_results WHERE message=?',r.id)?.sources;
     const recalled=r.removed&&this.one('SELECT 1 FROM recalled_message_text WHERE message=?',r.id);
-    return {id:r.id, conversationId:r.chat, sender:this.messagePerson(r.sender), clientId:r.nonce,
+    const preparationCard=!r.removed&&r.body===preparationLabel&&this.one('SELECT 1 FROM group_preparations WHERE message=?',r.id);
+    return {id:r.id, ...(preparationCard&&{preparationCard:true}), conversationId:r.chat, sender:this.messagePerson(r.sender), clientId:r.nonce,
       ...(recalled&&{recalled:true}),
       ...(webResults&&{webResults:JSON.parse(webResults)}),
       text:r.removed ? (recalled?'[已撤回]':'[已移除]') : image?(drawing!==null?'[AI 绘图]':label?'[表情图]':'[图片]'):voice?'[语音]':file?'[文件] '+file.name:r.body,
@@ -820,12 +826,38 @@ class SocialStore {
     }
     return events;
   }
+  preparationSummaries(account,chat,ids){
+    const cards={};
+    if(!ids.length)return cards;
+    const rows=this.all(`SELECT p.message,p.title,p.version,source.id AS sourceMessageId,
+      claim.account AS number,coalesce(n.nickname,u.name) AS displayName,claim.item,claim.ready
+      FROM group_preparations p JOIN messages m ON m.id=p.message AND m.chat=p.chat
+      JOIN members viewer ON viewer.account=? AND viewer.chat=m.chat
+      JOIN message_replies r ON r.message=m.id
+      JOIN messages source ON source.id=r.original AND source.chat=m.chat AND source.removed=0 AND source.id>viewer.since
+      LEFT JOIN group_preparation_claims claim ON claim.message=p.message
+      LEFT JOIN users u ON u.number=claim.account
+      LEFT JOIN group_member_nicknames n ON n.chat=p.chat AND n.account=claim.account
+      WHERE m.chat=? AND m.removed=0 AND m.id>viewer.since AND m.id IN (${ids.map(()=>'?').join(',')})
+      ORDER BY m.id,claim.position`,account,chat,...ids);
+    for(const {message,title,version,sourceMessageId,number,displayName,item,ready} of rows){
+      const card=cards[message]??={title,sourceMessageId,version,entries:[]};
+      if(number)card.entries.push({number,displayName,item,ready:Boolean(ready)});
+    }
+    return cards;
+  }
   withGroupCards(account,chat,messages){
     // The text prefix alone never makes ordinary text an interactive card.
     const matching=prefix=>messages.filter(row=>!row.removed&&row.text.startsWith(prefix)).map(row=>row.id);
     const polls=this.pollSummaries(account,chat,matching(groupPollPrefix));
     const events=this.eventSummaries(account,chat,matching(groupEventPrefix));
-    return messages.map(row=>polls[row.id]?{...row,poll:polls[row.id]}:events[row.id]?{...row,event:events[row.id]}:row);
+    const preparations=this.preparationSummaries(account,chat,messages.filter(row=>row.preparationCard).map(row=>row.id));
+    return messages.map(row=>{
+      if(preparations[row.id])return {...row,preparation:preparations[row.id]};
+      if(polls[row.id])return {...row,poll:polls[row.id]};
+      if(events[row.id])return {...row,event:events[row.id]};
+      return row;
+    });
   }
   reactionSummaries(a,id,ids) {
     const summaries=Object.fromEntries(ids.map(message=>[message,[]]));
@@ -960,4 +992,4 @@ class SocialStore {
     return {id:receipt,status:'open',...(includeMedia&&{sharedMedia:r.mediaMime})};
   }
 }
-module.exports = { SocialStore, fail, number, string, AI_NUMBER, AI_DRAGON_NUMBER, feedbackWithReplies,groupPollPrefix,groupEventPrefix };
+module.exports = { SocialStore, fail, number, string, AI_NUMBER, AI_DRAGON_NUMBER, feedbackWithReplies,groupPollPrefix,groupEventPrefix,preparationLabel,plainBookmarkText };
