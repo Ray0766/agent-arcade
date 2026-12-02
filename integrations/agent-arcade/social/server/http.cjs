@@ -213,6 +213,8 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     if(parts.length===3&&action==='polls'&&method==='POST')return groupPolls.createPoll(store,a,id,body);
     if(parts.length===5&&action==='messages'&&sub==='vote'&&method==='POST'&&/^[1-9]\d*$/u.test(msg)&&Number.isSafeInteger(Number(msg)))
       return groupPolls.vote(store,a,id,Number(msg),body);
+    if(parts.length===5&&action==='messages'&&sub==='close-poll'&&method==='POST'&&/^[1-9]\d*$/u.test(msg)&&Number.isSafeInteger(Number(msg)))
+      return groupPolls.closePoll(store,a,id,Number(msg),body);
     if (parts.length === 3 && action === 'messages') {
       if (method === 'GET') {
         const page=store.historyPage(a,id,params);
