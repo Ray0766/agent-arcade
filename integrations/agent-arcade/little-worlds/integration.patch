@@ -1016,7 +1016,7 @@ index 5e243b9ac17c704ab24ecf75238869f6006af5f8..353faeb78c3b1508899eece2aebc32ed
 +   addTownExterior(model.object,parts,worldMaterials());
     if(village){
 diff --git a/src/client/home-interior.ts b/src/client/home-interior.ts
-index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..31c50e3033b832e7c7e6b70b66e2f02f2a5c78f3 100644
+index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..32484394bb4e9a7fb83ed89d14065b710c765e2e 100644
 --- a/src/client/home-interior.ts
 +++ b/src/client/home-interior.ts
 @@ -1,3 +1,4 @@
@@ -1042,7 +1042,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..31c50e3033b832e7c7e6b70b66e2f02f
  import {beginSceneLoading,yieldSceneFrame} from './loading-state.ts';
  import './home-interior.css';
  
-@@ -51,20 +54,58 @@ export function homeFurnitureFits(items: readonly HomeItem[], position: Vec3, ro
+@@ -51,20 +54,59 @@ export function homeFurnitureFits(items: readonly HomeItem[], position: Vec3, ro
      return items.slice(0, i).every(other => { const b = homeItemBounds(other); return !(a.minX < b.maxX + .04 && a.maxX > b.minX - .04 && a.minZ < b.maxZ + .04 && a.maxZ > b.minZ - .04); });
    });
  }
@@ -1085,6 +1085,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..31c50e3033b832e7c7e6b70b66e2f02f
 +  shelfStyle: ['Shelf style', '书架样式'],
 +  shelfDefault: ['Original display', '原有陈设'],
 +  shelfReading: ['Book collection', '藏书'],
++  studyPhoto: ['My workshop photo', '我的工坊照片'],
 +  readJournal: ['Open Courtyard Journal', '翻开《院落手记》'],
 +  shelfGreenery: ['Plant collection', '绿植'],
 +  replaceBlocked: ['This piece does not fit here. Move it or choose another.', '这里放不下这件家具，请先移动或换一种。'],
@@ -1102,7 +1103,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..31c50e3033b832e7c7e6b70b66e2f02f
    edited: ['Preview · save to keep your changes', '布置预览 · 保存后保留修改'],
    blocked: ['Leave the doorway and a walking route clear.', '请给门口和行走路线留出空间。'],
    readonly: ['You can explore; the owner arranges this room.', '可以自由参观，房间由主人布置。'],
-@@ -73,6 +114,10 @@ const translation: Record<string, [string, string]> = {
+@@ -73,6 +115,10 @@ const translation: Record<string, [string, string]> = {
  
  /** One room in the designated home; no extra canvas, identity, timer or API owner. */
  export class HomeInterior {
@@ -1113,7 +1114,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..31c50e3033b832e7c7e6b70b66e2f02f
    readonly scene = new T.Scene();
    readonly camera = new T.OrthographicCamera(-5, 5, 5, -5, .05, 100);
    private drawing:ReturnType<typeof createVillageDrawing>;
-@@ -84,6 +129,7 @@ export class HomeInterior {
+@@ -84,6 +130,7 @@ export class HomeInterior {
    private readonly fill = new T.HemisphereLight();
    private readonly sun = new T.DirectionalLight();
    private furniture = new T.Group();
@@ -1121,7 +1122,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..31c50e3033b832e7c7e6b70b66e2f02f
    private avatar = courier('clay');
    private selection = new T.Mesh(new T.RingGeometry(.45, .49, 4, 1, Math.PI / 4), new T.MeshBasicMaterial({ color: '#dcad5c', transparent: true, opacity: .85, depthWrite: false, side: T.DoubleSide }));
    private guests = new Map<string, ReturnType<typeof courier>>();
-@@ -100,9 +146,13 @@ export class HomeInterior {
+@@ -100,9 +147,13 @@ export class HomeInterior {
    private pendingAction = false;
    private online = true;
    private editing = false;
@@ -1136,13 +1137,13 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..31c50e3033b832e7c7e6b70b66e2f02f
    private lastSend = 0;
    private lastViewport = '';
    private locale = '';
-@@ -127,34 +177,116 @@ export class HomeInterior {
+@@ -127,34 +178,121 @@ export class HomeInterior {
      this.ui.className = 'home-interior-ui'; this.ui.hidden = true;
      this.ui.dataset.i18nVerbatim = ''; this.ui.setAttribute('aria-label', 'Home interior');
      this.ui.innerHTML = `<header class="home-room-header"><div><span class="home-room-eyebrow">HOME / 小屋</span><h2 data-home-text="title"></h2><p id="home-room-status" role="status" aria-live="polite"></p></div><nav class="home-door-actions"><button id="home-toggle-door"></button><button id="home-exit" data-home-text="leave"></button></nav></header>
 -      <div class="home-room-tools"><button id="home-photo" data-home-text="photo"></button><button id="home-arrange" data-home-text="arrange"></button><button id="home-retry" data-home-text="retry" hidden></button><p id="home-room-hint"></p></div>
 -      <section id="home-room-editor" class="home-room-editor" hidden aria-label="Arrange room"><div class="home-material-row"><span data-home-text="material"></span><button id="home-material-warm" data-material="warm" data-home-text="warm"></button><button id="home-material-sage" data-material="sage" data-home-text="sage"></button><button id="home-material-blue" data-material="blue" data-home-text="blue"></button></div><label><span data-home-text="furniture"></span> <select id="home-item-select"></select></label><div class="home-item-moves"><button id="home-item-left">←</button><button id="home-item-forward">↑</button><button id="home-item-back">↓</button><button id="home-item-right">→</button><button id="home-item-rotate" data-home-text="rotate"></button></div><div class="home-save-row"><button id="home-cancel" data-home-text="cancel"></button><button id="home-save" data-home-text="save"></button></div></section>
-+      <div class="home-room-tools"><button id="home-read-journal" data-home-text="readJournal" hidden></button><button id="home-photo" data-home-text="photo"></button><button id="home-stamp-album-open" data-home-text="stampAlbum" hidden></button><button id="home-arrange" data-home-text="arrange"></button><button id="home-retry" data-home-text="retry" hidden></button><p id="home-room-hint"></p></div>
++      <div class="home-room-tools"><button id="home-read-journal" data-home-text="readJournal" hidden></button><button id="home-photo" data-home-text="photo"></button><button id="home-stamp-album-open" data-home-text="stampAlbum" hidden></button><button id="home-workshop-photo-open" type="button" data-home-text="studyPhoto" hidden></button><button id="home-arrange" data-home-text="arrange"></button><button id="home-retry" data-home-text="retry" hidden></button><p id="home-room-hint"></p></div>
 +      <section id="home-room-editor" class="home-room-editor" hidden aria-label="Arrange room"><div class="home-material-row"><span data-home-text="material"></span><button id="home-material-warm" data-material="warm" data-home-text="warm"></button><button id="home-material-sage" data-material="sage" data-home-text="sage"></button><button id="home-material-blue" data-material="blue" data-home-text="blue"></button></div><label><span data-home-text="furniture"></span> <select id="home-item-select"></select></label><label><span data-home-text="replace"></span> <select id="home-item-replace"></select></label><label id="home-shelf-style-row" hidden><span data-home-text="shelfStyle"></span> <select id="home-shelf-style"></select></label><div class="home-item-moves"><button id="home-item-left">←</button><button id="home-item-forward">↑</button><button id="home-item-back">↓</button><button id="home-item-right">→</button><button id="home-item-rotate" data-home-text="rotate"></button></div><div class="home-floor-move-row"><button id="home-floor-open" data-home-text="floorMove"></button><button id="home-floor-confirm" data-home-text="floorConfirm" hidden></button><button id="home-floor-cancel" data-home-text="floorCancel" hidden></button></div><div class="home-save-row"><button id="home-room-undo" data-home-text="undo"></button><button id="home-cancel" data-home-text="cancel"></button><button id="home-save" data-home-text="save"></button></div></section>
        <div id="home-joystick" class="home-joystick" role="group" aria-label="Move around the room"><span id="home-stick"></span><small data-home-text="move"></small></div>`;
      document.body.append(this.ui);
@@ -1177,6 +1178,11 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..31c50e3033b832e7c7e6b70b66e2f02f
 +      if (!this.canReadJournal() || document.querySelector('dialog[open]')) return;
 +      this.clearInput();
 +      (this.journal ??= new HomeJournal()).open();
++    });
++    on('home-workshop-photo-open', () => {
++      if (!this.canOpenStudyPhoto() || document.querySelector('dialog[open]')) return;
++      this.clearInput();
++      (this.journal ??= new HomeJournal()).openStudyPhoto();
 +    });
      on('home-arrange', () => this.beginEditing());
 +    on('home-room-undo', () => this.undoDraft());
@@ -1262,7 +1268,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..31c50e3033b832e7c7e6b70b66e2f02f
      joystick.addEventListener('pointermove', e => { if (this.stickPointer === e.pointerId) drag(e); }, { signal: this.abort.signal });
      for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) joystick.addEventListener(name, () => { this.stickPointer = null; this.stick.set(0, 0); this.get('home-stick').style.transform = ''; }, { signal: this.abort.signal });
      this.localize();
-@@ -166,13 +298,21 @@ export class HomeInterior {
+@@ -166,13 +304,21 @@ export class HomeInterior {
      this.locale = document.documentElement.lang;
      this.ui.querySelectorAll<HTMLElement>('[data-home-text]').forEach(el => { el.textContent = this.text(el.dataset.homeText!); });
      for (const direction of ['left', 'right', 'forward', 'back']) this.get(`home-item-${direction}`).setAttribute('aria-label', this.text(direction));
@@ -1287,12 +1293,13 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..31c50e3033b832e7c7e6b70b66e2f02f
      const key = event.key.toLowerCase();
      if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'e'].includes(key)) {
        event.preventDefault(); event.stopImmediatePropagation();
-@@ -198,18 +338,21 @@ export class HomeInterior {
+@@ -198,18 +344,22 @@ export class HomeInterior {
      const visit = `${location.interiorId}:${location.visitEpoch}`;
      const arriving = restoring || visit !== this.currentVisit;
      this.home = player.home;
 +    if (arriving && this.albumDialog.open) this.albumDialog.close();
-+    if (this.journal?.active && (arriving || !this.canReadJournal())) this.journal.close();
++    if (this.journal?.active && (arriving || !(this.journal.inStudyPhoto ? this.canReadStampAlbum() : this.canReadJournal())))
++      this.journal.close();
 +    if (!this.home.canEdit && this.clearFloorMove()) this.setStatus('readonly');
      if (arriving) {
        this.lastViewport = '';
@@ -1311,7 +1318,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..31c50e3033b832e7c7e6b70b66e2f02f
        if(this.preparation?.key!==sourceKey||this.preparation.visit!==visit)void this.prepareRoom(sourceKey,visit);
        if (!homePositionAllowed(this.position, player.home.interior.items, HOME_BODY_RADIUS, player.home.interior.room, player.home.interior.doorOpen, player.home.door.partId)) this.position = [...location.position];
      }
-@@ -223,7 +366,7 @@ export class HomeInterior {
+@@ -223,7 +373,7 @@ export class HomeInterior {
      if(online&&!this.online&&this.acknowledged?.location?.kind==='interior'){
        this.position=[...this.acknowledged.location.position];this.yaw=this.acknowledged.location.yaw;this.clearInput();this.setStatus('entering');
      }
@@ -1320,7 +1327,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..31c50e3033b832e7c7e6b70b66e2f02f
    }
  
    /** Only scoped indoor visitors belong here. Position is planar, never normalized. */
-@@ -241,6 +384,7 @@ export class HomeInterior {
+@@ -241,6 +391,7 @@ export class HomeInterior {
    private async prepareRoom(key:string,visit:string) {
      this.cancelPreparation();
      const preparation={key,visit,controller:new AbortController(),task:beginSceneLoading('Preparing your room…')};
@@ -1328,7 +1335,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..31c50e3033b832e7c7e6b70b66e2f02f
      this.preparation=preparation;this.clearInput();this.updateControls();
      const {signal}=preparation.controller,interior=copy(this.draft??this.home!.interior);
      let room:T.Group|null=null,furniture:T.Group|null=new T.Group();
-@@ -250,9 +394,12 @@ export class HomeInterior {
+@@ -250,9 +401,12 @@ export class HomeInterior {
        await next();await next();
        preparation.task.update('Preparing the room…');
        room=this.createRoom(interior);await next();
@@ -1342,7 +1349,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..31c50e3033b832e7c7e6b70b66e2f02f
        }
        this.applyTheme(interior.material,room,furniture);
        preparation.task.update('Finishing the view…');await next();
-@@ -263,6 +410,7 @@ export class HomeInterior {
+@@ -263,6 +417,7 @@ export class HomeInterior {
        try{await this.options.renderer.compileAsync(staging,this.camera);}finally{sun.shadow.dispose();}
        await next();
        disposeGeometry(this.room);disposeGeometry(this.furniture);
@@ -1350,7 +1357,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..31c50e3033b832e7c7e6b70b66e2f02f
        this.room=room;this.furniture=furniture;room=null;furniture=null;this.scene.add(this.room,this.furniture);
        const {width,depth,height}=interior.room;configureHomeLighting(this.scene,this.fill,this.sun,width,depth,height);
        this.doorView.root.position.fromArray(homeIndoorDoorOrigin(interior.room,this.home?.door.partId));this.lastViewport='';this.sourceKey=key;
-@@ -297,16 +445,28 @@ export class HomeInterior {
+@@ -297,16 +452,28 @@ export class HomeInterior {
      disposeGeometry(this.furniture); this.furniture = new T.Group(); this.scene.add(this.furniture);
      for (const item of (this.draft ?? this.home!.interior).items)this.furniture.add(this.createFurnitureItem(item));
    }
@@ -1389,7 +1396,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..31c50e3033b832e7c7e6b70b66e2f02f
    }
  
    private applyTheme(material: InteriorData['material'],room=this.room,furniture=this.furniture) {
-@@ -322,8 +482,98 @@ export class HomeInterior {
+@@ -322,8 +489,98 @@ export class HomeInterior {
    }
  
    private canChange() { return this.active && !this.preparing && this.online && this.home?.canEdit && this.editing && !this.pendingAction; }
@@ -1490,7 +1497,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..31c50e3033b832e7c7e6b70b66e2f02f
    private populateItems() {
      const select = this.get<HTMLSelectElement>('home-item-select'), items = this.draft?.items ?? [];
      const signature = items.map(i => `${i.id}:${i.kind}`).join('|') + this.locale;
-@@ -331,15 +581,60 @@ export class HomeInterior {
+@@ -331,15 +588,64 @@ export class HomeInterior {
      if (!items.some(i => i.id === this.selected)) this.selected = items[0]?.id ?? '';
      select.value = this.selected;
    }
@@ -1540,6 +1547,10 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..31c50e3033b832e7c7e6b70b66e2f02f
 +      !this.pendingAction && !document.body.classList.contains('world-guide-talking');
 +  }
 +
++  private canOpenStudyPhoto() {
++    return this.canReadStampAlbum() && !this.canReadJournal();
++  }
++
 +  private canReadJournal() {
 +    if (!this.active || this.preparing || !this.online || !this.home?.canEdit || this.editing || this.photoMode ||
 +        this.pendingAction || document.body.classList.contains('world-guide-talking')) return false;
@@ -1556,11 +1567,12 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..31c50e3033b832e7c7e6b70b66e2f02f
      const enabled = this.online && !this.pendingAction && !this.preparing;
      this.get<HTMLButtonElement>('home-photo').disabled=!enabled;
      this.get<HTMLButtonElement>('home-exit').disabled = !enabled || !this.nearExit() || this.editing || !this.home?.interior.doorOpen;
-@@ -349,18 +644,37 @@ export class HomeInterior {
+@@ -349,18 +655,38 @@ export class HomeInterior {
      doorButton.setAttribute('aria-pressed', String(this.home?.interior.doorOpen ?? false));
      this.get('home-exit').title = this.text('door');
      this.get('home-arrange').hidden = !this.home?.canEdit || this.editing;
 +    this.get('home-read-journal').hidden = !this.canReadJournal();
++    this.get('home-workshop-photo-open').hidden = !this.canOpenStudyPhoto();
      this.get<HTMLButtonElement>('home-arrange').disabled = !enabled;
      this.get('home-room-editor').hidden = !this.editing;
      this.get('home-retry').hidden = this.online;
@@ -1598,7 +1610,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..31c50e3033b832e7c7e6b70b66e2f02f
    }
  
    frame(delta: number, nowSeconds: number, preparingFrame=false) {
-@@ -369,7 +683,8 @@ export class HomeInterior {
+@@ -369,7 +695,8 @@ export class HomeInterior {
      const dt = Math.min(.05, Math.max(0, delta));
      this.moving = 0;
      if(document.body.classList.contains('world-guide-talking'))this.clearInput();
@@ -1608,7 +1620,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..31c50e3033b832e7c7e6b70b66e2f02f
        const input = new T.Vector2(this.stick.x + Number(this.keys.has('d') || this.keys.has('arrowright')) - Number(this.keys.has('a') || this.keys.has('arrowleft')), this.stick.y + Number(this.keys.has('s') || this.keys.has('arrowdown')) - Number(this.keys.has('w') || this.keys.has('arrowup'))).clampLength(0, 1);
        // Screen-space controls against the fixed indoor camera.
        const right = new T.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0); right.y = 0; right.normalize();
-@@ -422,12 +737,12 @@ export class HomeInterior {
+@@ -422,12 +749,12 @@ export class HomeInterior {
      await this.pendingMove;
    }
    private async saveDraft() {
@@ -1623,7 +1635,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..31c50e3033b832e7c7e6b70b66e2f02f
      } catch (error) { this.get('home-room-status').textContent = error instanceof Error ? error.message : this.text('offline'); }
      finally { this.pendingAction = false; this.updateControls(); }
    }
-@@ -467,15 +782,18 @@ export class HomeInterior {
+@@ -467,15 +794,18 @@ export class HomeInterior {
      finally { this.pendingAction = false; this.updateControls(); }
    }
    private close() {
@@ -1644,7 +1656,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..31c50e3033b832e7c7e6b70b66e2f02f
      disposeGeometry(this.room); disposeGeometry(this.furniture); disposeGeometry(this.avatar.root); disposeGeometry(this.selection); this.doorView.dispose(); this.library.dispose();this.sun.shadow.dispose();
    }
  
-@@ -488,7 +806,14 @@ export class HomeInterior {
+@@ -488,7 +818,14 @@ export class HomeInterior {
    }
  
    /** The host flushes acknowledged movement before entering photo mode. */
@@ -3876,7 +3888,7 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..f07d885362f502fe0ea2b531ff8e7cf5
    }};
  }
 diff --git a/src/server/index.ts b/src/server/index.ts
-index 9321f714cc1187e76b4445145ff9a6722db64e26..579edadc78a57df7c96dcaec8e9cd70fba2a3768 100644
+index 9321f714cc1187e76b4445145ff9a6722db64e26..3898529024843fce3bdc1633033f43041707a192 100644
 --- a/src/server/index.ts
 +++ b/src/server/index.ts
 @@ -1,10 +1,10 @@
@@ -3892,7 +3904,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..579edadc78a57df7c96dcaec8e9cd70f
  import { openStore, RequestError } from './store.ts';
  import { integratedStartup } from './launch-options.ts';
  import { HeavyWork } from './heavy-work.ts';
-@@ -12,7 +12,14 @@ import { workerScript } from './worker-script.ts';
+@@ -12,7 +12,16 @@ import { workerScript } from './worker-script.ts';
  import { createGuideHelp } from './guide-help.ts';
  import {GuideLedger,createGuideAI,GuideAIError} from './guide-ai.ts';
  import {guideConfiguration} from './guide-config.ts';
@@ -3901,18 +3913,21 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..579edadc78a57df7c96dcaec8e9cd70f
 +import {friendsIdentity,friendsPlayers} from './friends-session.ts';
 +import {appResidents} from './app-residents.ts';
 +import {planetResidents} from './planet-residents.ts';
-+import {jsonBody,residentSettings} from './resident-http.ts';
++import {jsonBody,readBinaryBody,residentSettings} from './resident-http.ts';
  import { businessLog } from './business-log.ts';
 +import { courtyardCardVisit, courtyardStampCollection, requireCourtyardCardVisit, requireOwnStampAlbum } from './courtyard-stamp-collection.ts';
++
++import { HOME_WORKSHOP_PHOTO_LIMIT, homeWorkshopPhotos, workshopPhotoVisit } from './home-workshop-photo.ts';
  
  const homeSample=process.env.HOME_SAMPLE==='1';
  const samplePort=Number(process.env.HOME_SAMPLE_PORT??8126);
-@@ -25,11 +32,42 @@ if(homeSample&&!store.homeSample){store.close();throw new Error('HOME_SAMPLE ref
+@@ -25,11 +34,43 @@ if(homeSample&&!store.homeSample){store.close();throw new Error('HOME_SAMPLE ref
  const cookieName=homeSample?(samplePort===8126?'little_home_sample':`little_home_sample_p${samplePort}`):'little_post';
  if (store.migrationBackup) console.log(`Before migration, saved a consistent backup: ${store.migrationBackup}`);
  const audit=businessLog(databasePath);
 +const residentSources=planetResidents(store.db);
 +const stampCards = courtyardStampCollection(store.db);
++const workshopPhotos = homeWorkshopPhotos(store.db);
 +const appResidentLinks=appResidents(store.db,residentSources);
 +const friendsAuthority=friendsIdentity(readFriendsOrigins(databasePath,process.env));
 +const friendsWorld=friendsPlayers(store.db,store.enrollFriendsPlayer,
@@ -3950,7 +3965,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..579edadc78a57df7c96dcaec8e9cd70f
  // New homes, station searches and other planets' ground are prepared on a worker thread, so one
  // player's arrival never holds everyone else's movement and presence. The harbour is built now,
  // before the server takes requests.
-@@ -53,25 +91,143 @@ const server = createServer(async (req, res) => {
+@@ -53,25 +94,168 @@ const server = createServer(async (req, res) => {
    try {
      const url = new URL(req.url ?? '/', 'http://localhost');
      if (url.pathname === '/healthz') { send(200, { ok: true, profile:homeSample?'home-sample':store.integratedWorld?'integrated':'legacy-test' }); return; }
@@ -4077,6 +4092,31 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..579edadc78a57df7c96dcaec8e9cd70f
 +        if (friendsWorld.resolve(cookieDigest) !== id || friendsWorld.visitCheck(id, cookieDigest, planetId)?.access !== access)
 +          throw new RequestError(401, 'Reload to reconnect your visit.');
 +      };
++      if (url.pathname === '/api/home/workshop-photo' && req.method === 'GET') {
++        auditRoute=undefined;
++        if (!id || !store.has(id)) throw new RequestError(401, 'Reload to reconnect your study.');
++        if (url.search) throw new RequestError(400, 'Only your own study photo is available.');
++        const player=store.state(id);
++        if (player.location?.kind!=='interior' || !player.home?.canEdit)
++          throw new RequestError(403, 'Open the photo in your own study.');
++        const photo=workshopPhotos.read(id);
++        res.setHeader('Cache-Control','private, no-store');
++        res.setHeader('Cross-Origin-Resource-Policy','same-origin');
++        if (photo) { res.writeHead(200,{'Content-Type':'image/png'}); res.end(photo); }
++        else { res.writeHead(204); res.end(); }
++        return;
++      }
++      const workshopPhotoSlot=url.pathname === '/api/workshop-photo-slot';
++      if (workshopPhotoSlot && req.method === 'GET') {
++        auditRoute=undefined;
++        if (!id || !store.has(id)) throw new RequestError(401, 'Reload to reconnect your visit.');
++        const visit=workshopPhotoVisit(url.searchParams);
++        requireCourtyardCardVisit(store.state(id),visit);
++        await requireFriendDestination(visit.planetId);
++        requireCourtyardCardVisit(store.state(id),visit);
++        res.setHeader('Cache-Control','private, no-store');
++        send(200,{version:workshopPhotos.version(id)}); return;
++      }
 +      if (url.pathname === '/api/home/stamp-album' && req.method === 'GET') {
 +        auditRoute=undefined;
 +        if (!id || !store.has(id)) throw new RequestError(401, 'Reload to reconnect your study.');
@@ -4099,9 +4139,37 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..579edadc78a57df7c96dcaec8e9cd70f
        }
        if (url.pathname === '/api/blueprints' && req.method === 'GET') {
          if (!id || !store.has(id)) throw new RequestError(401, 'Reload to reconnect your visit.');
-@@ -95,12 +251,13 @@ const server = createServer(async (req, res) => {
+@@ -87,20 +271,40 @@ const server = createServer(async (req, res) => {
+       if(url.pathname==='/api/guide/status'&&req.method==='GET'){if(!id||!store.has(id))throw new RequestError(401,'Reload to reconnect your visit.');auditRoute=undefined;send(200,guideAI?.status(id)??{enabled:false,remaining:8,resetAt:null,budgetRemainingUsd:0,reason:'disabled',model:'deepseek-flash'});return;}
+       if (req.method !== 'POST') throw new RequestError(405, 'Method not allowed.');
+       if (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) throw new RequestError(403, 'Use this world’s own page.');
+-      if (!req.headers['content-type']?.startsWith('application/json')) throw new RequestError(415, 'Send JSON.');
++      if (workshopPhotoSlot ? req.headers['content-type']!=='image/png' : !req.headers['content-type']?.startsWith('application/json'))
++        throw new RequestError(415, workshopPhotoSlot?'Send a PNG.':'Send JSON.');
+       if (!id || !store.has(id)) throw new RequestError(401, 'Reload to reconnect your visit.');
+       const now = Date.now();
+       if (limits.size > 2000) for (const [k, v] of limits) if (now - v.start > 10_000) limits.delete(k);
+       const rate = limits.get(id);
        if (!rate || now - rate.start > 10_000) limits.set(id, { start: now, count: 1 });
        else if (++rate.count > 90) throw new RequestError(429, 'A little too fast. Try again in a moment.');
++      if (workshopPhotoSlot) {
++        auditRoute=undefined;
++        if (!req.headers.origin || req.headers['sec-fetch-site']==='cross-site')
++          throw new RequestError(403, 'Use this world’s own page.');
++        const visit=workshopPhotoVisit(url.searchParams);
++        const version=req.headers['x-workshop-photo-version'];
++        if (typeof version!=='string' || !/^(?:empty|[a-f0-9]{64})$/.test(version))
++          throw new RequestError(400, 'Check your current photo first.');
++        requireCourtyardCardVisit(store.state(id),visit);
++        store.requireAppearance(id);
++        const png=await readBinaryBody(req,HOME_WORKSHOP_PHOTO_LIMIT);
++        // Check the live visit after the request body arrives and immediately before writing.
++        await requireFriendDestination(visit.planetId);
++        requireCourtyardCardVisit(store.state(id),visit);
++        const saved=workshopPhotos.save(id,version,png);
++        res.setHeader('Cache-Control','private, no-store');
++        send(200,{version:saved}); return;
++      }
        const bodyLimit = ['/api/blueprints/save','/api/home/save'].includes(url.pathname) ? BLUEPRINT_BODY_LIMIT : 2048;
 -      const chunks: Buffer[] = []; let byteLength = 0;
 -      for await (const chunk of req) { const bytes = Buffer.from(chunk); byteLength += bytes.length; if (byteLength > bodyLimit) throw new RequestError(413, 'Request too large.'); chunks.push(bytes); }
@@ -4119,7 +4187,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..579edadc78a57df7c96dcaec8e9cd70f
        auditContext=url.pathname.startsWith('/api/guide/')?{}:body;
        if(!['/api/appearance','/api/arrival/retry'].includes(url.pathname))store.requireAppearance(id);
        if(url.pathname==='/api/guide/ask'){
-@@ -128,7 +285,10 @@ const server = createServer(async (req, res) => {
+@@ -128,7 +332,10 @@ const server = createServer(async (req, res) => {
        else if(url.pathname==='/api/objects/undo')send(200,store.undoObject(id,body));
        else if(url.pathname==='/api/terrain/apply')send(200,store.terrain(id,body));
        else if(url.pathname==='/api/ship/save')send(200,store.saveShip(id,body));
@@ -4131,7 +4199,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..579edadc78a57df7c96dcaec8e9cd70f
        else if (url.pathname === '/api/appearance') send(200,store.appearance(id,body));
        else if (url.pathname === '/api/character') send(200, store.character(id, body.character));
        else if (url.pathname === '/api/move') {
-@@ -141,6 +301,19 @@ const server = createServer(async (req, res) => {
+@@ -141,6 +348,19 @@ const server = createServer(async (req, res) => {
        else if(url.pathname==='/api/trip/change')send(200,store.changeTrip(id,body));
        else if(url.pathname==='/api/trip/finish'){const u=await store.finishTrip(id,body);presence.leave(id);send(200,u);}
        else if(url.pathname==='/api/planets/rename')send(200,store.renamePlanet(id,body));
@@ -4151,7 +4219,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..579edadc78a57df7c96dcaec8e9cd70f
        else if (url.pathname === '/api/flight/takeoff') {const result=store.takeoff(id,body);presence.leave(id);send(200,result);}
        else if (url.pathname === '/api/flight/checkpoint') send(200,store.flight(id,body));
        else if (url.pathname === '/api/flight/land') {await store.prepareLanding(id,body);const result=store.land(id,body);presence.leave(id);send(200,result);}
-@@ -168,7 +341,7 @@ const server = createServer(async (req, res) => {
+@@ -168,7 +388,7 @@ const server = createServer(async (req, res) => {
        type = 'text/html; charset=utf-8';
      } else {
        const path = resolve(root, '.' + decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname));
