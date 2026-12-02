@@ -611,9 +611,11 @@ function renderDirectory() {
     const search=button('搜索消息',showConversationSearch,'');
     search.setAttribute('aria-haspopup','dialog');
     actions.append(search);
-    const mentions=button('谁 @ 我',showMentionsInbox,'');
+    const mentions=button('谁 @ 我',()=>showMentionsInbox(),'');
     mentions.setAttribute('aria-haspopup','dialog');
-    actions.append(mentions);
+    const replies=button('回复我的',()=>showMentionsInbox({initialMode:'replies'}),'');
+    replies.setAttribute('aria-haspopup','dialog');
+    actions.append(mentions,replies);
     const directNames=new Map();
     for(const item of conversations) {
       if(item.type!=='direct')continue;
@@ -2719,31 +2721,72 @@ function showConversationSearch(){
     ++seq;next=null;results.replaceChildren();more.hidden=true;status.textContent='';
   });
 }
-function showMentionsInbox(){
+async function openReceivedMentionHit(hit,{account,epoch,mode,current,status,control,openHit}){
+  if(!current())return;
+  control.disabled=true;
+  try{
+    const params=new URLSearchParams({account,mode,messageId:hit.id});
+    const page=await api('/received-mentions?'+params,undefined,{expectedAccount:account});
+    if(!current())return;
+    if(!page.results.some(row=>row.id===hit.id&&row.chatId===hit.chatId)){
+      status.textContent='这条提醒已不可查看。';
+      return;
+    }
+    if(openHit)await openHit(hit,{account,epoch,mode,current,control});
+    else await jumpToConversationMessage(hit,account,epoch);
+  }catch(error){
+    if(current())status.textContent=textError(error);
+  }finally{control.disabled=false;}
+}
+function showMentionsInbox({initialMode='mentions',openHit}={}){
   if(!user)return;
   const account=user.number,epoch=generation;
+  const filters=el('div',null,'received-mention-filters');
+  filters.setAttribute('role','group');
+  filters.setAttribute('aria-label','提醒类型');
   const status=el('p','正在加载…','history-search-status');
   status.setAttribute('role','status');
   const results=el('ul',null,'history-search-results mentions-inbox');
-  const more=button('加载更多',()=>void load(),'outline');
+  const more=button('加载更多',()=>void load());
   more.hidden=true;
-  const scope=openDialog('谁 @ 我',[status,results,more]);
-  const current=()=>dialog.open&&dialogGeneration===scope&&generation===epoch;
-  let next=null,loading=false;
+  const options=[['mentions','谁 @ 我'],['replies','回复我的'],['all','全部']];
+  const scope=openDialog(initialMode==='replies'?'回复我的':'谁 @ 我',[filters,status,results,more]);
+  const current=()=>dialog.open&&dialogGeneration===scope&&generation===epoch&&user?.number===account;
+  let mode=initialMode,next=null,loading=false,version=0;
+  for(const [value,label] of options){
+    const filter=button(label,()=>{
+      if(!current()||mode===value)return;
+      mode=value;
+      ++version;
+      loading=false;
+      next=null;
+      results.replaceChildren();
+      more.hidden=true;
+      status.textContent='正在加载…';
+      paintFilters();
+      void load();
+    });
+    filter.dataset.mode=value;
+    filters.append(filter);
+  }
+  function paintFilters(){
+    for(const control of filters.children)control.setAttribute('aria-pressed',String(control.dataset.mode===mode));
+    $('#dialog-title').textContent=mode==='all'?'群聊提醒':options.find(([value])=>value===mode)[1];
+  }
   async function load(){
     if(loading||!current())return;
+    const requestVersion=version;
+    const active=()=>current()&&version===requestVersion;
     loading=true;
     more.disabled=true;
-    const params=new URLSearchParams({account,...(next&&{before:next})});
+    const params=new URLSearchParams({account,mode,...(next&&{before:next})});
     try{
       const page=await api('/received-mentions?'+params,undefined,{expectedAccount:account});
-      if(!current())return;
+      if(!active())return;
       const first=results.childElementCount;
       for(const hit of page.results){
         const entry=el('li');
-        const open=button('',()=>{
-          if(current())void jumpToConversationMessage(hit,account,epoch);
-        },'history-search-hit');
+        const open=button('',()=>void openReceivedMentionHit(hit,{account,epoch,mode,current:active,status,control:open,openHit}),'history-search-hit');
         const header=el('span',null,'history-search-meta');
         const sender=el('span',null,'history-search-author');
         sender.append(el('strong',hit.sender),el('span',hit.senderNumber,'history-search-account'));
@@ -2751,25 +2794,27 @@ function showMentionsInbox(){
         header.append(sender,stamp);
         const excerpt=el('span',null,'history-search-snippet');
         highlightHistoryHit(excerpt,hit.text);
-        open.append(el('span',hit.groupTitle,'mentions-inbox-group'),header,excerpt);
+        const category=hit.replied?(hit.mentioned?' · 回复并 @ 你':' · 回复你'):' · @ 你';
+        open.append(el('span',hit.groupTitle+category,'mentions-inbox-group'),header,excerpt);
         entry.append(open);
         results.append(entry);
       }
       next=page.next;
       more.textContent='加载更多';
       more.hidden=!next;
-      status.textContent=results.childElementCount?'已显示 '+results.childElementCount+' 条点名。':'暂无群聊成员 @ 你。';
+      const empty=mode==='replies'?'暂无群聊回复。':mode==='mentions'?'暂无群聊成员 @ 你。':'暂无群聊提醒。';
+      status.textContent=results.childElementCount?'已显示 '+results.childElementCount+' 条提醒。':empty;
       if(first)results.children[first]?.querySelector('button').focus();
     }catch(error){
-      if(!current())return;
+      if(!active())return;
       status.textContent=textError(error);
       more.textContent='重试';
       more.hidden=false;
     }finally{
-      more.disabled=false;
-      loading=false;
+      if(active()){more.disabled=false;loading=false;}
     }
   }
+  paintFilters();
   void load();
 }
 const historySearchButton=$('#history-search');

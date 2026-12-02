@@ -735,20 +735,42 @@ class SocialStore {
   }
   receivedMentions(account,params) {
     if(params.get('account')!==account)fail(409,'mention_session','账号已切换，请重新打开消息页');
-    const raw=params.get('before');
-    const before=raw===null?Number.MAX_SAFE_INTEGER:Number(raw);
-    if(raw!==null&&(!/^[1-9]\d*$/u.test(raw)||!Number.isSafeInteger(before)))
-      fail(400,'cursor','消息位置无效');
-    const limit=20;
-    const rows=this.all(`SELECT m.id,m.chat AS chatId,c.title AS groupTitle,m.body AS text,
-        m.created AS createdAt,u.name AS sender,u.number AS senderNumber
+    const readId=(key,fallback)=>{
+      const raw=params.get(key);
+      if(raw===null)return fallback;
+      const id=Number(raw);
+      if(!/^[1-9]\d*$/u.test(raw)||!Number.isSafeInteger(id))fail(400,'cursor','消息位置无效');
+      return id;
+    };
+    const mode=params.get('mode')??'mentions';
+    if(!['all','mentions','replies'].includes(mode))fail(400,'mentions_filter','提醒类型无效');
+    const before=readId('before',Number.MAX_SAFE_INTEGER),target=readId('messageId',null),limit=20;
+    const rows=this.all(`WITH candidates AS (
+      SELECT m.id,1 AS mentioned,0 AS replied
       FROM message_mentions mention
       JOIN messages m ON m.id=mention.message
       JOIN chats c ON c.id=m.chat AND c.type='group'
       JOIN members viewer ON viewer.chat=m.chat AND viewer.account=mention.account
-      JOIN users u ON u.number=m.sender
-      WHERE mention.account=? AND mention.message<? AND m.id>viewer.since AND m.removed=0 AND m.sender<>mention.account
-      ORDER BY mention.message DESC LIMIT ?`,account,before,limit+1);
+      WHERE $mode<>'replies' AND mention.account=$account AND m.id<$before AND ($target IS NULL OR m.id=$target)
+        AND m.id>viewer.since AND m.removed=0 AND m.sender<>$account
+      UNION ALL
+      SELECT m.id,0 AS mentioned,1 AS replied
+      FROM members viewer
+      JOIN chats c ON c.id=viewer.chat AND c.type='group'
+      JOIN messages original ON original.chat=c.id AND original.id>viewer.since AND original.sender=viewer.account
+      JOIN message_replies link ON link.original=original.id
+      JOIN messages m ON m.id=link.message AND m.chat=c.id
+      JOIN users author ON author.number=m.sender AND author.kind='human'
+      WHERE $mode<>'mentions' AND viewer.account=$account AND m.id<$before AND ($target IS NULL OR m.id=$target)
+        AND m.id>viewer.since AND m.removed=0 AND original.removed=0 AND m.sender<>$account
+    ), recent AS (
+      SELECT id,max(mentioned) AS mentioned,max(replied) AS replied
+      FROM candidates GROUP BY id ORDER BY id DESC LIMIT $limit
+    )
+    SELECT m.id,m.chat AS chatId,c.title AS groupTitle,m.body AS text,m.created AS createdAt,
+      u.name AS sender,u.number AS senderNumber,recent.mentioned,recent.replied
+    FROM recent JOIN messages m ON m.id=recent.id JOIN chats c ON c.id=m.chat
+    JOIN users u ON u.number=m.sender ORDER BY m.id DESC`,{$mode:mode,$account:account,$before:before,$target:target,$limit:limit+1});
     const results=rows.slice(0,limit);
     return {results,next:rows.length>limit?results.at(-1).id:null};
   }
