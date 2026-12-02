@@ -412,6 +412,8 @@ function leaveSession({discardFeedback=false,expired=false}={}) {
   contactQuery.value='';
   contactSearch.hidden=true;
   contactGroupState={groups:[],members:[]};
+  contactVisitState=contactVisitOpening=undefined;
+  contactVisitNotice.textContent='';
   contactGroupFilter.replaceChildren();
   contactGroupBar.hidden=true;
   chatPortrait=undefined;
@@ -643,6 +645,10 @@ directory.parentElement.querySelector('header').append(contactSearch);
 contactQuery.addEventListener('input',renderDirectory);
 const contactText=value=>(value??'').normalize('NFKC').trim().toLowerCase();
 let contactGroupState={groups:[],members:[]},contactGroupRevision=0;
+let contactVisitState,contactVisitOpening;
+const contactVisitNotice=el('p',null,'minor contact-visit-notice');
+contactVisitNotice.setAttribute('role','status');
+contactVisitNotice.hidden=true;
 const contactGroupFilter=el('select',null,'contact-group-select');
 contactGroupFilter.setAttribute('aria-label','按好友分组筛选');
 contactGroupFilter.setAttribute('aria-controls',directory.id);
@@ -651,7 +657,7 @@ const contactGroupManage=button('管理分组',showContactGroups);
 const contactGroupBar=el('div',null,'contact-group-bar');
 contactGroupBar.hidden=true;
 contactGroupBar.append(contactGroupFilter,contactGroupManage);
-contactSearch.after(contactGroupBar);
+contactSearch.after(contactGroupBar,contactVisitNotice);
 
 function groupOption(label,value) {
   const option=el('option',label);
@@ -735,15 +741,82 @@ function showFriendContactGroup(person,groupId) {
   editContactGroups('设置好友分组',form,'assign',save,()=>({id:select.value||null,number:person.number}),
     ()=>contactGroupFilter.focus());
 }
+const canVisitFromContacts=()=>user?.kind==='human'&&typeof window.arcadeWorldVisit?.open==='function';
 function renderContactGroupFilter() {
-  groupSelectOptions(contactGroupFilter,[['全部联系人','all'],['未分组好友','unfiled'],...contactGroupChoices()],
-    contactGroupFilter.value);
+  const options=[['全部联系人','all'],['未分组好友','unfiled'],...contactGroupChoices()];
+  if(canVisitFromContacts())options.splice(1,0,['可拜访的好友','visitable']);
+  groupSelectOptions(contactGroupFilter,options,contactGroupFilter.value);
+}
+function refreshContactVisits(force=false){
+  if(tab!=='contacts'||contactGroupFilter.value!=='visitable'||!canVisitFromContacts()){
+    contactVisitState=undefined;
+    return;
+  }
+  const account=user.number,epoch=generation;
+  const numbers=friends.filter(person=>person.kind==='human'&&person.number!==account).map(person=>person.number).sort();
+  const key=numbers.join(',');
+  if(contactVisitState?.key!==key||contactVisitState.account!==account||contactVisitState.epoch!==epoch)
+    contactVisitState={account,epoch,key,allowed:new Set(),checkedAt:0};
+  const state=contactVisitState;
+  if(state.loading||!force&&Date.now()-state.checkedAt<5000)return;
+  const current=()=>contactVisitState===state&&generation===epoch&&user?.number===account&&
+    tab==='contacts'&&contactGroupFilter.value==='visitable';
+  state.loading=true;
+  const allowed=new Set();
+  let cursor=0,offline=false;
+  async function check(){
+    while(current()&&!offline&&cursor<numbers.length){
+      const number=numbers[cursor++];
+      try{
+        const peer=await visitDestination(account,number);
+        if(peer.account===account&&peer.number===number&&peer.available===true&&peer.planetId)allowed.add(number);
+      }catch(error){
+        if(error.message==='planet_offline')offline=true;
+      }
+    }
+  }
+  void Promise.all(Array.from({length:Math.min(numbers.length,6)},check)).then(()=>{
+    if(!current())return;
+    if(offline)allowed.clear();
+    const changed=!state.checkedAt||offline!==state.offline||allowed.size!==state.allowed.size||
+      [...allowed].some(number=>!state.allowed.has(number));
+    Object.assign(state,{allowed,offline,checkedAt:Date.now(),loading:false});
+    if(changed)renderDirectory();
+  });
+}
+async function openContactPlanet(number,control){
+  const account=user?.number,epoch=generation;
+  const current=()=>tab==='contacts'&&contactGroupFilter.value==='visitable'&&generation===epoch&&user?.number===account&&
+    friends.some(friend=>friend.number===number&&friend.kind==='human');
+  if(contactVisitOpening||!current())return;
+  const opening=contactVisitOpening={};
+  control.disabled=true;
+  contactVisitNotice.textContent='';
+  const feedback=notice=>{
+    if(!current())return;
+    contactVisitNotice.textContent=notice;
+    refreshContactVisits(true);
+  };
+  try{
+    await visitSharedFriendPlanet({account,number,current,feedback});
+  }catch(error){
+    feedback(error.message==='friends_only'?'好友关系已变化，请重新查看通讯录。':textError(error));
+    if(current()&&error.message==='friends_only')void sync();
+  }finally{
+    if(contactVisitOpening===opening)contactVisitOpening=undefined;
+    control.disabled=false;
+  }
 }
 function renderDirectory() {
   if(!user) return;
   conversationList.scope(user.number,tab==='messages');
   contactSearch.hidden=tab!=='contacts';
   contactGroupBar.hidden=tab!=='contacts';
+  contactVisitNotice.hidden=tab!=='contacts'||contactGroupFilter.value!=='visitable';
+  if(tab!=='contacts'){
+    contactVisitState=undefined;
+    contactVisitNotice.textContent='';
+  }
   renderUnreadNavigation();
   const badge=$('#contact-count');
   badge.hidden=!incoming.length;
@@ -797,14 +870,28 @@ function renderDirectory() {
     actions.append(button('AI 联系人',showAiContacts));
     renderContactGroupFilter();
     const selected=contactGroupFilter.value,query=contactText(contactQuery.value);
+    const visitable=selected==='visitable';
+    contactVisitNotice.hidden=!visitable;
+    if(!visitable)contactVisitNotice.textContent='';
+    refreshContactVisits();
+    const visitedFocus=document.activeElement?.dataset.contactPlanet;
     const membership=new Map(contactGroupState.members.map(({number,groupId})=>[number,groupId]));
     const matches=friends.filter(person=>{
       const group=membership.get(person.number);
-      const inGroup=selected==='all'||group===selected||
-        selected==='unfiled'&&person.kind==='human'&&!group;
+      const inGroup=visitable?person.kind==='human'&&contactVisitState?.allowed.has(person.number):
+        selected==='all'||group===selected||selected==='unfiled'&&person.kind==='human'&&!group;
       return inGroup&&(!query||[person.remark,person.displayName,person.number].some(value=>contactText(value).includes(query)));
     });
     const rows=matches.map(person=>{
+      const name=person.remark||person.displayName;
+      const identity=[person.remark&&person.displayName,person.number].filter(Boolean).join(' · ');
+      if(visitable){
+        const entry=row(name,identity,person.number,()=>void openContactPlanet(person.number,entry),'','',false,person);
+        entry.append(el('span','拜访星球','contact-visit-action'));
+        entry.dataset.contactPlanet=person.number;
+        entry.setAttribute('aria-label',[name,identity,'拜访星球'].join('，'));
+        return entry;
+      }
       const account=user.number;
       const entry=row(person.remark||person.displayName,person.kind==='ai'?'AI 联系人':
         [person.remark&&person.displayName,person.number].filter(Boolean).join(' · '),person.number,()=>perform(async()=>{
@@ -820,9 +907,12 @@ function renderDirectory() {
       wrapper.append(entry,assign);
       return wrapper;
     });
-    const emptyMessage=query?'没有匹配的联系人。':selected==='all'?'通讯录还没有好友。用用户号添加朋友。':
+    const noneVisitable=!contactVisitState?.checkedAt?'正在核对拜访许可…':contactVisitState.offline?
+      '小星球暂时无法连接。':query?'没有匹配的可拜访好友。':'目前没有可拜访的好友。';
+    const emptyMessage=visitable?noneVisitable:query?'没有匹配的联系人。':selected==='all'?'通讯录还没有好友。用用户号添加朋友。':
       selected==='unfiled'?'没有未分组的好友。':'分组里还没有好友。在全部联系人中选择「分组」即可添加。';
     directory.replaceChildren(...(rows.length?rows:[empty(emptyMessage)]));
+    if(visitedFocus)(rows.find(entry=>entry.dataset.contactPlanet===visitedFocus)??contactGroupFilter).focus({preventScroll:true});
   }
   if(tab==='profile') {
     const profile=el('div',null,'profile');
@@ -3183,6 +3273,7 @@ async function sync() {
     if(removedDrafts.length)persistChatDrafts();
     for(const item of conversations)readThrough.set(item.id,Math.max(readThrough.get(item.id)??0,item.readThrough??0));
     if(changed||groupsChanged&&tab==='contacts')renderDirectory();
+    else if(tab==='contacts')refreshContactVisits();
     if(removedFriend){
       if(dialog.open&&$('#dialog-body .feed-post__body'))closeDialog();
       const albumAuthor=dialog.querySelector('[data-album-author]')?.dataset.albumAuthor;
