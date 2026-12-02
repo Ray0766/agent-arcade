@@ -108,7 +108,7 @@ export class HomeCourtyardPuzzle {
     this.closeButton.id = 'home-puzzle-close';
     this.closeButton.onclick = () => this.close();
     this.dialog.oncancel = event => { if (this.saving) event.preventDefault(); };
-    this.dialog.onclose = () => { if (!this.dialog.open) this.releasePhoto(); };
+    this.dialog.onclose = () => { if (!this.dialog.open) { this.save=undefined; this.releasePhoto(); } };
     this.keepButton.type = this.clearButton.type = 'button';
     this.keepButton.id = 'home-puzzle-keep';
     this.clearButton.id = 'home-puzzle-clear';
@@ -140,14 +140,14 @@ export class HomeCourtyardPuzzle {
 
   get tableId() { return this.dialog.open ? this.table : null; }
 
-  open(tableId: string, saved: HomePuzzlePieces | undefined, save: (pieces: HomePuzzlePieces | null) => Promise<void>, photo?: PuzzlePhoto) {
+  open(tableId: string, saved: HomePuzzlePieces | undefined, save: (pieces: HomePuzzlePieces | null) => Promise<void>, photo?: Omit<PuzzlePhoto,'digest'>, roomCapture=false) {
     if (this.dialog.open) return;
     this.releasePhoto();
     this.table = tableId;
     this.save = save;
     this.zh = document.documentElement.lang.startsWith('zh');
     this.labels = this.zh ? words.zh : words.en;
-    this.title.textContent = photo ? (this.zh ? '我的工坊照片拼图' : 'My workshop photo puzzle') : this.labels.title;
+    this.title.textContent = photo ? (this.zh ? '我的照片拼图' : 'My photo puzzle') : this.labels.title;
     this.closeButton.textContent = this.labels.close;
     this.keepButton.textContent = this.labels.keep;
     this.clearButton.textContent = this.labels.clear;
@@ -160,13 +160,14 @@ export class HomeCourtyardPuzzle {
       this.dialog.style.setProperty('--home-puzzle-aspect', `${photo.width} / ${photo.height}`);
       this.photoNote.textContent=saved
         ? (this.zh ? '这局继续用留桌时的原照片。' : 'This puzzle keeps the original photo you left on the table.')
+        : roomCapture ? (this.zh ? '留在桌上后，即使重新布置房间，也会续用这张原图。' : 'Leave the puzzle on the table to keep this view even after rearranging the room.')
         : (this.zh ? '留在桌上会保留这张原图。首次留桌前若换照，需收起后从新照片开局。'
           : 'Leaving the puzzle on the table keeps this photo. If you replace the study photo first, reopen the puzzle to use the new one.');
     }
     const image=this.photoUrl??courtyard;
     this.board.style.setProperty('--courtyard-image', `url("${image}")`);
     this.reference.src = this.completed.src = image;
-    this.reference.alt = this.completed.alt = photo ? (this.zh ? '本人留存的工坊照片' : 'My workshop photo') : this.labels.alt;
+    this.reference.alt = this.completed.alt = photo ? (this.zh ? '本局照片原图' : 'Original puzzle photo') : this.labels.alt;
     this.initial = saved ?? HOME_PUZZLE_START;
     this.positions = [...this.initial];
     this.selected = null;
@@ -206,7 +207,7 @@ export class HomeCourtyardPuzzle {
     if (!complete && !this.tiles[0].isConnected) this.board.replaceChildren(...this.tiles);
     this.board.classList.toggle('complete', complete);
     this.status.textContent = complete
-      ? (this.photoUrl ? (this.zh ? '拼好了。这是你拍的工坊原照。' : 'Puzzle complete. Here is your original workshop photo.') : this.labels.done)
+      ? (this.photoUrl ? (this.zh ? '拼好了。这是你留下的原照。' : 'Puzzle complete. Here is your original photo.') : this.labels.done)
       : this.selected === null ? this.labels.instruction : this.labels.selected;
     this.updateActions();
     this.tiles.forEach((tile, slot) => {

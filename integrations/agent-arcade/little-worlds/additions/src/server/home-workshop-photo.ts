@@ -44,6 +44,12 @@ export function homeWorkshopPhotos(db: DatabaseSync) {
   };
 }
 
+export function roomPuzzleDigest(png: Buffer) {
+  checkPng(png,{limit:HOME_WORKSHOP_PHOTO_LIMIT,browserColorChunks:true,
+    error:()=>new RequestError(400,'Choose a still room PNG up to 1024 pixels.')});
+  return createHash('sha256').update(png).digest('hex');
+}
+
 export function workshopPuzzlePhotos(db: DatabaseSync) {
   migrateWorkshopPhotoSlot(db);
   db.exec(`CREATE TABLE IF NOT EXISTS workshop_puzzle_photos (
@@ -59,13 +65,13 @@ export function workshopPuzzlePhotos(db: DatabaseSync) {
     ON CONFLICT(player_id) DO UPDATE SET digest=excluded.digest,png=excluded.png`);
   return {
     read(player: string, digest: string) { return read.get(player,digest)?.png as Uint8Array | undefined; },
-    sync(player: string, items: readonly HomeItem[]) {
+    sync(player: string, items: readonly HomeItem[], capture?: Buffer) {
       const digests = new Set(items.flatMap(item => item.puzzlePhoto ? [item.puzzlePhoto] : []));
       if (digests.size > 1) throw new RequestError(409, 'Clear the existing photo puzzle before keeping a different photo.');
       const digest = digests.values().next().value;
       if (!digest) { remove.run(player); return; }
       if (has.get(player,digest)) return;
-      const photo = current.get(player,digest)?.png as Uint8Array | undefined;
+      const photo = capture ?? (current.get(player,digest)?.png as Uint8Array | undefined);
       if (!photo) throw new RequestError(409, 'Your study photo changed before you left this puzzle on the table.');
       keep.run(player,digest,photo);
     },
