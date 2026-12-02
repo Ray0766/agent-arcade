@@ -65,6 +65,7 @@ function sculpt(look:Look){
   }
   hairAndHeadwear(s,head,look);clothing(s,body,look);
   const ledger=joint(root.getObjectByName('elbow1')!,'work-ledger',-.012,-.217,.025);
+  if(look==='lanxi'||look==='dragon')ledger.position.set(-.10,-.257,.099);
   for(const {color,offset,size} of townResidentLedger)s.box(ledger,color,offset,size);
   ledger.visible=false;
   if(look==='generic'){
@@ -95,6 +96,7 @@ export function createBothouseResidentModel(appearanceKey:string){
   badge.position.set(0,.001,look==='generic'?.195:.22);
   badge.visible=false;
   body.add(badge);
+  const holdsOpenLedger=look==='lanxi'||look==='dragon';
   let disposed=false;
   const animate=(activity:Activity,seconds:number,reducedMotion:boolean,walk=0,wave=0,flowerLean=0,benchRest=0)=>{
     const t=reducedMotion?0:seconds,pace=reducedMotion?0:T.MathUtils.clamp(walk,0,1);
@@ -120,8 +122,16 @@ export function createBothouseResidentModel(appearanceKey:string){
         // Hold the reader's ledger beside the hair and sleeves. The free
         // hand repeats the town sorter's small reach as the resident works.
         const holding=sign===1;
-        l.arm.rotation.set(holding?-.61:-.68+(reducedMotion?0:Math.sin(t*2.8)*.10),0,holding?.19:-.42);
-        l.elbow.rotation.set(holding?-.79:-.77,0,holding?-.32:.18);
+        if(holdsOpenLedger){
+          // Support the cover below its edge and keep the reading hand beside
+          // the pages, clear of the raised book and Dragon's flared cuff.
+          const reach=reducedMotion?0:Math.sin(t*2.8)*.05;
+          l.arm.rotation.set(holding?-.88:-1.10+reach,holding?0:-.05,holding?.26:.24);
+          l.elbow.rotation.set(holding?-.91:-.86,holding?0:.10,holding?-.21:.77);
+        }else{
+          l.arm.rotation.set(holding?-.61:-.68+(reducedMotion?0:Math.sin(t*2.8)*.10),0,holding?.19:-.42);
+          l.elbow.rotation.set(holding?-.79:-.77,0,holding?-.32:.18);
+        }
       }else{
         l.arm.rotation.set(think&&sign===1?-.82:talk&&sign===1?-.49:book?-.50:sign*swing*.31,0,
           -sign*(book?.09:talk&&sign===1?.33:think&&sign===1?.10:.07));
@@ -141,7 +151,10 @@ export function createBothouseResidentModel(appearanceKey:string){
         l.elbow.rotation.x=T.MathUtils.lerp(l.elbow.rotation.x,-.72,seated);
       }
     }
-    if(work)ledger.rotation.set(1.37,.08,-.36);
+    if(work){
+      if(holdsOpenLedger)ledger.rotation.set(2.266,-.096,-.670);
+      else ledger.rotation.set(1.37,.08,-.36);
+    }
   };
   animate('idle',0,true);
   return {root,animate,
