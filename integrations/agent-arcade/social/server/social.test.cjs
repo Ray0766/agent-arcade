@@ -29,6 +29,67 @@ function client(base) {
   };
 }
 
+test('feed comment replies bind the nonce and protect the target audience',async t=>{
+  const store=new SocialStore(':memory:');
+  const server=createServer(store).listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(async()=>{
+    await new Promise(resolve=>server.close(resolve));
+    store.db.close();
+  });
+  const base=()=> 'http://127.0.0.1:'+server.address().port;
+  const a=client(base),b=client(base),c=client(base);
+  const owner='reply_owner',friend='reply_friend',other='reply_other';
+  for(const [session,number,displayName] of [[a,owner,'林晓'],[b,friend,'周宁'],[c,other,'小禾']])
+    await session('/register',{number,password:'synthetic comment replies',displayName});
+  for(const [session,number] of [[b,friend],[c,other]]){
+    const {request}=await a('/friend-requests',{number});
+    await session('/friend-requests/'+request.id+'/accept',{});
+  }
+  async function publish(clientId){
+    const {post}=await a('/friend-feed',{expectedAccount:owner,clientId,text:'合成动态'});
+    return '/friend-feed/'+post.id;
+  }
+  const first=await publish('replies_post_1'),second=await publish('replies_post_2');
+  const path=first+'/comments';
+  const root={expectedAccount:friend,clientId:'replies_root',text:'周六集合吗？'};
+  const {commentId:target}=await b(path,root);
+  const {commentId:otherTarget}=await a(second+'/comments',{...root,expectedAccount:owner});
+  const response={expectedAccount:owner,clientId:'replies_response',text:'上午九点。',replyTo:target};
+  const denied=await c(path,{...response,expectedAccount:other},404);
+  assert.deepEqual(await a(path,{...response,replyTo:otherTarget},404),denied);
+  assert.deepEqual(await c(path+'?comment='+target,undefined,404),denied);
+  assert.deepEqual(await c(path+'?comment=99999999',undefined,404),denied);
+  assert.equal((await a(path+'?comment='+target)).comment.text,root.text);
+  await a(path,{...response,replyTo:String(target)},400);
+  const writes=await Promise.all([a(path,response),a(path,response)]);
+  assert.equal(writes[0].commentId,writes[1].commentId);
+  const sent=writes[0].commentId;
+  await a(path,{...response,text:'另一个回复'},409);
+  const {replyTo:unused,...plain}=response;
+  await a(path,plain,409);
+  const bPage=await b(path);
+  assert.equal(bPage.comments.length,2);
+  const metadata={id:target,author:{number:friend,displayName:'周宁'}};
+  assert.deepEqual(bPage.comments[0].replyTo,metadata);
+  assert.equal(bPage.comments[1].replyTo,undefined);
+  assert.deepEqual((await b(path+'?comment='+sent)).comment.replyTo,metadata);
+  assert.deepEqual((await c(path)).comments.map(({id,replyTo})=>({id,replyTo})),[{id:sent,replyTo:{unavailable:true}}]);
+  assert.deepEqual((await c('/friend-feed?comments=1')).posts.find(post=>'/friend-feed/'+post.id===first).recentComments[0].replyTo,
+    {unavailable:true});
+  const direct=store.direct(owner,friend).id;
+  const {moderation}=await a('/conversations/'+direct+'/messages?removedAfter=latest');
+  await a('/conversations/'+direct+'/remove-friend',{expectedAccount:owner,number:friend,revision:moderation.membershipRevision});
+  assert.deepEqual((await a(path+'?comment='+sent)).comment.replyTo,{unavailable:true});
+  await b(path,{...root,replyTo:sent},404);
+  assert.deepEqual(await a(path,response,404),denied);
+  store.run('DELETE FROM friend_post_comments WHERE id=?',target);
+  await a(path,plain,409);
+  await a(first+'/delete',{expectedAccount:owner});
+  assert.equal(store.one('SELECT count(*) AS n FROM friend_post_comment_replies').n,0);
+  await a(path+'?comment='+sent,undefined,404);
+});
+
 test('owner-only feed posts stay private across list, detail, album, interaction and edit',async t=>{
   const store=new SocialStore(':memory:');
   const server=createServer(store).listen(0,'127.0.0.1');

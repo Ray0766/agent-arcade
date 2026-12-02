@@ -101,6 +101,11 @@ CREATE TABLE IF NOT EXISTS friend_post_comments (
   nonce TEXT NOT NULL, body TEXT NOT NULL, created TEXT NOT NULL,
   UNIQUE(post,author,nonce)
 );
+CREATE TABLE IF NOT EXISTS friend_post_comment_replies (
+  comment INTEGER PRIMARY KEY REFERENCES friend_post_comments(id) ON DELETE CASCADE,
+  target INTEGER REFERENCES friend_post_comments(id) ON DELETE SET NULL,
+  CHECK (target<>comment)
+);
 CREATE TABLE IF NOT EXISTS friend_post_edit_origins (
   post INTEGER PRIMARY KEY REFERENCES friend_posts(id) ON DELETE CASCADE,
   published_digest TEXT NOT NULL
