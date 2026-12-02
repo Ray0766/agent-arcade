@@ -580,6 +580,9 @@ CREATE TABLE IF NOT EXISTS group_message_polls (
   message INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
   version INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS group_poll_closures (
+  message INTEGER PRIMARY KEY REFERENCES group_message_polls(message) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS group_poll_options (
   message INTEGER NOT NULL REFERENCES group_message_polls(message) ON DELETE CASCADE,
   option_id INTEGER NOT NULL CHECK(option_id BETWEEN 1 AND 10),

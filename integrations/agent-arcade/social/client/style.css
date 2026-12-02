@@ -467,8 +467,12 @@ button.message-quote { display:block; width:100%; font:inherit; color:inherit; b
 .group-poll-options {display:grid;gap:7px}
 .group-poll-option {position:relative;isolation:isolate;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:3px 12px;text-align:start;width:100%;padding:8px 10px;border:1px solid var(--line);background:var(--paper);overflow:hidden}
 .group-poll-option::before {content:"";position:absolute;z-index:-1;inset-block:0;inset-inline-start:0;width:var(--poll-share,0%);background:var(--wash)}
-.group-poll-option[aria-pressed=true] {border-color:var(--plum);color:var(--plum)}
-.group-poll-option[aria-pressed=true]::before {background:var(--select)}
+.group-poll-option[data-picked] {border-color:var(--plum);color:var(--plum)}
+.group-poll-option[data-picked]::before {background:var(--select)}
+.group-poll-card div.group-poll-option {min-height:44px;border-radius:12px}
+.group-poll-stage {display:flex;align-items:center;justify-content:space-between;gap:8px}
+.group-poll-finished {font-size:.75rem;font-weight:650;color:var(--muted)}
+.group-poll-action {justify-self:start}
 .group-poll-count {font-size:.82rem;white-space:nowrap;font-variant-numeric:tabular-nums}
 .group-poll-own {grid-column:1/-1;font-size:.75rem;font-weight:650}
 .group-poll-card .feedback:empty {display:none}

@@ -1865,6 +1865,7 @@ function renderHistory(scroll) {
   const focusedReaction=document.activeElement?.dataset?.messageReaction;
   const focusedAnchor=document.activeElement?.classList.contains('history-anchor')?historyContext?.anchor:undefined;
   const focusedEvent=document.activeElement?.dataset?.eventAction;
+  const focusedPollAction=document.activeElement?.dataset?.pollAction;
   const focusedPollOption=document.activeElement?.dataset?.pollOption;
   const focusedOlder=document.activeElement===olderButton;
   const nodes=[];
@@ -1972,7 +1973,13 @@ function renderHistory(scroll) {
   }
   historyView.replaceChildren(...nodes);
   if(focusedEvent)historyView.querySelector('[data-event-action="'+focusedEvent+'"]')?.focus({preventScroll:true});
-  if(focusedPollOption)historyView.querySelector('[data-poll-option="'+focusedPollOption+'"]')?.focus({preventScroll:true});
+  const pollFocus=focusedPollOption??focusedPollAction;
+  if(pollFocus){
+    const selector=focusedPollOption?'data-poll-option':'data-poll-action';
+    const control=historyView.querySelector('['+selector+'="'+pollFocus+'"]')??
+      historyView.querySelector('[data-poll-heading="'+pollFocus.split('/')[0]+'"]');
+    control?.focus({preventScroll:true});
+  }
   if(focusedOlder&&olderButton.isConnected)olderButton.focus({preventScroll:true});
   if(!resolveMessageAction())messageActions.hidePopover();
   if(focusedVoice?.isConnected)focusedVoice.focus({preventScroll:true});
@@ -5123,6 +5130,8 @@ function openGroupEventForm(message){
 function groupPollError(error){
   if(error.message==='poll_invalid')return '请检查题目及选项。至少填写两项，内容不能重复。';
   if(error.message==='poll_option')return '这个选项已不可用，请刷新后再试。';
+  if(error.message==='poll_closed')return '投票已结束，正在更新最终票数。';
+  if(error.message==='poll_creator_only')return '只有发起人可以结束投票。';
   if(['poll_session','poll_human_only','group_required','unknown_chat'].includes(error.message))
     return '群成员身份已变化，请重新打开群聊。';
   if(error.message==='unknown_poll')return '这条投票已不可查看。';
@@ -5136,7 +5145,7 @@ function applyPollUpdates(updates){
     const latest=updates[row.id];
     if(!row.poll||row.removed||!(latest?.version>row.poll.version))return row;
     const state=pollVotes.get(row.id);
-    if(state?.error&&latest.myOptionId===state.optionId)pollVotes.delete(row.id);
+    if(latest.closed||state?.error&&latest.myOptionId===state.optionId)pollVotes.delete(row.id);
     return {...row,poll:latest};
   });
   messages=update(messages);
@@ -5147,17 +5156,23 @@ function groupPollCard(message){
   const {poll}=message,state=pollVotes.get(message.id);
   const card=el('section',null,'group-poll-card');
   const title=el('h3',poll.question);
+  title.dataset.pollHeading=message.id;
+  title.tabIndex=-1;
   const choices=el('div',null,'group-poll-options');
-  const canVote=Boolean(groupMessageContext());
+  const context=groupMessageContext();
   choices.setAttribute('role','group');
   choices.setAttribute('aria-label',poll.question);
   for(const option of poll.options){
     const picked=option.id===poll.myOptionId;
-    const choice=button('',()=>void voteInGroupPoll(message,option.id),'group-poll-option');
-    choice.dataset.pollOption=message.id+'/'+option.id;
-    choice.setAttribute('aria-pressed',String(picked));
-    if(state?.busy)choice.setAttribute('aria-disabled','true');
-    choice.disabled=!canVote;
+    const choice=poll.closed?el('div',null,'group-poll-option'):
+      button('',()=>void voteInGroupPoll(message,option.id),'group-poll-option');
+    if(picked)choice.dataset.picked='';
+    if(!poll.closed){
+      choice.dataset.pollOption=message.id+'/'+option.id;
+      choice.setAttribute('aria-pressed',String(picked));
+      if(state?.busy)choice.setAttribute('aria-disabled','true');
+      choice.disabled=!context;
+    }
     choice.style.setProperty('--poll-share',(poll.total?100*option.count/poll.total:0)+'%');
     choice.append(el('span',option.text),el('span',option.count+' 票','group-poll-count'));
     if(picked)choice.append(el('span','你的选择','group-poll-own'));
@@ -5165,14 +5180,60 @@ function groupPollCard(message){
   }
   const status=el('p',state?.error??(state?.busy?'正在提交…':''),'feedback');
   status.setAttribute('role','status');
-  card.append(el('small','单选投票','minor'),title,choices,status);
+  const stage=el('div',null,'group-poll-stage');
+  stage.append(el('small','单选投票','minor'));
+  if(poll.closed)stage.append(el('span','已结束','group-poll-finished'));
+  card.append(stage,title,choices,status);
+  if(poll.closed){
+    const high=Math.max(...poll.options.map(option=>option.count));
+    const tied=high>0&&poll.options.filter(option=>option.count===high).length>1;
+    card.append(el('small','最终计票 · '+poll.total+' 票'+(tied?' · 最高票并列':''),'minor'));
+  }else if(context&&poll.canClose){
+    const close=button('结束投票',()=>confirmGroupPollClose(message),'outline group-poll-action');
+    close.dataset.pollAction=message.id+'/close';
+    card.append(close);
+  }
   return card;
+}
+function confirmGroupPollClose(message){
+  const context=groupMessageContext();
+  const active=()=>visibleHistory().find(row=>row.id===message.id&&!row.removed)?.poll;
+  if(!context||!active()?.canClose)return;
+  const cancel=button('取消',closeDialog,'outline');
+  const submit=button('确认结束',async()=>{
+    if(!current()||submit.disabled)return;
+    if(!active()?.canClose){closeDialog();return;}
+    submit.disabled=cancel.disabled=true;
+    try{
+      const {poll}=await api(thread(context.id)+'/messages/'+message.id+'/close-poll',body,{expectedAccount:context.account});
+      if(!context.current())return;
+      if(current())closeDialog();
+      if(applyPollUpdates({[message.id]:poll}))renderHistory('keep');
+      if(!dialog.open)historyView.querySelector('[data-poll-heading="'+message.id+'"]')?.focus({preventScroll:true});
+      void sync();
+    }catch(error){
+      if(current())$('#dialog-error').textContent=groupPollError(error);
+      if(context.current())void sync();
+    }finally{submit.disabled=cancel.disabled=false;}
+  },'primary');
+  const actions=el('div',null,'actions');
+  actions.append(cancel,submit);
+  const scope=openDialog('结束投票？',[
+    el('strong',message.poll.question),
+    el('p','结束后，成员仍可查看最终票数，投票和改选将停止。'),
+    actions
+  ],context.id);
+  dialogMessage={chatId:context.id,messageId:message.id};
+  const current=()=>context.current()&&scope===dialogGeneration;
+  const body={expectedAccount:context.account,membershipRevision:context.revision,clientId:clientNonce()};
+  dialogDismiss=()=>{if(!submit.disabled)closeDialog();};
+  cancel.focus();
 }
 async function voteInGroupPoll(message,optionId){
   const context=groupMessageContext();
   const row=visibleHistory().find(item=>item.id===message.id&&!item.removed);
   const previous=pollVotes.get(message.id);
-  if(!context||!row?.poll||previous?.busy||row.poll.myOptionId===optionId)return;
+  if(!context||!row?.poll||row.poll.closed||previous?.busy||row.poll.myOptionId===optionId)return;
   const state={optionId,clientId:previous?.optionId===optionId?previous.clientId:clientNonce(),busy:true};
   pollVotes.set(row.id,state);
   renderHistory('keep');
@@ -5188,6 +5249,7 @@ async function voteInGroupPoll(message,optionId){
       const updated=visibleHistory().find(message=>message.id===row.id);
       if(updated?.poll?.myOptionId===optionId)pollVotes.delete(row.id);
       else state.error=groupPollError(error);
+      if(error.message==='poll_closed')void sync();
     }
   }finally{
     if(context.current()){state.busy=false;renderHistory('keep');}

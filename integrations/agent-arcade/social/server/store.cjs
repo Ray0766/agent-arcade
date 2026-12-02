@@ -880,16 +880,21 @@ class SocialStore {
   pollSummaries(account,chat,ids){
     const polls={};
     if(!ids.length)return polls;
-    const rows=this.all(`SELECT m.id,m.body,p.version,o.option_id,o.text,count(v.account) AS count,
+    const rows=this.all(`SELECT m.id,m.body,p.version,c.message IS NOT NULL AS closed,
+        (c.message IS NULL AND m.sender=viewer.account AND u.kind='human') AS canClose,
+        o.option_id,o.text,count(v.account) AS count,
         max(CASE WHEN v.account=viewer.account THEN o.option_id END) AS mine
       FROM group_message_polls p JOIN messages m ON m.id=p.message
       JOIN members viewer ON viewer.chat=m.chat AND viewer.account=?
+      JOIN users u ON u.number=viewer.account
+      LEFT JOIN group_poll_closures c ON c.message=m.id
       JOIN group_poll_options o ON o.message=m.id
       LEFT JOIN group_poll_votes v ON v.message=m.id AND v.option_id=o.option_id
       WHERE m.chat=? AND m.id>viewer.since AND m.removed=0 AND m.id IN (${ids.map(()=>'?').join(',')})
       GROUP BY m.id,o.option_id ORDER BY m.id,o.option_id`,account,chat,...ids);
     for(const row of rows){
-      const poll=polls[row.id]??={question:row.body.slice(groupPollPrefix.length),options:[],myOptionId:null,total:0,version:row.version};
+      const poll=polls[row.id]??={question:row.body.slice(groupPollPrefix.length),options:[],myOptionId:null,total:0,
+        version:row.version,closed:Boolean(row.closed),canClose:Boolean(row.canClose)};
       poll.options.push({id:row.option_id,text:row.text,count:row.count});
       poll.total+=row.count;
       if(row.mine!==null)poll.myOptionId=row.mine;
