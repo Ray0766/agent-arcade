@@ -1,0 +1,25 @@
+.friend-visit-settings{inline-size:min(32rem,calc(100vw - 24px));max-block-size:calc(100dvh - 24px);box-sizing:border-box;overflow:auto;padding:18px;color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:var(--r-md)}
+.friend-visit-settings::backdrop{background:#20192372}
+.friend-visit-settings h2,.friend-visit-settings h3,.friend-visit-settings p{margin:0}
+.friend-visit-settings h2{font-size:1.2rem}
+.friend-visit-settings h3{margin-block:.85rem .3rem;font-size:.95rem}
+.friend-visit-header,.friend-visit-actions{display:flex;align-items:center;justify-content:space-between;gap:.5rem}
+.friend-visit-header button,.friend-visit-actions button,.friend-visit-allowed button{min-height:40px}
+.friend-visit-muted,.friend-visit-identity small{color:var(--muted);font-size:.84rem}
+.friend-visit-settings>p{margin-block:.55rem}
+.friend-visit-current{font-weight:650}
+.friend-visit-modes{display:grid;gap:.2rem;border:1px solid var(--line);border-radius:var(--r-sm);padding:.4rem .65rem .55rem;margin:0;min-inline-size:0}
+.friend-visit-modes legend{padding-inline:.3rem;font-weight:650}
+.friend-visit-choice{display:flex;align-items:center;gap:.6rem;min-block-size:34px}
+.friend-visit-choice input{flex:none}
+.friend-visit-picker{min-width:0;margin-top:.35rem}
+.friend-visit-picker>input{width:100%;box-sizing:border-box}
+.friend-visit-list{max-block-size:9rem;overflow:auto;overscroll-behavior:contain}
+.friend-visit-allowed{display:flex;justify-content:space-between;align-items:center;gap:.4rem;min-height:41px}
+.friend-visit-allowed+.friend-visit-allowed{border-top:1px solid var(--line)}
+.friend-visit-identity{display:grid;min-width:0;overflow-wrap:anywhere}
+.friend-visit-allowed button,.friend-visit-allowed>span:last-child{flex-shrink:0}
+.friend-visit-feedback{font-size:.87rem}
+.friend-visit-feedback:empty,.friend-visit-current:empty,.friend-visit-settings h3:empty,.friend-visit-list:empty{display:none}
+.friend-visit-actions{justify-content:flex-end;margin-top:.7rem}
+.friend-visit-actions .friend-visit-save:not(:disabled){color:var(--text);background:var(--accent-soft);font-weight:650}
