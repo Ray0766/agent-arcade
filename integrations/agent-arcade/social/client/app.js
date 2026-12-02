@@ -1120,6 +1120,10 @@ function feedPost(post) {
   if(post.author.kind==='human'&&post.author.number===user.number){
     const controls=el('div',null,'feed-post-owner-actions');
     const edit=button('编辑',()=>showPostEditor(post,updated=>{
+      if(post.audience!==updated.audience&&entry.isConnected){
+        entry.replaceWith(feedPost({...post,...updated}));
+        return;
+      }
       post.text=updated.text;
       body.textContent=updated.text;
       body.hidden=!updated.text;
@@ -1165,6 +1169,15 @@ function feedPost(post) {
     },control),'report-action');
     actions.append(control);
     if(comments.childElementCount)entry.append(comments);
+  }
+  if(post.author.kind==='human'&&post.author.number===user.number&&post.audience!=='self'){
+    actions.append(button('仅自己可见',()=>confirmPrivatePost(post,updated=>{
+      if(!entry.isConnected)return void loadFeed(null,'已设为仅自己可见。',true);
+      const replacement=feedPost({...post,...updated});
+      entry.replaceWith(replacement);
+      replacement.querySelector('.feed-post-owner-actions button')?.focus({preventScroll:true});
+      feedStatus.textContent='已设为仅自己可见。';
+    }),'report-action'));
   }
   if(actions.childElementCount)entry.append(actions);
   return entry;
@@ -1698,6 +1711,26 @@ function showPostEditor(post,onSaved){
       onSaved(updated);
     },save,scope);
   });
+}
+function confirmPrivatePost(post,onSaved) {
+  if(post.author.number!==user?.number||post.audience==='self')return;
+  const account=user.number,epoch=generation;
+  const excerpt=Array.from(post.text);
+  const preview=el('div',null,'feed-comment-quote');
+  preview.append(el('p',post.text?excerpt.slice(0,90).join('')+(excerpt.length>90?'…':''):`这条动态有 ${post.images.length} 张照片`));
+  const audience=post.audience==='group'?'原分组的收件好友':'好友';
+  const note=el('p',`确认后，${audience}将无法再查看这条动态。你会保留原帖、照片和已有互动，之后无法恢复原可见范围。`);
+  const cancel=button('取消',closeDialog);
+  const confirm=button('确认仅自己可见',()=>void perform(async()=>{
+    const {post:updated}=await api('/friend-feed/'+post.id+'/make-private',{expectedAccount:account});
+    if(generation!==epoch||user?.number!==account)return;
+    if(scope===dialogGeneration)closeDialog();
+    if(tab==='feed')onSaved(updated);
+  },confirm,scope),'primary');
+  const actions=el('div',null,'actions');
+  actions.append(cancel,confirm);
+  const scope=openDialog('设为仅自己可见？',[preview,note,actions]);
+  cancel.focus();
 }
 function confirmDeletePost(post) {
   if(post.author.number!==user.number)return;
