@@ -278,6 +278,26 @@ class SocialStore {
       WHERE p.id=$id AND p.removed_at IS NULL`,{$viewer:viewer,$includeOthers:1,$id:id});
     return row&&{id:row.id,author:{number:row.number,kind:row.kind}};
   }
+  friendAuthorAlbum(viewer,author,before) {
+    const visible=this.one(`${feedAuthors} SELECT 1 FROM authors a
+      JOIN users u ON u.number=a.number AND u.kind=a.kind WHERE a.number=$author`,
+    {$viewer:viewer,$includeOthers:1,$author:author});
+    if(!visible)fail(404,'unknown_album','这位作者的动态相册已不可查看');
+    if(before!==null&&!isPostId(before))fail(400,'feed_filter','动态分页无效');
+    const pageSize=12;
+    const rows=this.all(`SELECT p.id,p.created AS createdAt,
+      (SELECT json_group_array(i.position ORDER BY i.position) FROM friend_post_images i WHERE i.post=p.id) AS positions
+      FROM friend_posts p WHERE p.author=$author AND p.removed_at IS NULL
+        AND ($before IS NULL OR p.id<$before)
+        AND EXISTS (SELECT 1 FROM friend_post_images i WHERE i.post=p.id)
+      ORDER BY p.id DESC LIMIT $limit`,{$author:author,$before:before===null?null:Number(before),$limit:pageSize+1});
+    return {
+      account:viewer,author,
+      photos:rows.slice(0,pageSize).flatMap(({id,createdAt,positions})=>
+        JSON.parse(positions).map(position=>({id,createdAt,position}))),
+      nextBefore:rows.length>pageSize?rows[pageSize-1].id:null,
+    };
+  }
   friendPostView(id,text,createdAt,author) {
     const images=this.all('SELECT position FROM friend_post_images WHERE post=? ORDER BY position',id);
     return {id,text,createdAt,author,...(images.length&&{images})};
