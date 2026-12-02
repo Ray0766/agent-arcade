@@ -29,6 +29,120 @@ function client(base) {
   };
 }
 
+test('author album pages contain only visible images by that author',async t=>{
+  const store=new SocialStore(':memory:');
+  const server=createServer(store).listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(async()=>{
+    await new Promise(resolve=>server.close(resolve));
+    store.db.close();
+  });
+  const base=()=> 'http://127.0.0.1:'+server.address().port;
+  const author=client(base),friend=client(base),other=client(base);
+  const owner='album_owner',viewer='album_viewer',stranger='album_stranger';
+  for(const [session,number] of [[author,owner],[friend,viewer],[other,stranger]])
+    await session('/register',{number,password:'synthetic album test',displayName:'合成同名'});
+  const album='/friend-feed/'+owner+'/album';
+  const unavailable=await other(album,undefined,404);
+  assert.deepEqual(await other('/friend-feed/no_such_author/album',undefined,404),unavailable);
+  const {request}=await author('/friend-requests',{number:viewer});
+  const {conversation}=await friend('/friend-requests/'+request.id+'/accept',{});
+  const photo={mime:'image/png',bytes:Buffer.from('fixture database blob'),digest:'album-test-fixture'};
+  const publish=(account,index,images)=>store.transaction(()=>store.publishFriendPost(account,{
+    text:'合成动态',clientId:'test_album_'+index,expectedAccount:account,
+  },images));
+  const posts=Array.from({length:13},(_,index)=>publish(owner,index,index===12?[photo,photo]:[photo]));
+  publish(owner,'text_only',[]);
+  publish(viewer,'other_author',[photo]);
+  const first=await friend(album);
+  assert.equal(first.account,viewer);
+  assert.equal(first.author,owner);
+  assert.equal(first.photos.length,13);
+  assert.deepEqual(first.photos.slice(0,2).map(({id,position})=>[id,position]),[[posts[12].id,1],[posts[12].id,2]]);
+  assert.equal(first.nextBefore,posts[1].id);
+  const second=await friend(album+'?before='+first.nextBefore);
+  assert.deepEqual(second.photos.map(({id,position})=>[id,position]),[[posts[0].id,1]]);
+  assert.equal(second.nextBefore,null);
+  assert.deepEqual(store.friendPostImage(viewer,String(posts[0].id),'1').bytes,Uint8Array.from(photo.bytes));
+  await author('/friend-feed/'+posts[0].id+'/delete',{expectedAccount:owner});
+  assert.deepEqual((await friend(album+'?before='+first.nextBefore)).photos,[]);
+  assert.throws(()=>store.friendPostImage(viewer,String(posts[0].id),'1'),{code:'unknown_post_image'});
+  const direct='/conversations/'+conversation.id;
+  const {moderation}=await author(direct+'/messages?removedAfter=latest');
+  await author(direct+'/remove-friend',{expectedAccount:owner,number:viewer,revision:moderation.membershipRevision});
+  assert.deepEqual(await friend(album,undefined,404),unavailable);
+  assert.deepEqual(await friend(album+'?before='+first.nextBefore,undefined,404),unavailable);
+  assert.throws(()=>store.friendPostImage(viewer,String(posts[12].id),'1'),{code:'unknown_post_image'});
+  assert.equal((await author(album)).photos.length,13);
+});
+
+test('feed likes are idempotent, private to the current audience and durable',async t=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'arcade-feed-likes-'));
+  const file=path.join(dir,'social.sqlite');
+  let store,server,base;
+  async function start(){
+    store=new SocialStore(file);
+    server=createServer(store).listen(0,'127.0.0.1');
+    await once(server,'listening');
+    base='http://127.0.0.1:'+server.address().port;
+  }
+  async function stop(){
+    if(server?.listening)await new Promise(resolve=>server.close(resolve));
+    store?.db.close();
+    store=undefined;
+  }
+  t.after(async()=>{
+    await stop();
+    await fs.rm(dir,{recursive:true,force:true});
+  });
+  await start();
+  const author=client(()=>base),first=client(()=>base),second=client(()=>base);
+  const password='fixture feed likes';
+  const owner='likes_owner',viewer='likes_first',friend='likes_second';
+  for(const [session,number] of [[author,owner],[first,viewer],[second,friend]])
+    await session('/register',{number,password,displayName:number});
+  const connect=async (session,number)=>{
+    const {request}=await author('/friend-requests',{number});
+    return (await session('/friend-requests/'+request.id+'/accept',{})).conversation.id;
+  };
+  const direct=await connect(first,viewer);
+  const {post}=await author('/friend-feed',{expectedAccount:owner,text:'合成动态',clientId:'likes_fixture'});
+  const endpoint='/friend-feed/'+post.id+'/like';
+  const setLike=(session,expectedAccount,active,status=200)=>session(endpoint,{expectedAccount,active},status);
+  const summary=async session=>(await session('/friend-feed')).posts.find(row=>row.id===post.id)?.likes;
+  const unknown=await setLike(second,friend,true,404);
+  assert.equal(await summary(second),undefined);
+  assert.deepEqual(unknown,await second('/friend-feed/987654321/like',{expectedAccount:friend,active:true},404));
+  await setLike(first,friend,true,409);
+  await setLike(first,viewer,'true',400);
+  const repeats=await Promise.all([setLike(first,viewer,true),setLike(first,viewer,true)]);
+  for(const reply of repeats)assert.deepEqual(reply.likes,{count:1,mine:true});
+  await connect(second,friend);
+  assert.deepEqual(await summary(second),{count:1,mine:false});
+  await setLike(second,friend,true);
+  assert.deepEqual(await summary(author),{count:2,mine:false});
+  await first('/logout',{});
+  await stop();
+  await start();
+  await first('/login',{number:viewer,password});
+  assert.deepEqual(await summary(first),{count:2,mine:true});
+  for(const reply of await Promise.all([setLike(first,viewer,false),setLike(first,viewer,false)]))
+    assert.deepEqual(reply.likes,{count:1,mine:false});
+  await setLike(first,viewer,true);
+  const {moderation}=await author('/conversations/'+direct+'/messages?removedAfter=latest');
+  await author('/conversations/'+direct+'/remove-friend',{
+    expectedAccount:owner,number:viewer,revision:moderation.membershipRevision,
+  });
+  assert.equal(await summary(first),undefined);
+  assert.deepEqual(await setLike(first,viewer,true,404),unknown);
+  assert.deepEqual(await setLike(first,viewer,false,404),unknown);
+  assert.deepEqual(await summary(author),{count:1,mine:false});
+  assert.deepEqual(await summary(second),{count:1,mine:true});
+  await author('/friend-feed/'+post.id+'/delete',{expectedAccount:owner});
+  assert.deepEqual(await setLike(second,friend,true,404),unknown);
+  assert.equal(store.one('SELECT count(*) AS n FROM friend_post_likes WHERE post=?',post.id).n,0);
+});
+
 test('authorized AI direct messages are isolated, durable and idempotent across two accounts',async t=>{
   const {createServer:mockServer}=require('node:http');
   const {createDeepSeekProvider}=require('./ai-deepseek.cjs');

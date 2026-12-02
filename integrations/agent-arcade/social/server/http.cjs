@@ -2,6 +2,7 @@
 const {stockTaskReceiver}=require('./bothouse/stock-tasks.cjs');
 const {createWorkOrders}=require('./bothouse/work-orders.cjs');
 const {commentPage,commentsRoute}=require('./feed-comments.cjs');
+const {feedLikeSummary,changeFeedLike}=require('./feed-likes.cjs');
 const {chatFeedbackReview} = require('./chat-feedback-review.cjs');
 
 const http = require('node:http');
@@ -149,9 +150,12 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     case 'POST groups': return {conversation:store.createGroup(a,body.title,humanMembers(store,body.memberNumbers))};
     case 'GET friend-feed': {
       const page=store.friendFeed(a,params);
-      if(params.get('comments')==='1')for(const post of page.posts){
-        const {comments}=commentPage(store,a,post,null,2);
-        post.recentComments=comments.reverse();
+      for(const post of page.posts){
+        post.likes=feedLikeSummary(store,a,post);
+        if(params.get('comments')==='1'){
+          const {comments}=commentPage(store,a,post,null,2);
+          post.recentComments=comments.reverse();
+        }
       }
       return {...page,role:aiFeed.subscription(a),roles:aiFeed.subscriptions(a)};
     }
@@ -160,6 +164,10 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
   }
   if(root==='friend-feed'&&parts.length===3&&action==='comments'&&['GET','POST'].includes(method))
     return commentsRoute(store,a,id,method,params,body);
+  if(root==='friend-feed'&&parts.length===3&&action==='like'&&method==='POST')
+    return changeFeedLike(store,a,id,body);
+  if(root==='friend-feed'&&parts.length===3&&action==='album'&&method==='GET')
+    return store.friendAuthorAlbum(a,id,params.get('before'));
   if (root==='friend-feed'&&parts.length===3&&method==='POST'&&action==='delete')
     return store.deleteFriendPost(a,id,body);
   if (root==='friend-feed'&&parts.length===3&&method==='POST'&&action==='edit')
@@ -489,6 +497,8 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
       }
       if(collection==='friend-feed'&&parts.length===4&&action==='images'&&req.method==='GET'){
         const account=current(store,req);
+        if(req.headers['x-social-account']!==undefined&&req.headers['x-social-account']!==account)
+          fail(409,'feed_session','账号已切换，请重新打开好友动态');
         const file=store.friendPostImage(account,chat,message);
         res.setHeader('Content-Type',file.mime);
         res.setHeader('Content-Length',file.bytes.byteLength);

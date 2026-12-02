@@ -115,6 +115,16 @@ WHEN NEW.removed_at IS NOT NULL
 BEGIN
   DELETE FROM friend_post_comments WHERE post=NEW.id;
 END;
+CREATE TABLE IF NOT EXISTS friend_post_likes (
+  post INTEGER NOT NULL REFERENCES friend_posts(id) ON DELETE CASCADE,
+  account TEXT NOT NULL REFERENCES users(number),
+  PRIMARY KEY(post,account)
+);
+CREATE TRIGGER IF NOT EXISTS clear_removed_post_likes AFTER UPDATE OF removed_at ON friend_posts
+WHEN NEW.removed_at IS NOT NULL
+BEGIN
+  DELETE FROM friend_post_likes WHERE post=NEW.id;
+END;
 CREATE TABLE IF NOT EXISTS ai_feed_follows (
   account TEXT NOT NULL REFERENCES users(number),
   role TEXT NOT NULL REFERENCES users(number),
