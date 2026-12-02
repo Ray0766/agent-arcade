@@ -1,5 +1,5 @@
 import { mountConversationList } from './conversation-list.js';
-import { quoteControl,focusOriginal } from './message-reply.js';
+import { quoteControl,quoteThumbnail,focusOriginal } from './message-reply.js';
 import { VoiceQueuePlayer } from './voice-queue-player.js';
 import { humanAvatarUrl, prepareAvatar, readImageData } from './avatar-image.js';
 const startupUrl=new URL(location.href);
@@ -1212,14 +1212,49 @@ const imageUrl = row => './api/v1'+thread(row.conversationId)+'/messages/'+row.i
 const directAiPeer = meta => meta?.type==='direct'
   ? meta.members.find(person=>person.number!==user?.number&&person.kind==='ai')
   : undefined;
+function isReplyPhoto(row){
+  return !row?.removed&&row?.attachment?.type==='image'&&!row.attachment.sticker&&!row.attachment.drawing;
+}
+function replyThumbnailUrl(messageId){
+  if(!canAttach(conversation)||!membershipRevision||removedMessages.has(messageId))return;
+  const params=new URLSearchParams({account:user.number,revision:membershipRevision,view:'quote.'+generation+'.'+chatVisit});
+  return './api/v1'+thread(chat)+'/messages/'+messageId+'/album-thumbnail?'+params;
+}
+let draftReplyLookup;
+function olderDraftReply(messageId){
+  if(!replyThumbnailUrl(messageId))return;
+  const account=user.number,id=chat,visit=chatVisit,revision=membershipRevision;
+  const key=JSON.stringify([account,id,visit,revision,messageId]);
+  if(draftReplyLookup?.key===key)return draftReplyLookup.row;
+  const lookup=draftReplyLookup={key};
+  const params=new URLSearchParams({account,around:messageId});
+  void api(thread(id)+'/history-search?'+params,undefined,{expectedAccount:account}).then(page=>{
+    if(draftReplyLookup!==lookup||user?.number!==account||chatVisit!==visit||chat!==id||
+      membershipRevision!==revision||!canAttach(conversation)||drafts.get(id)?.replyTo!==messageId||
+      page.anchor!==messageId||page.membershipRevision!==revision||page.historyFloor!==historyFloor)return;
+    lookup.row=page.messages.find(row=>row.id===messageId&&isReplyPhoto(row));
+    if(lookup.row)showReplyTarget();
+  }).catch(()=>{});
+}
 function showReplyTarget() {
   const holder=$('#reply-target');
   if(!holder)return;
   const id=conversation&&drafts.get(chat)?.replyTo;
   holder.hidden=!id;
-  const row=id&&visibleHistory().find(row=>row.id===id);
-  holder.querySelector('span').textContent=!id?'':removedMessages.has(id)?'原消息已移除':
-    row?'回复 '+row.sender.displayName+' · '+[...row.text].slice(0,80).join(''):'已选原消息，发送时附上引用';
+  const unavailable=removedMessages.has(id);
+  if(!id||unavailable)draftReplyLookup=undefined;
+  const row=id&&!unavailable&&(visibleHistory().find(row=>row.id===id)||
+    (historyContext&&messages.find(row=>row.id===id))||olderDraftReply(id));
+  const photo=isReplyPhoto(row);
+  const excerpt=photo?(row.attachment.caption||'照片'):row?.text;
+  holder.querySelector('span').textContent=!id?'':unavailable?'原消息已移除':
+    row?'回复 '+row.sender.displayName+' · '+[...excerpt].slice(0,80).join(''):'已选原消息，发送时附上引用';
+  const thumbnail=photo?replyThumbnailUrl(id):undefined;
+  if(holder.dataset.thumbnail!==(thumbnail??'')){
+    holder.dataset.thumbnail=thumbnail??'';
+    holder.querySelector('.reply-thumbnail')?.remove();
+    if(thumbnail)holder.prepend(quoteThumbnail(thumbnail));
+  }
 }
 const visitFriendPlanet=$('#visit-friend-planet');
 visitFriendPlanet?.addEventListener('click',async()=>{
@@ -1934,7 +1969,10 @@ function renderHistory(scroll) {
       results.append(info);
       content.append(meta,results);
     }else content.append(meta,textBubble(message,text));
-    if(message.quote&&!message.removed)meta.after(quoteControl(message.quote,locateQuotedMessage));
+    if(message.quote&&!message.removed){
+      const thumbnail=message.quote.photo?replyThumbnailUrl(message.quote.id):undefined;
+      meta.after(quoteControl(message.quote,locateQuotedMessage,thumbnail));
+    }
     if(mine&&!message.removed&&message.personalVoiceOffer)content.append(voiceOfferControls(message));
     if(message.imageQuestion){
       const photo=rows.find(row=>row.id===message.imageQuestion.image&&row.attachment?.type==='image'&&!row.removed);

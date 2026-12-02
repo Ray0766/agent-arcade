@@ -810,6 +810,9 @@ class SocialStore {
     const {since}=this.access(a,id);
     const slots=messages.map(()=>'?').join(',');
     const rows=this.all(`SELECT r.message,m.id,u.name,
+      i.message IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM message_stickers s WHERE s.message=m.id)
+        AND NOT EXISTS (SELECT 1 FROM message_drawings d WHERE d.message=m.id) AS photo,
       CASE WHEN v.message IS NOT NULL THEN '[语音]' WHEN i.message IS NOT NULL THEN '[图片]'
         WHEN length(m.body)>120 THEN substr(m.body,1,120)||'…' ELSE m.body END AS text
       FROM message_replies r JOIN messages child ON child.id=r.message
@@ -819,7 +822,7 @@ class SocialStore {
       WHERE child.chat=? AND child.id>? AND child.removed=0 AND r.message IN (${slots})`,
       since,id,since,...messages.map(message=>message.id));
     const quotes=new Map(rows.map(row=>[row.message,row.id===null?{unavailable:true}:
-      {id:row.id,name:row.name,text:row.text}]));
+      {id:row.id,name:row.name,text:row.text,...(row.photo&&{photo:true})}]));
     return messages.map(message=>quotes.has(message.id)?{...message,quote:quotes.get(message.id)}:message);
   }
   send(a,id,body,onInsert) {
