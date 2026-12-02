@@ -3,7 +3,7 @@ import type { PairedQuayView, QuayAction } from '../shared/paired-quay-repair.ts
 
 const words = {
   zh: {
-    title: '一起帮伊沃', met: '见到同伴了。要一起去修码头托臂吗？',
+    title: '一起帮伊沃', met: '见到同伴了。要一起去修码头托臂吗？', metChoices: '见到同伴了。一起去码头修理，或到温室分株。', destinations: '会合后去哪儿', offerNell: '一起去帮奈尔',
     offered: '同伴请你一起修托臂。你来操作扳手。', waiting: '等同伴答复。',
     walk: '沿木牌指的方向，到码头仓库左侧找伊沃。',
     ready: '到台面了。确认你的分工后等同伴就位。', readyPeer: '同伴已就位，确认你的分工即可开工。',
@@ -19,7 +19,7 @@ const words = {
     stroll: '先各自逛逛', cancel: '退出双人修理',
   },
   en: {
-    title: 'Help Ivo together', met: 'You met your companion. Fix the dock support together?',
+    title: 'Help Ivo together', met: 'You met your companion. Fix the dock support together?', metChoices: 'You met your companion. Repair the dock support or help at the glasshouse.', destinations: 'Choose where to go together', offerNell: 'Help Nell together',
     offered: 'Your companion invited you to repair the support. You’ll work the wrench.', waiting: 'Waiting for your companion’s answer.',
     walk: 'Follow the dock sign to Ivo on the left side of the warehouse.',
     ready: 'You’re at the workbench. Confirm your role and wait for your companion.', readyPeer: 'Your companion is ready. Confirm your role to begin.',
@@ -41,7 +41,8 @@ export function atQuayWorkbench(view: PairedQuayView | undefined) {
 }
 
 type Site = { interactive: boolean; nearby: boolean };
-const moves: QuayAction[] = ['offer', 'accept', 'decline', 'ready', 'press', 'left', 'right', 'hold', 'tighten', 'retest', 'leave'];
+type MeetingMove = QuayAction | 'offerNell';
+const moves: MeetingMove[] = ['offer', 'offerNell', 'accept', 'decline', 'ready', 'press', 'left', 'right', 'hold', 'tighten', 'retest', 'leave'];
 
 export class PairedQuayRepairControls {
   private readonly panel = document.createElement('section');
@@ -50,7 +51,7 @@ export class PairedQuayRepairControls {
   private readonly status = document.createElement('p');
   private readonly marks = document.createElement('output');
   private readonly feedback = document.createElement('p');
-  private readonly buttons = new Map<QuayAction, HTMLButtonElement>();
+  private readonly buttons = new Map<MeetingMove, HTMLButtonElement>();
   private readonly controls = document.createElement('div');
   private view?: PairedQuayView;
   private site: Site = { interactive: false, nearby: false };
@@ -62,6 +63,7 @@ export class PairedQuayRepairControls {
   constructor(host: HTMLElement, private readonly actions: {
     send: (round: PairedQuayView, move: QuayAction) => Promise<void>;
     restoreFocus: () => void;
+    offerNell?: (round: PairedQuayView) => Promise<void>;
   }) {
     this.panel.id = 'paired-quay-repair';
     this.panel.dataset.i18nVerbatim = '';
@@ -95,14 +97,15 @@ export class PairedQuayRepairControls {
     this.paint();
   }
 
-  private async act(move: QuayAction) {
+  private async act(move: MeetingMove) {
     const view = this.view, button = this.buttons.get(move);
     if (!view || !button || button.hidden || button.getAttribute('aria-disabled') === 'true') return;
     this.pending = true;
     this.error = undefined;
     this.paint();
     try {
-      await this.actions.send(view, move);
+      if (move==='offerNell') await this.actions.offerNell?.(view);
+      else await this.actions.send(view, move);
     } catch (error) {
       if (this.view?.id === view.id) {
         this.error = error instanceof Error && 'status' in error && error.status === 409 ? 'stale' : 'failed';
@@ -129,10 +132,14 @@ export class PairedQuayRepairControls {
     const holder = v.role === 'holder';
     const withinReach = v.atBench && s.nearby;
     const working = atQuayWorkbench(v);
-    const allowed = new Map<QuayAction, boolean>([['leave', true]]);
+    const allowed = new Map<MeetingMove, boolean>([['leave', true]]);
     let status: string;
     switch (v.phase) {
-      case 'met': allowed.set('offer', true); status = c.met; break;
+      case 'met':
+        allowed.set('offer', true);
+        if (this.actions.offerNell) allowed.set('offerNell',true);
+        status = this.actions.offerNell ? c.metChoices : c.met;
+        break;
       case 'offered':
         if (!holder) { allowed.set('accept', true); allowed.set('decline', true); allowed.delete('leave'); }
         status = holder ? c.waiting : c.offered;
@@ -166,7 +173,7 @@ export class PairedQuayRepairControls {
     this.panel.hidden = false;
     this.panel.dataset.phase = v.phase;
     this.panel.classList.toggle('at-workbench', working);
-    this.title.textContent = c.title;
+    this.title.textContent = v.phase==='met' && this.actions.offerNell ? c.destinations : c.title;
     this.role.hidden = !v.role || v.phase === 'offered' || v.phase === 'done';
     this.role.textContent = holder ? c.holder : c.wrench;
     this.status.textContent = status;
@@ -180,7 +187,7 @@ export class PairedQuayRepairControls {
       button.hidden = !allowed.has(move) || !s.interactive;
       button.setAttribute('aria-disabled', String(this.pending || !allowed.get(move) || !s.interactive));
       button.classList.toggle('primary', move === (preferred ?? (v.phase === 'done' ? 'leave' : undefined)));
-      button.textContent = move === 'leave' && !working ? (v.phase === 'met' ? c.stroll : c.cancel) : c.action[move];
+      button.textContent = move === 'leave' && !working ? (v.phase === 'met' ? c.stroll : c.cancel) : move==='offerNell' ? c.offerNell : c.action[move];
     }
     if (focused?.hidden) {
       const next = this.buttons.get(preferred ?? 'leave');

@@ -12,8 +12,9 @@ export interface PublicFlightRound {
   ship: PublicFlightShip | null;
   meetingPeerId?: string;
 }
-export interface PublicFlightView { repair?: import('./paired-quay-repair.ts').PairedQuayView; peers: PublicFlightPeer[]; round: PublicFlightRound | null }
+export interface PublicFlightView { nell?: import('./paired-nell.ts').PairedNellView; repair?: import('./paired-quay-repair.ts').PairedQuayView; peers: PublicFlightPeer[]; round: PublicFlightRound | null }
 export type PublicFlightCommand =
   | { action: 'invite'; peerId: string; requestId: string }
   | import('./paired-quay-repair.ts').PairedQuayCommand
+  | import('./paired-nell.ts').PairedNellCommand
   | { action: 'accept' | 'decline' | 'cancel' | 'meet'; id: string };
