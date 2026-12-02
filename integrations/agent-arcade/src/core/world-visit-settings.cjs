@@ -14,7 +14,10 @@ function worldVisitSettings({session,socialOrigin,worldOrigin,account,current,po
   const endpoint=socialOrigin+'/api/v1/planet-visits';
   return async(action,change)=>{
     if(!current())return {state:'closed'};
-    const reading=action==='visits-status';
+    const inviting=action==='visits-invite';
+    const reading=action==='visits-status'||inviting;
+    const number=change?.number;
+    if(inviting&&(typeof number!=='string'||!accountNumber.test(number)))return {state:'invalid'};
     const mode=change?.mode,revision=change?.revision,selectedNumbers=change?.selectedNumbers;
     if(!reading&&(!modes.has(mode)||typeof revision!=='string'||!Array.isArray(selectedNumbers)||
       selectedNumbers.some(number=>typeof number!=='string'||!accountNumber.test(number))||
@@ -37,6 +40,11 @@ function worldVisitSettings({session,socialOrigin,worldOrigin,account,current,po
       }
       if(!validAudience(data,account))return {state:'unavailable'};
       const {friends}=data;
+      if(inviting){
+        const allowed=friends.some(friend=>friend.number===number)&&
+          (data.mode==='all'||data.mode==='selected'&&data.selectedNumbers.includes(number));
+        return allowed?{state:'ready',invite:{account,number,worldOrigin}}:{state:'changed'};
+      }
       return {state:'ready',account,mode:data.mode,revision:data.revision,
         friends:friends.map(({number,displayName})=>({number,displayName})),selectedNumbers:data.selectedNumbers};
     }catch{return {state:current()?'unavailable':'closed'};}

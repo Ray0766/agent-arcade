@@ -263,6 +263,7 @@
         request:payload=>window.arcade.storeBothouse(payload),
         setOverlay:open=>window.arcade.storeBothouse({action:'world-host-overlay',open}),
         current:()=>bothouseActive&&worldActive&&!worldFriend&&!residentStrip.hidden,
+        openInvite:invite=>void showSocial(true,undefined,undefined,invite),
         tr,opener:visitsButton,announce:text=>setText(visitsNote,text),
       });
       visitsButton.onclick=()=>void visitSettings.open();
@@ -345,7 +346,7 @@
     resize.observe(bar);
     resize.observe(socialMenu);
   }
-  async function showSocial(focus=false,aiChatAccount,photoReceipt){
+  async function showSocial(focus=false,aiChatAccount,photoReceipt,worldVisitInvite){
     leaveBothouse(photoReceipt);
     toggleSocialMenu(false,{focus:false});
     const epoch=++socialEpoch;
@@ -357,7 +358,7 @@
     paintSocialButtons();
     socialState('loading');
     let loaded=false;
-    try{loaded=await storeSocial({active:true,headerBottom:socialHeaderBottom(),focus,aiChatAccount,photoReceipt,...(imageFeedbackReturn&&{imageFeedback:true})});}catch{}
+    try{loaded=await storeSocial({active:true,headerBottom:socialHeaderBottom(),focus,aiChatAccount,photoReceipt,worldVisitInvite,...(imageFeedbackReturn&&{imageFeedback:true})});}catch{}
     if(epoch===socialEpoch){
       socialState(loaded?'ready':'error');
       if(focus&&!loaded)socialRetry.focus({preventScroll:true});
