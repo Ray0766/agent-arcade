@@ -51,6 +51,12 @@ CREATE TABLE IF NOT EXISTS bothouse_links (
   account TEXT PRIMARY KEY REFERENCES users(number) ON DELETE CASCADE,
   scope TEXT NOT NULL, revision TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS bothouse_pair_claims (
+  account TEXT NOT NULL REFERENCES users(number) ON DELETE CASCADE,
+  message INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  source_revision TEXT NOT NULL, instance TEXT NOT NULL, projects TEXT NOT NULL,
+  PRIMARY KEY(account,message)
+);
 CREATE INDEX IF NOT EXISTS session_expiry ON sessions(expires);
 CREATE TABLE IF NOT EXISTS requests (
   id TEXT PRIMARY KEY, sender TEXT NOT NULL REFERENCES users, recipient TEXT NOT NULL REFERENCES users,

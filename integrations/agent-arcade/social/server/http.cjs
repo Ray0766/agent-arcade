@@ -555,6 +555,16 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
       }
       else {
         const account = current(store,req);
+        if(bothouse&&collection==='conversations'&&action==='messages'&&parts.length===5&&
+          req.method==='GET'&&asset==='pair-claim'&&/^[1-9]\d*$/u.test(message)){
+          if(req.headers['x-social-account']!==account)
+            fail(409,'account_changed','请回到当前账号');
+          const answer=await bothousePairing.claimedRoles(store,bothouse,account,
+            {chat,id:Number(message),revision:url.searchParams.get('revision')});
+          if(current(store,req)!==account)fail(409,'account_changed','请回到当前账号');
+          res.setHeader('Content-Type','application/json; charset=utf-8');
+          return res.end(JSON.stringify(answer));
+        }
         if(req.method==='GET'&&req.headers['x-social-account']!==undefined&&
            req.headers['x-social-account']!==account&&
            (['ai-contacts','ai-contacts/pair','personal-ai','conversations','stickers'].includes(key)||

@@ -139,6 +139,8 @@ dialog:has(.ai-role-library) #dialog-body > button {
 .chat-role-number{color:var(--plum);text-decoration:underline;text-underline-offset:.15em}
 .chat-role-number{display:inline;margin:0;padding:0;border:0;background:none;font:inherit;min-height:30px;max-width:100%;overflow-wrap:anywhere;user-select:text}
 .bubble .chat-pair-code{display:block;min-height:44px;padding-inline:0}
+.chat-pair-claim,.chat-pair-claim-roles{display:block}
+.chat-pair-claim{margin-block-start:.35rem}
 input.received-pair-code{font-family:ui-monospace,Consolas,monospace;font-size:.85rem}
 .shared-role-identity{display:grid;justify-items:start;gap:.4rem}
 .shared-role-identity .primary{min-height:44px;margin-top:.45rem}
