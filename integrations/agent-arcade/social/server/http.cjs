@@ -181,6 +181,7 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     if (action === 'ai-consent') return groupResult(aiGroup.setSharing(a,id,body));
     if (action === 'ai-context') return groupResult(aiGroup.setContextSharing(a,id,body));
     if (action === 'ai-drawing') return groupResult(aiGroup.setDrawing(a,id,body));
+    if (action === 'nickname') return store.saveGroupNickname(a,id,body);
     if (action === 'members') {
       store.group(a,id);
       return {conversation:conversationView(store.addMembers(a,id,humanMembers(store,body.memberNumbers)))};

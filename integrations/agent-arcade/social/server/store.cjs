@@ -20,6 +20,11 @@ function string(value, max, label) {
     fail(400, 'invalid_text', label + '长度不合要求');
   return value.trim();
 }
+function optionalShortName(value,code,label,invalidChars=/[\u0000-\u001f\u007f]/u) {
+  if(typeof value!=='string'||value.trim().length>40||invalidChars.test(value))
+    fail(400,code,label+'须为 40 字以内的单行文字');
+  return value.trim();
+}
 const now = () => new Date().toISOString();
 const feedbackColumns = `id,body AS text,created AS createdAt,client_type AS clientType,NULLIF(client_build,'') AS clientBuild,
   (SELECT desktop_version FROM feedback_desktop_versions WHERE feedback_id=feedback.id) AS desktopVersion`;
@@ -240,9 +245,7 @@ class SocialStore {
     if(c.type!=='direct'||c.friendRemoved||peer!==(c.first_user===a?c.second_user:c.first_user)||
        this.user(a).kind!=='human'||this.user(peer).kind!=='human')
       fail(403,'human_friend_only','请从这位真人好友的私聊设置备注');
-    if(typeof remark!=='string'||remark.trim().length>40||/[\u0000-\u001f\u007f]/u.test(remark))
-      fail(400,'invalid_remark','备注须为 40 字以内的单行文字');
-    const value=remark.trim();
+    const value=optionalShortName(remark,'invalid_remark','备注');
     if(value)this.run(`INSERT INTO friend_remarks(account,friend,remark) VALUES(?,?,?)
       ON CONFLICT(account,friend) DO UPDATE SET remark=excluded.remark`,a,peer,value);
     else this.run('DELETE FROM friend_remarks WHERE account=? AND friend=?',a,peer);
@@ -422,6 +425,18 @@ class SocialStore {
     const chat = this.access(a,id);
     if (chat.type !== 'group') fail(400, 'group_required', '此操作仅用于群聊');
     return chat;
+  }
+  saveGroupNickname(a,id,{expectedAccount,revision,groupNickname}) {
+    if(expectedAccount!==a)fail(409,'group_nickname_session','账号或群成员身份已变化，请重新打开群聊');
+    const group=this.group(a,id);
+    if(revision!==group.membershipRevision)
+      fail(409,'group_nickname_session','账号或群成员身份已变化，请重新打开群聊');
+    if(this.user(a).kind!=='human')fail(403,'group_nickname_human','请用自己的真人账号设置群名片');
+    const value=optionalShortName(groupNickname,'invalid_group_nickname','群名片',/[\u0000-\u001f\u007f\u2028\u2029]/u);
+    if(value)this.run(`INSERT INTO group_member_nicknames(chat,account,nickname) VALUES(?,?,?)
+      ON CONFLICT(chat,account) DO UPDATE SET nickname=excluded.nickname`,id,a,value);
+    else this.run('DELETE FROM group_member_nicknames WHERE chat=? AND account=?',id,a);
+    return {account:a,chat:id,groupNickname:value};
   }
   addMembers(a,id,values) {
     this.group(a,id);
@@ -666,10 +681,12 @@ class SocialStore {
   }
   conversation(a,id) {
     const c = this.access(a,id);
-    const members = this.all(`SELECT u.number,u.name AS displayName,u.kind,a.revision AS avatarRevision FROM users u
+    const members = this.all(`SELECT u.number,u.name AS displayName,u.kind,a.revision AS avatarRevision,n.nickname AS groupNickname
+      FROM users u
       JOIN members m ON m.account=u.number LEFT JOIN human_avatars a ON a.account=u.number AND u.kind='human'
-      WHERE m.chat=? ORDER BY u.number`,id)
-      .map(({avatarRevision,...member})=>avatarRevision?{...member,avatarRevision}:member);
+      LEFT JOIN group_member_nicknames n ON n.chat=m.chat AND n.account=m.account AND u.kind='human' AND ?='group'
+      WHERE m.chat=? ORDER BY u.number`,c.type,id)
+      .map(({avatarRevision,groupNickname,...member})=>({...member,...(avatarRevision&&{avatarRevision}),...(groupNickname&&{groupNickname})}));
     const last = this.one('SELECT * FROM messages WHERE chat=? AND id>? ORDER BY id DESC LIMIT 1',id,c.since);
     const readThrough=Math.max(c.since,this.one('SELECT through FROM conversation_reads WHERE chat=? AND account=?',id,a)?.through??0);
     const unreadThrough=last?.id>readThrough?this.one(`SELECT id FROM messages
