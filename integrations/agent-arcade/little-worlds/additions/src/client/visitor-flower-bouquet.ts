@@ -67,10 +67,10 @@ function makeBouquet({ main, accent }: Arrangement) {
     spray.rotation.set(.15, x < 0 ? .28 : -.24, tilt);
     root.add(spray);
   };
-  tuck(main, 0, .042, .01, .34, .39, -.04);
-  tuck(main, -.105, .065, -.028, .25, .31, .17);
-  tuck(accent, .108, .043, .005, .29, .31, -.15);
-  tuck(accent, -.106, .014, .09, .24, .26, .21);
+  tuck(main, 0, .055, .005, .34, .44, -.04);
+  tuck(main, -.072, .065, -.028, .25, .36, .12);
+  tuck(accent, .144, .040, .034, .26, .31, -.32);
+  tuck(accent, -.144, .031, .09, .25, .30, .32);
   root.rotation.z = -.10;
   return root;
 }
@@ -109,6 +109,7 @@ export class VisitorFlowerBouquet {
       if (this.inspect.hidden || !this.committed) return;
       releaseView();
       this.inspecting = !this.inspecting;
+      this.paintInspect();
     };
     host.append(this.inspect, this.button);
     this.dialog.id = 'visitor-bouquet-dialog';
@@ -135,6 +136,9 @@ export class VisitorFlowerBouquet {
       this.dialog.close();
     };
     this.dialog.addEventListener('cancel', event => { event.preventDefault(); this.clear(); });
+    this.dialog.addEventListener('close', () => {
+      if (this.source && !this.dialog.open) this.clear();
+    });
     this.button.onclick = () => {
       if (this.button.hidden || !this.scope) return;
       if (this.committed) { this.clear(); return; }
@@ -150,6 +154,9 @@ export class VisitorFlowerBouquet {
 
   get holding() { return this.model !== null; }
   get faceViewer() { return this.dialog.open || this.inspecting; }
+  get previewing() { return this.dialog.open && !this.committed && !!this.model; }
+  get closeView() { return (this.previewing || this.inspecting) && this.mount.visible; }
+  flowerCentre() { return this.mount.localToWorld(new T.Vector3(0, .30, 0)); }
   resumeWalking() { this.inspecting = false; }
 
   frame(scope: string | null, site: Site | null, available: boolean, mayCarry: boolean) {
@@ -161,10 +168,11 @@ export class VisitorFlowerBouquet {
     if (this.source && (!this.offer || this.offer.model !== this.source.model ||
         this.offer.object.version !== this.source.object.version)) this.clear();
     this.copy();
+    if (!mayCarry) this.resumeWalking();
     const hidden = !scope || !mayCarry || this.dialog.open || !(this.committed || this.offer);
     this.button.hidden = hidden;
     this.inspect.hidden = hidden || !this.committed;
-    this.inspect.setAttribute('aria-pressed', String(this.inspecting));
+    this.paintInspect();
     this.host.toggleAttribute('data-visitor-bouquet', !hidden);
     const text = this.committed ? (this.language === 'zh' ? '收起花束' : 'Put away bouquet')
       : this.language === 'zh' ? '搭一束花' : 'Arrange a bouquet';
@@ -203,12 +211,19 @@ export class VisitorFlowerBouquet {
     if (this.dialog.open) this.dialog.close();
   }
 
+  private paintInspect() {
+    const pressed = String(this.inspecting);
+    if (this.inspect.getAttribute('aria-pressed') !== pressed) this.inspect.setAttribute('aria-pressed', pressed);
+    const text = this.inspecting ? (this.language === 'zh' ? '退出近看' : 'Exit close view')
+      : (this.language === 'zh' ? '看看花束' : 'Look at bouquet');
+    if (this.inspect.textContent !== text) this.inspect.textContent = text;
+  }
+
   private copy() {
     const lang = document.documentElement.lang.startsWith('zh') ? 'zh' : 'en';
     if (this.language === lang) return;
     this.language = lang;
     const zh = lang === 'zh';
-    this.inspect.textContent = zh ? '看看花束' : 'Look at bouquet';
     this.dialog.querySelector('h2')!.textContent = zh ? '搭一束花' : 'Arrange a bouquet';
     this.dialog.querySelector('#visitor-bouquet-cancel')!.textContent = zh ? '取消' : 'Cancel';
     this.dialog.querySelector('#visitor-bouquet-confirm')!.textContent = zh ? '确认花束' : 'Keep bouquet';
