@@ -20,14 +20,18 @@ export interface PlanetMinimapFrame {
   readonly terrain: MinimapTerrain;
   readonly player: MinimapPoint;
   readonly canRouteToDock: boolean;
+  readonly bearing?: number;
+  readonly meeting?: { readonly kind: 'board' | 'nell' | 'repair'; readonly point: MinimapPoint };
   readonly dock: MinimapPoint;
   readonly courtyard?: MinimapPoint;
 }
 export interface PlanetMinimap {
   frame(value: PlanetMinimapFrame | null): void;
+  openMeeting?(): boolean;
   dispose(): void;
 }
 export interface PlanetMinimapOptions {
+  meeting?: { onClose(): void };
   onDock(): boolean;
   onCourtyard(): boolean;
 }
