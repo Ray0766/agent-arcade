@@ -2,6 +2,7 @@
 
 const {fail,groupEventPrefix}=require('./store.cjs');
 const {createHash}=require('node:crypto');
+const {groupEventCalendar}=require('./group-event-calendar.cjs');
 
 function checkWriter(store,account,chatId,body){
   if(body.expectedAccount!==account)fail(409,'event_session','账号已切换，请重新打开群聊');
@@ -169,4 +170,13 @@ function myUpcomingEvents(store,account,params){
   return {events,next:rows.length>limit?{afterStartsAt:last.startsAt,afterId:last.id,afterCancelled:Number(Boolean(last.cancelledAt))}:null};
 }
 
-module.exports={createEvent,setAttendance,editEvent,setArrival,cancelEvent,myUpcomingEvents};
+function exportCalendar(store,account,chatId,message,params){
+  if(params.get('account')!==account)fail(409,'event_session','账号已切换，请重新打开活动');
+  store.group(account,chatId);
+  const event=store.eventSummaries(account,chatId,[message])[message];
+  if(!event||!event.myAttending)fail(404,'unknown_event','当前无法为此活动下载日历');
+  requireOpen(event);
+  return {calendar:groupEventCalendar(chatId,message,event)};
+}
+
+module.exports={createEvent,setAttendance,editEvent,setArrival,cancelEvent,myUpcomingEvents,exportCalendar};

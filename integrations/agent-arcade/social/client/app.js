@@ -4882,6 +4882,35 @@ function groupEventError(error){
   if(error.message==='message_conflict')return '群消息已更新，请核对后再提交。';
   return textError(error);
 }
+function groupEventCalendarControl(id,context){
+  const area=el('div',null,'group-event-calendar');
+  const status=el('small',null,'minor');
+  status.setAttribute('role','status');
+  const download=button('加到日历',async()=>{
+    if(!context.current()||download.disabled)return;
+    download.disabled=true;
+    status.textContent='';
+    try{
+      const params=new URLSearchParams({account:context.account});
+      const {calendar}=await api(thread(context.id)+'/messages/'+id+'/event-calendar?'+params,
+        undefined,{expectedAccount:context.account});
+      if(!context.current()||removedMessages.has(id))return;
+      const url=URL.createObjectURL(new Blob([calendar],{type:'text/calendar;charset=utf-8'}));
+      const link=el('a');
+      link.href=url;
+      link.download='Friends-活动-'+id+'.ics';
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+      status.textContent='已下载 .ics，请在你的日历中手动导入。';
+    }catch(error){
+      if(context.current())status.textContent=groupEventError(error);
+    }finally{download.disabled=false;}
+  },'text-button');
+  area.append(download,status);
+  return area;
+}
 function groupEventCard(message){
   const event=message.event,state=groupEventResponses.get(message.id);
   const card=el('section',null,'group-event-card');
@@ -4934,6 +4963,9 @@ function groupEventCard(message){
     card.append(el('p','发起人已更正集合'+changed,'minor'));
   }
   card.append(roster,response,feedback);
+  const context=groupMessageContext();
+  if(context&&event.myAttending&&!event.cancelledAt)
+    card.append(groupEventCalendarControl(message.id,context));
   return card;
 }
 function confirmGroupEventCancel(message){
