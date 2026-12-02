@@ -16,18 +16,144 @@ const {DatabaseSync} = require('node:sqlite');
 function client(base) {
   let cookie = '';
   return async function request(endpoint,body,status=200,headers={}) {
+    const multipart=body instanceof FormData;
     const res = await fetch(base()+'/api/v1'+endpoint,{
       method:body === undefined ? 'GET' : 'POST',
-      headers:{'Content-Type':'application/json',Cookie:cookie,...headers},
-      body:body === undefined ? undefined : JSON.stringify(body)
+      headers:{...(!multipart&&{'Content-Type':'application/json'}),Cookie:cookie,...headers},
+      body:multipart?body:JSON.stringify(body)
     });
     const next = res.headers.get('Set-Cookie');
     if (next) cookie = next.split(';')[0];
+    if(res.headers.get('content-type')==='image/png'){
+      assert.equal(res.status,status,endpoint);
+      return Buffer.from(await res.arrayBuffer());
+    }
     const data = await res.json();
     assert.equal(res.status,status,endpoint+' '+JSON.stringify(data));
     return data;
   };
 }
+
+test('group feed snapshots use confirmed recipients and the original friendship revision on every entry',async t=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'arcade-group-feed-'));
+  const file=path.join(dir,'social.sqlite');
+  const store=new SocialStore(file);
+  const server=createServer(store).listen(0,'127.0.0.1');
+  t.after(async()=>{
+    await new Promise(resolve=>server.close(resolve));
+    store.db.close();
+    await fs.rm(dir,{recursive:true,force:true});
+  });
+  await once(server,'listening');
+  const base=()=> 'http://127.0.0.1:'+server.address().port;
+  const sessions=Array.from({length:4},()=>client(base));
+  const [a,b,c,d]=sessions;
+  const [owner,first,second,late]=['group_owner','group_first','group_second','group_late'];
+  for(const [i,number] of [owner,first,second,late].entries())
+    await sessions[i]('/register',{number,displayName:number,password:'synthetic group snapshot'});
+  async function link(sender,receiver,number){
+    const {request}=await sender('/friend-requests',{number});
+    return (await receiver('/friend-requests/'+request.id+'/accept',{})).conversation.id;
+  }
+  const direct=await link(a,b,first);
+  await link(a,c,second);
+  await link(a,d,late);
+  await link(b,c,second);
+  const group=(action,fields)=>a('/contact-groups/'+action,{expectedAccount:owner,...fields});
+  const {id:groupId}=await group('create',{name:'周末摄影'});
+  const assign=(number,id=groupId)=>group('assign',{id,number});
+  await assign(first);
+  const feed='/friend-feed',inbox=feed+'/replies-inbox',album=feed+'/'+owner+'/album';
+  const preview=(await a('/friends')).contactGroups.members.filter(m=>m.groupId===groupId).map(m=>m.number);
+  assert.deepEqual(preview,[first]);
+  const fields={expectedAccount:owner,clientId:'group_snapshot_photo',text:'分组照片',audience:'group',groupId};
+  const image=await fs.readFile(path.join(__dirname,'../client/art/whale.png'));
+  function photo(numbers){
+    const form=new FormData();
+    for(const [key,value] of Object.entries(fields))form.append(key,value);
+    form.append('expectedRecipients',JSON.stringify(numbers));
+    form.append('images',new Blob([image],{type:'image/png'}),'sample.png');
+    return form;
+  }
+  const headers={'X-Social-Account':owner};
+  await assign(second);
+  const stale=await a(feed,photo(preview),409,headers);
+  assert.equal(stale.error.code,'feed_group_changed');
+  assert.equal(store.one('SELECT count(*) AS n FROM friend_posts').n,0);
+  assert.deepEqual(await d(feed,{...fields,expectedAccount:late,expectedRecipients:[]},409),stale);
+  await a(feed,{...fields,expectedRecipients:[first,first]},400);
+  const {post}=await a(feed,photo([second,first]),200,headers);
+  const pathToPost=feed+'/'+post.id,comments=pathToPost+'/comments',original=pathToPost+'/images/1';
+  assert.equal((await b(pathToPost)).post.audience,'group');
+  assert.deepEqual(await b(original),image);
+  assert.deepEqual((await b(album)).photos.map(p=>p.id),[post.id]);
+  const comment=(session,account,text,clientId,replyTo)=>session(comments,{expectedAccount:account,text,clientId,replyTo});
+  const {commentId:target}=await comment(c,second,'第二位收件人的评论','group_target');
+  const {commentId:reply}=await comment(b,first,'第一位收件人的回复','group_reply',target);
+  const {commentId:ownerReply}=await comment(a,owner,'作者回复第一位收件人','group_owner_reply',reply);
+  assert.equal((await c(inbox+'/'+reply)).targetId,target);
+  assert.equal((await b(inbox+'/'+ownerReply)).targetId,reply);
+  await b(pathToPost+'/like',{expectedAccount:first,active:true});
+  const report=(await b(pathToPost+'/report',{reason:'合成举报'},200,{'X-Social-Account':first})).report;
+  assert.equal(moderate(store,'show',report.id).targetRemoved,0);
+
+  await assign(late);
+  await assign(first,null);
+  assert.equal((await b(pathToPost)).post.id,post.id);
+  async function hidden(session,account){
+    const missing=await session(feed+'/99999999',undefined,404);
+    assert.deepEqual(await session(pathToPost,undefined,404),missing);
+    assert.deepEqual(await session(comments+'?comment='+reply,undefined,404),missing);
+    assert.deepEqual(await session(comments,{expectedAccount:account,text:'不可写',clientId:'group_denied'},404),missing);
+    assert.deepEqual(await session(pathToPost+'/like',{expectedAccount:account,active:true},404),missing);
+    await session(pathToPost+'/report',{reason:'不可举报'},404,{'X-Social-Account':account});
+    assert.deepEqual(await session(original,undefined,404),await session(feed+'/99999999/images/1',undefined,404));
+    assert(!(await session(feed+'?comments=1')).posts.some(p=>p.id===post.id));
+    assert.deepEqual((await session(inbox)).replies,[]);
+    await session(inbox+'/'+ownerReply,undefined,404);
+  }
+  await hidden(d,late);
+  assert.deepEqual((await d(album)).photos,[]);
+  assert.equal((await a(feed,photo([first,second]),200,headers)).post.id,post.id);
+  assert.equal((await a(feed,photo([second,late]),409,headers)).error.code,'feed_conflict');
+  const {post:later}=await a(feed,{...fields,clientId:'group_later_text',expectedRecipients:[late,second]});
+  assert.equal((await d(feed+'/'+later.id)).post.id,later.id);
+  await b(feed+'/'+later.id,undefined,404);
+  await group('delete',{id:groupId});
+  assert.deepEqual(await a(feed,{...fields,clientId:'group_gone_now',expectedRecipients:[]},409),stale);
+  const edited=await a(pathToPost+'/edit',{expectedAccount:owner,expectedText:fields.text,text:'修改后的照片说明'});
+  assert.equal((await a(feed,photo([first,second]),200,headers)).post.text,edited.post.text);
+  const {moderation}=await a('/conversations/'+direct+'/messages?removedAfter=latest');
+  await a('/conversations/'+direct+'/remove-friend',{expectedAccount:owner,number:first,revision:moderation.membershipRevision});
+  await hidden(b,first);
+  await b(album,undefined,404);
+  await link(a,b,first);
+  await hidden(b,first);
+  assert.deepEqual((await b(album)).photos,[]);
+  assert.equal((await a(feed,photo([first,second]),200,headers)).post.id,post.id);
+  assert.deepEqual((await c(inbox)).replies,[]);
+  await c(inbox+'/'+reply,undefined,404);
+  const visible=(await c(feed+'?comments=1')).posts.find(p=>p.id===post.id);
+  assert.deepEqual(visible.likes,{count:0,mine:false});
+  assert.deepEqual(visible.recentComments.map(row=>row.id),[target,ownerReply]);
+  assert.deepEqual(visible.recentComments[1].replyTo,{unavailable:true});
+  assert.equal(visible.groupId,undefined);
+  assert.equal(visible.expectedRecipients,undefined);
+  assert(!JSON.stringify(visible).includes(first));
+  const reopened=new SocialStore(file);
+  try{
+    assert.equal(reopened.readFriendPost(second,post.id).id,post.id);
+    for(const account of [first,late])assert.throws(()=>reopened.readFriendPost(account,post.id),{code:'unknown_post'});
+    assert.equal(reopened.one("SELECT count(*) AS n FROM friend_posts WHERE removed_at IS NULL OR (removed_at='owner-only' AND author=?)",owner).n,0);
+  }finally{reopened.db.close();}
+  const currentReport=(await c(pathToPost+'/report',{reason:'移除合成动态'},200,{'X-Social-Account':second})).report;
+  moderate(store,'remove',currentReport.id);
+  assert.equal(moderate(store,'show',currentReport.id).targetRemoved,1);
+  assert.equal(store.one('SELECT count(*) AS n FROM friend_post_recipients WHERE post=?',post.id).n,0);
+  await c(pathToPost,undefined,404);
+  await a(original,undefined,404);
+  assert.equal((await a(feed,photo([first,second]),409,headers)).error.code,'feed_removed');
+});
 
 test('private contact groups survive login and restart without changing the direct chat',async t=>{
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'arcade-contact-groups-'));

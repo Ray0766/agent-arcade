@@ -1,19 +1,13 @@
 'use strict';
 
 const {fail}=require('./store.cjs');
+const {feedParticipantVisible,feedAudienceMarker}=require('./feed-audience.cjs');
 
 function feedLikeSummary(store,viewer,post){
   const {count,mine}=store.one(`SELECT count(*) AS count,coalesce(max(l.account=$viewer),0) AS mine
     FROM friend_post_likes l
-    WHERE l.post=$post AND (
-      l.account=$author OR
-      ($shared=1 AND $kind='human' AND EXISTS (
-        SELECT 1 FROM friend_chats WHERE first_user=min(l.account,$author) AND second_user=max(l.account,$author)
-      )) OR
-      ($shared=1 AND $kind='ai' AND EXISTS (
-        SELECT 1 FROM ai_feed_follows WHERE account=l.account AND role=$author
-      ))
-    )`,{$viewer:viewer,$post:post.id,$author:post.author.number,$kind:post.author.kind,$shared:Number(post.audience!=='self')});
+    WHERE l.post=$post AND ${feedParticipantVisible('l.account',{owner:'$author',kind:'$kind',post:'$post',marker:'$marker'})}`,
+    {$viewer:viewer,$post:post.id,$author:post.author.number,$kind:post.author.kind,$marker:feedAudienceMarker(post.audience)});
   return {count,mine:Boolean(mine)};
 }
 

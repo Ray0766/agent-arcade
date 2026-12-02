@@ -76,11 +76,27 @@ CREATE TABLE IF NOT EXISTS friend_posts (
   nonce TEXT NOT NULL,
   body TEXT NOT NULL,
   created TEXT NOT NULL,
-  -- Owner-only posts use the reserved owner-only marker so older readers hide them.
+  -- Restricted audiences use reserved markers so older readers hide them.
   removed_at TEXT,
   UNIQUE(author,nonce)
 );
 CREATE INDEX IF NOT EXISTS visible_friend_posts ON friend_posts(author,id DESC) WHERE removed_at IS NULL;
+-- Publication snapshots survive renaming, moving contacts, and deleting the private group.
+CREATE TABLE IF NOT EXISTS friend_post_groups (
+  post INTEGER PRIMARY KEY REFERENCES friend_posts(id) ON DELETE CASCADE,
+  group_id TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS friend_post_recipients (
+  post INTEGER NOT NULL REFERENCES friend_post_groups(post) ON DELETE CASCADE,
+  account TEXT NOT NULL REFERENCES users(number),
+  revision TEXT NOT NULL,
+  PRIMARY KEY(post,account)
+);
+CREATE TRIGGER IF NOT EXISTS clear_removed_post_recipients AFTER UPDATE OF removed_at ON friend_posts
+WHEN OLD.removed_at='contact-group' AND NEW.removed_at IS NOT OLD.removed_at
+BEGIN
+  DELETE FROM friend_post_recipients WHERE post=NEW.id;
+END;
 CREATE TABLE IF NOT EXISTS friend_post_images (
   post INTEGER NOT NULL REFERENCES friend_posts(id) ON DELETE CASCADE,
   position INTEGER NOT NULL CHECK(position BETWEEN 1 AND 3),
@@ -195,6 +211,11 @@ CREATE TRIGGER IF NOT EXISTS assign_conversation_membership_revision AFTER INSER
 BEGIN
   INSERT INTO conversation_membership_revisions VALUES(NEW.chat,NEW.account,lower(hex(randomblob(16))));
 END;
+CREATE VIEW IF NOT EXISTS active_feed_friendships AS
+  SELECT m.account,CASE WHEN c.first_user=m.account THEN c.second_user ELSE c.first_user END AS owner,
+    coalesce(r.revision,c.id||'/'||m.account) AS revision
+  FROM friend_chats c JOIN members m ON m.chat=c.id AND m.account IN (c.first_user,c.second_user)
+  LEFT JOIN conversation_membership_revisions r ON r.chat=m.chat AND r.account=m.account;
 CREATE TABLE IF NOT EXISTS messages (
   id INTEGER PRIMARY KEY AUTOINCREMENT, chat TEXT NOT NULL REFERENCES chats,
   sender TEXT NOT NULL REFERENCES users, nonce TEXT NOT NULL, body TEXT NOT NULL,
