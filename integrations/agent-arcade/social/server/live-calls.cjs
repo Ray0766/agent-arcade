@@ -36,7 +36,7 @@ function createLiveCalls(store){
         fail(403,'call_unavailable','只能呼叫真人好友');
       if(call||active(peer))fail(409,'call_busy','已有通话，请稍后重试');
       call={id:randomUUID(),chat:chat.id,kind:body.kind,caller:account,callee:peer,callerOwner:owner,
-        cameras:new Map(),
+        cameras:new Map(), microphones:new Map(),
         revisions:{[account]:chat.membershipRevision,[peer]:store.access(peer,chat.id).membershipRevision},
         callerUntil:Date.now()+45000,calleeUntil:Date.now()+45000};
       byAccount.set(account,call);
@@ -75,6 +75,15 @@ function createLiveCalls(store){
             call.cameras.set(account,{state:body.state,version:body.version});
           break;
         }
+        case 'microphone': {
+          if(!bound||!call.calleeOwner||typeof body.muted!=='boolean'||
+             !Number.isSafeInteger(body.version)||body.version<1)
+            fail(409,'call_microphone','麦克风状态无效');
+          const previous=call.microphones.get(account);
+          if(!previous||body.version>previous.version)
+            call.microphones.set(account,{muted:body.muted,version:body.version});
+          break;
+        }
         default: fail(400,'call_action','通话操作无效');
       }
     }
@@ -82,8 +91,10 @@ function createLiveCalls(store){
     const peer=outgoing?call.callee:call.caller;
     const {displayName,avatarRevision}=store.profile(peer);
     const remote=outgoing?call.answer:call.offer;
+    const remoteMicrophone=bound&&call.microphones.get(peer);
     return {call:{id:call.id,chat:call.chat,kind:call.kind,outgoing,accepted:!!call.calleeOwner,
       peer,displayName,avatarRevision,remoteCamera:call.cameras.get(peer)?.state,
+      ...(remoteMicrophone&&{remoteMicrophone}),
       ...(remote&&known!==call.id&&{remote})}};
   }
   function disconnect(session){
