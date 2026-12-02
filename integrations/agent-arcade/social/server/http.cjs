@@ -563,6 +563,37 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
           res.setHeader('Content-Type','application/json; charset=utf-8');
           return res.end(JSON.stringify(answer));
         }
+        if(collection==='conversations'&&action==='planet-invite'&&
+          (parts.length===3||parts.length===4&&req.method==='GET'&&/^[1-9]\d*$/.test(message))){
+          if(req.headers['x-social-account']!==account)fail(409,'planet_session','账号已切换，请重新打开私聊。');
+          const scope=store.humanAttachmentAccess(account,chat,'planet_invite');
+          if(scope.type!=='direct')fail(403,'friends_only','请从真人好友的私聊打开。');
+          const peer=scope.first_user===account?scope.second_user:scope.first_user;
+          const binding=message&&store.one(`SELECT i.world,i.planet FROM planet_visit_invites i JOIN messages m ON m.id=i.message
+            WHERE m.id=? AND m.chat=? AND m.sender=? AND m.removed=0 AND m.id>?`,Number(message),chat,peer,scope.since);
+          if(message&&!binding)fail(404,'invite_unavailable','这张邀请卡已不可用。');
+          const destination=await residents.availableFriendPlanet(message?account:peer,message?peer:account);
+          if(current(store,req)!==account||store.access(account,chat).membershipRevision!==scope.membershipRevision)
+            fail(409,'planet_session','好友或账号已变更，请重新打开私聊。');
+          if(!destination.available||binding&&(binding.world!==destination.worldOrigin||binding.planet!==destination.planetId))
+            fail(403,'invite_unavailable','目前无法拜访这颗星球。');
+          if(message&&!store.one('SELECT 1 FROM messages WHERE id=? AND removed=0',Number(message)))
+            fail(404,'invite_unavailable','这张邀请卡已不可用。');
+          let answer=destination;
+          if(req.method==='POST'){
+            if(body.expectedAccount!==account||body.revision!==scope.membershipRevision)fail(409,'planet_session','会话权限已变化。');
+            if(body.planet!==destination.planetId||body.world!==destination.worldOrigin)fail(409,'invite_unavailable','星球已变更，请重新预览。');
+            answer=store.transaction(()=>{
+              const sent=store.send(account,chat,{clientId:body.clientId,text:'来我的星球做客'},row=>
+                store.run('INSERT INTO planet_visit_invites(message,world,planet) VALUES(?,?,?)',row.id,destination.worldOrigin,destination.planetId));
+              if(sent.removed||!store.one('SELECT 1 FROM planet_visit_invites WHERE message=? AND world=? AND planet=?',sent.id,destination.worldOrigin,destination.planetId))
+                fail(409,'message_conflict','消息编号已被使用。');
+              return {message:{...sent,planetInvite:true}};
+            });
+          }
+          res.setHeader('Content-Type','application/json; charset=utf-8');
+          return res.end(JSON.stringify(answer));
+        }
         if(req.method==='GET'&&key==='friend-planet'){
           if(req.headers['x-social-account']!==undefined&&req.headers['x-social-account']!==account)
             fail(409,'planet_session','账号已切换，请重新打开好友私聊。');

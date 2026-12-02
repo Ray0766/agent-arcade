@@ -406,10 +406,12 @@ test('a planet visit uses the peer in the current active human conversation',asy
     isActive:()=>active,visitFriend:request=>sent.push(request)});
   const event={sender:view.webContents,senderFrame:view.webContents.mainFrame};
   assert.equal((await handler(event,peer)).state,'opened');
+  assert.equal((await handler(event,{...peer,invitation:7,chat:'ignored'})).state,'opened');
+  assert.equal((await handler(event,{...peer,invitation:-1})).state,'changed');
   assert.equal((await handler(event,{...peer,number:'other'})).state,'changed');
   active=false;assert.equal((await handler(event,peer)).state,'changed');
   active=true;changeDuringRead=true;assert.equal((await handler(event,peer)).state,'changed');
-  assert.deepEqual(sent,[peer]);
+  assert.deepEqual(sent,[peer,{...peer,invitation:7,chat}]);
 });
 
 test('the signed test desktop loads the configured HTTPS Friends origin', async () => {

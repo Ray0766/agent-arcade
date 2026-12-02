@@ -203,6 +203,10 @@ CREATE TABLE IF NOT EXISTS message_mentions (
   message INTEGER PRIMARY KEY REFERENCES messages,
   account TEXT NOT NULL REFERENCES users
 );
+CREATE TABLE IF NOT EXISTS planet_visit_invites (
+  message INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+  world TEXT NOT NULL, planet TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS message_images (
   message INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
   mime TEXT NOT NULL CHECK(mime IN ('image/png','image/jpeg')),

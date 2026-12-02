@@ -445,6 +445,12 @@ dialog{border:1px solid var(--line);border-radius:20px;padding:16px;color:var(--
   #dialog[data-member-panel] {width:276px;z-index:3;}
 }
 
+.planet-invite-card{width:min(320px,100%);max-width:100%;box-sizing:border-box;border-radius:12px;overflow:hidden;background:var(--paper);box-shadow:0 0 0 1px var(--line)}
+.planet-invite-card img{display:block;width:100%;height:auto;aspect-ratio:16/9}
+.planet-invite-card strong,.planet-invite-card p{display:block;margin:8px 12px;overflow-wrap:anywhere}
+.planet-invite-card button{margin:0 12px 10px}
+@media(max-width:680px){.planet-invite-card{width:min(256px,100%)}}
+
 /* Conversation controls share the Friends list's palette and touch targets. */
 .conversation-search{flex:1 0 100%;min-width:0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px;margin-top:4px}
 .conversation-search input{grid-column:1/-1;grid-row:1;padding-inline-end:3.4rem}

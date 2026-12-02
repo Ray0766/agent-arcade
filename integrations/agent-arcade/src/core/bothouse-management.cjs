@@ -290,7 +290,9 @@ function mountBothouse({window,WebContentsView,session,dialog,profile,language,i
           if(typeof number!=='string'||!/^[a-z0-9_]{4,24}$/u.test(number))fail('friend-unavailable');
           let response;
           try{
-            response=await friends.fetch(socialOrigin+'/api/v1/friend-planet?number='+number,{
+            const route=value.friend.invitation===undefined?'friend-planet?number='+number:
+              'conversations/'+encodeURIComponent(value.friend.chat)+'/planet-invite/'+encodeURIComponent(value.friend.invitation);
+            response=await friends.fetch(socialOrigin+'/api/v1/'+route,{
               headers:{'X-Social-Account':account},credentials:'include',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(7000)});
           }catch{fail('friends-offline');}
           if(response.status===401||response.status===409)fail('login');
