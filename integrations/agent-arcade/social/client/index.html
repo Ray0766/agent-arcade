@@ -39,6 +39,11 @@
   </div>
  </section>
 </main>
+<aside id="group-voice-notice" aria-label="其他群的语音" hidden>
+ <div><strong></strong><span></span></div>
+ <button type="button" class="outline" data-view>查看</button>
+ <button type="button" class="text-button" data-dismiss aria-label="忽略本场群语音提示">忽略</button>
+</aside>
 <main id="workspace" class="workspace" hidden>
  <aside class="sidebar">
   <p class="brand rail-brand"><img src="./art/ribbon.png" alt="Agent Arcade"></p>
@@ -64,8 +69,27 @@
    <div id="chat-avatar"></div>
    <div class="chat-title"><h2 id="chat-title"></h2><p id="chat-detail"></p></div>
    <button id="members" class="chat-tool" type="button" hidden>群成员</button>
+   <details id="call-menu" hidden><summary class="chat-tool">通话</summary><div>
+    <button id="call-audio" type="button">语音通话</button><button id="call-video" type="button">视频通话</button>
+   </div></details>
    <div id="chat-consent-action"></div>
    <button id="chat-settings-toggle" class="chat-tool" type="button" popovertarget="chat-settings" hidden>会话设置</button>
+  <div id="group-voice-dock">
+   <section id="group-voice" aria-label="群语音" hidden>
+    <div class="group-voice-summary">
+     <strong>群语音</strong><p role="status"></p>
+     <ul aria-label="通话成员" hidden></ul>
+    </div>
+    <div class="group-voice-actions">
+     <button type="button" data-voice-resume hidden>播放声音</button>
+     <button type="button" data-voice-back class="outline" hidden>返回群聊</button>
+     <button type="button" data-voice-reading-origin class="outline call-return" hidden></button>
+     <button type="button" data-voice-mute class="outline" aria-pressed="false" hidden>静音</button>
+     <button type="button" data-voice-leave class="outline" hidden>离开</button>
+     <button type="button" data-voice-join class="primary">发起语音</button>
+    </div>
+   </section>
+  </div>
   </header>
   <div id="history" class="history" aria-label="聊天记录" tabindex="-1" hidden></div>
   <form id="composer" class="composer" hidden>
@@ -141,6 +165,12 @@
  <header><h2 id="dialog-title"></h2><button id="dialog-close" type="button" class="outline">关闭</button></header>
  <div id="dialog-body"></div><p id="dialog-error" class="feedback" role="alert"></p>
 </dialog>
+<section id="live-call" aria-label="好友通话" hidden>
+ <p id="call-status" role="status"></p>
+ <video id="call-remote" autoplay playsinline hidden></video>
+ <video id="call-local" aria-label="我的画面" muted autoplay playsinline hidden></video>
+ <div class="actions"><button id="call-play" hidden>播放对方声音</button><button id="call-accept" class="primary">接听</button><button id="call-end" class="outline">挂断</button></div>
+</section>
 <noscript>请启用 JavaScript 后打开 Agent Arcade 好友。</noscript>
 </body>
 </html>

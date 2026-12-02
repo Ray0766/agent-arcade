@@ -8,6 +8,14 @@ button,input,textarea{font:inherit}button{cursor:pointer;color:inherit;backgroun
 form:not(.composer){display:grid;gap:13px}label{display:grid;gap:.38rem;font-weight:600;font-size:.92rem}label small{color:var(--muted);font-weight:400}
 input:not([type=checkbox]),textarea{width:100%;min-width:0;min-height:44px;background:var(--paper);border:1px solid #d8cadb;border-radius:12px;color:var(--ink);padding:.65rem .75rem;font-size:1rem}
 .workspace{display:grid;grid-template-columns:76px clamp(224px,27vw,306px) minmax(0,1fr);height:100dvh;overflow:hidden}
+body:has(> #group-voice-notice:not([hidden])) {display:flex;flex-direction:column;height:100dvh}
+#group-voice-notice:not([hidden]) + .workspace {flex:1;min-height:0}
+#group-voice-notice:not([hidden]) {display:flex;align-items:center;gap:.45rem;padding:.3rem clamp(.65rem,2vw,1.5rem);background:var(--wash);border-bottom:1px solid var(--line)}
+#group-voice-notice > div {display:grid;min-width:0;flex:1;border-inline-start:3px solid var(--plum);padding-inline-start:.65rem}
+#group-voice-notice strong,#group-voice-notice span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#group-voice-notice strong {font-size:.9rem}
+#group-voice-notice span {font-size:.78rem;color:var(--muted)}
+.conversation-copy > .conversation-voice-status {grid-column:1/-1;color:var(--plum);font-size:.78rem;font-weight:600}
 .sidebar{background:var(--rail);padding:15px 9px}.sidebar .brand{justify-content:center;height:48px;margin-bottom:19px}
 .sidebar nav{display:grid;gap:7px}.sidebar nav button{position:relative;display:grid;justify-items:center;align-content:center;gap:4px;min-height:56px;padding:4px;color:var(--muted);font-size:.72rem;line-height:1.2}
 @media(hover:hover){.sidebar nav button:not([aria-current=page]):hover{background:#ead8e3}}
@@ -484,3 +492,33 @@ dialog:has(.mentions-inbox){width:min(95vw,640px);padding:clamp(14px,2.25vw,24px
 .received-reaction-details summary{cursor:pointer;color:var(--plum)}
 .received-reaction-details ul{list-style:none;padding:.4rem 0 0;margin:0}
 .received-reaction-details li{display:grid;gap:.1rem}
+#call-menu { position: relative; }
+#call-menu summary { cursor: pointer; white-space: nowrap; }
+#call-menu > div { position: absolute; z-index: 4; right: 0; min-width: 7rem; padding: .4rem; background: Canvas; border: 1px solid #aaa; border-radius: .6rem; }
+#call-menu button { display: block; width: 100%; }
+#live-call { position: fixed; z-index: 15; right: 1rem; bottom: 1rem; max-width: min(24rem, calc(100vw - 2rem)); max-height: 90vh; overflow: auto; padding: 1rem; border-radius: .85rem; background: Canvas; color: CanvasText; border: 1px solid #aaa; box-shadow: 0 4px 20px #0002; }
+#call-status { margin: 0 0 .7rem; overflow-wrap: anywhere; }
+#live-call video { display: block; max-width: 100%; max-height: 38vh; background: #151515; border-radius: .45rem; margin-bottom: .5rem; }
+#live-call #call-local { width: 5rem; }
+#live-call[hidden], #live-call [hidden], #call-menu[hidden] { display: none; }
+
+#chat-head:has(#group-voice:not([hidden])) {flex-wrap:wrap}
+#group-voice-dock:has(#group-voice:not([hidden])) {flex:0 0 100%;min-width:0}
+#group-voice-dock:not(:has(#group-voice:not([hidden]))) {display:none}
+#group-voice {
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;
+  padding:8px 12px;background:var(--paper);border-block-end:1px solid var(--line);color:var(--ink)
+}
+#group-voice[hidden] {display:none}
+.group-voice-summary {display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;min-inline-size:0}
+.group-voice-summary p {font-size:.82rem;margin:0;color:var(--ink-soft,var(--ink))}
+.group-voice-summary ul {display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;list-style:none;margin:0;padding:0}
+.group-voice-summary ul[hidden] {display:none}
+.group-voice-summary li {display:flex;align-items:center;gap:4px;font-size:.82rem;overflow-wrap:anywhere}
+.group-voice-summary li .avatar {width:22px;height:22px;flex:0 0 22px;font-size:.68rem}
+.group-voice-actions {display:flex;gap:6px;flex-wrap:wrap}
+.group-voice-actions button {min-block-size:44px;padding:4px 10px}
+#group-voice.group-voice-floating {
+  position:fixed;z-index:9;inset-inline-end:12px;inset-block-end:12px;max-inline-size:min(400px,calc(100% - 24px));
+  border:1px solid var(--line);border-radius:10px;box-shadow:0 5px 24px #231a3029
+}
