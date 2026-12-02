@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "77500dba53e571f49db6be503424100e30acb454",
-  "worldTree": "e2217cc3c1fb48d40af4f27418a6a2d45cf39c67",
-  "patchSHA256": "23f82dcfa341e05fc0e1a997e57c52fde104bac7aa1923b85ac10b177ab5c5e9",
+  "worldRevision": "b3d6ce87972eb21331b56a2d75e912f455e9644e",
+  "worldTree": "41fb49d80a7b786d7e2a75eab8f1b32a4882a702",
+  "patchSHA256": "2bed8076bc6c58c6d35332f2788f5c1696c7e48a7558e07ac619d1d0daa65dab",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -139,8 +139,8 @@
     {
       "action": "A",
       "path": "scripts/verify-friends-world.mjs",
-      "blob": "dece79c8a91d4e8d7e8d5a7896af6e1263963603",
-      "sha256": "9835ce5cdd725ae2c4ea01c9b4134ffc4c6ee128268b04faf01846cddf24bd03"
+      "blob": "7340ab600f7bc7503a5ad93515a095fdf1d2b18a",
+      "sha256": "cf58ff5a674fb3b6a0cff21212baeb026045c7ccd28b7562283e7208b7cb2d54"
     },
     {
       "action": "A",
@@ -745,14 +745,14 @@
     {
       "action": "M",
       "path": "src/client/flight.css",
-      "blob": "044eb69124dbd394fcdf96bfbdd5145f969e5101",
-      "sha256": "4aa4c1bfba67e1297c36af80d721cf12bce75cb562cd788f91629c9ce19d54f9"
+      "blob": "431c9c7fcb46481d0dad9b9db8301f4fc32b35e5",
+      "sha256": "41da68ab788a8b1c3f892b01a8ed36e0a0d6cd17dfbe9ddca82dcd3e42db69cc"
     },
     {
       "action": "M",
       "path": "src/client/flight.ts",
-      "blob": "7b499e2157dd600fbcbf208a63b09c652cb61e55",
-      "sha256": "8692d09cccf6396fda0f704c0719aff2859dddf79b271209ea89ab74c582c8de"
+      "blob": "dea90da8db4ec0027ca97442dd403ff12a129cd5",
+      "sha256": "bf26dd4f1a1454a80b37d0aa8bd254068742ae2fc9c922432711a7edbdb86486"
     },
     {
       "path": "src/client/group-photo-framing.ts",
@@ -853,14 +853,14 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "0625bece6d70cdf5edcd80cc1de295bac714fd7f",
-      "sha256": "b826ad1842159b703e4e15e32b48621ef4df65963a02d2fd61fe5116da9b0f10"
+      "blob": "ead687e992ba30474aa9e80b612c2d6196fc0a85",
+      "sha256": "8afa9e4073c463e57bd8eb19636637a8bd3ad47b72237775223de6d33877b824"
     },
     {
       "action": "M",
       "path": "src/client/messages.ts",
-      "blob": "e74aa4c1e5563cf50abb1e2253c760657d55a2c2",
-      "sha256": "3af5e916720f85ef4fa8471fc25d2371d10f3895bd234107c2013b72d5c44b86"
+      "blob": "2cc95f711461f5c1e48948eb41234c4632ea241f",
+      "sha256": "da9054a4daf406a2df580e5c7b8aa95d1b934a70d88c59d99414ff049ee022c5"
     },
     {
       "action": "A",
@@ -1249,8 +1249,8 @@
     {
       "action": "A",
       "path": "src/server/friends-session.ts",
-      "blob": "986ea594b03eb325dc0b00be582d9d45b492f7cc",
-      "sha256": "54aac812a80ce1486c4f5bc0069e3b99969c56dccd595019d0a208f2435b58b1"
+      "blob": "ddcab5c8711d1dd1f7a4e250b11356a7ad3f0dcf",
+      "sha256": "4864f071dfd002d540d86a2f87241df034efa9ac6e6f640847f34887abdfab03"
     },
     {
       "path": "src/server/home.ts",
@@ -1261,8 +1261,8 @@
     {
       "action": "M",
       "path": "src/server/index.ts",
-      "blob": "43f037735b2c8c2d4c27ece3dba1d880792afbc8",
-      "sha256": "7388b89e3c727f4e42f6ec95d3407c570e08a2c012f199693c8f16c6ba5fb8e9"
+      "blob": "ebcb56d44a2dfbb9106212d7da971386b673295f",
+      "sha256": "c9b1bfddf79141dfc5311f85964b07513321489e9ef1046c18c905c462b7473b"
     },
     {
       "path": "src/server/pair-pottery.ts",
