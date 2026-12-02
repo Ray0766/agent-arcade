@@ -5,6 +5,7 @@ export interface SeatedPhotoSubjects {
   heads: [T.Vector3,T.Vector3];
   facing: [T.Vector3,T.Vector3];
   benches: T.Vector3[];
+  knees?: T.Vector3[];
 }
 export const SEATED_PHOTO_HEAD_TURN=.63;
 
@@ -18,8 +19,10 @@ export function frameGroupPhoto(world:GroundWorld,visitor:T.Vector3,resident:T.V
     ? heads[0].clone().lerp(heads[1],.5).addScaledVector(up,-.43)
     : visitor.clone().add(resident).multiplyScalar(.5).addScaledVector(up,1.12);
   const camera=new T.PerspectiveCamera(43,aspect,.08,200);
+  // A portrait viewport needs more room for two full seat edges than for the faces alone.
+  const seatWidth=seated?.knees&&aspect<.8?.48:.60;
   const distance=seated
-    ? Math.max(2.95,visitor.distanceTo(resident)/(.60*Math.min(aspect,1.5))+.9)
+    ? Math.max(2.95,visitor.distanceTo(resident)/(seatWidth*Math.min(aspect,1.5))+.9)
     : Math.max(3.55,visitor.distanceTo(resident)/(.57*Math.min(aspect,1.5))+.75);
   const blockers=bystanders.map(feet=>{
     const up=feet.clone().normalize();
@@ -53,6 +56,11 @@ export function frameGroupPhoto(world:GroundWorld,visitor:T.Vector3,resident:T.V
     if(seated?.benches.some(point=>{
       const p=point.clone().project(camera);
       return Math.abs(p.x)>.93||Math.abs(p.y)>.91||p.z>=1;
+    }))continue;
+    if(seated?.knees?.some(point=>{
+      const p=point.clone().project(camera);
+      return Math.abs(p.x)>.89||Math.abs(p.y)>.88||p.z>=1||
+        world.cameraDistance(point,camera.position,.05)+.05<point.distanceTo(camera.position);
     }))continue;
     if(!rankForeground)return {camera,target};
     // Face rays alone miss pillars that cover shoulders or fill the foreground beside a face.
