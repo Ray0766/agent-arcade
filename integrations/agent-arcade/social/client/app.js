@@ -989,6 +989,7 @@ function feedLikeControl(post){
 function feedPost(post) {
   const entry=el('article',null,'feed-post');
   entry.dataset.author=post.author.number;
+  if(post.author.kind==='human')entry.dataset.avatarRevision=post.author.avatarRevision||'';
   const head=el('div',null,'feed-post__head'), identity=el('div',null,'feed-post__author');
   const meta=el('p',null,'minor'), published=el('time',time(post.createdAt));
   published.dateTime=post.createdAt;
@@ -996,7 +997,7 @@ function feedPost(post) {
   if(post.audience==='self'&&post.author.number===user.number)
     meta.append(el('span',postAudienceLabels.self,'post-private-label'));
   identity.append(el('strong',post.author.displayName+(post.author.kind==='ai'?'（AI）':'')),meta);
-  head.append(avatar(post.author.displayName,post.author.number),identity);
+  head.append(post.author.kind==='human'?personAvatar(post.author):avatar(post.author.displayName,post.author.number),identity);
   const body=el('p',post.text,'feed-post__body');
   body.hidden=!post.text;
   if(post.author.kind==='human'&&post.author.number===user.number){
@@ -1050,6 +1051,17 @@ function feedPost(post) {
   }
   if(actions.childElementCount)entry.append(actions);
   return entry;
+}
+
+function syncFeedAvatars(friends,ownProfile){
+  const people=new Map(friends.map(person=>[person.number,person]));
+  if(ownProfile)people.set(ownProfile.number,ownProfile);
+  for(const card of feedPosts.querySelectorAll('[data-avatar-revision]')){
+    const person=people.get(card.dataset.author);
+    if(!person||card.dataset.avatarRevision===(person.avatarRevision||''))continue;
+    card.querySelector('.feed-post__head > .avatar').replaceWith(personAvatar(person));
+    card.dataset.avatarRevision=person.avatarRevision||'';
+  }
 }
 
 function renderFeedRoles() {
@@ -2244,6 +2256,7 @@ function renderHistory(scroll) {
   const focusedOlder=document.activeElement===olderButton;
   const nodes=[];
   const paused=conversation?.cloudChat?.enabled===false;
+  let otherMemberProfiles;
   const rows=visibleHistory();
   if(historyContext)nodes.push(latestHistoryButton);
   if(historyContext?.older??older) nodes.push(olderButton);
@@ -2259,7 +2272,13 @@ function renderHistory(scroll) {
     bubble.dataset.sequence=continued?(continues?'middle':'last'):(continues?'first':'single');
     if(historyContext?.anchor===message.id){bubble.classList.add('history-anchor');bubble.tabIndex=-1;}
     const content=el('div',null,'bubble-content');
-    const senderProfile=mine?user:conversation?.members.find(member=>member.number===message.sender.number)??message.sender;
+    const member=conversation?.members.find(person=>person.number===message.sender.number);
+    let senderProfile=mine?user:member??message.sender;
+    if(!mine&&!member&&senderProfile.kind==='human'){
+      otherMemberProfiles??=new Map(conversations.flatMap(item=>item.members)
+        .filter(person=>person.avatarRevision).map(person=>[person.number,person]));
+      senderProfile=otherMemberProfiles.get(senderProfile.number)??{...senderProfile,avatarRevision:undefined};
+    }
     bubble.append(personAvatar(senderProfile),content);
     const aiLabel=message.sender.aiOwner?' · '+message.sender.aiOwner+' 的 AI':message.sender.kind==='ai'?' · AI':'';
     const sender=mine?'我':message.sender.displayName+aiLabel;
@@ -2649,6 +2668,8 @@ async function sync() {
       const albumRevoked=albumAuthor&&albumAuthor!==user.number&&!friends.some(friend=>friend.number===albumAuthor);
       if(albumRevoked)closeDialog();
       void loadFeed(null,albumRevoked?'这位作者的动态相册已不可查看。':'');
+    }else if(tab==='feed'){
+      syncFeedAvatars(friends,conversations[0]?.members.find(member=>member.number===user.number));
     }
     if(chat&&conversation) {
       const active=conversations.find(item=>item.id===chat);
@@ -2663,7 +2684,8 @@ async function sync() {
             active.type==='direct'&&changed||
             JSON.stringify(active.members)!==JSON.stringify(conversation.members)) {
           const avatarsChanged=active.members.some(member=>member.avatarRevision!==
-            conversation.members.find(previous=>previous.number===member.number)?.avatarRevision);
+            conversation.members.find(previous=>previous.number===member.number)?.avatarRevision)||
+            conversation.members.some(member=>member.avatarRevision&&!active.members.some(current=>current.number===member.number));
           conversation=active;showChatHeader();
           if(dialog.open&&dialog.dataset.memberPanel===active.id)showGroupMembers(active);
           if(avatarsChanged)renderHistory();
@@ -4823,7 +4845,7 @@ function showGroupMembers(group,{mentionOnly=false}={}) {
   const list=el('div'), actions=el('div',null,'actions');
   for(const member of group.members) {
     const card=el('div',null,mentionOnly?'request':'request group-member-row');
-    if(!mentionOnly)card.append(avatar(member.displayName,member.number));
+    if(!mentionOnly)card.append(member.kind==='human'?personAvatar(member):avatar(member.displayName,member.number));
     card.append(el('strong',member.displayName+(member.kind==='ai'?' · AI':'')),
       el('p',member.number+(member.number===group.ownerNumber?'　群主':''),'minor'),
       button(mentionLabel(member),()=>pickMention(member,group.id,scope)));

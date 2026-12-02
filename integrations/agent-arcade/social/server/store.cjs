@@ -46,7 +46,8 @@ const feedAuthors=`WITH authors(number,kind) AS (
 )`;
 const feedAuthorPosts=`FROM authors a JOIN friend_posts p ON p.author=a.number
   JOIN users u ON u.number=p.author AND u.kind=a.kind`;
-const feedPostProjection='p.id,p.body,p.created,p.removed_at,u.number,u.name AS displayName,u.kind';
+const feedPostProjection=`p.id,p.body,p.created,p.removed_at,u.number,u.name AS displayName,u.kind,
+  (SELECT revision FROM human_avatars WHERE account=u.number AND u.kind='human') AS avatarRevision`;
 
 const savedStickerVisibility=`FROM saved_stickers s JOIN messages m ON m.id=s.message
   JOIN members viewer ON viewer.chat=m.chat AND viewer.account=s.account
@@ -320,8 +321,9 @@ class SocialStore {
       nextBefore:rows.length>pageSize?rows[pageSize-1].id:null,
     };
   }
-  friendPostView(id,text,createdAt,author,audience='friends') {
+  friendPostView(id,text,createdAt,{avatarRevision,...person},audience='friends') {
     const images=this.all('SELECT position FROM friend_post_images WHERE post=? ORDER BY position',id);
+    const author=avatarRevision?{...person,avatarRevision}:person;
     return {id,text,createdAt,author,audience,...(images.length&&{images})};
   }
   friendPostImage(viewer,id,position) {
@@ -332,7 +334,7 @@ class SocialStore {
   }
   publishFriendPost(a,body,images=[]) {
     if(body.expectedAccount!==a)fail(409,'feed_session','账号已切换，请重新打开好友动态');
-    const author=this.user(a);
+    const author=this.profile(a);
     if(author.kind!=='human')fail(403,'feed_human_only','此入口仅供真人账号发布');
     if(Object.keys(body).some(key=>!['clientId','text','expectedAccount','audience'].includes(key))||
         typeof body.clientId!=='string'||!/^[A-Za-z0-9_-]{8,100}$/u.test(body.clientId))
@@ -367,7 +369,7 @@ class SocialStore {
   }
   editFriendPost(a,id,{expectedAccount,expectedText,text,...extra}) {
     if(expectedAccount!==a)fail(409,'feed_session','账号已切换，请重新打开好友动态');
-    const author=this.user(a);
+    const author=this.profile(a);
     if(author.kind!=='human')fail(403,'feed_human_only','此入口仅供真人账号管理动态');
     if(Object.keys(extra).length||typeof expectedText!=='string'||expectedText.length>2000)
       fail(400,'feed_request','编辑请求无效');
@@ -518,6 +520,16 @@ class SocialStore {
     if(person.kind==='ai')Object.assign(person,this.one('SELECT owner AS aiOwner FROM personal_ai WHERE ai=?',account));
     return person;
   }
+
+  messageMember(chat,account) {
+    const person=this.messagePerson(account);
+    // History can outlive a shared membership. Only attach a live revision
+    // when the conversation itself still grants access to that avatar.
+    if(person.avatarRevision&&!this.one(`SELECT 1 FROM members m WHERE m.chat=? AND m.account=?
+      AND NOT EXISTS (SELECT 1 FROM removed_friends r WHERE r.chat=m.chat)`,chat,account))
+      delete person.avatarRevision;
+    return person;
+  }
   message(r) {
     const task=!r.removed&&this.one('SELECT prompt AS messageId,ai AS target,state,attempt,board_id AS boardId FROM bothouse_work_orders WHERE prompt=?',r.id);
     const pictureQuestion=this.one('SELECT state,image,ai FROM ai_image_turns WHERE prompt=?',r.id);
@@ -544,13 +556,13 @@ class SocialStore {
       voice?{type:'voice',mime:'audio/wav',...voice}:file&&{type:'file',...file};
     const webResults=!r.removed&&r.nonce.startsWith('ai-reply-')&&
       this.one('SELECT sources FROM message_web_results WHERE message=?',r.id)?.sources;
-    return {id:r.id, conversationId:r.chat, sender:this.messagePerson(r.sender), clientId:r.nonce,
+    return {id:r.id, conversationId:r.chat, sender:this.messageMember(r.chat,r.sender), clientId:r.nonce,
       ...(webResults&&{webResults:JSON.parse(webResults)}),
       text:r.removed ? '[已移除]' : image?(drawing!==null?'[AI 绘图]':label?'[表情图]':'[图片]'):voice?'[语音]':file?'[文件] '+file.name:r.body,
       createdAt:r.created, removed:Boolean(r.removed),
       ...(aiReply && {aiReply}), ...(task&&{task}),
       ...(!r.removed&&pictureQuestion&&{imageQuestion:{image:pictureQuestion.image,role:this.user(pictureQuestion.ai)}}),
-      ...(!r.removed&&mentioned&&{mention:this.messagePerson(mentioned)}), ...(attachment&&{attachment})};
+      ...(!r.removed&&mentioned&&{mention:this.messageMember(r.chat,mentioned)}), ...(attachment&&{attachment})};
   }
   directAiConsent(a,id) {
     return this.one(`SELECT g.ai,CASE WHEN person.ai IS NOT NULL AND context.chat IS NULL THEN 0
