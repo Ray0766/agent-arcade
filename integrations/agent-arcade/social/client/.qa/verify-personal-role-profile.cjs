@@ -130,6 +130,7 @@ async function run(){
     async function say(actor,recipient,text){
       const page=actor.page;
       await page.goto(base+'/#chat/'+room);await page.reload();
+      if(!baseline)await btn(page,'工具').click();
       await btn(page,'点名群成员').click();
       const member=page.locator('#dialog-body .request').filter({hasText:recipient.bot.number});
       await btn(member,'@雁汀（AI）').click();
