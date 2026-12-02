@@ -1,5 +1,5 @@
 import { originalPhotoFrame, photoCompositionEditor } from './chat-photo-composition-ui.js';
-import { cleanPhotoCopy } from './photo-copy.js';
+import { cleanPhotoCopy, createPhotoComposition } from './photo-copy.js';
 import { mountConversationList } from './conversation-list.js';
 import { quoteControl,focusOriginal } from './message-reply.js';
 import { VoiceQueuePlayer } from './voice-queue-player.js';
@@ -1300,7 +1300,7 @@ function validatePostText(input){
 function showPostComposer() {
   if(!user||postPublishFlight)return;
   const account=user.number, epoch=generation,storageScope=draftScope,key=postDraftStorageKey(account);
-  const form=el('form'), label=el('label','动态正文'), input=el('textarea');
+  const form=el('form',null,'post-composer'), label=el('label','动态正文'), input=el('textarea');
   const author=el('p','发布账号 '+user.displayName+'（'+account+'）','feed-composer-author');
   const audience=el('label','可见范围','post-composer-audience'),visibility=el('select');
   for(const [value,text] of Object.entries(postAudienceLabels)){
@@ -1336,6 +1336,8 @@ function showPostComposer() {
   clearUnavailable.hidden=true;
   selectionControls.append(picker,selectionStatus,clearUnavailable);
   const gallery=el('div',null,'feed-images post-composer-gallery');
+  const compositionNotice=el('p','已构图的图片重新编码时会移除拍摄信息。','minor');
+  compositionNotice.hidden=true;
   const orderStatus=el('p',null,'sr-only');
   orderStatus.setAttribute('role','status');
   const captionPanel=el('div',null,'post-photo-caption-editor');
@@ -1388,16 +1390,16 @@ function showPostComposer() {
   draftNotice.hidden=!record;
   draftNotice.textContent='已恢复草稿。';
   label.htmlFor=input.id;
-  form.append(author,audience,audienceHint,groupPanel,draftNotice,label,input,files,selectionControls,note,gallery,captionPanel,orderStatus,actions,discardCheck);
+  form.append(author,audience,audienceHint,groupPanel,draftNotice,label,input,files,selectionControls,note,gallery,captionPanel,orderStatus,compositionNotice,actions,discardCheck);
   const scope=openDialog('发动态',[form]);
   const sameSession=()=>epoch===generation&&user?.number===account;
   const current=()=>scope===dialogGeneration&&sameSession();
   const status=$('#dialog-error');
-  let selected=[],reading=false,unavailable=false,editingPhotoId;
+  let selected=[],reading=false,unavailable=false,editingPhotoId,editingComposition;
   const captions=new Map(Object.entries(record?.photoCaptions??{})
     .filter(([,caption])=>typeof caption==='string'&&caption.length<=500));
 
-  dialogCleanup=()=>{selected=[];};
+  dialogCleanup=()=>{editingComposition?.close();selected=[];};
   input.focus();
   input.setSelectionRange(input.value.length,input.value.length);
 
@@ -1421,11 +1423,12 @@ function showPostComposer() {
       Array.isArray(prior.expectedRecipients)&&prior.expectedRecipients.length?prior:null;
   }
   function refreshSubmit(){
+    const blocked=reading||Boolean(postPublishFlight)||Boolean(editingComposition);
     for(const control of gallery.querySelectorAll('button'))
-      control.disabled=reading||Boolean(postPublishFlight)||control.hasAttribute('data-order-boundary');
+      control.disabled=blocked||control.hasAttribute('data-order-boundary');
 
-    captionInput.readOnly=captionDone.disabled=reading||Boolean(postPublishFlight);
-    submit.disabled=reading||unavailable||Boolean(postPublishFlight)||
+    captionInput.readOnly=captionDone.disabled=blocked;
+    submit.disabled=blocked||unavailable||
       (visibility.value==='group'&&(groupLoading||!approve.checked||!recipients.length));
   }
   function paintGroup(message){
@@ -1530,15 +1533,62 @@ function showPostComposer() {
   captionInput.addEventListener('input',event=>{if(!event.isComposing)savePhotoCaption();});
   captionInput.addEventListener('compositionend',savePhotoCaption);
 
+  async function adjustPostPhoto(item){
+    if(!current()||reading||unavailable||postPublishFlight||editingComposition||!draftStillCurrent())return;
+    let composition,editor;
+    const finish=()=>{
+      composition?.close();
+      editor?.panel.remove();
+      if(editingComposition?.close===finish)editingComposition=undefined;
+      delete form.dataset.composing;
+      if(!current())return;
+      dialogDismiss=undefined;
+      files.disabled=reading;
+      picker.disabled=reading||unavailable;
+      refreshSubmit();
+      gallery.querySelector('[data-adjust-post-photo="'+item.photoId+'"]')?.focus({preventScroll:true});
+    };
+    editingComposition={close:finish};
+    dialogDismiss=finish;
+    files.disabled=picker.disabled=true;
+    refreshSubmit();
+    status.textContent='';
+    const active=()=>current()&&editingComposition?.close===finish&&selected.includes(item);
+    try{
+      composition=await createPhotoComposition(item.file);
+      if(!active()){composition.close();return;}
+      editor=photoCompositionEditor({el,button,composition,initial:item.frame??originalPhotoFrame,
+        onCancel:finish,onApply:async(frame,options)=>{
+          if(!active())return;
+          const edited=Boolean(options.quarterTurns||options.crop);
+          const adjusted=edited?await preparePostImage(await composition.export(options)):undefined;
+          if(!active())return;
+          if(edited||item.adjusted)
+            changeImages(selected.map(photo=>photo===item?{...item,adjusted,frame:edited?frame:undefined}:photo));
+          finish();
+        }});
+      form.dataset.composing='true';
+      form.append(editor.panel);
+      editor.focus();
+    }catch(error){
+      if(!active())return;
+      finish();
+      status.textContent=error.message==='photo_copy_too_large'?'这张图片超过构图尺寸或 4 MiB 限制。':
+        '无法打开这张图片的构图，请检查文件后重试。';
+    }
+  }
+
   function renderPreviews(){
+    compositionNotice.hidden=!selected.some(item=>item.adjusted);
     selectionStatus.textContent=unavailable?'草稿图片暂无法读取。正文仍在。':
       selected.length?'已选 '+selected.length+' 张图片':'未添加图片';
     clearUnavailable.hidden=!unavailable;
     gallery.replaceChildren();
-    selected.forEach(({url,photoId},index)=>{
+    selected.forEach((item,index)=>{
+      const {url,photoId,adjusted}=item;
       const tile=el('div',null,'feed-image-preview'), frame=el('div',null,'post-photo-frame'), preview=el('img');
       tile.dataset.postPhotoId=photoId;
-      preview.alt='所选图片 '+(index+1);preview.src=url;
+      preview.alt=(adjusted?'已构图图片 ':'所选图片 ')+(index+1);preview.src=adjusted?.url??url;
       frame.append(preview);
       const remove=button('移除',()=>{
         if(reading||files.disabled||postPublishFlight)return;
@@ -1580,7 +1630,10 @@ function showPostComposer() {
       explain.setAttribute('aria-label','第 '+(index+1)+' 张图片说明');
       explain.setAttribute('aria-controls',captionInput.id);
       explain.dataset.editPhotoCaption=photoId;
-      tile.append(explain);
+      const adjust=button(adjusted?'重新构图':'调整构图',()=>void adjustPostPhoto(item),'outline post-photo-adjust');
+      adjust.setAttribute('aria-label','调整第 '+(index+1)+' 张图片构图');
+      adjust.dataset.adjustPostPhoto=photoId;
+      tile.append(adjust,explain);
       gallery.append(tile);
     });
     paintCaptionEditor();
@@ -1611,7 +1664,12 @@ function showPostComposer() {
     record=next.length||input.value||visibility.value!=='friends'?
       {id:clientNonce(),text:input.value,audience:visibility.value,
         ...(visibility.value==='group'&&{groupId}),...(id&&{imageId:id,photoCaptions:captionDraft()})}:null;
-    if(visibility.value==='group')paintGroup();
+    if(visibility.value==='group'){
+      const confirmed=approve.checked,previousRecipients=recipients;
+      paintGroup();
+      approve.checked=confirmed&&previousRecipients.length===recipients.length&&
+        previousRecipients.every((number,index)=>number===recipients[index]);
+    }
     writePostDraft(account,record);
     releaseImages(oldId);
     discard.hidden=draftNotice.hidden=!record;
@@ -1619,7 +1677,9 @@ function showPostComposer() {
     renderPreviews();
     if(!id)return;
     selectionStatus.textContent='正在保存草稿图片…';
-    const photos=next.map(({photoId,file})=>({photoId,file}));
+    const photos=next.map(({photoId,file,adjusted,frame})=>({
+      photoId,file,...(adjusted&&{adjustedFile:adjusted.file,frame}),
+    }));
     const completion=saveDraftImages(key,id,photos,()=>sameSession()&&storageScope&&
       (localStorage.getItem(storageScope.root)??'')===storageScope.epoch&&readLocalDraft(key)?.imageId===id).catch(()=>false);
     const memory={key,id,photos,completion};
@@ -1644,7 +1704,11 @@ function showPostComposer() {
       const memory=postDraftImageMemory?.key===key&&postDraftImageMemory.id===id?postDraftImageMemory:undefined;
       const stored=memory?.photos??await readDraftImages(key,id);
       if(!Array.isArray(stored)||!stored.length||stored.length>3)throw Error('draft_images');
-      const previews=await Promise.all(stored.map(async ({photoId,file})=>({...await preparePostImage(file),photoId})));
+      const previews=await Promise.all(stored.map(async ({photoId,file,adjustedFile,frame})=>{
+        const original=await preparePostImage(file);
+        if(!adjustedFile)return {...original,photoId};
+        return {...original,photoId,frame,adjusted:await preparePostImage(adjustedFile)};
+      }));
       if(!current())return;
       if(readPostDraft(account)?.imageId!==id)throw Error('draft_images_changed');
       selected=previews;
@@ -1701,7 +1765,7 @@ function showPostComposer() {
 
   form.addEventListener('submit',event=>{
     event.preventDefault();
-    if(!current()||submit.disabled||unavailable||postPublishFlight)return;
+    if(!current()||submit.disabled||unavailable||postPublishFlight||editingComposition||!draftStillCurrent())return;
     const text=input.value.trim();
     const imageCaptions=selected.map(({photoId})=>(captions.get(photoId)??'').trim());
     if(!text&&!selected.length){
@@ -1738,8 +1802,10 @@ function showPostComposer() {
             upload.append('groupId',attempt.groupId);
             upload.append('expectedRecipients',JSON.stringify(attempt.expectedRecipients));
           }
-          for(const {file} of attempt.selection)
+          for(const item of attempt.selection){
+            const file=item.adjusted?.file??item.file;
             upload.append('images',file,file.type==='image/png'?'image.png':'image.jpg');
+          }
           await api('/friend-feed',upload,{expectedAccount:account,timeoutMs:60000});
         }else await api('/friend-feed',attempt);
       }catch(error){
