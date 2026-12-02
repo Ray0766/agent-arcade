@@ -5,6 +5,7 @@ export function mountLiveCalls({api,account,goChat,chat,peerAvatar}){
   const get=id=>document.getElementById(id);
   const panel=get('live-call'), remote=get('call-remote'), local=get('call-local');
   const micButton=get('call-mic'), cameraButton=get('call-camera'), feedback=get('call-media-error');
+  const micField=get('call-mic-field'),micSelect=get('call-mic-device'),micStatus=get('call-mic-status');
   const stage=get('call-video-stage'), peerCard=get('call-peer-card');
   const peerCamera=get('call-peer-camera'), videoStatus=get('call-video-status');
   const compact=get('call-compact'), dock=get('call-compact-dock');
@@ -28,14 +29,106 @@ export function mountLiveCalls({api,account,goChat,chat,peerAvatar}){
     const connected=Boolean(c?.connected);
     panel.dataset.connected=connected;
     collapseButton.hidden=!connected;
-    micButton.hidden=!connected;
+    micButton.hidden=micField.hidden=!connected;
     cameraButton.hidden=!connected||!c.videoSender;
     if(!connected)return;
-    toggleLabel(micButton,c.mic.enabled?'开启':'静音',!c.mic.enabled,!c.mic.enabled);
+    const micLive=c.mic?.readyState==='live';
+    micButton.disabled=!micLive;
+    toggleLabel(micButton,micLive?(c.micMuted?'静音':'开启'):'已断开',c.micMuted,c.micMuted||!micLive);
+    micSelect.disabled=Boolean(c.micChanging)||!c.micDevices?.length;
     if(cameraButton.hidden)return;
     const on=c.camera?.readyState==='live';
     cameraButton.setAttribute('aria-disabled',String(Boolean(c.cameraChanging)));
     toggleLabel(cameraButton,c.cameraChanging?'切换中':on?'开启':'关闭',on,!on);
+  }
+  function paintMicDevices(c){
+    const inputs=c.micDevices??[];
+    const current=c.mic?.readyState==='live'?c.mic.getSettings().deviceId||c.requestedMic:'';
+    const hasCurrent=inputs.some(input=>input.deviceId===current);
+    const options=inputs.map(({deviceId,label},index)=>
+      new Option(label||(deviceId==='default'?'系统默认麦克风':'麦克风 '+(index+1)),deviceId));
+    if(!hasCurrent){
+      const label=c.mic?.readyState==='live'?c.mic.label||'当前麦克风':
+        inputs.length?'选择麦克风':'没有可用麦克风';
+      const placeholder=new Option(label,'');
+      placeholder.disabled=true;
+      options.unshift(placeholder);
+    }
+    micSelect.replaceChildren(...options);
+    micSelect.value=hasCurrent?current:'';
+    mediaControls(c);
+  }
+  async function refreshMicDevices(c){
+    if(!c?.connected)return;
+    const request=c.micDeviceRead=(c.micDeviceRead??0)+1;
+    let devices;
+    try{devices=await navigator.mediaDevices.enumerateDevices();}
+    catch{devices=[];}
+    if(active!==c||c.micDeviceRead!==request)return;
+    const inputs=devices.filter(item=>item.kind==='audioinput'&&item.deviceId);
+    if(JSON.stringify(inputs.map(({deviceId,label})=>[deviceId,label]))===
+       JSON.stringify(c.micDevices?.map(({deviceId,label})=>[deviceId,label])))return;
+    c.micDevices=inputs;
+    paintMicDevices(c);
+  }
+  function useMic(c,track){
+    c.mic=track;
+    track.addEventListener('ended',()=>{
+      if(active!==c||c.mic!==track)return;
+      c.stream.removeTrack(track);
+      micStatus.textContent='当前麦克风已断开，请选择其他麦克风。';
+      paintMicDevices(c);
+      void refreshMicDevices(c);
+    },{once:true});
+  }
+  async function switchMic(c,deviceId){
+    if(!c?.connected||!c.audioSender||c.micChanging||!c.micDevices?.some(item=>item.deviceId===deviceId))return;
+    const previous=c.mic;
+    if(previous?.readyState==='live'&&(previous.getSettings().deviceId||c.requestedMic)===deviceId)return;
+    c.micChanging=true;
+    micStatus.textContent='正在切换麦克风…';
+    mediaControls(c);
+    let next;
+    try{
+      const stream=await navigator.mediaDevices.getUserMedia({audio:{deviceId:{exact:deviceId}},video:false});
+      [next]=stream.getAudioTracks();
+      stream.getTracks().filter(track=>track!==next).forEach(track=>track.stop());
+      if(active!==c)return;
+      if(!next||next.readyState!=='live')throw Error('device_ended');
+      c.openingMic=next;
+      next.enabled=!c.micMuted;
+      await c.audioSender.replaceTrack(next);
+      if(active!==c)return;
+      if(next.readyState!=='live'){
+        if(previous?.readyState==='live')await c.audioSender.replaceTrack(previous);
+        throw Error('device_ended');
+      }
+      c.stream.addTrack(next);
+      c.requestedMic=deviceId;
+      useMic(c,next);
+      if(previous){
+        c.stream.removeTrack(previous);
+        previous.stop();
+      }
+      micStatus.textContent='已切换麦克风。';
+    }catch{
+      if(active!==c)return;
+      const retained=previous?.readyState==='live'&&c.audioSender.track===previous;
+      if(!retained&&previous){
+        c.stream.removeTrack(previous);
+        previous.stop();
+        c.mic=undefined;
+      }
+      micStatus.textContent=retained?'无法切换麦克风，仍在使用原设备。':'无法切换麦克风，请选择可用的输入设备。';
+    }finally{
+      if(next&&(active!==c||c.mic!==next))next.stop();
+      c.openingMic=undefined;
+      c.micChanging=false;
+      if(active===c){
+        paintMicDevices(c);
+        void refreshMicDevices(c);
+      }
+    }
   }
   function refreshRemoteVideo(c){
     if(active!==c||c.kind!=='video'||!c.connected)return;
@@ -138,6 +231,9 @@ export function mountLiveCalls({api,account,goChat,chat,peerAvatar}){
     old?.pc?.close();
     old?.stream?.getTracks().forEach(track=>track.stop());
     old?.openingCamera?.stop();
+    old?.openingMic?.stop();
+    micSelect.replaceChildren();
+    micStatus.textContent='';
     feedback.textContent='';
     videoStatus.textContent='';
     stage.hidden=true;
@@ -276,8 +372,9 @@ export function mountLiveCalls({api,account,goChat,chat,peerAvatar}){
           showCamera(c,track);
           publishCamera(c,'on');
         }else{
-          c.mic=track;
-          track.addEventListener('ended',()=>{if(active===c)end('麦克风已断开，请重新连接后重拨。');},{once:true});
+          c.audioSender=sender;
+          c.micMuted=!track.enabled;
+          useMic(c,track);
         }
       }
       pc.ontrack=event=>{
@@ -301,10 +398,12 @@ export function mountLiveCalls({api,account,goChat,chat,peerAvatar}){
         if(active!==c)return;
         if(pc.connectionState==='connected'){
           clearTimeout(c.deadline);
+          const firstConnection=!c.connected;
           c.connected=true;
           controls(c.displayName+' · '+(c.kind==='video'?'视频':'语音')+'通话');
           stage.hidden=c.kind!=='video';
           mediaControls(c);
+          if(firstConnection)void refreshMicDevices(c);
         }else if(c.connected){
           invalidateRemoteFrame(c);
         }
@@ -406,16 +505,30 @@ export function mountLiveCalls({api,account,goChat,chat,peerAvatar}){
   collapseButton.onclick=()=>{if(active?.connected)setCollapsed(active,true);};
   restoreButton.onclick=()=>{if(active?.collapsed)setCollapsed(active,false);};
   compactEnd.onclick=()=>end();
+  function getMicIntent(){
+    const c=active;
+    if(c?.connected)return {id:c.id,account:c.account,muted:c.micMuted,available:c.mic?.readyState==='live'};
+  }
+  function setMicMuted(muted){
+    const c=active;
+    if(!c?.connected||c.mic?.readyState!=='live'||typeof muted!=='boolean'||c.micMuted===muted)return false;
+    c.micMuted=muted;
+    for(const track of [c.mic,c.openingMic])if(track)track.enabled=!muted;
+    mediaControls(c);
+    if(typeof publishMicrophoneMute==='function')publishMicrophoneMute(c,muted);
+    return true;
+  }
   micButton.onclick=()=>{
-    if(!active?.connected)return;
-    active.mic.enabled=!active.mic.enabled;
-    mediaControls(active);
+    const intent=getMicIntent();
+    if(intent)setMicMuted(!intent.muted);
   };
+  micSelect.onchange=()=>void switchMic(active,micSelect.value);
+  navigator.mediaDevices?.addEventListener('devicechange',()=>void refreshMicDevices(active));
   cameraButton.onclick=()=>void toggleCamera(active);
   get('call-play').onclick=()=>remote.play().then(()=>get('call-play').hidden=true).catch(()=>{});
   remote.addEventListener('loadeddata',()=>{if(active)watchRemoteFrame(active);});
   window.addEventListener('hashchange',placeCompact);
   window.addEventListener('pagehide',()=>end());
   setInterval(()=>{if(active)void poll();},900);
-  return {poll,reset};
+  return {poll,reset,getMicIntent,setMicMuted};
 }

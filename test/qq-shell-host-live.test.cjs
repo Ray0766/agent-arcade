@@ -93,7 +93,18 @@ test('native Shell stop prevents a live supervisor from replacing its worker', {
   skip: process.platform !== 'win32', timeout: 30000,
 }, async t => {
   const fixture = await supervisor(t), events = [];
-  await fixture.host.stop(fixture.proofs, { onTrace: event => events.push(event) });
+  try {
+    await fixture.host.stop(fixture.proofs, { onTrace: event => events.push(event) });
+  } catch (error) {
+    const stages = events.map(event => ({
+      step: ['opened', 'terminate', 'wait_complete', 'failed'].includes(event.step) ? event.step : 'unknown',
+      source: event.hostAt ? 'powershell' : 'host',
+      role: event.pid === fixture.proofs[0].pid ? 'supervisor'
+        : event.pid === fixture.proofs[1].pid ? 'worker' : 'unspecified',
+    }));
+    t.diagnostic('Native stop stages: ' + JSON.stringify(stages));
+    throw error;
+  }
   const rows = await fixture.host.inspect(fixture.proofs.map(p => p.pid));
   assert.equal(rows.length, 0);
   assert.deepEqual(fixture.workerPids, [fixture.proofs[1].pid]);
