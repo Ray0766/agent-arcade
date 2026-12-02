@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "5a737c927f417dd778cfb4e65f6340a24854720a",
-  "worldTree": "8d940a1c94a9e25003d98214fe8d7e8c9a2d5db1",
-  "patchSHA256": "b20a093db1bc59e6bca63ac6c5ac6dfd1ca82d44fc3fa1a0a815efcaba7bf38c",
+  "worldRevision": "64d0b1d2b949af675e245e42fce4e920de1942b7",
+  "worldTree": "e03a9441df8da27e814eb22cc081e643c7c978d7",
+  "patchSHA256": "ec1cc77f8fb0025e4a29c7235baa335fccd3b889ca75820d8797a151c6bd9b20",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -715,8 +715,8 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "1b3509686199b9302bf471b04954afbd52085b25",
-      "sha256": "42f7a89dd359c313753468dd156030edae48b715281745446a37fade9595f0d8"
+      "blob": "d5206323129b9c9da26cf698bf5ff0f2090928af",
+      "sha256": "a08fc6d571852d1b26b35c067c185bec6d8932a17b480eccc317857b7272c987"
     },
     {
       "action": "M",
@@ -973,14 +973,14 @@
     {
       "path": "src/client/workshop-resident-task.css",
       "action": "A",
-      "blob": "582bc73b4a477cd4001e8286d57093e2fd9836c8",
-      "sha256": "20ef6711c88b3956c87bd2a4276488c587e9da85fd9d761496c901a9fdefc70c"
+      "blob": "87d237d5a93a9c3c63b346882f1157c083d4141b",
+      "sha256": "dc5843f3199603e150984216c0e27b2d0a71de4c7ac9975605d2adbe66ab2097"
     },
     {
       "path": "src/client/workshop-resident-task.ts",
       "action": "A",
-      "blob": "b5cdf42b215c78904ca7588117a8737ee4ec76f2",
-      "sha256": "e31ab2382609f15dfd274673c8379935b7c2e959c8213fb81a52c123092039ba"
+      "blob": "37bd89bb9507f27d7af68d4d37eb53f153ac8441",
+      "sha256": "375162d8b93d0eff76fb251d612554a9f5cdcf5bd1c272aacebff532241d3419"
     },
     {
       "action": "M",

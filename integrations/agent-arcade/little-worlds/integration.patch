@@ -1537,7 +1537,7 @@ index 7a870819b29ebed6159a71a69de0600400265e76..bf706cd6fa139b03cabbd15bbdea1995
 +  language = saved === 'en' || saved === 'zh' ? saved : fallback;
    document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'en';
 diff --git a/src/client/main.ts b/src/client/main.ts
-index 0639a7b2e636be2963ca2599618308f12632025a..1b3509686199b9302bf471b04954afbd52085b25 100644
+index 0639a7b2e636be2963ca2599618308f12632025a..d5206323129b9c9da26cf698bf5ff0f2090928af 100644
 --- a/src/client/main.ts
 +++ b/src/client/main.ts
 @@ -26,14 +26,25 @@ import { mountOnboarding } from './onboarding.ts';
@@ -2399,7 +2399,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..1b3509686199b9302bf471b04954afbd
  photoMode=new PhotoMode({renderer,
    ready:()=>!sceneLoadingActive()&&!!walker&&online&&!homeTransition&&!departure&&!colony?.paused,
    flush:async()=>{if(homeInterior?.active){await homeInterior.flush();await homeInterior.flush();}else if(flight?.active)await flight.flush();else await savePosition(true);await queue;},
-@@ -1059,12 +1596,112 @@ photoMode=new PhotoMode({renderer,
+@@ -1059,12 +1596,113 @@ photoMode=new PhotoMode({renderer,
        const bearing=camera.position.clone().normalize();view.position.copy(bearing.multiplyScalar(distance));view.up.copy(walker.north);view.lookAt(target);
      }
      view.updateProjectionMatrix();view.updateMatrixWorld(true);
@@ -2434,6 +2434,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..1b3509686199b9302bf471b04954afbd
 +    return true;
 +  },
 +  notice,
++  focusExploration: () => $('open-menu').focus({ preventScroll: true }),
 +});
 +const groupPhotoButton=document.createElement('button');groupPhotoButton.id='open-group-photo';groupPhotoButton.hidden=true;
 +setText(groupPhotoButton,'Take a photo together');
