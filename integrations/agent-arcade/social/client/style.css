@@ -475,3 +475,12 @@ dialog:has(.mentions-inbox){width:min(95vw,640px);padding:clamp(14px,2.25vw,24px
 
 .received-mention-filters{display:flex;gap:.4rem;flex-wrap:wrap}
 .received-mention-filters button[aria-pressed=true]{background:var(--plum);color:white;border-color:var(--plum)}
+
+.received-mention-filters:has([data-mode=reactions]) button{padding-inline:.45rem}
+.received-reaction-summary{display:flex;align-items:baseline;gap:.35rem .5rem;flex-wrap:wrap}
+.received-reaction-actor{display:inline-flex;align-items:baseline;gap:.22rem;max-width:100%;overflow-wrap:anywhere}
+.received-reaction-actor strong{min-width:0}
+.received-reaction-details{padding:0 .55rem .6rem;font-size:.84rem}
+.received-reaction-details summary{cursor:pointer;color:var(--plum)}
+.received-reaction-details ul{list-style:none;padding:.4rem 0 0;margin:0}
+.received-reaction-details li{display:grid;gap:.1rem}

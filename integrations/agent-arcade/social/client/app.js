@@ -2738,6 +2738,44 @@ async function openReceivedMentionHit(hit,{account,epoch,mode,current,status,con
     if(current())status.textContent=textError(error);
   }finally{control.disabled=false;}
 }
+function appendReceivedReactionPreview(open,entry,hit){
+  const people=new Map();
+  for(const {number,name,emoji} of hit.reactions){
+    if(!people.has(number))people.set(number,{name,emojis:[]});
+    people.get(number).emojis.push(emoji);
+  }
+  const group=el('span',hit.groupTitle+' · 表情回应','mentions-inbox-group');
+  const summary=el('span',null,'received-reaction-summary');
+  const excerpt=el('span',null,'history-search-snippet');
+  highlightHistoryHit(excerpt,hit.text);
+  const actors=[...people];
+  for(const [,actor] of actors.slice(0,3))summary.append(receivedReactionActor(actor));
+  if(actors.length>3)summary.append(el('span','另有 '+(actors.length-3)+' 人','minor'));
+  open.append(group,summary,excerpt);
+  entry.append(open);
+  if(actors.length<=3)return;
+  const details=el('details',null,'received-reaction-details');
+  details.append(el('summary','查看全部 '+actors.length+' 人的回应'));
+  const list=el('ul',null,'received-reaction-summary');
+  for(const [number,actor] of actors){
+    const item=el('li');
+    item.append(receivedReactionActor(actor),el('small',number,'minor'));
+    list.append(item);
+  }
+  details.append(list);
+  entry.append(details);
+}
+function receivedReactionActor({name,emojis}){
+  const actor=el('span',null,'received-reaction-actor');
+  actor.append(el('strong',name));
+  for(const emoji of emojis){
+    const icon=el('span',emoji);
+    icon.setAttribute('role','img');
+    icon.setAttribute('aria-label',reactionEmojis.get(emoji)??emoji);
+    actor.append(icon);
+  }
+  return actor;
+}
 function showMentionsInbox({initialMode='mentions',openHit}={}){
   if(!user)return;
   const account=user.number,epoch=generation;
@@ -2749,11 +2787,11 @@ function showMentionsInbox({initialMode='mentions',openHit}={}){
   const results=el('ul',null,'history-search-results mentions-inbox');
   const more=button('加载更多',()=>void load());
   more.hidden=true;
-  const options=[['mentions','谁 @ 我'],['replies','回复我的'],['all','全部']];
-  const scope=openDialog(initialMode==='replies'?'回复我的':'谁 @ 我',[filters,status,results,more]);
+  const labels=new Map([['mentions','谁 @ 我'],['replies','回复我的'],['reactions','表情回应'],['all','全部']]);
+  const scope=openDialog(initialMode==='all'?'群聊提醒':labels.get(initialMode),[filters,status,results,more]);
   const current=()=>dialog.open&&dialogGeneration===scope&&generation===epoch&&user?.number===account;
   let mode=initialMode,next=null,loading=false,version=0;
-  for(const [value,label] of options){
+  for(const [value,label] of labels){
     const filter=button(label,()=>{
       if(!current()||mode===value)return;
       mode=value;
@@ -2771,7 +2809,7 @@ function showMentionsInbox({initialMode='mentions',openHit}={}){
   }
   function paintFilters(){
     for(const control of filters.children)control.setAttribute('aria-pressed',String(control.dataset.mode===mode));
-    $('#dialog-title').textContent=mode==='all'?'群聊提醒':options.find(([value])=>value===mode)[1];
+    $('#dialog-title').textContent=mode==='all'?'群聊提醒':labels.get(mode);
   }
   async function load(){
     if(loading||!current())return;
@@ -2787,6 +2825,11 @@ function showMentionsInbox({initialMode='mentions',openHit}={}){
       for(const hit of page.results){
         const entry=el('li');
         const open=button('',()=>void openReceivedMentionHit(hit,{account,epoch,mode,current:active,status,control:open,openHit}),'history-search-hit');
+        if(hit.reactions?.length){
+          appendReceivedReactionPreview(open,entry,hit);
+          results.append(entry);
+          continue;
+        }
         const header=el('span',null,'history-search-meta');
         const sender=el('span',null,'history-search-author');
         sender.append(el('strong',hit.sender),el('span',hit.senderNumber,'history-search-account'));
@@ -2802,8 +2845,10 @@ function showMentionsInbox({initialMode='mentions',openHit}={}){
       next=page.next;
       more.textContent='加载更多';
       more.hidden=!next;
-      const empty=mode==='replies'?'暂无群聊回复。':mode==='mentions'?'暂无群聊成员 @ 你。':'暂无群聊提醒。';
-      status.textContent=results.childElementCount?'已显示 '+results.childElementCount+' 条提醒。':empty;
+      const empty={replies:'暂无群聊回复。',mentions:'暂无群聊成员 @ 你。',reactions:'暂无群友对你消息的表情回应。'};
+      const count=results.childElementCount;
+      status.textContent=count?(mode==='reactions'?'已显示 '+count+' 条原消息，按原消息从新到旧。':
+        '已显示 '+count+' 条提醒。'):(empty[mode]??'暂无群聊提醒。');
       if(first)results.children[first]?.querySelector('button').focus();
     }catch(error){
       if(!active())return;
