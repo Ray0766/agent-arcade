@@ -596,6 +596,17 @@ CREATE TABLE IF NOT EXISTS group_message_events (
   location TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 0,
   UNIQUE(message,chat)
 );
+-- Keep the original event for publication retries. Only the current correction is shown.
+CREATE TABLE IF NOT EXISTS group_event_edits (
+  message INTEGER PRIMARY KEY REFERENCES group_message_events(message) ON DELETE CASCADE,
+  revision INTEGER NOT NULL, starts_at TEXT NOT NULL, time_zone TEXT NOT NULL, location TEXT NOT NULL,
+  time_changed INTEGER NOT NULL, location_changed INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS group_event_edit_receipts (
+  account TEXT NOT NULL REFERENCES users, nonce TEXT NOT NULL,
+  message INTEGER NOT NULL REFERENCES group_message_events(message) ON DELETE CASCADE, digest TEXT NOT NULL,
+  PRIMARY KEY(account,nonce)
+);
 CREATE TABLE IF NOT EXISTS group_event_attendees (
   message INTEGER NOT NULL, chat TEXT NOT NULL, account TEXT NOT NULL,
   PRIMARY KEY(message,account),

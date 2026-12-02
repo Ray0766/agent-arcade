@@ -485,7 +485,7 @@ button.message-quote { display:block; width:100%; font:inherit; color:inherit; b
 .group-event-facts {display:grid;grid-template-columns:auto minmax(0,1fr);gap:7px 10px;padding:9px 10px;margin:0;border-radius:8px;background:var(--wash)}
 .group-event-facts dt {font-size:.84rem;color:var(--muted)}
 .group-event-facts dd {margin:0}
-.group-event-facts time {font-weight:700;font-variant-numeric:tabular-nums}
+.group-event-facts time {display:block;font-size:1.12rem;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
 .group-event-zone {display:block;font-size:.75rem;color:var(--muted)}
 .group-event-participants,.group-event-card .feedback {margin:0}
 .group-event-card .feedback:empty {display:none}
