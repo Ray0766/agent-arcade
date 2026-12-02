@@ -695,8 +695,11 @@ class SocialStore {
     const hasAi=!personal&&Boolean(cloudChat)||c.type==='group'&&members.some(member=>member.kind==='ai');
     const search=hasAi&&this.webSearchSetting(id);
     const webSearch=hasAi&&{enabled:!!search?.enabled,revision:search?.revision??0,canManage:c.type==='direct'||c.owner===a};
+    const announcement=c.type==='group'&&this.one(`SELECT revision,substr(body,1,120) AS preview
+      FROM group_announcements WHERE chat=?`,id);
     return {id, type:c.type, title:c.type === 'direct' ? members.find(m => m.number !== a).displayName : c.title,
       ownerNumber:c.owner, members, lastMessage:last ? this.withGroupCards(a,id,[this.message(last)])[0] : null, readThrough, unreadThrough, ...(cloudChat&&{cloudChat}),
+      ...(announcement&&{announcement}),
       ...(c.friendRemoved&&{friendRemoved:true}),
       ...(aiProvider&&{aiProvider}),...(requiresAiCloudConsent&&{requiresAiCloudConsent}),...(webSearch&&{webSearch}),
       ...(personal&&{personalAi:true,personalAiOwner:personal.owner===a,
