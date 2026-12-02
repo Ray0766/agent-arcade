@@ -70,7 +70,11 @@ const bothousePairing = require('./bothouse/pairing.cjs');
 function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proactive,aiFriends,appointments,web,personal,bothouse,workOrders) {
   const {method, parts:[root,id,action,msg,sub], parts, claudeUi, friendRolesUi} = route;
   const visibleRole=role=>claudeUi||role.number!==AI_JU_NUMBER;
-  const conversationView=conversation=>claudeUi?conversation:legacyConversation(conversation);
+  const conversationView=conversation=>{
+    const view=claudeUi?conversation:legacyConversation(conversation);
+    if(!view.sharedRole&&view.type!=='group')return view;
+    return {...view,members:view.members.map(member=>store.roleWithRemark(a,member))};
+  };
   const groupResult=groupAi=>({groupAi:claudeUi?groupAi:{...groupAi,
     available:groupAi.available.filter(visibleRole),joined:groupAi.joined.filter(visibleRole)}});
   const guard=role=>{if(!claudeUi&&typeof role==='string'&&role.toLowerCase()===AI_JU_NUMBER)requireClaudeUi();};
@@ -614,7 +618,22 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
             answer=bothousePairing.revoke(store,account);
             residents.unpair(account);
           }
-          if(req.method==='GET'&&key==='ai-contacts')answer=await bothouse.list(account);
+          if(req.method==='GET'&&key==='ai-contacts'){
+            const revision=bothousePairing.active(store,account)?.revision;
+            const directory=await bothouse.list(account);
+            if(current(store,req)!==account||revision!==bothousePairing.active(store,account)?.revision)
+              fail(409,'account_changed','请重新打开当前账号的角色目录');
+            answer={...directory,contacts:directory.contacts.map(role=>role.configured?store.roleWithRemark(account,role):role)};
+          }
+          if(req.method==='POST'&&key==='ai-contacts/remark'){
+            bothousePairing.checkAccount(account,body.expectedAccount);
+            const revision=bothousePairing.active(store,account)?.revision;
+            const role=await bothouse.resolveMember(account,body.number);
+            if(current(store,req)!==account)fail(409,'account_changed','请回到当前账号');
+            if(!role?.configured||revision!==bothousePairing.active(store,account)?.revision)
+              fail(404,'unknown_role','找不到这个角色');
+            answer=store.transaction(()=>store.saveRoleRemark(account,role,body.remark));
+          }
           if(req.method==='POST'&&key==='ai-contacts/start')answer=await bothouse.start(account,body);
           if(req.method==='POST'&&key==='personal-ai'&&body.action!=='withdraw')
             fail(409,'bothouse_managed','请在 Bothouse 管理角色及模型');
@@ -630,7 +649,8 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
           if(req.method==='GET'&&key==='users'&&bothouse.isRole(url.searchParams.get('number'))){
             const user=await bothouse.resolveMember(account,url.searchParams.get('number'));
             if(!user)fail(404,'unknown_role','找不到这个角色');
-            answer={user};
+            if(current(store,req)!==account)fail(409,'account_changed','请回到当前账号');
+            answer={user:user.configured?store.roleWithRemark(account,user):user};
           }
           if(answer){
             res.setHeader('Content-Type','application/json; charset=utf-8');
@@ -691,6 +711,14 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
           }
           res.setHeader('Content-Type','application/json; charset=utf-8');
           return res.end(JSON.stringify(output));
+        }
+        if(req.method==='GET'&&collection==='conversations'&&action==='first-task'&&parts.length===3){
+          if(req.headers['x-social-account']!==account)fail(409,'message_session','账号已切换，请重新打开会话');
+          const capability=await workOrders.sharedDirectAvailable(account,chat);
+          if(current(store,req)!==account)fail(409,'message_session','账号已切换，请重新打开会话');
+          res.setHeader('Content-Type','application/json; charset=utf-8');
+          res.setHeader('Cache-Control','no-store');
+          return res.end(JSON.stringify(capability));
         }
         const preparedTask=req.method==='POST'&&collection==='conversations'&&action==='messages'&&parts.length===3
           ? await workOrders.prepare(account,chat,body):undefined;
