@@ -92,6 +92,31 @@ function editEvent(store,account,chatId,message,body){
   return {event:store.eventSummaries(account,chatId,[message])[message]};
 }
 
+function setArrival(store,account,chatId,message,body){
+  checkWriter(store,account,chatId,body);
+  const event=store.eventSummaries(account,chatId,[message])[message];
+  if(!event)fail(404,'unknown_event','这项群活动已不可查看');
+  const {arrived,registration,clientId}=body;
+  if(typeof arrived!=='boolean'||Object.keys(body).some(key=>
+    !['expectedAccount','membershipRevision','clientId','registration','arrived'].includes(key)))
+    fail(400,'event_invalid','请核对本人的到场状态');
+  if(!event.myAttending||registration!==event.myRegistration)
+    fail(409,'event_registration_changed','报名已变化，请重新查看活动');
+  const requested=Number(arrived);
+  const old=store.one('SELECT * FROM group_event_arrival_receipts WHERE account=? AND nonce=?',account,clientId);
+  if(old){
+    if(old.message!==message||old.registration!==registration||old.arrived!==requested)
+      fail(409,'message_conflict','此编号已用于另一次到场操作');
+    return {event};
+  }
+  store.run('INSERT INTO group_event_arrival_receipts(account,nonce,message,registration,arrived) VALUES(?,?,?,?,?)',
+    account,clientId,message,registration,requested);
+  if(arrived===event.myArrived)return {event};
+  store.run('UPDATE group_event_checkins SET arrived=? WHERE message=? AND account=?',requested,message,account);
+  store.run('UPDATE group_message_events SET version=version+1 WHERE message=?',message);
+  return {event:store.eventSummaries(account,chatId,[message])[message]};
+}
+
 function myUpcomingEvents(store,account,params){
   if(params.get('account')!==account)fail(409,'event_session','账号已切换，请重新打开我的活动');
   const at=params.get('afterStartsAt'),cursor=params.get('afterId');
@@ -117,4 +142,4 @@ function myUpcomingEvents(store,account,params){
   return {events,next:rows.length>limit?{afterStartsAt:last.startsAt,afterId:last.id}:null};
 }
 
-module.exports={createEvent,setAttendance,editEvent,myUpcomingEvents};
+module.exports={createEvent,setAttendance,editEvent,setArrival,myUpcomingEvents};

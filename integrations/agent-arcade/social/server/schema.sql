@@ -626,6 +626,23 @@ CREATE TABLE IF NOT EXISTS group_event_attendees (
 );
 CREATE INDEX IF NOT EXISTS group_event_attendees_by_member ON group_event_attendees(chat,account);
 CREATE INDEX IF NOT EXISTS group_event_attendees_by_account ON group_event_attendees(account,message);
+CREATE TABLE IF NOT EXISTS group_event_checkins (
+  message INTEGER NOT NULL, account TEXT NOT NULL,
+  registration TEXT NOT NULL DEFAULT (lower(hex(randomblob(16)))),
+  arrived INTEGER NOT NULL DEFAULT 0 CHECK(arrived IN (0,1)),
+  PRIMARY KEY(message,account),
+  FOREIGN KEY(message,account) REFERENCES group_event_attendees(message,account) ON DELETE CASCADE
+);
+CREATE TRIGGER IF NOT EXISTS group_event_registration_created AFTER INSERT ON group_event_attendees BEGIN
+  INSERT INTO group_event_checkins(message,account) VALUES(NEW.message,NEW.account);
+END;
+INSERT INTO group_event_checkins(message,account)
+  SELECT a.message,a.account FROM group_event_attendees a WHERE NOT EXISTS
+  (SELECT 1 FROM group_event_checkins c WHERE c.message=a.message AND c.account=a.account);
+CREATE TABLE IF NOT EXISTS group_event_arrival_receipts (
+  account TEXT NOT NULL REFERENCES users, nonce TEXT NOT NULL, message INTEGER NOT NULL REFERENCES group_message_events(message) ON DELETE CASCADE,
+  registration TEXT NOT NULL, arrived INTEGER NOT NULL CHECK(arrived IN (0,1)), PRIMARY KEY(account,nonce)
+);
 CREATE TRIGGER IF NOT EXISTS group_event_joined AFTER INSERT ON group_event_attendees BEGIN
   UPDATE group_message_events SET version=version+1 WHERE message=NEW.message;
 END;

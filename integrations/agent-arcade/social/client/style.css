@@ -488,6 +488,7 @@ button.message-quote { display:block; width:100%; font:inherit; color:inherit; b
 .group-event-facts time {display:block;font-size:1.12rem;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
 .group-event-zone {display:block;font-size:.75rem;color:var(--muted)}
 .group-event-participants,.group-event-card .feedback {margin:0}
+.group-event-participants {display:grid;gap:3px}
 .group-event-card .feedback:empty {display:none}
 .group-event-response {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px}
 .group-event-joined {color:var(--plum);font-weight:700}
