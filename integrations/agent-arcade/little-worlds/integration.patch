@@ -424,19 +424,20 @@ index 9e2e1f9978b075934705f6aaaf25981ddaa57039..d621be9dcc697e99164dad8926c4dfa9
 +  if(shadow)shadow.visible=grounded;if(!grounded&&!reduced){legs.forEach(l=>{l.hip.rotation.x=-.15;l.knee.rotation.x=.35;});}
    if(t<gestureUntil&&!reduced&&!parcel.visible){arms[1].upper.rotation.z=-2.25;arms[1].forearm.rotation.x=Math.sin(t*14)*.25;}
 diff --git a/src/client/colony.ts b/src/client/colony.ts
-index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..b8a50c52cddcf05a91ee528051c91eeccc7d39b6 100644
+index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..79676155714c32c82299dafa3ac698fdbf80dd68 100644
 --- a/src/client/colony.ts
 +++ b/src/client/colony.ts
-@@ -1,5 +1,8 @@
+@@ -1,5 +1,9 @@
 +import {addTownExterior} from './town-exterior.ts';
 +import type { HomeRoofFinish } from '../shared/home.ts';
  import { localizedOption, setAttribute, setText, translate } from './i18n.ts';
  import { makePlacementPreview } from './placement-preview.ts';
 +import { createCourtyardInspiration } from './courtyard-inspiration.ts';
++import { CourtyardLampLights, setCourtyardLampLit } from './courtyard-lamp-art.ts';
  import { PlacedObjectShadows } from './placed-shadows.ts';
  import * as T from 'three';
  import {fieldOf,objectSeat} from '../shared/terrain.ts';
-@@ -10,6 +13,10 @@ import type { BuildKind, PlacedObject, PlanetView, Universe } from '../shared/pl
+@@ -10,6 +14,10 @@ import type { BuildKind, PlacedObject, PlanetView, Universe } from '../shared/pl
  import type { PlayerState, Vec3 } from '../shared/world.ts';
  import {RADIUS} from '../shared/world.ts';
  import { builtObject, disposeGeometry } from './build-art.ts';
@@ -447,7 +448,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..b8a50c52cddcf05a91ee528051c91eec
  import type { Workshop } from './workshop.ts';
  import { canAcceptUniverse } from './sync.ts';
  import {lazyPanel,openPanel} from './lazy-panel.ts';
-@@ -32,8 +39,9 @@ const el = <E extends HTMLElement = HTMLElement>(id:string) => document.getEleme
+@@ -32,8 +40,9 @@ const el = <E extends HTMLElement = HTMLElement>(id:string) => document.getEleme
  export interface ColonyBridge {
    canvas: HTMLCanvasElement; camera: T.Camera; scene: T.Scene;
    ground: () => T.Mesh; applyPlayer: (p:PlayerState) => boolean;
@@ -458,7 +459,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..b8a50c52cddcf05a91ee528051c91eec
    libraryRead: () => Promise<LibraryEntry[]>; librarySave: (body:unknown) => Promise<LibraryEntry>;
    universe:(u:Universe)=>void; bearing:(id:string)=>void;
    flush: () => Promise<void>; notice: (text:string) => void;
-@@ -48,24 +56,48 @@ export class Colony {
+@@ -48,24 +57,50 @@ export class Colony {
    private map = el<HTMLDialogElement>('star-map');
    private layer = new T.Group(); private ghost: T.Group | null = null;
    private pathPreview = new T.Group();
@@ -467,6 +468,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..b8a50c52cddcf05a91ee528051c91eec
    get cutaway(){return this.cutawayController;}
    private objects = new Map<string,T.Group>(); private draft: Draft | null = null;
    private shadows = new PlacedObjectShadows(PRESENTATION.ground.garden.shadowExtent * .75);
++  private readonly courtyardLampLights = new CourtyardLampLights();
    private placing = false; private selected: string | null = null;
 +  private flowerHint: {key:string; text:string}|null=null;
 +  private courtyardImpact: {key:string; text:string|null}|null=null;
@@ -484,6 +486,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..b8a50c52cddcf05a91ee528051c91eec
    private ray = new T.Raycaster(); private pollBusy = false;
    constructor(private bridge: ColonyBridge) {
      bridge.scene.add(this.layer);
++    bridge.scene.add(this.courtyardLampLights.group);
      bridge.scene.add(this.pathPreview);
 +    this.arrivalMarker.visible=false;
 +    this.arrivalMarker.renderOrder=10;
@@ -508,7 +511,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..b8a50c52cddcf05a91ee528051c91eec
      workshopButton.onclick=()=>void openPanel(workshopButton,loadWorkshop,async panel=>{if(!this.universe?.currentPlanet.mine||this.universe.player.flight.mode!=='ground'||!this.setBuilding(false))return;await bridge.flush();el<HTMLDialogElement>('menu-dialog').close();await panel.open();});
      el<HTMLSelectElement>('region-select').onchange=()=>{this.cards='';this.starMap();};
      el('open-map').onclick=()=>{el<HTMLDialogElement>('menu-dialog').close();bridge.pause(this.building);this.cards='';if(this.universe)this.starMap();this.map.showModal();void this.poll();};
-@@ -82,12 +114,30 @@ export class Colony {
+@@ -82,12 +117,30 @@ export class Colony {
      el('move-object').after(editStructure);editStructure.onclick=()=>{if(this.selected)void this.openStructureWorkshop(this.selected);};
      el('cancel-object').onclick=()=>{if(!this.discardPlacement())return;this.clearDraft();this.editor();};
      el('save-object').onclick=()=>void this.save();
@@ -540,7 +543,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..b8a50c52cddcf05a91ee528051c91eec
      }
      bridge.canvas.addEventListener('pointerdown',e=>{
        this.pointer=this.building&&!this.busy&&!document.querySelector('dialog[open]')&&e.button===0&&e.isPrimary!==false?{id:e.pointerId,x:e.clientX,y:e.clientY}:null;
-@@ -109,6 +159,7 @@ export class Colony {
+@@ -109,6 +162,7 @@ export class Colony {
      void this.poll();
    }
    get paused() { return this.building || this.map.open || this.busy || this.workshop?.opened; }
@@ -548,7 +551,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..b8a50c52cddcf05a91ee528051c91eec
    private setKitCollapsed(collapsed:boolean){
      const panel=el('builder'),choices=el('building-kit-choices'),toggle=el('toggle-building-kit');
      panel.classList.toggle('kit-collapsed',collapsed);toggle.setAttribute('aria-expanded',String(!collapsed));
-@@ -116,8 +167,25 @@ export class Colony {
+@@ -116,8 +170,25 @@ export class Colony {
      // Move keyboard focus before its selected catalogue control is visually hidden.
      if(collapsed&&choices.contains(document.activeElement))toggle.focus();
    }
@@ -576,9 +579,39 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..b8a50c52cddcf05a91ee528051c91eec
    private discardPlacement(){return !this.hasDraft()||window.confirm(translate('Discard the unsaved building placement or changes?'));}
    private setBuilding(value:boolean,force=false){
      if(!value&&!force&&!this.discardPlacement())return false;
-@@ -180,7 +248,8 @@ export class Colony {
+@@ -160,12 +231,14 @@ export class Colony {
+   }
+   updateShadows(feet:T.Vector3){
+     const stats=this.shadows.update(feet,this.building?this.selected:null);
++    this.courtyardLampLights.update(this.objects.values(), feet);
+     this.bridge.canvas.dataset.placedShadowObjects=String(stats.active);
+     this.bridge.canvas.dataset.placedShadowTotal=String(stats.total);
+   }
+   accept(next:Universe){
+     if(!canAcceptUniverse(this.universe,next)||!this.bridge.applyPlayer(next.player))return;
+-    const changed=this.universe?.currentPlanet.id!==next.currentPlanet.id;
++    const previousPlanet = this.universe?.currentPlanet;
++    const changed=previousPlanet?.id!==next.currentPlanet.id;
+     this.universe=next;el('open-history').hidden=!next.currentPlanet.mine;el('open-terrain').hidden=!next.currentPlanet.mine||next.player.flight.mode!=='ground';this.syncing=true;this.bridge.universe(next);
+     if(changed){this.setBuilding(false,true);this.clearDraft();}
+     if(this.building&&(!next.currentPlanet.mine||next.player.flight.mode==='space'||next.player.location?.kind==='interior'))this.setBuilding(false,true);
+@@ -177,10 +250,22 @@ export class Colony {
+         this.commitObjects(next.currentPlanet,objects,cutaway);
+       }catch(error){cutaway?.dispose();for(const group of objects.values())disposeGeometry(group);throw error;}
+     }
++    if (!changed && this.painted === key) this.applyLampStates(next.currentPlanet, previousPlanet);
      this.hud();this.editor();this.starMap();
    }
++
++  private applyLampStates(planet: PlanetView, previous?: PlanetView) {
++    const states = planet.lampStates, before = previous?.lampStates;
++    for (const lamp of planet.objects) {
++      if (lamp.kind !== 'lamp' || (previous && states?.[lamp.id] === before?.[lamp.id])) continue;
++      const group = this.objects.get(lamp.id);
++      if (group) setCourtyardLampLit(group, states?.[lamp.id]);
++    }
++    this.bridge.canvas.dataset.courtyardLampStates = JSON.stringify(states ?? {});
++  }
    private commitObjects(planet:PlanetView,objects:Map<string,T.Group>,cutaway?:TownCameraCutaway){
 -    this.previewPaths([]);this.painted=worldVisualSignature(planet);
 +    this.previewPaths([]);this.clearRoofFinishPreview();this.painted=worldVisualSignature(planet);
@@ -586,7 +619,16 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..b8a50c52cddcf05a91ee528051c91eec
      this.bridge.canvas.dataset.placedAssetKit=SHARED_ASSET_VERSION;this.bridge.canvas.dataset.placedAssetKinds=planet.objects.map(o=>o.kind).join(',');
      // Restore source materials before the old model handles release their
      // owned lamps/geometry. Shared library resources remain library-owned.
-@@ -208,6 +277,26 @@ export class Colony {
+@@ -192,6 +277,8 @@ export class Colony {
+     this.bridge.obstacles(planet.objects.filter(o=>o.kind!=='structure'&&objectHeight(o)>.6).map(o=>({point:new T.Vector3(...o.position),radius:objectRadius(o),height:objectHeight(o)})));
+     if(this.selected&&!planet.objects.some(o=>o.id===this.selected))this.clearDraft();
+     this.cutawayController=cutaway;
++    const current = this.universe?.currentPlanet;
++    this.applyLampStates(current?.id === planet.id ? current : planet, planet);
+   }
+   async prepareObjects(planet:PlanetView,options:{signal:AbortSignal;yieldFrame:()=>Promise<void>;onProgress?:(done:number,total:number)=>void;budgetMs?:number}){
+     const root=new T.Group(),objects=new Map<string,T.Group>();let released=false,cutaway:TownCameraCutaway|undefined;
+@@ -208,6 +295,26 @@ export class Colony {
        check();return {root,cutaway,dispose,commit:()=>{if(released)return;check();this.commitObjects(planet,objects,cutaway);released=true;root.removeFromParent();}};
      }catch(error){dispose();throw error;}
    }
@@ -613,7 +655,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..b8a50c52cddcf05a91ee528051c91eec
    previewHome(addition:HomeSetupAddition|undefined){
      this.previewPaths([]);if(!addition||!this.universe)return;
      const parts=addition.blueprint.parts,planet=this.universe.currentPlanet;
-@@ -224,7 +313,17 @@ export class Colony {
+@@ -224,7 +331,17 @@ export class Colony {
    private async poll(){
      if(this.pollBusy||this.busy||this.workshop?.opened)return;this.pollBusy=true;
      const before=this.universe;
@@ -632,7 +674,15 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..b8a50c52cddcf05a91ee528051c91eec
    }
    private async command(route:string,body:unknown){
      if(this.busy||!this.syncing)return false;this.busy=true;this.editor();this.hud();
-@@ -267,15 +366,21 @@ export class Colony {
+@@ -259,6 +376,7 @@ export class Colony {
+    * separately drawn exterior door keep their original factories/materials. */
+   private renderSavedObject(obj:PlacedObject,planet:PlanetView,cutaway?:TownCameraCutaway){
+     const group=this.renderObject(obj,planet,!!cutaway);
++    if (obj.kind === 'lamp') setCourtyardLampLit(group, planet.lampStates?.[obj.id]);
+     if(!cutaway||obj.kind!=='structure')return group;
+     try{
+       group.traverse(node=>{if(node instanceof T.Mesh){cutaway.writeOwnerAttribute(node.geometry,obj.id);cutaway.registerMesh(node, { staticGeometry: true });}});
+@@ -267,15 +385,21 @@ export class Colony {
        group.traverse(node=>{if(node instanceof T.Mesh)cutaway.unregisterMesh(node);});disposeGeometry(group);throw error;
      }
    }
@@ -658,7 +708,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..b8a50c52cddcf05a91ee528051c91eec
      const transform=placedTransform({dir:obj.position,yaw:obj.rotation},fit);
      model.object.position.fromArray(transform.position);model.object.quaternion.fromArray(transform.quaternion);
      model.object.userData.disposeOwned=()=>{finish.dispose();model.dispose();};
-@@ -291,6 +396,11 @@ export class Colony {
+@@ -291,6 +415,11 @@ export class Colony {
    }
    private point(x:number,y:number){
      this.ray.setFromCamera(new T.Vector2(x/innerWidth*2-1,-y/innerHeight*2+1),this.bridge.camera);
@@ -670,7 +720,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..b8a50c52cddcf05a91ee528051c91eec
      if(this.placing&&this.draft){const hit=this.ray.intersectObject(this.bridge.ground())[0];if(hit){this.draft.position=hit.point.normalize().toArray() as Vec3;this.preview();this.editor();}return;}
      const hit=this.ray.intersectObjects([...this.objects.values()],true)[0];
      const surface=this.ray.intersectObject(this.bridge.ground())[0];
-@@ -312,13 +422,62 @@ export class Colony {
+@@ -312,13 +441,62 @@ export class Colony {
      const body={planetId:this.universe.currentPlanet.id,objectId:d.id,position:d.position,rotation:d.rotation,...(d.version?{expectedVersion:d.version}:{kind:d.kind,...(d.blueprintHash?{blueprintHash:d.blueprintHash}:{})})};
      if(await this.command(route,body)){this.clearDraft();this.editor();this.bridge.notice('Saved. Everyone visiting can see your change.');}
    }
@@ -736,7 +786,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..b8a50c52cddcf05a91ee528051c91eec
      el<HTMLButtonElement>('save-object').disabled=this.busy||!this.syncing||!d?.position||!!problem;
      setText(el('save-object'), this.busy?'Saving…':d?.version?'Save changes':'Place object');
      el<HTMLButtonElement>('move-object').hidden=!d?.version;el<HTMLButtonElement>('remove-object').hidden=!d?.version;
-@@ -338,6 +497,10 @@ export class Colony {
+@@ -338,6 +516,10 @@ export class Colony {
      el<HTMLButtonElement>('claim-planet').disabled=this.busy||!this.syncing;
      el<HTMLButtonElement>('build-mode').hidden=!p.mine;setText(el('build-mode'), this.building?'Building…':'Build on my planet');
      el<HTMLButtonElement>('build-mode').disabled=this.busy||!this.syncing;
@@ -1152,7 +1202,7 @@ index 7a870819b29ebed6159a71a69de0600400265e76..bf706cd6fa139b03cabbd15bbdea1995
 +  language = saved === 'en' || saved === 'zh' ? saved : fallback;
    document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'en';
 diff --git a/src/client/main.ts b/src/client/main.ts
-index 0639a7b2e636be2963ca2599618308f12632025a..da23619040aa1ad6ed8618dc696045c9ac39f654 100644
+index 0639a7b2e636be2963ca2599618308f12632025a..4057f267135a2204c5482c1c92637d9eaf851ef7 100644
 --- a/src/client/main.ts
 +++ b/src/client/main.ts
 @@ -30,6 +30,7 @@ import { createTutorialRoute } from './tutorial-route.ts';
@@ -1163,7 +1213,15 @@ index 0639a7b2e636be2963ca2599618308f12632025a..da23619040aa1ad6ed8618dc696045c9
  import { GroundPresence } from './presence.ts';
  import { PresenceVisitGate } from './presence-visit.ts';
  import { canAcceptPlayer, isDoorOnlyRevision } from './sync.ts';
-@@ -75,6 +76,7 @@ import type {TownResidentDefinition} from '../shared/town-residents.ts';
+@@ -40,6 +41,7 @@ import { SpaceFlight } from './flight.ts';
+ import { Colony } from './colony.ts';
+ import { disposeGeometry } from './build-art.ts';
+ import type { Universe,PlanetView } from '../shared/planets.ts';
++import { COURTYARD_LAMP_REACH, isPlacedCourtyardLamp } from '../shared/planets.ts';
+ import {samplePublicVillage,isSamplePublicRadius} from '../shared/sample-public-village.ts';
+ import {prewarmTerrainFits} from '../shared/terrain-prewarm.ts';
+ import {createPublicTownArtAsync} from './public-town-art.ts';
+@@ -75,6 +77,7 @@ import type {TownResidentDefinition} from '../shared/town-residents.ts';
  import {createVillageDrawing} from './village-drawing.ts';
  import {buildCameraFrame} from './build-camera.ts';
  import {arrivalViewScore} from './arrival-camera.ts';
@@ -1171,17 +1229,25 @@ index 0639a7b2e636be2963ca2599618308f12632025a..da23619040aa1ad6ed8618dc696045c9
  import { HomeSetup } from './home-setup.ts';
  import { TeleportStations } from './teleport-station.ts';
  import { SaveProgress } from './save-progress.ts';
-@@ -144,6 +146,9 @@ let residentConversationKey='';
+@@ -144,6 +147,17 @@ let residentConversationKey='';
  let queue: Promise<unknown> = Promise.resolve();
  const helpDialog = $<HTMLDialogElement>('help-dialog');
  const action = $<HTMLButtonElement>('interact');
 +const interaction = action.parentElement!;
++const courtyardLampButton = document.createElement('button');
++courtyardLampButton.type = 'button';
++courtyardLampButton.id = 'courtyard-lamp-toggle';
++courtyardLampButton.className = 'primary';
++courtyardLampButton.hidden = true;
++interaction.append(courtyardLampButton);
++courtyardLampButton.onclick = () => { toggleCourtyardLamp(); };
++let lampSaving = false;
 +const benchChoice = $<HTMLButtonElement>('visitor-bench-choice');
 +let benchRest: { id: string; model: T.Object3D; seat: BenchSeat; footing: T.Vector3 } | null = null;
  function status(message: string, error = false) { setText($('save-status'), message); $('save-status').classList.toggle('error', error); }
  function renderSaveProgress(){
    if(!state||physicsMismatch)return;
-@@ -268,16 +273,20 @@ function accept(next: PlayerState) {
+@@ -268,16 +282,20 @@ function accept(next: PlayerState) {
    const design=(state.ship??defaultShip()).design;world.parked.setDesign(design);flight?.setDesign(design);renderer.domElement.dataset.shipDesign=world.parked.document;
    flight?.receive(state.flight,reconnecting);
    if(previousMode==='ground'&&state.flight.mode==='space'&&activePlanet==='hub'&&!reduced&&flight){departure={time:0,base:world.parked.root.position.clone(),start:camera.position.clone(),rotation:camera.quaternion.clone()};flight.presentation=true;document.body.classList.add('departing');notice('Departure clearance granted · Sunseed Harbour',4200);}
@@ -1207,7 +1273,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..da23619040aa1ad6ed8618dc696045c9
    notice(error instanceof Error ? error.message : 'Could not save. Reconnecting…');
  }
  function renderTask() {
-@@ -317,6 +326,7 @@ renderer.domElement.addEventListener('webglcontextlost',event=>{
+@@ -317,6 +335,7 @@ renderer.domElement.addEventListener('webglcontextlost',event=>{
  setAttribute(renderer.domElement, 'aria-label', 'Little Worlds planet. Use WASD or arrows to walk, hold Shift to run; board your ship to fly between worlds.');
  worldMaterials().attachRenderer(renderer,textureFormat());
  const scene = new T.Scene();
@@ -1215,7 +1281,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..da23619040aa1ad6ed8618dc696045c9
  const exteriorHomeDoor=createHomeDoor();scene.add(exteriorHomeDoor.root);exteriorHomeDoor.root.visible=false;
  const practical=createWorldPracticalLights();scene.add(practical.group);
  const camera = new T.PerspectiveCamera(52, innerWidth / innerHeight, .08, 2400);
-@@ -349,11 +359,13 @@ function tutorialContext(){
+@@ -349,11 +368,13 @@ function tutorialContext(){
      paused:photoPaused||!!colony?.paused||!!document.querySelector('dialog[open]'),touch:matchMedia('(pointer: coarse)').matches||navigator.maxTouchPoints>0,route:guideRouteFeedback,fixedIndoor:!!indoorRoomView.room||!!homeInterior?.active};
  }
  function frameVillageGuide(){
@@ -1233,7 +1299,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..da23619040aa1ad6ed8618dc696045c9
    tutorialRoute.frame({position:walker?walker.up.toArray() as Vec3:SPAWN,target:guideTarget,planetId:activePlanet,radius:activeRadius,
      visible:visible&&!!context?.ready&&!worldGuide.active,paused:photoPaused||!!context?.paused,reducedMotion:reduced,time:elapsed,
      homeRoutes:planet?.homeManifest?.routes,routeRevision:planet?.revision,stationApproaches:guideStationApproaches,
-@@ -362,12 +374,15 @@ function frameVillageGuide(){
+@@ -362,12 +383,15 @@ function frameVillageGuide(){
    if(context&&planet&&groundWorld&&walker){
      const room=homeInterior?.guideContext(),indoor=!!room||!!indoorRoomView.room,feet=room?.feet??walker.up.clone().multiplyScalar(standing?.radius??groundRadius());
      const guideState=worldGuide.frame({universe:context.universe,position:walker.up.toArray() as Vec3,world:groundWorld,
@@ -1250,7 +1316,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..da23619040aa1ad6ed8618dc696045c9
    renderer.domElement.dataset.tutorialStep=tutorial?.step?.kind??'';
    renderer.domElement.dataset.tutorialRoute=JSON.stringify(tutorialRoute.diagnostics);
    renderer.domElement.dataset.villagePolish=JSON.stringify(villagePolish.diagnostics);
-@@ -388,7 +403,7 @@ function prepareSurface(planet:PlanetView){
+@@ -388,7 +412,7 @@ function prepareSurface(planet:PlanetView){
    pendingPlanet=planet;
    // Public terrain consumes the fixed template; generated private terrain
    // follows every saved construction edit, excluding door-only changes.
@@ -1259,7 +1325,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..da23619040aa1ad6ed8618dc696045c9
    if(!worldPending&&key===renderedWorldKey){
      if(!groundWorld||groundWorld.planetId!==planet.id||groundWorld.revision!==planet.revision)groundWorld=new GroundWorld(planet);
      return;
-@@ -544,6 +559,10 @@ window.addEventListener('keydown',event=> {
+@@ -544,8 +568,12 @@ window.addEventListener('keydown',event=> {
    if(event.isComposing||event.ctrlKey||event.metaKey||event.altKey||flight?.active||document.querySelector('dialog[open]')||colony?.paused||(event.target instanceof Element&&event.target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"])')))return;
    const key=event.key.toLowerCase();
    if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright','e','shift'].includes(key)) {
@@ -1268,9 +1334,12 @@ index 0639a7b2e636be2963ca2599618308f12632025a..da23619040aa1ad6ed8618dc696045c9
 +      if (key === 'e') { event.preventDefault(); return; }
 +    }
      event.preventDefault();keys.add(key);target=null;
-     if(key==='e' && !event.repeat){if(homeControls?.canEnter)void homeControls.enter();else if(nearDock)flight?.openLaunch();else if(teleportStations?.canUse){clearInput();void teleportStations.use();}else void interact();}
+-    if(key==='e' && !event.repeat){if(homeControls?.canEnter)void homeControls.enter();else if(nearDock)flight?.openLaunch();else if(teleportStations?.canUse){clearInput();void teleportStations.use();}else void interact();}
++    if(key==='e' && !event.repeat){if(homeControls?.canEnter)void homeControls.enter();else if(nearDock)flight?.openLaunch();else if(teleportStations?.canUse){clearInput();void teleportStations.use();}else if(!action.hidden||!toggleCourtyardLamp())void interact();}
    }
-@@ -597,7 +616,7 @@ renderer.domElement.addEventListener('pointercancel',()=>pointerStart=null);
+ });
+ window.addEventListener('keyup',event=>keys.delete(event.key.toLowerCase()));
+@@ -597,7 +625,7 @@ renderer.domElement.addEventListener('pointercancel',()=>pointerStart=null);
  renderer.domElement.addEventListener('lostpointercapture',()=>pointerStart=null);
  renderer.domElement.addEventListener('pointerup',e=> {
    const released=pointerStart;pointerStart=null;
@@ -1279,7 +1348,68 @@ index 0639a7b2e636be2963ca2599618308f12632025a..da23619040aa1ad6ed8618dc696045c9
    raycaster.setFromCamera(new T.Vector2(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1),renderCamera());
    const hit=raycaster.intersectObject(world.globe)[0];
    if(hit) {target=logicalNormal(hit.point.normalize());destinationRing.position.copy(surfacePoint(target,.05));destinationRing.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),surfaceNormal(target));}
-@@ -698,7 +717,50 @@ async function interact() {
+@@ -678,6 +706,60 @@ async function savePosition(force=false):Promise<void> {
+   await saving;
+   if(force&&motionPending.length&&online)await savePosition(true);
+ }
++function nearestOwnerLamp() {
++  const planet = colony?.universe?.currentPlanet;
++  if (!planet?.mine || !colony?.syncing || planet.id !== activePlanet || !canSceneInput() ||
++      !standing?.grounded || benchRest || overview || indoorRoomView.room ||
++      distance(walker.up.toArray() as Vec3, portPoint(activePlanet), groundRadius()) < BOARD_RADIUS - .12 ||
++      homeControls?.canEnter || teleportStations?.canUse) return null;
++  const position = walker.up.toArray() as Vec3, radius = groundRadius();
++  let reach = COURTYARD_LAMP_REACH;
++  let lamp: typeof planet.objects[number] | undefined;
++  for (const object of planet.objects) {
++    if (!isPlacedCourtyardLamp(object, planet.homeManifest)) continue;
++    const metres = distance(position, object.position, radius);
++    if (metres > reach || (metres === reach && lamp && object.id >= lamp.id)) continue;
++    lamp = object; reach = metres;
++  }
++  return lamp ? { lamp, planetId: planet.id, lit: planet.lampStates?.[lamp.id] ?? true,
++    visitEpoch: state.location?.visitEpoch ?? 0 } : null;
++}
++function paintCourtyardLamp() {
++  const target = nearestOwnerLamp();
++  courtyardLampButton.hidden = !target;
++  interaction.toggleAttribute('data-owner-lamp', !!target);
++  courtyardLampButton.disabled = lampSaving;
++  if (target) {
++    courtyardLampButton.dataset.lampId = target.lamp.id;
++    setText(courtyardLampButton, target.lit ? 'Turn off courtyard lamp' : 'Light courtyard lamp');
++  } else delete courtyardLampButton.dataset.lampId;
++}
++function toggleCourtyardLamp() {
++  const target = nearestOwnerLamp();
++  if (!target || courtyardLampButton.dataset.lampId !== target.lamp.id) return false;
++  if (lampSaving) return true;
++  lampSaving = true;
++  paintCourtyardLamp();
++  void (async () => {
++    try {
++      await savePosition(true);
++      const current = nearestOwnerLamp();
++      if (current?.lamp.id !== target.lamp.id || current.visitEpoch !== target.visitEpoch) return;
++      await serial(async () => {
++        const next = await request<Universe>('objects/lamp', { planetId: target.planetId,
++          objectId: target.lamp.id, expectedVersion: target.lamp.version, visitEpoch: target.visitEpoch,
++          expectedLit: target.lit, lit: !target.lit });
++        colony?.accept(next);
++      });
++    } catch(error) {
++      notice(error instanceof Error ? error.message : 'Could not switch the courtyard lamp.');
++    } finally {
++      lampSaving = false;
++      paintCourtyardLamp();
++    }
++  })();
++  return true;
++}
+ async function interact() {
+   if(sceneLoadingActive()||state?.location?.kind==='interior'||state?.flight.mode==='space'||photoPaused||homeTransition||document.querySelector('dialog[open]')||colony?.paused||busy||!online)return;
+   near=world.npcs.find(n=>canTalkToTaskResident(n.id))?.id??null;
+@@ -698,7 +780,50 @@ async function interact() {
      player.greet(elapsed);
    }catch(error){failed(error);}finally{busy=false;action.disabled=false;}
  }
@@ -1331,7 +1461,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..da23619040aa1ad6ed8618dc696045c9
  setInterval(()=>void savePosition(),350);
  setInterval(async()=>{
    if(!online||!walker||state?.appearanceRequired||state?.flight.mode!=='ground'||document.hidden)return;
-@@ -721,17 +783,34 @@ setInterval(async()=>{
+@@ -721,17 +846,35 @@ setInterval(async()=>{
    if(online || busy || physicsMismatch || stateLoader.pending) return;
    if(!state&&(arrival.stopped||Date.now()<arrival.next))return;
    try {
@@ -1342,7 +1472,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..da23619040aa1ad6ed8618dc696045c9
  },2500);
 -window.addEventListener('online',()=>notice('Reconnecting to your worlds…'));
 -window.addEventListener('offline',()=>{presence.clear();online=false;homeInterior?.setOnline(false);clearGroundMotion();clearInput();flight?.clear();status('Offline · retrying',true);});
-
+ 
  let previous=performance.now(),elapsed=0,uiTick=0,started=false;
  function animate(now:number) {
    requestAnimationFrame(animate);
@@ -1352,6 +1482,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..da23619040aa1ad6ed8618dc696045c9
 +  const landedGarden=online&&colony?.syncing&&state?.flight.mode==='ground'&&garden?.kind==='garden'&&garden.claimed?garden.id:null;
 +  if (!visitVisible || photoPaused) interaction.removeAttribute('data-visitor-greeting');
 +  bothouseResidents.frame(visitVisible?groundWorld:null,landedGarden,state?.location?.visitEpoch??0,now,!!garden?.mine&&garden.id===activePlanet&&online,garden?.objects);
++  paintCourtyardLamp();
 +  visitPhotoButton.hidden=!canTakeVisitPhoto();
 +  if (benchRest && (!visitVisible || !groundWorld || !standing?.grounded ||
 +    !canUseOutdoorBench(groundWorld) || bothouseResidents.occupiesBench(benchRest.id) || !canSceneInput() || overview || indoorRoomView.room ||
@@ -1369,7 +1500,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..da23619040aa1ad6ed8618dc696045c9
    if(graphicsLost)return;
    if(qualityApplyPending&&!photoMode?.capturing)resize();
    observeQualityFrame(now-previous,{ready:!!walker&&!worldPending&&!homeInterior?.preparing,foreground:!document.hidden,paused:photoPaused||homeTransition||!!document.querySelector('dialog[open]')||document.body.matches('.workshop-open,.shipyard-open,.history-open,.terrain-workshop-open')});
-@@ -779,7 +858,7 @@ function animate(now:number) {
+@@ -779,7 +922,7 @@ function animate(now:number) {
    // A rejected isolated pose must not let unrendered motion reach the save
    // timer. Only this synchronous frame's new movement can be rolled back.
    if(groundWorld&&standing){
@@ -1378,7 +1509,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..da23619040aa1ad6ed8618dc696045c9
        physicsClock=Math.min(.05,physicsClock+dt);
        while(physicsClock>=FIXED_STEP&&motionPending.length<MAX_PATH_STEPS){
          physicsClock-=FIXED_STEP;const before=standing;
-@@ -799,6 +878,11 @@ function animate(now:number) {
+@@ -799,6 +942,11 @@ function animate(now:number) {
    destinationRing.visible=!!target;
    const feet=walker.up.clone().multiplyScalar(standing?.radius??groundPose(walker.up.toArray() as Vec3,groundField()).radius);
    player.root.position.copy(feet).addScaledVector(walker.up,.018);player.root.quaternion.copy(surfaceOrientation(walker.up,walker.facing));player.animate(elapsed,walker.velocity.length()*(standing?.radius??groundRadius())/RADIUS,reduced,0,standing?.grounded??true);
@@ -1390,7 +1521,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..da23619040aa1ad6ed8618dc696045c9
    const fov=activeRadius>20&&!overview?(innerWidth<600?62:54):activePlanet==='hub'?(innerWidth<600?65:55):(innerWidth<600&&!overview?58:48);if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix();}
    const renderUp=surfaceNormal(walker.up);
    const hub=activePlanet==='hub',phone=innerWidth<600;
-@@ -871,7 +955,7 @@ function animate(now:number) {
+@@ -871,7 +1019,7 @@ function animate(now:number) {
      }else{
        const probe=(start:T.Vector3,end:T.Vector3)=>groundWorld?.cameraDistance(start,end,.06)??start.distanceTo(end);
        const pose=legacyOutdoorCameraPose(walker,phone,groundRadius(),feet,renderUp,cameraPitch,probe);
@@ -1399,7 +1530,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..da23619040aa1ad6ed8618dc696045c9
        // Retain the baseline hub/craft geometry checks alongside static proxies.
        const shortenAgainst=(root:T.Object3D)=>{
          const offset=pose.position.clone().sub(headPoint),length=offset.length();
-@@ -908,11 +992,14 @@ function animate(now:number) {
+@@ -908,11 +1056,14 @@ function animate(now:number) {
    fitGroundSunShadowDepth(sun);
    if('setSunDirection' in world)world.setSunDirection(sun.position.clone().sub(sun.target.position).normalize().toArray() as Vec3);
    const cutawayFrame=cameraLocalExceptionB&&!overview?committedCutawayFrame:activeTownCutaway&&groundWorld?activeTownCutaway.update({world:groundWorld,camera,feet,up:renderUp,dt,enabled:cameraCutawayB&&!overview,diagnostics:measureCamera}):null;
@@ -1414,7 +1545,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..da23619040aa1ad6ed8618dc696045c9
    // Opt-in, atomic evidence from this rendered frame. Reading this snapshot can
    // never move the player, steer the camera, or write a saved position.
    if(measureCamera)renderer.domElement.dataset.cameraFrame=JSON.stringify({
-@@ -964,7 +1051,18 @@ function animate(now:number) {
+@@ -964,7 +1115,18 @@ function animate(now:number) {
      nearResident=!scenePaused&&standing?.grounded&&!near&&!nearDock&&!homeControls?.canEnter&&!teleportStations?.canUse?residents?.nearest(walker.up.toArray() as Vec3,standing.radius)??null:null;
      renderer.domElement.dataset.nearResident=nearResident?.id??'';
      if(speakingResident){if(scenePaused||nearResident?.id!==speakingResident.id)closeResidentConversation();else renderResidentConversation();}
@@ -1434,7 +1565,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..da23619040aa1ad6ed8618dc696045c9
      if(near){delete action.dataset.residentPrompt;setHTML(action, (state.quest==='available'&&near==='mica'?'Collect the parcel':state.quest==='carrying'&&near==='sol'?'Deliver to Sol':`Talk to ${NPCS[near].name}`)+' <kbd>E</kbd>');setText($('nearby'), near==='mica'?'A little sunshine, ready to go.':'Something’s waiting to grow.');}
      else if(nearResident){
        const language=document.documentElement.lang.startsWith('zh')?'zh':'en';
-@@ -976,6 +1074,24 @@ function animate(now:number) {
+@@ -976,6 +1138,24 @@ function animate(now:number) {
          setText($('nearby'),`${language==='zh'?'小镇居民':'Village resident'} · ${nearResident.role[language]} · ${nearResident.place[language]}`,true);
        }
      }
@@ -1459,7 +1590,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..da23619040aa1ad6ed8618dc696045c9
      else{delete action.dataset.residentPrompt;setText($('nearby'), '');}
      if(state.quest!=='delivered') {
        const destination=new T.Vector3(...NPCS[state.quest==='available'?'mica':'sol'].position);
-@@ -1011,7 +1127,8 @@ function ensureColony() {
+@@ -1011,7 +1191,8 @@ function ensureColony() {
        if(!online)throw new Error('Offline · retrying');
        return await serial(async()=>{const next=await request<Universe>(route,body);colony?.accept(next);return next;});
      }finally{homeTransition=false;}
@@ -1469,7 +1600,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..da23619040aa1ad6ed8618dc696045c9
    homeSetup=new HomeSetup({preview:planetId=>serial(()=>request<import('../shared/home-setup.ts').HomeSetupPreview>('home/setup/preview',{planetId})),confirm:body=>serial(()=>request<Universe>('home/setup/confirm',body)),apply:next=>colony?.accept(next),ghost:addition=>{colony?.previewHome(addition);if(addition){overview=true;setAttribute($('view-mode'),'aria-label','Walking view');setHTML($('view-mode'),'↗ <span>Walking view</span>');}},notice});
    teleportStations=new TeleportStations({findShip:()=>worldGuide.findShip(),
      teleport:async(planetId,requestId)=>{
-@@ -1030,15 +1147,17 @@ function ensureColony() {
+@@ -1030,15 +1211,17 @@ function ensureColony() {
      confirm:body=>serial(()=>request<Universe>('teleport/station/confirm',body)),
      ghost:addition=>{colony?.previewHome(addition);if(addition){overview=true;setAttribute($('view-mode'),'aria-label','Walking view');setHTML($('view-mode'),'↗ <span>Walking view</span>');}},
      apply:next=>{if(colony?.universe!==next)colony?.accept(next);},notice});
@@ -1489,7 +1620,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..da23619040aa1ad6ed8618dc696045c9
    });
    mountOnboarding({findShip:()=>worldGuide.findShip(),read:()=>colony?.universe?{universe:colony.universe,mode:state.flight.mode,building:colony.building,nearDock,online:online&&colony.syncing}:null});
    tutorial=mountTutorial({read:tutorialContext,retryHome:async()=>{const next=await serial(()=>request<PlayerState>('arrival/retry',{}));accept(next);tutorial?.frame(tutorialContext());}});
-@@ -1059,12 +1178,36 @@ photoMode=new PhotoMode({renderer,
+@@ -1059,12 +1242,36 @@ photoMode=new PhotoMode({renderer,
        const bearing=camera.position.clone().normalize();view.position.copy(bearing.multiplyScalar(distance));view.up.copy(walker.north);view.lookAt(target);
      }
      view.updateProjectionMatrix();view.updateMatrixWorld(true);
@@ -1530,7 +1661,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..da23619040aa1ad6ed8618dc696045c9
  async function startInitialVisit(){
    initialStateReady=false;welcomeCommitted=false;welcome.stage('connecting');
 diff --git a/src/client/messages.ts b/src/client/messages.ts
-index d70699bd82d9f5a8977872996503a0f5100d8343..c67d2557c651b4f75d3d39125759ff70c60724b8 100644
+index d70699bd82d9f5a8977872996503a0f5100d8343..420e4b87b2295cc4dcb95e5d112c3d88e1d52ea3 100644
 --- a/src/client/messages.ts
 +++ b/src/client/messages.ts
 @@ -1,6 +1,8 @@
@@ -1565,11 +1696,18 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..c67d2557c651b4f75d3d39125759ff70
    "Could not open photo mode.": "暂时无法进入照片模式。",
    "Photo export is unavailable.": "当前无法导出照片。",
    "Photo export failed.": "照片导出失败。",
-@@ -257,6 +268,18 @@ export const messages: Record<string, string> = {
+@@ -257,6 +268,25 @@ export const messages: Record<string, string> = {
    "Make it yours": "改造我的家",
    "Add a terrace": "添加露台",
    "Change the roof": "更换屋顶",
 +  "Roof colours": "屋顶配色",
++  "Turn off courtyard lamp": "熄灭庭院灯",
++  "Light courtyard lamp": "点亮庭院灯",
++  "Walk to this courtyard lamp.": "请走近这盏庭院灯。",
++  "That courtyard lamp is no longer here.": "这盏庭院灯已不在这里。",
++  "This courtyard lamp changed. Try again.": "这盏庭院灯的状态已变，请重试。",
++  "Choose whether to light or turn off the courtyard lamp.": "请选择点亮或熄灭庭院灯。",
++  "Could not switch the courtyard lamp.": "无法切换庭院灯。",
 +  "Original finish": "原色",
 +  "Slate tiles": "青灰瓦",
 +  "Terracotta tiles": "暖陶瓦",
@@ -1584,7 +1722,7 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..c67d2557c651b4f75d3d39125759ff70
    "Extend the home": "扩建房屋",
    "Original cottage": "恢复初始小屋",
    "Undo last remodel": "撤销上次改造",
-@@ -1031,6 +1054,17 @@ export const messages: Record<string, string> = {
+@@ -1031,6 +1061,17 @@ export const messages: Record<string, string> = {
    "A little world awaits": "一颗小星球在等你",
    "Find a blank planet, make it yours, and invite the world in.": "找一颗空白星球，安个家，欢迎大家来做客。",
    "Make this my planet": "认领这颗星球",
@@ -1602,7 +1740,7 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..c67d2557c651b4f75d3d39125759ff70
    "Build on my planet": "在我的星球建造",
    "Mark my planet ↗": "标记我的星球 ↗",
    "Try a delivery": "体验投递任务",
-@@ -1172,6 +1206,25 @@ export const messages: Record<string, string> = {
+@@ -1172,6 +1213,25 @@ export const messages: Record<string, string> = {
    "Saving your change…": "正在保存改动…",
    "Connection lost. Building is paused.": "连接已断开，建造已暂停。",
    "Tap an open spot on the planet, then save.": "点击星球上的空地，然后保存。",
@@ -1628,15 +1766,15 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..c67d2557c651b4f75d3d39125759ff70
    "Object selected. Move, rotate or remove it.": "已选中物件，可以移动、旋转或移除。",
    "Saving…": "正在保存…",
    "Save changes": "保存改动",
-@@ -1233,6 +1286,7 @@ export const messages: Record<string, string> = {
-
+@@ -1233,6 +1293,7 @@ export const messages: Record<string, string> = {
+ 
  // Third tuple item lists system-term slots. Other slots, including user names, stay verbatim.
  export const patterns: readonly (readonly [string, string, (readonly number[])?])[] = [
 +  ['Visit friend · {0}', '拜访好友 · {0}'],
    ["Fly to {0}? Your current trip stays unchanged until you confirm.","飞往 {0}？确认前不会改变当前旅程。"],
    ["Main planet · {0}","主星球 · {0}"], ["My planet · {0}","我的星球 · {0}"], ["Neighbour · {0}","邻居星球 · {0}"], ["Unclaimed · {0}","未认领 · {0}"],
    ["{0} · Your saved home","{0} · 你保存的家园"], ["{0} · Public starport","{0} · 公共星港"], ["{0} · Visit only · building belongs to its owner","{0} · 可参观，建筑由主人管理"], ["{0} · An unclaimed world to explore","{0} · 可探索的未认领星球"],
-@@ -1293,6 +1347,11 @@ export const patterns: readonly (readonly [string, string, (readonly number[])?]
+@@ -1293,6 +1354,11 @@ export const patterns: readonly (readonly [string, string, (readonly number[])?]
      "Turn: {0}°",
      "朝向：{0}°"
    ],
@@ -2328,7 +2466,7 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..faed0a799741bf12007cbf4f0d224884
 +    paint();return {mode:talking?'talking':selected?'route':'idle',position:actor.root.visible?actor.root.position.toArray():null,topic,selected,route:route.root.visible?route.diagnostics.reason:'hidden',routeVisible:route.root.visible,routeTarget:selected?target?.position??null:null,routeResidentId:selected==='resident'?residentId:null,aiEnabled:ai?.enabled??false,actorVisible:actor.root.visible};
    }};
 diff --git a/src/server/index.ts b/src/server/index.ts
-index 9321f714cc1187e76b4445145ff9a6722db64e26..35cb2d1df1903d548e1e1cff0dfd073cb0d2ae14 100644
+index 9321f714cc1187e76b4445145ff9a6722db64e26..0fd0e7737bec123be123dcd9c3c6fe8d4843698a 100644
 --- a/src/server/index.ts
 +++ b/src/server/index.ts
 @@ -1,7 +1,7 @@
@@ -2351,7 +2489,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..35cb2d1df1903d548e1e1cff0dfd073c
 +import {planetResidents} from './planet-residents.ts';
 +import {jsonBody,residentSettings} from './resident-http.ts';
  import { businessLog } from './business-log.ts';
-
+ 
  const homeSample=process.env.HOME_SAMPLE==='1';
 @@ -25,6 +31,12 @@ if(homeSample&&!store.homeSample){store.close();throw new Error('HOME_SAMPLE ref
  const cookieName=homeSample?(samplePort===8126?'little_home_sample':`little_home_sample_p${samplePort}`):'little_post';
@@ -2366,7 +2504,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..35cb2d1df1903d548e1e1cff0dfd073c
  const guideHelp=createGuideHelp();
  // Default off; production requires explicit approval configuration and the transferred ledger.
  const aiConfig=guideConfiguration(process.env);
-@@ -53,25 +65,120 @@ const server = createServer(async (req, res) => {
+@@ -53,25 +65,121 @@ const server = createServer(async (req, res) => {
    try {
      const url = new URL(req.url ?? '/', 'http://localhost');
      if (url.pathname === '/healthz') { send(200, { ok: true, profile:homeSample?'home-sample':store.integratedWorld?'integrated':'legacy-test' }); return; }
@@ -2405,12 +2543,13 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..35cb2d1df1903d548e1e1cff0dfd073c
 +        const planet = universe.currentPlanet;
 +        if (!planet.mine && universe.player.flight.mode === 'ground') {
 +          const homeRoofFinish = store.homeRoofFinish(planet.id);
-+          const access = homeRoofFinish ? await residentVisitAccess(planet.id).catch((error: unknown) => {
++          const lampStates = store.lampStates(planet.id);
++          const access = homeRoofFinish || lampStates ? await residentVisitAccess(planet.id).catch((error: unknown) => {
 +            if (error instanceof RequestError && (error.status === 403 || error.status === 503)) return 'closed';
 +            throw error;
 +          }) : null;
-+          if (homeRoofFinish && access === 'friend') {
-+            send(200, { ...universe, currentPlanet: { ...planet, homeRoofFinish } });
++          if (access === 'friend') {
++            send(200, { ...universe, currentPlanet: { ...planet, ...(homeRoofFinish && { homeRoofFinish }), ...(lampStates && { lampStates }) } });
 +            return;
 +          }
 +        }
@@ -2492,7 +2631,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..35cb2d1df1903d548e1e1cff0dfd073c
        }
        if (url.pathname === '/api/blueprints' && req.method === 'GET') {
          if (!id || !store.has(id)) throw new RequestError(401, 'Reload to reconnect your visit.');
-@@ -95,12 +202,13 @@ const server = createServer(async (req, res) => {
+@@ -95,12 +203,13 @@ const server = createServer(async (req, res) => {
        if (!rate || now - rate.start > 10_000) limits.set(id, { start: now, count: 1 });
        else if (++rate.count > 90) throw new RequestError(429, 'A little too fast. Try again in a moment.');
        const bodyLimit = ['/api/blueprints/save','/api/home/save'].includes(url.pathname) ? BLUEPRINT_BODY_LIMIT : 2048;
@@ -2512,15 +2651,16 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..35cb2d1df1903d548e1e1cff0dfd073c
        auditContext=url.pathname.startsWith('/api/guide/')?{}:body;
        if(!['/api/appearance','/api/arrival/retry'].includes(url.pathname))store.requireAppearance(id);
        if(url.pathname==='/api/guide/ask'){
-@@ -119,6 +227,7 @@ const server = createServer(async (req, res) => {
+@@ -119,6 +228,8 @@ const server = createServer(async (req, res) => {
        else if(url.pathname==='/api/home/move')send(200,store.moveHome(id,body));
        else if(url.pathname==='/api/home/exit'){const result=store.exitHome(id,body);presence.leave(id);send(200,result);}
        else if(url.pathname==='/api/home/save')send(200,store.saveHome(id,body));
++      else if(url.pathname==='/api/objects/lamp')send(200,store.setCourtyardLamp(id,body));
 +      else if(url.pathname==='/api/home/roof-finish')send(200,store.setHomeRoofFinish(id,body));
        else if(url.pathname==='/api/home/door')send(200,store.setHomeDoor(id,body));
        else if(url.pathname==='/api/home/paths/preview')send(200,store.previewHomePaths(id,body));
        else if(url.pathname==='/api/home/paths/apply')send(200,store.applyHomePaths(id,body));
-@@ -139,12 +248,13 @@ const server = createServer(async (req, res) => {
+@@ -139,12 +250,13 @@ const server = createServer(async (req, res) => {
        else if (url.pathname === '/api/interact') send(200, store.interact(id, body.action));
        else if(url.pathname==='/api/trip/start'){const u=store.startTrip(id,body);presence.leave(id);send(200,u);}
        else if(url.pathname==='/api/trip/change')send(200,store.changeTrip(id,body));
@@ -2537,7 +2677,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..35cb2d1df1903d548e1e1cff0dfd073c
        else if (url.pathname === '/api/teleport/station/preview') send(200,store.previewStation(id,body));
        else if (url.pathname === '/api/teleport/station/confirm') send(200,store.confirmStation(id,body));
        else if (url.pathname === '/api/planets/visit') throw new RequestError(410,'Board your ship and fly to the planet before landing.');
-@@ -168,7 +278,7 @@ const server = createServer(async (req, res) => {
+@@ -168,7 +280,7 @@ const server = createServer(async (req, res) => {
        type = 'text/html; charset=utf-8';
      } else {
        const path = resolve(root, '.' + decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname));
@@ -2547,22 +2687,26 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..35cb2d1df1903d548e1e1cff0dfd073c
        type = ({ '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg':'image/jpeg', '.jpeg':'image/jpeg','.webp':'image/webp','.ktx2':'image/ktx2','.wasm':'application/wasm','.json':'application/json','.hdr':'image/vnd.radiance' } as Record<string, string>)[extname(path)] ?? 'application/octet-stream';
      }
 diff --git a/src/server/store.ts b/src/server/store.ts
-index 78de6a6d453b52aed7cc7567eac6ad492a624c92..44e3570b6d153688b0f0c2df3ce221a201c241d4 100644
+index 78de6a6d453b52aed7cc7567eac6ad492a624c92..a6891f5f08fb37b712fdce956f08ad33e5ef9785 100644
 --- a/src/server/store.ts
 +++ b/src/server/store.ts
-@@ -185,7 +185,10 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+@@ -185,7 +185,14 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
        migrateArrivalHomes(db);
        migrateTrips(db);
        migrateAppearances(db);
 -      db.exec('PRAGMA user_version=20; COMMIT;');
-+      db.exec(`CREATE TABLE IF NOT EXISTS courtyard_arrivals (
++      db.exec(`CREATE TABLE IF NOT EXISTS courtyard_lamp_states (
++        object_id TEXT PRIMARY KEY REFERENCES planet_objects(id) ON DELETE CASCADE,
++        lit INTEGER NOT NULL CHECK(lit IN (0,1))
++      );
++      CREATE TABLE IF NOT EXISTS courtyard_arrivals (
 +        planet_id TEXT PRIMARY KEY REFERENCES planets(id),
 +        route TEXT NOT NULL
 +      ); PRAGMA user_version=${STORE_SCHEMA}; COMMIT;`);
      } catch (error) { db.exec('ROLLBACK'); db.close(); throw error; }
    }
    const history = historyStore(db);
-@@ -208,6 +211,11 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+@@ -208,6 +215,11 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
      if (!result) throw new RequestError(401, 'Your session has expired. Reload to start a new visit.');
      return result;
    };
@@ -2574,19 +2718,20 @@ index 78de6a6d453b52aed7cc7567eac6ad492a624c92..44e3570b6d153688b0f0c2df3ce221a2
    const state = (id: string): PlayerState => {
      row(id);const flight=navigation.flight(id);
      const location=homeEnabled?homes.location(id):undefined;
-@@ -291,7 +299,10 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+@@ -291,7 +303,11 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
        if(heavy)void prepareStation(heavy,owned).catch(error=>console.error('Station preparation deferred:',error instanceof Error?error.message:error));
        else teleport.ensureHomeStation(owned);
      }
 -    const player = state(id); return { player, planets: planets.list(id), ownedPlanetId: planets.owned(id), currentPlanet: planets.view(id, player.planetId) };
 +    const player = state(id), currentPlanet = planets.view(id, player.planetId);
 +    const homeRoofFinish = currentPlanet.mine ? homes.roofFinish(currentPlanet.id) : undefined;
++    const lampStates = currentPlanet.mine ? planets.lampStates(currentPlanet.id) : undefined;
 +    return { player, planets: planets.list(id), ownedPlanetId: planets.owned(id),
-+      currentPlanet: homeRoofFinish ? { ...currentPlanet, homeRoofFinish } : currentPlanet };
++      currentPlanet: { ...currentPlanet, ...(homeRoofFinish && { homeRoofFinish }), ...(lampStates && { lampStates }) } };
    };
    return {
      db, state, universe, migrationBackup, homeSample, integratedWorld,
-@@ -328,14 +339,18 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+@@ -328,14 +344,18 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
      flight(id:string,body:Record<string,unknown>,now=Date.now()){homes.exterior(id,body.visitEpoch);const clean={...body};delete clean.visitEpoch;navigation.checkpoint(id,clean,now);return state(id);},
      land(id:string,body:Record<string,unknown>,now=Date.now()){homes.exterior(id,body.visitEpoch);const clean={...body};delete clean.visitEpoch;navigation.land(id,clean,now);homes.movedExterior(id);return universe(id);},
      has: (id: string) => Boolean(db.prepare('SELECT id FROM players WHERE id=?').get(id)),
@@ -2607,7 +2752,7 @@ index 78de6a6d453b52aed7cc7567eac6ad492a624c92..44e3570b6d153688b0f0c2df3ce221a2
        }catch(error){if(db.isTransaction)db.exec('ROLLBACK');throw error;}
        return state(id);
      },
-@@ -360,8 +375,11 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+@@ -360,8 +380,11 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
      /** The same arrival as `create`, with the home layout and its station search run on the worker so other
       * players are answered meanwhile. Every write still happens here, after re-checking what was read: the
       * home, its owner and the new player's place at the door in one transaction, then the station. */
@@ -2621,7 +2766,7 @@ index 78de6a6d453b52aed7cc7567eac6ad492a624c92..44e3570b6d153688b0f0c2df3ce221a2
        const planetId=planets.freshHomePlanet(reservedHomes);reservedHomes.add(planetId);
        try{
          const inputs=homes.generationInputs(planetId,id);
-@@ -374,12 +392,12 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+@@ -374,12 +397,12 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
            const door=homes.door(planetId);
            if(!door)throw new RequestError(409,'The sample home could not be prepared.');
            db.prepare('UPDATE players SET planet_id=?,position=? WHERE id=?').run(planetId,JSON.stringify(door.position),id);
@@ -2636,7 +2781,7 @@ index 78de6a6d453b52aed7cc7567eac6ad492a624c92..44e3570b6d153688b0f0c2df3ce221a2
              throw new RequestError(503,BUSY);
            }
            throw error;
-@@ -447,6 +465,13 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+@@ -447,6 +470,13 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
        homes.movedExterior(id);return universe(id);
      },
      terrain(id:string,body:Record<string,unknown>){row(id);homes.requireOutside(id);planets.terrain(id,body);return universe(id);},
@@ -2650,11 +2795,22 @@ index 78de6a6d453b52aed7cc7567eac6ad492a624c92..44e3570b6d153688b0f0c2df3ce221a2
      claim(id: string, planetId: unknown) { row(id); planets.claim(id, planetId); if(homeSample){homes.initialise(String(planetId));teleport.ensureHomeStation(String(planetId));} return universe(id); },
      createObject(id: string, body: Record<string, unknown>) { row(id); homes.requireOutside(id); planets.create(id, body); return universe(id); },
      updateObject(id: string, body: Record<string, unknown>) { row(id); homes.requireOutside(id); planets.update(id, body); return universe(id); },
-@@ -455,6 +480,8 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+@@ -455,6 +485,19 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
      moveHome(id:string,body:Record<string,unknown>,now=Date.now()){row(id);homes.move(id,body,now);return state(id);},
      exitHome(id:string,body:Record<string,unknown>,now=Date.now()){row(id);homes.exit(id,body,now);return universe(id);},
      setHomeDoor(id:string,body:Record<string,unknown>){row(id);homes.setDoor(id,body);return universe(id);},
 +    homeRoofFinish: homes.roofFinish,
++    lampStates: planets.lampStates,
++    setCourtyardLamp(id: string, body: Record<string, unknown>) {
++      const player = row(id);
++      homes.exterior(id, body.visitEpoch);
++      if (navigation.flight(id).mode !== 'ground' || player.planet_id !== body.planetId)
++        throw new RequestError(409, 'Walk to this courtyard lamp.');
++      const pose = ground.read(id);
++      if (!pose.grounded) throw new RequestError(409, 'Walk to this courtyard lamp.');
++      planets.setCourtyardLamp(id, body, JSON.parse(row(id).position) as Vec3);
++      return universe(id);
++    },
 +    setHomeRoofFinish(id: string, body: Record<string, unknown>) { row(id); homes.setRoofFinish(id, body); return universe(id); },
      saveHome(id:string,body:Record<string,unknown>){row(id);homes.save(id,body);return universe(id);},
      replaceObject(id:string,body:Record<string,unknown>){row(id);homes.requireOutside(id);planets.replace(id,body);return universe(id);},
@@ -2917,16 +3073,20 @@ index 1a570ac8d81c2294e8da58e4818effaead2d1f9f..dab56cab32b15b863b5616bb68856f0f
 +    expect(saved.home!.interior.material).toBe(home.interior.material);
      await click('#home-toggle-door');await expect(page.locator('#home-exit')).toBeEnabled();
 diff --git a/src/client/immersive.css b/src/client/immersive.css
-index e9dd7aaeec28c2f759fa14694cf7e45f543b203f..faf4192aa5083eaa2d78bc191a82f0b26ff815d3 100644
+index e9dd7aaeec28c2f759fa14694cf7e45f543b203f..649aeee04516031c7461f80cb2bc9bb0d50dc427 100644
 --- a/src/client/immersive.css
 +++ b/src/client/immersive.css
-@@ -119 +119,9 @@ body.indoor-room-active #mouse-look,body.indoor-room-active #view-mode{display:n
+@@ -117,3 +117,13 @@ body.indoor-room-active #mouse-look,body.indoor-room-active #view-mode{display:n
+ .minimal-bar #open-menu{display:inline-flex;align-items:center;gap:7px;flex:0 0 auto;white-space:nowrap}
+ .minimal-bar #open-menu .menu-label{display:inline;margin:0;font:600 12px system-ui}
  .minimal-bar #open-menu kbd{display:inline-block;margin:0;padding:2px 5px;font:10px system-ui;color:inherit;background:var(--ui-choice);border:1px solid var(--ui-dialog-border);border-radius:4px}
 +
 +/* The visitor prompt shares the ordinary nearby-action slot on garden worlds. */
 +body:not(.in-space,.building,.home-interior-active) .interaction[data-visitor-greeting]{display:block!important}
 +.interaction[data-visitor-greeting] #nearby{overflow-wrap:anywhere}
 +.interaction[data-visitor-greeting] #interact:not([hidden]){min-height:44px}
++body:not(.in-space,.building,.home-interior-active) .interaction[data-owner-lamp]{display:block!important}
++#courtyard-lamp-toggle{min-height:44px}
 +body:not(.in-space,.building,.home-interior-active) .interaction[data-bench-rest]{display:block!important}
 +.interaction[data-bench-rest] #interact:not([hidden]),#visitor-bench-choice{min-height:44px}
 +@media(max-width:600px){#visitor-bench-choice{margin-top:6px}}
@@ -3238,15 +3398,15 @@ index 71ed1e58ea13b6067bfea1fced2e5eb87b00235b..9e48801c480f5ae609e7ae7d69e465ef
 +      expect(s.db.prepare('PRAGMA user_version').get()!.user_version).toBe(STORE_SCHEMA);
        expect(s.db.prepare('PRAGMA integrity_check').get()!.integrity_check).toBe('ok');
 diff --git a/src/server/arrival-homes.ts b/src/server/arrival-homes.ts
-index 441fc1bc451816aea76c162e01ff16dc58e762d7..fa4a78dd8461ae117ae23de6bcd097f7531be4fb 100644
+index 441fc1bc451816aea76c162e01ff16dc58e762d7..ced5185f48117e0e3aa3e07d314217f6b7587b3a 100644
 --- a/src/server/arrival-homes.ts
 +++ b/src/server/arrival-homes.ts
 @@ -3,7 +3,7 @@ import type {ArrivalState} from '../shared/world.ts';
  import type {HeavyWork} from './heavy-work.ts';
  import {RequestError} from './errors.ts';
-
+ 
 -export const STORE_SCHEMA=20;
-+export const STORE_SCHEMA=22;
++export const STORE_SCHEMA=23;
  export function migrateArrivalHomes(db:DatabaseSync){
    db.exec(`CREATE TABLE IF NOT EXISTS home_preparations (
      player_id TEXT PRIMARY KEY REFERENCES players(id),
@@ -3259,24 +3419,72 @@ index 3419b40c794c32ee5d9a99e69f5be3fb3eb798bd..56166825821eec9ea86ff97dbcf2675c
 +  'courtyard/arrival': 'courtyard.arrival.saved',
  };
 diff --git a/src/server/planets.ts b/src/server/planets.ts
-index 58abbc123c08374e6d02e3c5a795ed67338760b5..b4fb62da4c54828ab8fd282430162c771bd0d2b4 100644
+index 58abbc123c08374e6d02e3c5a795ed67338760b5..6a8dfcace8337c41db910f1940b29f2f0964c35b 100644
 --- a/src/server/planets.ts
 +++ b/src/server/planets.ts
-@@ -1,2 +1,3 @@
+@@ -1,4 +1,5 @@
  import { occupiedExteriorDoor } from './home-door-safety.ts';
 +import {planCourtyardArrival} from '../shared/courtyard-arrival.ts';
  import { isOpenDoorPartId, isWideDoorPartId } from '../shared/blueprint-parts.ts';
-@@ -26,3 +27,3 @@ import { isBuildKind, MAX_OBJECTS, placementProblem } from '../shared/planets.ts
+ import { GroundWorld } from '../shared/physics/world.ts';
+ import { localToPlanet, anchorQuaternion } from '../assets/claude-geometry/core/anchor.ts';
+@@ -22,9 +23,9 @@ import { blueprintStore } from './blueprints.ts';
+ import { MAX_STRUCTURES, structureFit, structureSize } from '../shared/blueprints.ts';
+ import type { DatabaseSync } from 'node:sqlite';
+ import { randomUUID } from 'node:crypto';
+-import { isBuildKind, MAX_OBJECTS, placementProblem } from '../shared/planets.ts';
++import { COURTYARD_LAMP_REACH, isBuildKind, isPlacedCourtyardLamp, MAX_OBJECTS, placementProblem } from '../shared/planets.ts';
  import type { PlanetSummary, PlanetView, PlacedObject } from '../shared/planets.ts';
 -import { normalize } from '../shared/world.ts';
-+import { normalize, validPosition } from '../shared/world.ts';
++import { distance, normalize, validPosition } from '../shared/world.ts';
  import type { Vec3 } from '../shared/world.ts';
-@@ -147,3 +148,3 @@ export function planetStore(db: DatabaseSync, blueprints = blueprintStore(db), h
+ import { RequestError } from './errors.ts';
+ import { INITIAL_PLANETS } from '../shared/regions.ts';
+@@ -145,7 +146,7 @@ export function planetStore(db: DatabaseSync, blueprints = blueprintStore(db), h
+     if(h)db.prepare('UPDATE home_interiors SET variant=? WHERE building_id=?').run(variant,oid);
+     bump(p.id);history.append(p.id,old,objects(p.id).find(o=>o.id===oid)!);
    };
 -  return { rename,
 +  const api = { rename,
      /** `reserved` planets are being prepared for another new player and are skipped. */
-@@ -169,4 +170,20 @@ export function planetStore(db: DatabaseSync, blueprints = blueprintStore(db), h
+     freshHomePlanet(reserved:ReadonlySet<string>=new Set()){return transaction(()=>{
+       const available=(db.prepare(`SELECT id FROM planets p WHERE kind='garden' AND owner_id IS NULL
+@@ -163,12 +164,57 @@ export function planetStore(db: DatabaseSync, blueprints = blueprintStore(db), h
+     planet,
+     list(id: string) { return (db.prepare('SELECT *, (SELECT count(*) FROM planet_objects o WHERE o.planet_id=planets.id) AS objectCount FROM planets ORDER BY rowid').all() as unknown as PlanetRow[]).map(p => summary(p, id)); },
+     object,
++    lampStates(planetId: string) {
++      const rows = db.prepare(`SELECT s.object_id, s.lit FROM courtyard_lamp_states s
++        JOIN planet_objects o ON s.object_id=o.id WHERE o.planet_id=? ORDER BY o.rowid`).all(planetId);
++      return rows.length ? Object.fromEntries(rows.map(row => [String(row.object_id), row.lit === 1])) : undefined;
++    },
++    setCourtyardLamp(id: string, body: Record<string, unknown>, position: Vec3) {
++      return transaction(() => {
++        strict(body, ['planetId', 'objectId', 'expectedVersion', 'visitEpoch', 'expectedLit', 'lit']);
++        const p = owns(id, body.planetId), oid = objectId(body.objectId);
++        if (typeof body.lit !== 'boolean' || typeof body.expectedLit !== 'boolean' ||
++            !Number.isSafeInteger(body.expectedVersion) || Number(body.expectedVersion) < 1)
++          throw new RequestError(400, 'Choose whether to light or turn off the courtyard lamp.');
++        const placed = object(p.id, oid);
++        const manifest = db.prepare('SELECT document FROM home_manifests WHERE planet_id=?').get(p.id);
++        if (!placed || !isPlacedCourtyardLamp(placed, manifest ? JSON.parse(String(manifest.document)) : undefined))
++          throw new RequestError(404, 'That courtyard lamp is no longer here.');
++        if (distance(position, placed.position, p.radius) > COURTYARD_LAMP_REACH)
++          throw new RequestError(409, 'Walk to this courtyard lamp.');
++        const current = db.prepare('SELECT lit FROM courtyard_lamp_states WHERE object_id=?').get(oid);
++        const lit = current ? current.lit === 1 : true;
++        if (placed.version !== body.expectedVersion || lit !== body.expectedLit)
++          throw new RequestError(409, 'This courtyard lamp changed. Try again.');
++        if (lit === body.lit) return;
++        db.prepare(`INSERT INTO courtyard_lamp_states(object_id,lit) VALUES(?,?)
++          ON CONFLICT(object_id) DO UPDATE SET lit=excluded.lit`).run(oid, Number(body.lit));
++        // A light change invalidates stale snapshots, without advancing the ground scene revision.
++        db.prepare('UPDATE players SET revision=revision+1 WHERE planet_id=?').run(p.id);
++      });
++    },
+     view(id: string, planetId: string): PlanetView {
+       const placed = objects(planetId);
+       const hashes = [...new Set(placed.flatMap(o => o.blueprintHash ? [o.blueprintHash] : []))];
        const manifest=db.prepare('SELECT document FROM home_manifests WHERE planet_id=?').get(planetId);
 +      const arrival=db.prepare('SELECT route FROM courtyard_arrivals WHERE planet_id=?').get(planetId);
        const home=db.prepare('SELECT building_id,document,door_part FROM home_interiors WHERE planet_id=?').get(planetId),room=home?normalizeHomeInterior(JSON.parse(String(home.document))):null;
@@ -3298,12 +3506,16 @@ index 58abbc123c08374e6d02e3c5a795ed67338760b5..b4fb62da4c54828ab8fd282430162c77
 +        bump(p.id);
 +      });
      },
-@@ -253,2 +270,3 @@ export function planetStore(db: DatabaseSync, blueprints = blueprintStore(db), h
+     owned(id: string) { return (db.prepare('SELECT id FROM planets WHERE owner_id=?').get(id)?.id as string) ?? null; },
+     claim(id: string, planetId: unknown) {
+@@ -251,4 +297,5 @@ export function planetStore(db: DatabaseSync, blueprints = blueprintStore(db), h
+       });
+     },
    };
 +  return api;
  }
 diff --git a/src/shared/planets.ts b/src/shared/planets.ts
-index c604ffe65eb1aa58f611c58decadadfbe3b363dd..57104bb8553bf4cedb471fcf6272dc77f1719bc4 100644
+index c604ffe65eb1aa58f611c58decadadfbe3b363dd..967b6166f0d40795bc52df9b5464577e7805d45c 100644
 --- a/src/shared/planets.ts
 +++ b/src/shared/planets.ts
 @@ -8,7 +8,8 @@ import { pathPlacementCheck, PATH_STRUCTURE_REACH } from './path-structure-place
@@ -3313,15 +3525,21 @@ index c604ffe65eb1aa58f611c58decadadfbe3b363dd..57104bb8553bf4cedb471fcf6272dc77
 -import type { HomeDescriptor, HomeInfrastructureManifest } from './home.ts';
 +import type { HomeDescriptor, HomeInfrastructureManifest, HomeRoofFinish } from './home.ts';
 +import type { HomeSurfaceRoute } from './home-layout.ts';
-
+ 
  export const CATALOGUE = {
    cottage: { name: 'Cottage', icon: '⌂', radius: 1.05, height: 2.5, description: 'Panelled cabin · shared Sunseed components' },
-@@ -26,7 +27,7 @@ export const objectName = (o: Pick<PlacedObject, 'kind'>) => o.kind === 'structu
+@@ -25,8 +26,13 @@ export interface PlacedObject { id: string; kind: ObjectKind; position: Vec3; ro
+ export const objectName = (o: Pick<PlacedObject, 'kind'>) => o.kind === 'structure' ? 'Custom structure' : CATALOGUE[o.kind].name;
  export const objectRadius = (o: Pick<PlacedObject, 'kind' | 'radius' | 'assetVersion'>) => o.kind === 'structure' ? o.radius ?? 0 : o.assetVersion===2?(o.kind==='lamp'?.3694:QUICK_PARTS[o.kind]?.radius??CATALOGUE[o.kind].radius):CATALOGUE[o.kind].radius;
  export const objectHeight = (o: Pick<PlacedObject, 'kind' | 'height' | 'assetVersion'>) => o.kind === 'structure' ? o.height ?? 0 : o.assetVersion===2?(o.kind==='lamp'?2.2:QUICK_PARTS[o.kind]?.height??CATALOGUE[o.kind].height):CATALOGUE[o.kind].height;
++export const COURTYARD_LAMP_REACH = 1.65;
++export const isPlacedCourtyardLamp = (object: PlacedObject, manifest?: HomeInfrastructureManifest) =>
++  object.kind === 'lamp' && !manifest?.objects?.some(original => original.id === object.id);
++export type CourtyardLampStates = Readonly<Record<string, boolean>>;
++
  export interface PlanetSummary { id: string; name: string; kind: 'hub' | 'garden'; claimed: boolean; mine: boolean; revision: number; objectCount: number; center:Vec3; slot:number; radius?:number; environment?:string|null; publicTown?: { objects:number; structures:number; districts:number; version:number } }
 -export interface PlanetView extends PlanetSummary { objects: PlacedObject[]; blueprints?: BlueprintContents; home?: HomeDescriptor | null; homeDoor?: HomeDoorState; homeManifest?: HomeInfrastructureManifest }
-+export interface PlanetView extends PlanetSummary { objects: PlacedObject[]; blueprints?: BlueprintContents; home?: HomeDescriptor | null; homeDoor?: HomeDoorState; homeRoofFinish?: { buildingId: string; finish: HomeRoofFinish }; homeManifest?: HomeInfrastructureManifest; courtyardArrival?: HomeSurfaceRoute }
++export interface PlanetView extends PlanetSummary { objects: PlacedObject[]; blueprints?: BlueprintContents; home?: HomeDescriptor | null; homeDoor?: HomeDoorState; lampStates?: CourtyardLampStates; homeRoofFinish?: { buildingId: string; finish: HomeRoofFinish }; homeManifest?: HomeInfrastructureManifest; courtyardArrival?: HomeSurfaceRoute }
  export interface Universe { player: PlayerState; planets: PlanetSummary[]; ownedPlanetId: string | null; currentPlanet: PlanetView }
  export function isBuildKind(value: unknown): value is BuildKind { return typeof value === 'string' && Object.hasOwn(CATALOGUE, value); }
  export interface PlacementDetails { rotation:number; blueprintHash?:string; blueprints:BlueprintContents; field:HeightField; terrainSeating?:boolean; cache?:PathPlacementCache; structureCache?:StructurePlacementCache }

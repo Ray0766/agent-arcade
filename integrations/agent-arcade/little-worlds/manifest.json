@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "386b5e8bb054538b5cf4782546dbdb41f2bee22d",
-  "worldTree": "f78648b58d9e31da47bc9e2436cd4a822a553154",
-  "patchSHA256": "5af9e6a29fb8b893614af2ada3c0c6b98e6930aec71769592ba3a78692a468f7",
+  "worldRevision": "86cb0bd2188a896f5aea692242d14e6c8a8081be",
+  "worldTree": "b69b47ba3342b99299eebc5cfbeb22e0ca3a58e9",
+  "patchSHA256": "dcc2dd30c8b924e38d4bb61bc07f3c2d5c274f5effdd39d43067a20fdd0e60d5",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -547,8 +547,8 @@
     {
       "action": "M",
       "path": "src/client/colony.ts",
-      "blob": "b8a50c52cddcf05a91ee528051c91eeccc7d39b6",
-      "sha256": "9a5554e6b93284fd44d1393c6ac947bb448ad820682a4462c344101cfaf9c124"
+      "blob": "79676155714c32c82299dafa3ac698fdbf80dd68",
+      "sha256": "cdfa0c0a6be9fc82f02fdf3930992c7e1a1821d8e5e5f90a65ac28428a8a2f3b"
     },
     {
       "action": "A",
@@ -561,6 +561,12 @@
       "path": "src/client/courtyard-inspiration.ts",
       "blob": "167d266c8a6dd078a0f8a112bda0b079733141ab",
       "sha256": "f7542f2ba2e3e820869165f108b90ca8f5390aead3e814f655ed3a39b1b19f0d"
+    },
+    {
+      "path": "src/client/courtyard-lamp-art.ts",
+      "action": "A",
+      "blob": "7299c52df7a14f1ce631afcbfa06fc958fe9b3a5",
+      "sha256": "4c6afbe27ae0e0bf4d84134dbf53af0608a908bf676ed58bd1f33aa492889da7"
     },
     {
       "action": "A",
@@ -631,20 +637,20 @@
     {
       "action": "M",
       "path": "src/client/immersive.css",
-      "blob": "faf4192aa5083eaa2d78bc191a82f0b26ff815d3",
-      "sha256": "f1ce6bb0e3e9ea511440d67c9813c79794abfee06e7bc9c9cdd6f54cb2597bdf"
+      "blob": "649aeee04516031c7461f80cb2bc9bb0d50dc427",
+      "sha256": "19992e9a6d1373bec1f4cdf0e76a70eb47a4625774ecf404023ab42cc5b892a8"
     },
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "da23619040aa1ad6ed8618dc696045c9ac39f654",
-      "sha256": "1809f50e9c9137e488a42a76ab2e66711982f4c426c854042313024bcb2a789e"
+      "blob": "4057f267135a2204c5482c1c92637d9eaf851ef7",
+      "sha256": "996a0616f91f1eb442e3e59a59dfd02d56784094bdc0e43055a8bc5ffc7b5ed6"
     },
     {
       "action": "M",
       "path": "src/client/messages.ts",
-      "blob": "c67d2557c651b4f75d3d39125759ff70c60724b8",
-      "sha256": "58392c85f88b4d394e754708e211dca33f74a4baea21e85c0d88bc846c94b51c"
+      "blob": "420e4b87b2295cc4dcb95e5d112c3d88e1d52ea3",
+      "sha256": "e2315c8a699d531ac803362a6615e028c36fd62809f9556346103b428cec8b0b"
     },
     {
       "action": "A",
@@ -781,8 +787,8 @@
     {
       "action": "M",
       "path": "src/server/arrival-homes.ts",
-      "blob": "fa4a78dd8461ae117ae23de6bcd097f7531be4fb",
-      "sha256": "0f72e13de6dfbd4fb96d205c174f023cde6c5388c3f62221451f9d94617ad5d8"
+      "blob": "ced5185f48117e0e3aa3e07d314217f6b7587b3a",
+      "sha256": "f1a9dee11e4a4724fabb9f00ffe0bf14acc46858feb3fac9a69798a9aefb94b5"
     },
     {
       "action": "M",
@@ -811,8 +817,8 @@
     {
       "action": "M",
       "path": "src/server/index.ts",
-      "blob": "35cb2d1df1903d548e1e1cff0dfd073cb0d2ae14",
-      "sha256": "b939f9ada74a1aac2a3c58264b8b8cddf3b041efc5c8aaf097e9d6841e484d96"
+      "blob": "0fd0e7737bec123be123dcd9c3c6fe8d4843698a",
+      "sha256": "b33cb0dfc26b03d8a01a822b302dbcab78357a721664659a79cf9930cba1dec6"
     },
     {
       "action": "A",
@@ -823,8 +829,8 @@
     {
       "action": "M",
       "path": "src/server/planets.ts",
-      "blob": "b4fb62da4c54828ab8fd282430162c771bd0d2b4",
-      "sha256": "d0bbf37531cd37fee908f3971eaf4b7a7f295376b11d292cf4516d17566a6f73"
+      "blob": "6a8dfcace8337c41db910f1940b29f2f0964c35b",
+      "sha256": "0dc5b0f32f897d9ac46e02070e1d0acfff7d29050158552ea54c7dca497c42ac"
     },
     {
       "action": "A",
@@ -841,8 +847,8 @@
     {
       "action": "M",
       "path": "src/server/store.ts",
-      "blob": "44e3570b6d153688b0f0c2df3ce221a201c241d4",
-      "sha256": "2f83c6cb64abebcbd3070a31d95bd4d341822e780879d0ffa84689e79042e851"
+      "blob": "a6891f5f08fb37b712fdce956f08ad33e5ef9785",
+      "sha256": "6a25642bc827229b77379591129715abfca4e05f08e1e8c9d6f88bf9b78b4b15"
     },
     {
       "action": "A",
@@ -865,8 +871,8 @@
     {
       "action": "M",
       "path": "src/shared/planets.ts",
-      "blob": "57104bb8553bf4cedb471fcf6272dc77f1719bc4",
-      "sha256": "0647d5953e730cb0b32e9290f4b4a69ea747b29d2423528d65997809d7466e6b"
+      "blob": "967b6166f0d40795bc52df9b5464577e7805d45c",
+      "sha256": "253d657d74db9793f1c62d8cf45583abe754da746016ed845fd362522c62c6a8"
     },
     {
       "action": "A",
