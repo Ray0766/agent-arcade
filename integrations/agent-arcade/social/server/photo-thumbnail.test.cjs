@@ -100,16 +100,40 @@ test('photo thumbnail HTTP reads respect the current account, membership and vis
   assert.equal((await guest(url(group,groupPhoto,revision(group),'owner'))).status,409);
   assert.equal((await outside(url(group,groupPhoto,revision(group),'outside'))).status,404);
 
+  const list='/conversations/'+group+'/shared-media/photos?expectedAccount=guest';
+  const photos=async(path=list)=>{
+    const response=await guest(path);
+    assert.equal(response.status,200);
+    return response.json();
+  };
+  const ids=[groupPhoto];
+  for(let i=0;i<24;i++)ids.push(store.sendImage('owner',group,'album-photo-'+i,picture).id);
+  const first=await photos();
+  assert.deepEqual(first.items.map(row=>row.id),ids.slice(1).reverse());
+  assert.equal(first.nextBefore,ids[1]);
+  assert.equal(first.membershipRevision,revision(group));
+  const second=await photos(list+'&before='+first.nextBefore);
+  assert.deepEqual(second.items.map(row=>row.id),[groupPhoto]);
+  assert.equal(second.nextBefore,null);
+  assert.equal((await guest(list+'&before=0')).status,400);
+  assert.equal((await owner(list)).status,409);
+  assert.equal((await outside(list.replace('=guest','=outside'))).status,404);
+  assert.equal((await guest(list.replace(group,direct))).status,400);
+  assert.equal((await guest(list.replace('/photos?','/direct-photos?'))).status,404);
+
   const originalMembership=revision(group);
   store.remove('owner',group,'guest',false);
   assert.equal((await guest(url(group,groupPhoto,originalMembership))).status,404);
+  assert.equal((await guest(list)).status,404);
   store.addMembers('owner',group,['guest']);
+  assert.deepEqual((await photos()).items,[]);
   assert.equal((await guest(url(group,groupPhoto))).status,404);
   const fresh=store.sendImage('owner',group,'walk-new-photo',picture).id;
   assert.equal((await guest(url(group,fresh,originalMembership))).status,404);
   assert.deepEqual(await image(url(group,fresh)),thumb);
   store.run('UPDATE messages SET removed=1 WHERE id=?',fresh);
   assert.equal((await guest(url(group,fresh))).status,404);
+  assert.deepEqual((await photos()).items,[]);
   store.removeFriend('guest',direct,{expectedAccount:'guest',number:'owner',revision:revision(direct)});
   assert.equal((await guest(url(direct,directPhoto))).status,404);
 });
