@@ -3458,12 +3458,14 @@ function localPhotoBatchDialog(droppedFile){
   recipient.append(el('strong','发送到「'+meta.title+'」'),el('small',meta.type==='group'?'群聊 · '+meta.members.length+' 位成员':'私聊 · '+peer.number));
   const hint=el('p','最多选择 3 张 PNG 或 JPEG，每张不超过 4 MiB。','minor');
   const list=el('ol',null,'local-photo-selection');
+  const orderStatus=el('p',null,'sr-only');
+  orderStatus.setAttribute('role','status');
   const privacy=photoPrivacyChoice('仅处理发送副本，移除拍摄时间、设备和位置等信息。画面内容保留。');
   privacy.label.hidden=true;
   const cancel=button('取消',()=>{if(!busy)closeDialog();},'outline');
   const submit=el('button','发送图片','primary');submit.type='submit';
   const actions=el('div',null,'actions');actions.append(cancel,submit);
-  form.append(recipient,chooseFiles,input,hint,list,privacy.label,actions);
+  form.append(recipient,chooseFiles,input,hint,list,orderStatus,privacy.label,actions);
   const scope=openDialog('发送图片',[form],id);
   const current=()=>scope===dialogGeneration&&visit===chatVisit&&epoch===generation&&chat===id&&routeId()===id;
   const eligible=()=>revision&&membershipRevision===revision&&canSelectLocalPhotoBatch(conversation)&&
@@ -3474,15 +3476,29 @@ function localPhotoBatchDialog(droppedFile){
   function refresh(){
     submit.disabled=selecting||busy||Boolean(editing)||!selected.length;
     submit.textContent=busy?'正在发送…':prepared?'重试发送':selected.length>1?'发送 '+selected.length+' 张图片':'发送图片';
-    chooseFiles.disabled=input.disabled=busy||Boolean(prepared)||Boolean(editing);
-    chooseFiles.textContent=selected.length?'重新选图':'选择图片';
+    const locked=selecting||busy||Boolean(prepared)||Boolean(editing);
+    chooseFiles.disabled=input.disabled=locked;
+    chooseFiles.textContent=selected.length?'继续添加':'选择图片';
     privacy.label.hidden=!selected.length;
     privacy.input.disabled=busy||Boolean(prepared);
     cancel.disabled=busy;
-    for(const row of selected){
+    for(const [index,row] of selected.entries()){
       row.caption.readOnly=busy||Boolean(prepared);
-      row.remove.disabled=row.adjust.disabled=selecting||busy||Boolean(prepared)||Boolean(editing);
+      row.remove.disabled=row.adjust.disabled=locked;
+      row.earlier.hidden=row.later.hidden=selected.length===1;
+      row.earlier.disabled=locked||index===0;
+      row.later.disabled=locked||index===selected.length-1;
     }
+  }
+  function movePhoto(row,step,control){
+    if(!current()||control.disabled)return;
+    const from=selected.indexOf(row),to=from+step;
+    if(from<0||to<0||to>=selected.length)return;
+    [selected[from],selected[to]]=[selected[to],selected[from]];
+    renderSelection();
+    feedback.textContent='';
+    orderStatus.textContent='已将第 '+(from+1)+' 张移到第 '+(to+1)+' 位。';
+    (control.disabled?(step<0?row.later:row.earlier):control).focus({preventScroll:true});
   }
   async function adjustPhoto(row){
     if(!current()||!eligible()||busy||prepared||editing||selecting)return;
@@ -3538,6 +3554,8 @@ function localPhotoBatchDialog(droppedFile){
       row.caption.setAttribute('aria-label','第 '+(index+1)+' 张图片配文');
       row.remove.setAttribute('aria-label','移除第 '+(index+1)+' 张图片');
       row.adjust.setAttribute('aria-label','调整第 '+(index+1)+' 张图片构图');
+      row.earlier.setAttribute('aria-label','第 '+(index+1)+' 张图片前移');
+      row.later.setAttribute('aria-label','第 '+(index+1)+' 张图片后移');
     }
     list.replaceChildren(...selected.map(row=>row.item));
     refresh();
@@ -3549,7 +3567,7 @@ function localPhotoBatchDialog(droppedFile){
     const caption=el('textarea');caption.rows=2;caption.maxLength=500;caption.placeholder='配文（选填）';
     const label=el('label');label.append(heading,caption);
     const remove=button('移除',()=>{
-      if(busy||prepared)return;
+      if(remove.disabled)return;
       const index=selected.indexOf(row);
       selected.splice(index,1);
       renderSelection();
@@ -3561,19 +3579,22 @@ function localPhotoBatchDialog(droppedFile){
     composed.hidden=true;
     label.append(composed);
     const controls=el('div',null,'local-photo-controls');
-    controls.append(adjust,remove);
-    const row={file,url,item,heading,caption,remove,adjust,composed,image};
+    const earlier=button('前移',()=>movePhoto(row,-1,earlier),'outline');
+    const later=button('后移',()=>movePhoto(row,1,later),'outline');
+    controls.append(adjust,earlier,later,remove);
+    const row={file,url,item,heading,caption,remove,adjust,composed,image,earlier,later};
     item.append(image,label,controls);
     return row;
   }
   async function selectFiles(files){
-    if(!current()||editing||!files.length)return;
+    if(!current()||selecting||busy||prepared||editing||!files.length)return;
     const serial=++selectionSerial;
     feedback.textContent='';
-    if(files.length>3){
-      selecting=false;
-      feedback.textContent='一次最多发送 3 张图片，请重新选择。';
-      refresh();return;
+    const available=3-selected.length;
+    if(files.length>available){
+      feedback.textContent=available===0?'已选满 3 张图片，移除一张后再添加。':
+        '还可添加 '+available+' 张图片，请减少这次选择的数量。';
+      return;
     }
     selecting=true;refresh();
     try{
@@ -3582,8 +3603,9 @@ function localPhotoBatchDialog(droppedFile){
         catch(error){throw Error(file.name+'：'+error.message);}
       }));
       if(!current()||serial!==selectionSerial)return;
-      selected=photos.map(photoEntry);
+      selected.push(...photos.map(photoEntry));
       renderSelection();
+      orderStatus.textContent='已添加 '+photos.length+' 张图片，共 '+selected.length+' 张。';
     }catch(error){
       if(current()&&serial===selectionSerial)feedback.textContent=error.message;
     }finally{
