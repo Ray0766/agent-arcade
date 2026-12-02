@@ -652,3 +652,7 @@ CREATE TABLE IF NOT EXISTS group_preparation_receipts (
   account TEXT NOT NULL REFERENCES users, nonce TEXT NOT NULL, message INTEGER NOT NULL REFERENCES group_preparations ON DELETE CASCADE,
   digest TEXT NOT NULL, PRIMARY KEY(account,nonce)
 );
+CREATE TABLE IF NOT EXISTS group_preparation_announcement_receipts (
+  message INTEGER PRIMARY KEY REFERENCES group_preparations(message) ON DELETE CASCADE,
+  digest TEXT NOT NULL
+);

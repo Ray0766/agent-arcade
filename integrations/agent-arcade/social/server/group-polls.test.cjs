@@ -3,6 +3,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {once}=require('node:events');
+const {createHash}=require('node:crypto');
 const {SocialStore}=require('./store.cjs');
 const {createServer}=require('./http.cjs');
 
@@ -23,16 +24,18 @@ async function pollGroup(t,groupTitle='周日河边小队'){
   const direct=store.decide(peer,store.request(owner,peer).id,true).conversation.id;
   store.decide(third,store.request(owner,third).id,true);
   const group=store.createGroup(owner,groupTitle,[peer,third]).id;
-  async function request(account,route,body,status=200,chat=group){
-    const response=await fetch(base+'/conversations/'+chat+route,{method:body?'POST':'GET',
+  async function api(account,route,body,status=200){
+    const response=await fetch(base+route,{method:body?'POST':'GET',
       headers:{Cookie:cookies.get(account),'Content-Type':'application/json','X-Social-Account':account},
       body:body&&JSON.stringify(body)});
     const data=await response.json();
     assert([status].flat().includes(response.status),response.status+' '+JSON.stringify(data));
     return data;
   }
+  const request=(account,route,body,status=200,chat=group)=>
+    api(account,'/conversations/'+chat+route,body,status);
   const write=(account,clientId)=>({expectedAccount:account,membershipRevision:store.access(account,group).membershipRevision,clientId});
-  return {store,owner,peer,third,guest,direct,group,request,write};
+  return {store,owner,peer,third,guest,direct,group,request,write,api};
 }
 
 test('group poll messages keep one private choice per voter across reads, retries and membership changes',async t=>{
@@ -209,4 +212,74 @@ test('preparation claims follow the original group text, each member and the cur
   await request(owner,route+'?account='+owner,undefined,404);
   assert.deepEqual((await request(owner,updates)).preparationUpdates,{});
   assert.equal(count(),2);
+});
+
+test('announcement preparation publishes one new explanation and card atomically for a late joiner',async t=>{
+  const {store,owner,peer,third,api,request}=await pollGroup(t);
+  const group=store.createGroup(owner,'周末河边散步',[peer]).id;
+  const write=(account,clientId)=>({expectedAccount:account,membershipRevision:store.access(account,group).membershipRevision,clientId});
+  const chat=(account,route,body,status)=>request(account,route,body,status,group);
+  const groupRoute='/groups/'+group;
+  const count=()=>store.one('SELECT count(*) AS n FROM messages WHERE chat=?',group).n;
+  const original=store.send(owner,group,{clientId:'old-agreement',text:'周日十点半在北门集合，蓝色长椅见。'});
+  const oldCard=(await chat(owner,'/preparations',{...write(owner,'old-preparations'),
+    sourceMessageId:original.id,title:'原先的准备'})).message;
+  const bytes=require('node:fs').readFileSync(require('node:path').join(__dirname,'../assets/stickers/whale-happy.png'));
+  const photo=store.sendImage(owner,group,'old-photo',{bytes,mime:'image/png',width:bytes.readUInt32BE(16),height:bytes.readUInt32BE(20),
+    digest:createHash('sha256').update(bytes).digest('hex')});
+  const announcement=async (revision,text)=>(await api(owner,groupRoute+'/announcement',{
+    action:'save',expectedAccount:owner,revision,text
+  })).announcement;
+  const initial=await announcement(null,original.text);
+  await api(owner,groupRoute+'/members',{memberNumbers:[third]});
+  const history=()=>chat(third,'/messages');
+  assert.deepEqual((await history()).messages,[]);
+  const preview=await api(third,groupRoute+'/announcement');
+  assert.equal(preview.announcement.revision,initial.revision);
+  const priorCount=count();
+  await api(owner,groupRoute+'/announcement');
+  assert.equal(count(),priorCount);
+  assert.equal(store.one('SELECT count(*) AS n FROM group_preparation_announcement_receipts').n,0);
+  const updated=await announcement(initial.revision,'周日十点半在北门集合，请新加入的伙伴准备纸杯。');
+  const draft={...write(owner,'publish-new-preparation'),title:'北门集合准备',
+    sourceAnnouncementRevision:initial.revision,sourceText:initial.text};
+  assert.equal((await chat(owner,'/preparations',draft,409)).error.code,'preparation_announcement_changed');
+  assert.equal(count(),priorCount);
+  const confirmed={...draft,sourceAnnouncementRevision:updated.revision,sourceText:updated.text+'\n蓝色长椅见。'};
+  await chat(owner,'/preparations',{...confirmed,sourceMessageId:original.id},400);
+  store.db.exec('CREATE TEMP TRIGGER skip_preparation BEFORE INSERT ON group_preparations BEGIN SELECT RAISE(IGNORE); END');
+  try {
+    await chat(owner,'/preparations',confirmed,409);
+    assert.equal(count(),priorCount);
+  } finally {
+    store.db.exec('DROP TRIGGER skip_preparation');
+  }
+  const [sent,retry]=await Promise.all([chat(owner,'/preparations',confirmed),chat(owner,'/preparations',confirmed)]);
+  assert.deepEqual(sent,retry);
+  const {sourceMessage,message}=sent;
+  assert.equal(count(),priorCount+2);
+  assert.equal(message.id,sourceMessage.id+1);
+  assert.equal(sourceMessage.text,confirmed.sourceText);
+  assert.equal(sourceMessage.attachment,undefined);
+  assert.equal(message.preparation.sourceMessageId,sourceMessage.id);
+  assert.equal(message.quote.id,sourceMessage.id);
+  assert.deepEqual((await history()).messages.map(row=>row.id),[sourceMessage.id,message.id]);
+  await chat(third,'/messages/'+photo.id+'/image',undefined,404);
+  await chat(third,'/messages/'+oldCard.id+'/preparation?account='+third,undefined,404);
+  const claimed=await chat(third,'/messages/'+message.id+'/preparation',{
+    ...write(third,'accept-paper-cups'),expectedVersion:0,item:'纸杯',ready:false
+  });
+  assert.deepEqual(claimed.preparation.entries,[{number:third,displayName:'陈屿',item:'纸杯',ready:false}]);
+  const latest=await announcement(updated.revision,'北门安排补充说明。');
+  const verified=await chat(owner,'/preparations',confirmed);
+  assert.equal(verified.sourceMessage.id,sourceMessage.id);
+  assert.equal(verified.message.id,message.id);
+  assert.deepEqual(verified.message.preparation,claimed.preparation);
+  await chat(owner,'/preparations',{...confirmed,sourceText:'另一条说明'},409);
+  const memberDraft={...confirmed,...write(third,'left-member-preparation'),sourceAnnouncementRevision:latest.revision};
+  await api(third,groupRoute+'/leave',{});
+  await chat(third,'/preparations',memberDraft,404);
+  await api(owner,groupRoute+'/members',{memberNumbers:[third]});
+  await chat(third,'/preparations',memberDraft,409);
+  assert.equal(count(),priorCount+2);
 });
