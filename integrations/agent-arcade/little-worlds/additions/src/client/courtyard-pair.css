@@ -1,0 +1,6 @@
+body:not(.in-space,.building,.home-interior-active) .interaction:has(#courtyard-pair:not([hidden])) { display:block !important; }
+#courtyard-pair:not([hidden]) { display:flex; align-items:center; justify-content:center; gap:5px; flex-wrap:wrap; margin:6px auto 0; max-width:min(95vw,34rem); }
+#courtyard-pair strong { padding:5px 9px; background:var(--ui-panel); color:var(--ink); border-radius:5px; font-size:14px; }
+#courtyard-pair button { min-height:42px; }
+#courtyard-pair [data-pair-action="gold"] { border-bottom:4px solid #e4b63c; }
+#courtyard-pair [data-pair-action="coral"] { border-bottom:4px solid #ef8378; }
