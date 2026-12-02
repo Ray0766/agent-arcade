@@ -4605,50 +4605,122 @@ function applyGroupPreparationUpdates(updates,requested=Object.keys(updates??{})
   return visibleHistory().some((row,index)=>row!==before[index]);
 }
 $('#preparation-from-message').addEventListener('click',()=>{
-  const source=resolveMessageAction(),context=groupMessageContext();
+  const source=resolveMessageAction();
   if(!canStartGroupPreparation(source))return;
   messageActions.hidePopover();
+  openGroupPreparationForm({source});
+});
+function openGroupPreparationForm({source,announcement}){
+  const context=groupMessageContext();
+  if(!context||!socialVisible||routeId()!==context.id||messageBox.readOnly)return;
   const form=el('form',null,'group-preparation-form');
   const title=field('接龙名称','title',80,'出发前准备');
-  const submit=el('button','发起接龙','primary');
+  const action=announcement?'发布说明和接龙':'发起接龙';
+  const submit=el('button',action,'primary');
   submit.type='submit';
   const cancel=button('取消',()=>closeDialog(),'outline');
   const feedback=el('p',null,'feedback');
   feedback.setAttribute('role','status');
   const actions=el('div',null,'actions');
   actions.append(cancel,submit);
-  form.append(el('blockquote',source.text),title.node,feedback,actions);
-  const scope=openDialog('发起准备接龙',[form],context.id);
-  dialogMessage={chatId:context.id,messageId:source.id};
+
+  const excerpt=el('blockquote',source?.text??announcement?.text);
+  const sourceLabel=el('p',null,'minor');
+  const explanationLabel=el('label','将发到群里的新说明');
+  const explanation=el('textarea');
+  explanation.rows=4;
+  explanation.required=true;
+  explanation.maxLength=4000;
+  explanationLabel.append(explanation);
+  const review=el('input');
+  review.type='checkbox';
+  const reviewLabel=el('label',null,'group-preparation-ready');
+  reviewLabel.append(review,'我已核对公告和这次要发的说明');
+  const reload=button('重新读取公告',()=>void refreshAnnouncement(),'outline group-event-source-reload');
+  let sourceVersion=announcement,prepared,busy=false,needsReload=false;
+
+  function paintAnnouncement(){
+    sourceLabel.textContent=sourceVersion?'当前公告 · '+time(sourceVersion.updatedAt,reportDate):'当前没有可用的公告。';
+    excerpt.textContent=sourceVersion?.text??'';
+    excerpt.hidden=!sourceVersion;
+  }
+  if(announcement){
+    explanation.value=announcement.text;
+    paintAnnouncement();
+    form.append(el('p','确认后将向「'+conversation.title+'」发送一条新说明和一张准备接龙卡。','minor'),
+      sourceLabel,excerpt,explanationLabel,title.node,reviewLabel,reload);
+    form.addEventListener('input',event=>{
+      if(event.target===explanation)review.checked=false;
+      paint();
+    });
+  }else form.append(excerpt,title.node);
+  form.append(feedback,actions);
+  const scope=openDialog(announcement?'从公告起草准备接龙':'发起准备接龙',[form],context.id);
+  if(source)dialogMessage={chatId:context.id,messageId:source.id};
   const current=()=>context.current()&&socialVisible&&routeId()===context.id&&dialog.open&&scope===dialogGeneration;
-  let busy=false,prepared;
+
+  function paint(){
+    submit.disabled=busy||Boolean(announcement&&(!sourceVersion||!review.checked||needsReload||!explanation.value.trim()));
+    cancel.disabled=busy;
+    title.input.readOnly=explanation.readOnly=busy||Boolean(prepared);
+    review.disabled=busy||Boolean(prepared)||needsReload||!sourceVersion;
+    reload.disabled=busy;
+    reload.hidden=!needsReload;
+    submit.textContent=busy?'正在读取或提交…':prepared?'重试发布':action;
+  }
+  async function refreshAnnouncement(){
+    busy=true;
+    needsReload=true;
+    review.checked=false;
+    const matchesOld=explanation.value===sourceVersion?.text;
+    paint();
+    try{
+      const {announcement:latest}=await api(groupAnnouncementRoute(context.id),undefined,{expectedAccount:context.account});
+      if(!current())return;
+      sourceVersion=latest;
+      if(latest&&matchesOld)explanation.value=latest.text;
+      paintAnnouncement();
+      needsReload=!latest;
+      feedback.textContent=latest?'公告已更新。请核对新公告和说明，再确认发布。':'公告已撤下。已保留你填写的说明。';
+    }catch(error){
+      if(current())feedback.textContent=groupPreparationError(error);
+    }finally{
+      busy=false;
+      if(current())paint();
+    }
+  }
+
   dialogDismiss=()=>{if(!busy)closeDialog();};
+  paint();
   title.input.select();
   form.onsubmit=async event=>{
     event.preventDefault();
-    if(busy||!current()||!title.input.value.trim())return;
-    prepared??={title:title.input.value.trim(),sourceMessageId:source.id,clientId:clientNonce(),
-      expectedAccount:context.account,membershipRevision:context.revision};
-    busy=submit.disabled=cancel.disabled=title.input.readOnly=true;
+    if(busy||submit.disabled||!current()||!title.input.value.trim())return;
+    prepared??={title:title.input.value.trim(),clientId:clientNonce(),expectedAccount:context.account,
+      membershipRevision:context.revision,...(announcement?{
+        sourceAnnouncementRevision:sourceVersion.revision,sourceText:explanation.value.trim()
+      }:{sourceMessageId:source.id})};
+    busy=true;
+    paint();
     try{
-      const {message}=await api(thread(context.id)+'/preparations',prepared,{expectedAccount:context.account});
+      const {message,sourceMessage}=await api(thread(context.id)+'/preparations',prepared,{expectedAccount:context.account});
       if(!current())return;
       closeDialog();
-      merge([message],'keep');
+      merge(sourceMessage?[sourceMessage,message]:[message],'keep');
       await locateQuotedMessage(message.id);
     }catch(error){
       if(!current())return;
       if(error.status>=400&&error.status<500)prepared=undefined;
-      feedback.textContent=groupPreparationError(error);
+      if(error.message==='preparation_announcement_changed'){
+        busy=false;
+        await refreshAnnouncement();
+      }else feedback.textContent=groupPreparationError(error);
     }finally{
-      if(current()){
-        busy=submit.disabled=cancel.disabled=false;
-        title.input.readOnly=Boolean(prepared);
-        submit.textContent=prepared?'重试发起':'发起接龙';
-      }
+      busy=false;
+      if(current())paint();
     }
   };
-});
+}
 function showGroupPreparationEditor(message,trigger){
   const context=groupMessageContext();
   if(!context)return;
@@ -5093,10 +5165,12 @@ function confirmRemoveMember(group, member) {
   ],group.id);
   cancel.focus();
 }
+const groupAnnouncementRoute=id=>'/groups/'+encodeURIComponent(id)+'/announcement';
 async function showGroupAnnouncement(){
   if(conversation?.type!=='group'||!chat)return;
   const id=chat,account=user.number,visit=chatVisit,epoch=generation;
-  const route='/groups/'+encodeURIComponent(id)+'/announcement';
+  const route=groupAnnouncementRoute(id);
+  const sourceMembership=membershipRevision;
   const panel=el('div',null,'announcement-reader');
   const actions=el('div',null,'actions announcement-controls');
   const error=el('p',null,'feedback');
@@ -5114,6 +5188,8 @@ async function showGroupAnnouncement(){
         el('p',announcement.author+'　'+time(announcement.updatedAt,dayStamp)+' '+time(announcement.updatedAt,clockTime),'minor'));
     }else panel.append(el('p','本群还没有公告。','minor'));
     actions.replaceChildren();
+    if(announcement&&!messageBox.readOnly&&groupMessageContext()?.revision===sourceMembership)
+      actions.append(button('从公告起草准备接龙',()=>openGroupPreparationForm({announcement})));
     if(!canManage)return;
     actions.append(button(announcement?'编辑公告':'发布公告',edit,'primary'));
     if(announcement)actions.append(button('撤下公告',confirmWithdrawal));
