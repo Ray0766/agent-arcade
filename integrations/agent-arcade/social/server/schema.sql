@@ -569,3 +569,7 @@ CREATE TABLE IF NOT EXISTS bothouse_task_claims (
   PRIMARY KEY(prompt,attempt)
 );
 CREATE INDEX IF NOT EXISTS bothouse_work_due ON bothouse_work_orders(state,next_check);
+
+CREATE TABLE IF NOT EXISTS message_self_cards (
+  message INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE
+);

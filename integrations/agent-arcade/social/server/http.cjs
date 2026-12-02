@@ -195,6 +195,13 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     if (action === 'remove') return store.remove(a,id,number(body.number),false);
   }
   if (root === 'conversations') {
+    if(parts.length===3&&action==='contact-card'&&method==='POST')
+      return {cardMessage:store.shareOwnCard(a,id,body)};
+    if(parts.length===4&&action==='contact-card'&&['GET','POST'].includes(method)){
+      const expected=method==='GET'?params.get('account'):body.expectedAccount;
+      const revision=method==='GET'?params.get('revision'):body.revision;
+      return store.contactSharedCard(a,id,Number(parts[3]),expected,revision,method==='POST');
+    }
     if (parts.length === 2 && method === 'GET') return {conversation:conversationView(store.conversation(a,id))};
     if (parts.length===3&&method==='POST'&&action==='remove-friend')return store.removeFriend(a,id,body);
     if (parts.length===3&&method==='POST'&&action==='friend-remark')return store.saveFriendRemark(a,id,body);
