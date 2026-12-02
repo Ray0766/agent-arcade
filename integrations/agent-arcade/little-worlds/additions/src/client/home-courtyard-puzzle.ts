@@ -1,38 +1,75 @@
+import * as T from 'three';
 import courtyard from '../assets/courtyard-inspiration.webp';
+import { HOME_PUZZLE_START, type HomePuzzlePieces } from '../shared/home.ts';
 import './home-courtyard-puzzle.css';
 
-const startingPieces = [4, 0, 2, 1, 5, 3];
 const words = {
   zh: {
     title: '院落实景拼图', close: '收起拼图', reference: '参考图', alt: '院落的石板路、小屋和空长椅。',
     instruction: '选一块，再点另一块交换位置。', selected: '再选一块交换，或再点这块取消。', done: '拼好了。石板路和长椅都接上了。',
+    keep: '留在桌上', clear: '清空桌面', saving: '正在更新桌面…', failed: '未能更新桌面。请重试，或收起后重新打开。',
     piece: (slot: number, tile: number) => `第${slot}格，拼片${tile}`,
   },
   en: {
     title: 'Courtyard puzzle', close: 'Put puzzle away', reference: 'Reference', alt: 'A stone path, a small house and empty benches in the courtyard.',
     instruction: 'Choose a piece, then choose another to swap them.', selected: 'Choose a second piece to swap, or select this one again to cancel.',
     done: 'Puzzle complete. The path and benches fit together.',
+    keep: 'Leave on the table', clear: 'Clear the table', saving: 'Updating the table…', failed: 'Could not update the table. Try again or close and reopen the puzzle.',
     piece: (slot: number, tile: number) => `Space ${slot}, piece ${tile}`,
   },
 };
+
+let displayImage: T.Texture | undefined;
+export function buildHomePuzzleDisplay(pieces: HomePuzzlePieces): T.Group {
+  if (!displayImage) {
+    displayImage = new T.TextureLoader().load(courtyard);
+    displayImage.colorSpace = T.SRGBColorSpace;
+  }
+  const board = new T.Group();
+  const trayMaterial = new T.MeshStandardMaterial({ color: '#75523e', roughness: .9 });
+  const pieceMaterial = new T.MeshStandardMaterial({ map: displayImage, roughness: .85 });
+  trayMaterial.userData.ownedResource = pieceMaterial.userData.ownedResource = true;
+  const tray = new T.Mesh(new T.BoxGeometry(.436, .012, .304), trayMaterial);
+  tray.position.y = .756;
+  tray.receiveShadow = true;
+  board.add(tray);
+  pieces.forEach((piece, slot) => {
+    const geometry = new T.PlaneGeometry(.132, .137);
+    const uv = geometry.attributes.uv;
+    for (let i = 0; i < uv.count; i++) {
+      uv.setXY(i, (piece % 3 + uv.getX(i)) / 3, (1 - Math.floor(piece / 3) + uv.getY(i)) / 2);
+    }
+    const tile = new T.Mesh(geometry, pieceMaterial);
+    tile.rotation.x = -Math.PI / 2;
+    tile.position.set((slot % 3 - 1) * .139, .763, (Math.floor(slot / 3) - .5) * .144);
+    tile.receiveShadow = true;
+    board.add(tile);
+  });
+  return board;
+}
 
 export class HomeCourtyardPuzzle {
   private readonly dialog = document.createElement('dialog');
   private readonly title = document.createElement('h2');
   private readonly closeButton = document.createElement('button');
+  private readonly keepButton = document.createElement('button');
+  private readonly clearButton = document.createElement('button');
   private readonly board = document.createElement('div');
   private readonly caption = document.createElement('figcaption');
   private readonly reference = document.createElement('img');
   private readonly completed = document.createElement('img');
   private readonly status = document.createElement('p');
-  private readonly tiles = startingPieces.map((_, slot) => {
+  private readonly tiles = HOME_PUZZLE_START.map((_, slot) => {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'home-puzzle-tile';
     button.onclick = () => this.pick(slot);
     return button;
   });
-  private positions = startingPieces.slice();
+  private positions: HomePuzzlePieces = [...HOME_PUZZLE_START];
+  private initial: Readonly<HomePuzzlePieces> = HOME_PUZZLE_START;
+  private save?: (pieces: HomePuzzlePieces | null) => Promise<void>;
+  private saving = false;
   private selected: number | null = null;
   private table: string | null = null;
   private labels = words.en;
@@ -45,6 +82,12 @@ export class HomeCourtyardPuzzle {
     this.closeButton.type = 'button';
     this.closeButton.id = 'home-puzzle-close';
     this.closeButton.onclick = () => this.close();
+    this.dialog.oncancel = event => { if (this.saving) event.preventDefault(); };
+    this.keepButton.type = this.clearButton.type = 'button';
+    this.keepButton.id = 'home-puzzle-keep';
+    this.clearButton.id = 'home-puzzle-clear';
+    this.keepButton.onclick = () => void this.persist([...this.positions]);
+    this.clearButton.onclick = () => void this.persist(null);
     const header = document.createElement('header');
     header.append(this.title, this.closeButton);
 
@@ -58,56 +101,87 @@ export class HomeCourtyardPuzzle {
     workingArea.append(this.board, guide);
     this.status.setAttribute('role', 'status');
     this.status.className = 'home-puzzle-status';
-    this.dialog.append(header, workingArea, this.status);
+    const footer = document.createElement('div');
+    footer.className = 'home-puzzle-footer';
+    const actions = document.createElement('div');
+    actions.className = 'home-puzzle-actions';
+    actions.append(this.clearButton, this.keepButton);
+    footer.append(this.status, actions);
+    this.dialog.append(header, workingArea, footer);
     document.body.append(this.dialog);
   }
 
   get tableId() { return this.dialog.open ? this.table : null; }
 
-  open(tableId: string) {
+  open(tableId: string, saved: HomePuzzlePieces | undefined, save: (pieces: HomePuzzlePieces | null) => Promise<void>) {
     if (this.dialog.open) return;
     this.table = tableId;
+    this.save = save;
     this.labels = document.documentElement.lang.startsWith('zh') ? words.zh : words.en;
     this.title.textContent = this.labels.title;
     this.closeButton.textContent = this.labels.close;
+    this.keepButton.textContent = this.labels.keep;
+    this.clearButton.textContent = this.labels.clear;
+    this.clearButton.hidden = !saved;
     this.caption.textContent = this.labels.reference;
     this.reference.alt = this.completed.alt = this.labels.alt;
-    this.positions = startingPieces.slice();
+    this.initial = saved ?? HOME_PUZZLE_START;
+    this.positions = [...this.initial];
     this.selected = null;
-    this.board.replaceChildren(...this.tiles);
-    this.board.classList.remove('complete');
     this.render();
     this.dialog.showModal();
-    this.tiles[0].focus({ preventScroll: true });
+    (this.completed.isConnected ? this.closeButton : this.tiles[0]).focus({ preventScroll: true });
   }
 
   close() { if (this.dialog.open) this.dialog.close(); }
   dispose() { this.close(); this.dialog.remove(); }
 
   private pick(slot: number) {
+    if (this.saving) return;
     if (this.selected === null) {
       this.selected = slot;
     } else {
       [this.positions[this.selected], this.positions[slot]] = [this.positions[slot], this.positions[this.selected]];
       this.selected = null;
     }
-    if (this.positions.every((piece, index) => piece === index)) {
-      this.board.replaceChildren(this.completed);
-      this.board.classList.add('complete');
-      this.status.textContent = this.labels.done;
-      this.closeButton.focus({ preventScroll: true });
-    } else {
-      this.render();
-    }
+    this.render();
+    if (this.completed.isConnected) this.keepButton.focus({ preventScroll: true });
   }
 
   private render() {
-    this.status.textContent = this.selected === null ? this.labels.instruction : this.labels.selected;
+    const complete = this.positions.every((piece, index) => piece === index);
+    if (complete && !this.completed.isConnected) this.board.replaceChildren(this.completed);
+    if (!complete && !this.tiles[0].isConnected) this.board.replaceChildren(...this.tiles);
+    this.board.classList.toggle('complete', complete);
+    this.status.textContent = complete ? this.labels.done : this.selected === null ? this.labels.instruction : this.labels.selected;
+    this.updateActions();
     this.tiles.forEach((tile, slot) => {
       const piece = this.positions[slot];
       tile.style.backgroundPosition = `${piece % 3 * 50}% ${Math.floor(piece / 3) * 100}%`;
       tile.setAttribute('aria-label', this.labels.piece(slot + 1, piece + 1));
       tile.setAttribute('aria-pressed', String(this.selected === slot));
     });
+  }
+
+  private updateActions() {
+    this.closeButton.disabled = this.clearButton.disabled = this.saving;
+    this.keepButton.disabled = this.saving || this.positions.every((piece, index) => piece === this.initial[index]);
+    for (const tile of this.tiles) tile.disabled = this.saving;
+  }
+
+  private async persist(pieces: HomePuzzlePieces | null) {
+    if (this.saving || !this.save) return;
+    this.saving = true;
+    this.updateActions();
+    this.status.textContent = this.labels.saving;
+    try {
+      await this.save(pieces);
+      this.close();
+    } catch {
+      this.status.textContent = this.labels.failed;
+    } finally {
+      this.saving = false;
+      this.updateActions();
+    }
   }
 }
