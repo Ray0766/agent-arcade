@@ -2,8 +2,8 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "e9bc7a0d76e299c8561e67b6f661e25e5dd82359",
-  "worldTree": "1b067cd3fd9f40fa732c44b0edd00ab49bd6738b",
+  "worldRevision": "e67c5943e2434782003a6842879d256c9d21b24d",
+  "worldTree": "47afb484db2152f0c1ca2d50ec47dbefeb3fb1e9",
   "patchSHA256": "fe501f36e94039ea1de064d48987ff99a0a66a85a9ebcdb5790fe90acd4bb255",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
@@ -691,14 +691,14 @@
     {
       "action": "A",
       "path": "src/client/planet-minimap.css",
-      "blob": "3d0e9b206bc67af22d90f82da29f709bef2ee886",
-      "sha256": "5bf032acc3eaa3cf58af17ed1c38d848f33f5b0710dbec8654264612e20478f9"
+      "blob": "c013eb2b3f3fe7599a69f118db3780f934ec761b",
+      "sha256": "7b34b40b1f0db3b1805e357887454c10760dd859bd692e8a0114cd00fc9a4db8"
     },
     {
       "action": "A",
       "path": "src/client/planet-minimap.ts",
-      "blob": "703d285b05a9cf18bbadc5b49fd200e07eec15eb",
-      "sha256": "cca434b3967d04ee60b0a963aa3be5be3b8ddb0efce7b41768d734b0b4cc26c8"
+      "blob": "2f9efbe07087a72cd0fd2f6b50e8412ededbac10",
+      "sha256": "e8f8b34d0df274852ef52ffeb28f4b33d46ed1521792820da89c4f31146b9ec3"
     },
     {
       "action": "M",

@@ -102,3 +102,33 @@ button.planet-minimap-pin:focus-visible{z-index:3}
 @media (max-width: 700px) {
   .corner-minimap { inset: 68px 12px auto auto; width: min(195px, 47vw); }
 }
+
+/* Corner-only cartography. The full guide retains its larger marker hit targets. */
+#corner-minimap-panel .planet-minimap-plot { overflow: hidden; }
+#corner-minimap-panel .planet-minimap-plot > canvas:first-child { filter: saturate(.74) brightness(.96); }
+#corner-minimap-panel .corner-minimap-leaders { position: absolute; inset: 0; pointer-events: none; }
+#corner-minimap-panel .planet-minimap-pin[data-kind=you] {
+  width: 11px;
+  height: 11px;
+  border: 2px solid #fff9df;
+  box-shadow: 0 0 0 1px #174250;
+}
+#corner-minimap-panel .planet-minimap-pin[data-kind=you][data-bearing]::after {
+  inset: -8px;
+  background: #174250;
+  clip-path: polygon(50% 0,74% 41%,50% 34%,26% 41%);
+}
+#corner-minimap-panel .planet-minimap-pin[data-kind=dock]::before { width: 13px; height: 13px; }
+#corner-minimap-panel .planet-minimap-pin[data-kind=courtyard]::before { width: 12px; height: 12px; }
+#corner-minimap-panel .planet-minimap-pin[data-map-edge]::after {
+  content: "";
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: 9px;
+  height: 9px;
+  background: #213e32;
+  clip-path: polygon(100% 50%, 0 0, 0 100%);
+  transform: translate(-50%,-50%) rotate(var(--off-map-bearing)) translateX(10px);
+}
+#corner-minimap-panel .planet-minimap-key [data-kind=stone]::before { background: #fff0c8; border-color: #31473a; height: 5px; }
+#corner-minimap-panel .planet-minimap-key [data-kind=courtWay]::before { background: #a84e20; border-color: #fff0c8; height: 4px; }
