@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "b82501b83487a6764ada0fefbfe40bbe7b3ae4a7",
-  "worldTree": "22a0b17c163a834f70f1a5f8e0a9531dda38a246",
-  "patchSHA256": "67a4405968550dff326d0d72385f4d586279f89c9d860fb7976a28c7f26669d8",
+  "worldRevision": "bfb9603dc9f54623fd3f4f57bbdadbcaf8e4aefc",
+  "worldTree": "45ad92442b4e0c6a7d615699ea36f6d57490b1fa",
+  "patchSHA256": "03318e4c96227c488424b9a50cddb37a58d205c06362dbeeea2398ecf61e53cc",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -613,8 +613,8 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "8dee0aa147a6e15db47c2472dd45cafb16e61cf8",
-      "sha256": "a59465b2378456dafbcccb4c031c44c9df61d36bd2c728ebf135a9175b86d831"
+      "blob": "7de83bee069a19e9ca6a661faa7bded0ec10da21",
+      "sha256": "eb70618e8d2019a2d4d46aa5074c5dc530968d9eb84eaf0ff43c8308c506c767"
     },
     {
       "action": "M",
@@ -701,6 +701,12 @@
       "sha256": "37fe250628d55e63f7870ca3c75606001ab175f19b7524ed7c6f907721d2fa8b"
     },
     {
+      "path": "src/client/starport-terminal.ts",
+      "action": "M",
+      "blob": "ae13708c0ef6137b59d569b4c2a78802c5034bb8",
+      "sha256": "86013f6639a1650d64925a21ecb75d890f966726c78101956f771e91a53aa0f2"
+    },
+    {
       "action": "M",
       "path": "src/client/terrain-model.ts",
       "blob": "fb9b2ec315a9892be7b8651a0ce8905832113fac",
@@ -763,8 +769,8 @@
     {
       "action": "M",
       "path": "src/client/world-guide.ts",
-      "blob": "db0133e12698ea01a8f15861bfd5244e4e253474",
-      "sha256": "fe53871488a39048f33bff263e4c0ac6b8bdc40280f100627317615780d2bd47"
+      "blob": "8db4b29da6cb04623de7e621fc5f82b6b6c961bc",
+      "sha256": "6dd4c65590b28ea9b9a71135195fbe3b5ab275e6c69a8ab138f8de75dd1dccb7"
     },
     {
       "action": "A",
