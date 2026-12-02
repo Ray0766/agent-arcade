@@ -166,6 +166,8 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     return {report:store.reportFriendPost(a,id,body.reason)};
   if (root === 'friend-requests' && parts.length === 3 && method === 'POST' && ['accept','decline'].includes(action))
     return store.decide(a,id,action === 'accept');
+  if(root==='groups'&&parts.length===4&&action==='avatar'&&parts[3]==='clear'&&method==='POST')
+    return store.clearGroupAvatar(a,id,body);
   if(root==='groups'&&parts.length===3&&action==='personal-ai'){
     if(method==='GET')return personal.room(a,id);
     if(method==='POST')return personal.edit(a,id,body);
@@ -411,22 +413,27 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
         res.setHeader('X-Content-Type-Options','nosniff');
         return res.end(file.bytes);
       }
-      if(key==='me/avatar'&&req.method==='POST'){
+      const groupAvatarRoute=collection==='groups'&&action==='avatar';
+      const groupAvatarUpload=groupAvatarRoute&&parts.length===3;
+      if((key==='me/avatar'||groupAvatarUpload)&&req.method==='POST'){
         const account=current(store,req);
         if(req.headers['x-social-account']!==account)fail(409,'avatar_session','账号已切换，请重新打开资料');
+        if(groupAvatarUpload)store.requireGroupAvatarOwner(account,chat);
         const image=await readAvatarUpload(req);
         if(current(store,req)!==account)fail(409,'avatar_session','账号已切换，请重新打开资料');
-        const user=store.transaction(()=>store.saveHumanAvatar(account,image));
+        const result=store.transaction(()=>groupAvatarUpload?store.saveGroupAvatar(account,chat,image):
+          {user:store.saveHumanAvatar(account,image)});
         res.setHeader('Content-Type','application/json; charset=utf-8');
-        return res.end(JSON.stringify({user}));
+        return res.end(JSON.stringify(result));
       }
       const avatarFile=collection==='avatars'&&parts.length===3&&req.method==='GET';
       const stickerFile=collection==='stickers'&&parts.length===2&&req.method==='GET';
-      if(avatarFile||stickerFile){
+      const groupAvatarFile=groupAvatarRoute&&parts.length===4&&req.method==='GET';
+      if(avatarFile||groupAvatarFile||stickerFile){
         const account=current(store,req);
-        if(stickerFile&&url.searchParams.has('account')&&url.searchParams.get('account')!==account)
+        if((stickerFile||groupAvatarFile)&&url.searchParams.has('account')&&url.searchParams.get('account')!==account)
           fail(409,'image_session','账号已切换，请重新打开会话');
-        const file=avatarFile?store.humanAvatar(account,number(chat),action)
+        const file=groupAvatarFile?store.groupAvatar(account,chat,message):avatarFile?store.humanAvatar(account,number(chat),action)
           :chat.startsWith('saved-')?store.savedSticker(account,chat):bundledSticker(chat);
         if(!file)fail(404,'unknown_sticker','没有找到这个表情');
         res.setHeader('Content-Type',file.mime);
