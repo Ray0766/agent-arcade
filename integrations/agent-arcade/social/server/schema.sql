@@ -665,3 +665,5 @@ CREATE TABLE IF NOT EXISTS message_pending (
   UNIQUE(account,message)
 );
 CREATE INDEX IF NOT EXISTS message_pending_page ON message_pending(account,id);
+CREATE INDEX IF NOT EXISTS group_preparation_waiting_by_account
+  ON group_preparation_claims(account,message) WHERE ready=0;

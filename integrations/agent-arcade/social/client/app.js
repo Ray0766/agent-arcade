@@ -2702,7 +2702,17 @@ function showPendingMessages(){
   status.setAttribute('role','status');
   const more=button('加载更多',()=>void load(),'outline');
   more.hidden=true;
-  const scope=openDialog('待处理',[back,status,list,more]);
+  const preparationSection=el('section');
+  preparationSection.setAttribute('aria-labelledby','pending-preparation-heading');
+  const preparationHeading=el('h3','我认领的待准备');
+  preparationHeading.id='pending-preparation-heading';
+  const preparationStatus=el('p','正在读取认领…','history-search-status');
+  preparationStatus.setAttribute('role','status');
+  const preparationList=el('ul',null,'message-bookmarks');
+  const preparationMore=button('加载更多认领',()=>void loadPreparations(),'outline');
+  preparationMore.hidden=true;
+  preparationSection.append(preparationHeading,preparationStatus,preparationList,preparationMore);
+  const scope=openDialog('待处理',[back,preparationSection,el('h3','私人待处理'),status,list,more]);
   const current=()=>dialog.open&&dialogGeneration===scope&&generation===epoch&&user?.number===account;
   const options={expectedAccount:account};
   let next=null;
@@ -2718,25 +2728,7 @@ function showPendingMessages(){
     item.append(el('p',row.title,'bookmark-source-line'),
       el('p',row.sender+' · '+time(row.createdAt,reportDate),'minor'),el('p',row.text,'bookmark-text'));
     const actions=el('div',null,'bookmark-actions');
-    const jump=button('查看原消息',()=>void perform(async()=>{
-      if(!current())return;
-      try{
-        const params=new URLSearchParams({account,around:row.id});
-        const page=await api(thread(row.conversationId)+'/history-search?'+params,undefined,options);
-        if(!current())return;
-        if(page.anchor!==row.id||page.membershipRevision!==row.revision||
-           !page.messages?.some(message=>message.id===row.id&&!message.removed)){
-          removeRow(item,'原消息已不可查看。');
-          return;
-        }
-        closeDialog();
-        await goChat(row.conversationId,false,account,{historyTarget:page,preserveRead:true});
-      }catch(error){
-        if(!current())return;
-        if(error.status===403||error.status===404)removeRow(item,'原消息已不可查看。');
-        else throw error;
-      }
-    },jump,scope),'outline');
+    const jump=button('查看原消息',()=>void openOriginal(row,jump,()=>removeRow(item,'原消息已不可查看。')),'outline');
     const complete=button('完成',()=>void perform(async()=>{
       if(!current())return;
       try{
@@ -2752,6 +2744,63 @@ function showPendingMessages(){
     actions.append(jump,complete);
     item.append(actions);
     return item;
+  }
+  function openOriginal(row,control,unavailable,{isPreparation=false}={}){
+    return perform(async()=>{
+      if(!current())return;
+      try{
+        const params=new URLSearchParams({account,around:row.id});
+        const page=await api(thread(row.conversationId)+'/history-search?'+params,undefined,options);
+        if(!current())return;
+        const message=page.messages?.find(message=>message.id===row.id&&!message.removed);
+        const allowed=isPreparation?message?.preparation?.entries.some(entry=>entry.number===account&&!entry.ready):
+          page.membershipRevision===row.revision;
+        if(page.anchor!==row.id||!message||!allowed){unavailable();return;}
+        closeDialog();
+        await goChat(row.conversationId,false,account,{historyTarget:page,preserveRead:true});
+      }catch(error){
+        if(!current())return;
+        if(error.status===403||error.status===404)unavailable();
+        else throw error;
+      }
+    },control,scope);
+  }
+  let preparationNext=null;
+  function preparationEntry(row){
+    const item=el('li');
+    item.append(el('p',row.groupName,'bookmark-source-line'),el('p',row.item,'bookmark-text'),el('p',row.title,'minor'));
+    const actions=el('div',null,'bookmark-actions');
+    const jump=button('查看群接龙',()=>void openOriginal(row,jump,()=>{
+      const focus=item.nextElementSibling?.querySelector('button')??item.previousElementSibling?.querySelector('button')??
+        (preparationNext?preparationMore:back);
+      item.remove();
+      preparationStatus.textContent='这项认领已完成或不可查看。';
+      focus.focus({preventScroll:true});
+    },{isPreparation:true}),'outline');
+    actions.append(jump);
+    item.append(actions);
+    return item;
+  }
+  async function loadPreparations(){
+    if(preparationMore.disabled||!current())return;
+    preparationMore.disabled=true;
+    const params=new URLSearchParams({account,...(preparationNext&&{before:preparationNext})});
+    try{
+      const page=await api('/message-pending/preparations?'+params,undefined,options);
+      if(!current())return;
+      preparationList.append(...page.preparations.map(preparationEntry));
+      preparationNext=page.nextBefore;
+      preparationMore.textContent='加载更多认领';
+      preparationMore.hidden=!preparationNext;
+      preparationStatus.textContent=preparationList.childElementCount?'':'暂无待准备的认领。';
+    }catch(error){
+      if(!current())return;
+      preparationStatus.textContent=textError(error);
+      preparationMore.textContent='重试读取认领';
+      preparationMore.hidden=false;
+    }finally{
+      preparationMore.disabled=false;
+    }
   }
   async function load(){
     if(more.disabled||!current())return;
@@ -2775,6 +2824,7 @@ function showPendingMessages(){
     }
   }
   void load();
+  void loadPreparations();
 }
 function showMessageBookmarks() {
   if(user?.kind!=='human')return;

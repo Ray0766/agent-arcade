@@ -28,6 +28,12 @@ const feedbackWithReplies = `SELECT ${feedbackColumns},reply_text AS replyText,r
 const groupEventPrefix='[群活动] ';
 const groupPollPrefix='[群投票] ';
 const preparationLabel='[准备接龙]';
+const visiblePreparations=`FROM group_preparations p
+  JOIN messages m ON m.id=p.message AND m.chat=p.chat AND m.removed=0
+  JOIN chats c ON c.id=m.chat AND c.type='group'
+  JOIN members viewer ON viewer.account=? AND viewer.chat=m.chat AND m.id>viewer.since
+  JOIN message_replies r ON r.message=m.id
+  JOIN messages source ON source.id=r.original AND source.chat=m.chat AND source.removed=0 AND source.id>viewer.since`;
 const forwardableText=(message,body)=>!message.attachment&&!message.task&&!message.imageQuestion&&!message.selfCard&&!message.forwardRecord&&
   !message.preparationCard&&!message.webResults?.length&&Boolean(body.trim())&&Array.from(body).length<=4000;
 const plainBookmarkText=(message,body)=>forwardableText(message,body)&&
@@ -933,20 +939,24 @@ class SocialStore {
     if(!ids.length)return cards;
     const rows=this.all(`SELECT p.message,p.title,p.version,source.id AS sourceMessageId,
       claim.account AS number,coalesce(n.nickname,u.name) AS displayName,claim.item,claim.ready
-      FROM group_preparations p JOIN messages m ON m.id=p.message AND m.chat=p.chat
-      JOIN members viewer ON viewer.account=? AND viewer.chat=m.chat
-      JOIN message_replies r ON r.message=m.id
-      JOIN messages source ON source.id=r.original AND source.chat=m.chat AND source.removed=0 AND source.id>viewer.since
+      ${visiblePreparations}
       LEFT JOIN group_preparation_claims claim ON claim.message=p.message
       LEFT JOIN users u ON u.number=claim.account
       LEFT JOIN group_member_nicknames n ON n.chat=p.chat AND n.account=claim.account
-      WHERE m.chat=? AND m.removed=0 AND m.id>viewer.since AND m.id IN (${ids.map(()=>'?').join(',')})
+      WHERE m.chat=? AND m.id IN (${ids.map(()=>'?').join(',')})
       ORDER BY m.id,claim.position`,account,chat,...ids);
     for(const {message,title,version,sourceMessageId,number,displayName,item,ready} of rows){
       const card=cards[message]??={title,sourceMessageId,version,entries:[]};
       if(number)card.entries.push({number,displayName,item,ready:Boolean(ready)});
     }
     return cards;
+  }
+  pendingPreparations(account,before,limit){
+    return this.all(`SELECT p.message AS id,p.chat AS conversationId,claim.item,p.title,c.title AS groupName
+      ${visiblePreparations}
+      JOIN group_preparation_claims claim ON claim.account=viewer.account AND claim.message=p.message
+      WHERE claim.ready=0 AND claim.message<coalesce(?,9223372036854775807)
+      ORDER BY claim.message DESC LIMIT ?`,account,before,limit);
   }
   withGroupCards(account,chat,messages){
     // The text prefix alone never makes ordinary text an interactive card.

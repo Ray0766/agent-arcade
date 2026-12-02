@@ -23,16 +23,18 @@ async function pollGroup(t,groupTitle='周日河边小队'){
   const direct=store.decide(peer,store.request(owner,peer).id,true).conversation.id;
   store.decide(third,store.request(owner,third).id,true);
   const group=store.createGroup(owner,groupTitle,[peer,third]).id;
-  async function request(account,route,body,status=200,chat=group){
-    const response=await fetch(base+'/conversations/'+chat+route,{method:body?'POST':'GET',
+  async function api(account,route,body,status=200){
+    const response=await fetch(base+route,{method:body?'POST':'GET',
       headers:{Cookie:cookies.get(account),'Content-Type':'application/json','X-Social-Account':account},
       body:body&&JSON.stringify(body)});
     const data=await response.json();
     assert([status].flat().includes(response.status),response.status+' '+JSON.stringify(data));
     return data;
   }
+  const request=(account,route,body,status=200,chat=group)=>
+    api(account,'/conversations/'+chat+route,body,status);
   const write=(account,clientId)=>({expectedAccount:account,membershipRevision:store.access(account,group).membershipRevision,clientId});
-  return {store,owner,peer,third,guest,direct,group,request,write};
+  return {store,owner,peer,third,guest,direct,group,request,write,api};
 }
 
 test('group poll messages keep one private choice per voter across reads, retries and membership changes',async t=>{
@@ -209,4 +211,71 @@ test('preparation claims follow the original group text, each member and the cur
   await request(owner,route+'?account='+owner,undefined,404);
   assert.deepEqual((await request(owner,updates)).preparationUpdates,{});
   assert.equal(count(),2);
+});
+
+test('pending preparations page only includes the signed-in member’s visible unfinished claims',async t=>{
+  const {store,owner,peer,third,group,request,api,write}=await pollGroup(t,'周末河边散步');
+  const other=store.createGroup(owner,'周日河边小队',[peer,third]).id;
+  const source=store.send(owner,group,{text:'周日十点半在北门集合，蓝色长椅见。',clientId:'preparation-source'});
+  const otherSource=store.send(owner,other,{text:'东桥集合，坐靠水的一侧。',clientId:'preparation-source'});
+  const card=async (chat,original,title,clientId)=>(await request(owner,'/preparations',{
+    expectedAccount:owner,membershipRevision:store.access(owner,chat).membershipRevision,
+    clientId,sourceMessageId:original.id,title
+  },200,chat)).message.id;
+  const claim=(account,chat,id,clientId,expectedVersion,item,ready=false)=>request(account,'/messages/'+id+'/preparation',{
+    expectedAccount:account,membershipRevision:store.access(account,chat).membershipRevision,clientId,expectedVersion,item,ready
+  },200,chat);
+  const path='/message-pending/preparations?account=';
+  const pending=(account,before)=>api(account,path+account+(before?'&before='+before:''));
+  const privatePath='/message-pending?account=';
+  const privateMark={expectedAccount:peer,chat:group,message:source.id,revision:write(peer,'private-mark').membershipRevision};
+  const first=await card(group,source,'出发前准备','preparation-card-1');
+  const second=await card(other,otherSource,'野餐准备','preparation-card-2');
+  await claim(peer,group,first,'claim-first',0,'保温壶');
+  await claim(third,group,first,'claim-cups',1,'纸杯');
+  await claim(peer,other,second,'claim-second',0,'保温壶');
+  assert.deepEqual((await api(peer,privatePath+peer)).messages,[]);
+  await api(peer,'/message-pending',{...privateMark,pending:true});
+  const changes=()=>store.one('SELECT total_changes() AS n').n;
+  const previous=changes();
+  assert.deepEqual(await pending(peer),{preparations:[
+    {id:second,conversationId:other,item:'保温壶',title:'野餐准备',groupName:'周日河边小队'},
+    {id:first,conversationId:group,item:'保温壶',title:'出发前准备',groupName:'周末河边散步'}
+  ],nextBefore:null});
+  assert.equal(changes(),previous);
+  await api(third,path+peer,undefined,409);
+  await api(peer,path+peer+'&before=0',undefined,400);
+  assert.deepEqual((await pending(third)).preparations.map(row=>row.item),['纸杯']);
+  await api(peer,'/message-pending',{...privateMark,pending:false});
+  assert.equal((await pending(peer)).preparations.length,2);
+  await claim(peer,group,first,'claim-ready',2,'保温壶',true);
+  assert.deepEqual((await pending(peer)).preparations.map(row=>row.id),[second]);
+  await claim(peer,other,second,'claim-withdraw',1,null);
+  assert.deepEqual((await pending(peer)).preparations,[]);
+
+  // Build enough cards to put eligible items past the page boundary. Include newer items
+  // with an inaccessible source or a completed claim so they cannot consume page slots.
+  const ids=[];
+  for(let index=0;index<23;index++){
+    const id=await card(other,otherSource,'野餐准备 '+index,'page-card-'+index);
+    await claim(peer,other,id,'page-claim-'+index,0,'餐垫',index===22);
+    if(index!==22)ids.unshift(id);
+  }
+  const hiddenSource=store.send(owner,other,{text:'已撤回的安排',clientId:'hidden-preparation-source'});
+  const hidden=await card(other,hiddenSource,'临时安排','hidden-card');
+  await claim(peer,other,hidden,'hidden-claim',0,'水杯');
+  store.recallMessage(owner,other,hiddenSource.id,{expectedAccount:owner,revision:store.access(owner,other).membershipRevision});
+  const page=await pending(peer);
+  assert.deepEqual(page.preparations.map(row=>row.id),ids.slice(0,20));
+  assert.equal(page.nextBefore,String(ids[19]));
+  const last=await pending(peer,page.nextBefore);
+  assert.deepEqual(last.preparations.map(row=>row.id),ids.slice(20));
+  assert.equal(last.nextBefore,null);
+
+  store.remove(owner,other,peer,false);
+  assert.deepEqual((await pending(peer)).preparations,[]);
+  store.addMembers(owner,other,[peer]);
+  assert.deepEqual((await pending(peer)).preparations,[]);
+  store.recallMessage(owner,group,first,{expectedAccount:owner,revision:store.access(owner,group).membershipRevision});
+  assert.deepEqual((await pending(third)).preparations,[]);
 });
