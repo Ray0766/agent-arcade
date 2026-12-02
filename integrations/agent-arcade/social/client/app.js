@@ -3948,13 +3948,14 @@ async function openWorldAiChat(account) {
   }
   if(current())showAiContacts();
 }
-function showAiRemark(role,done){
+function showAiRemark(role,done,back){
   const account=user.number,number=role.stableNumber||role.number;
   const form=el('form'),remark=field('备注（仅你可见）','remark',40,role.remark||'');
   remark.input.required=false;
   const save=el('button','保存备注','primary');
   save.type='submit';
   form.append(el('p',role.displayName+' · '+number),remark.node,el('p','清空并保存，即恢复角色原名。','minor'),save);
+  if(back)form.append(button('返回 AI 联系人',back));
   const scope=openDialog('角色备注',[form]);
   remark.input.focus();
   form.addEventListener('submit',event=>{
@@ -4003,7 +4004,7 @@ window.addEventListener('offline',()=>{
 window.addEventListener('online',()=>{
   if(sharedAiEntry){sharedAiEntry.checked=0;void refreshSharedAiEntry();}
 });
-function showAiContacts({keyword='',directoryData}={}) {
+function showAiContacts({keyword='',focusNumber,directoryData}={}) {
   const account=user.number, epoch=generation;
   const list=el('div',null,'ai-role-library');
   const legacy=el('div'),pairing=el('div');
@@ -4056,50 +4057,47 @@ function showAiContacts({keyword='',directoryData}={}) {
     query.placeholder='搜索角色名称、备注或账号';
     query.setAttribute('aria-label',query.placeholder);
     query.setAttribute('aria-controls','ai-role-results');
-    query.value=keyword;
     query.maxLength=100;
+    query.value=keyword;
     const clear=button('清空',()=>{
       query.value='';
-      filterCards();
+      filterRows();
       query.focus();
     },'text-button');
     search.append(query,clear);
-    const cards=el('div',null,'ai-role-grid');
-    cards.id='ai-role-results';
+    const rows=el('ul',null,'ai-role-list');
+    rows.id='ai-role-results';
     const results=el('p',null,'minor ai-role-search-status');
     results.setAttribute('role','status');
-    function filterCards(){
+    function filterRows(){
       const keyword=contactText(query.value);
       let hasMatch=false;
-      for(const card of cards.children){
-        card.hidden=!card.dataset.search.includes(keyword);
-        hasMatch||=!card.hidden;
+      for(const item of rows.children){
+        item.hidden=!item.dataset.search.includes(keyword);
+        hasMatch||=!item.hidden;
       }
       clear.hidden=!query.value;
-      results.textContent=hasMatch?'':cards.childElementCount?
+      results.textContent=hasMatch?'':rows.childElementCount?
         '没有匹配的 AI 联系人。':'当前没有可打开的 AI 联系人，请重新打开目录刷新。';
     }
-    query.addEventListener('input',filterCards);
-    list.replaceChildren(search,results,cards);
+    query.addEventListener('input',filterRows);
+    list.replaceChildren(search,results,rows);
+    let restoreFocus;
     for(const contact of roles){
-      const item=el('article',null,'request ai-role-card');
-      item.dataset.search=[contact.displayName,contact.remark,contact.number].map(contactText).join('\n');
-      const header=el('header'), identity=el('div');
-      identity.append(el('h3',contact.remark||contact.displayName),el('p',contact.number,'minor'));
-      if(contact.remark)identity.append(el('p','原名 '+contact.displayName,'minor'));
-      const marker=el('span','AI','ai-role-mark');
-      marker.setAttribute('aria-hidden','true');
-      header.append(marker,identity);
-      item.append(header);
-      const start=button('打开私聊',()=>void perform(async()=>{
+      const item=el('li',null,'contact-group-row');
+      const name=contact.remark||contact.displayName,number=contact.stableNumber||contact.number;
+      const identity=name+'（'+number+'）';
+      item.dataset.search=[contact.displayName,contact.remark,contact.number,number].map(contactText).join('\n');
+      const start=row(name,number,number,()=>void perform(async()=>{
         let response;
         try{
           response=await api('/ai-contacts/start',{number:contact.number,expectedAccount:account},{expectedAccount:account});
         }catch(error){
           if(error.message==='bothouse_unavailable'&&generation===epoch&&dialogGeneration===scope){
-            if(item.contains(document.activeElement))query.focus();
+            const focused=document.activeElement;
+            if(item.contains(focused)||focused===document.body||focused===dialog)query.focus();
             item.remove();
-            filterCards();
+            filterRows();
           }
           throw error;
         }
@@ -4107,15 +4105,18 @@ function showAiContacts({keyword='',directoryData}={}) {
         closeDialog();
         goChat(response.conversation.id);
         void sync();
-      },start,scope),'primary');
-      start.setAttribute('aria-label','打开私聊：'+(contact.remark||contact.displayName)+'（'+contact.number+'）');
-      const edit=button('备注',()=>showAiRemark(contact,showAiContacts),'text-button');
-      edit.setAttribute('aria-label','设置备注：'+(contact.remark||contact.displayName)+'（'+contact.number+'）');
-      const actions=el('div',null,'actions');
-      actions.append(start,edit);
-      item.append(actions);cards.append(item);
+      },start,scope));
+      start.setAttribute('aria-label','打开私聊：'+identity);
+      if(contact.remark)start.querySelector('small').after(el('small','原名 '+contact.displayName));
+      const back=()=>showAiContacts({keyword:query.value,focusNumber:number});
+      const edit=button('备注',()=>showAiRemark(contact,back,back),'text-button');
+      edit.setAttribute('aria-label','设置备注：'+identity);
+      item.append(start,edit);
+      rows.append(item);
+      if(number===focusNumber)restoreFocus=edit;
     }
-    filterCards();
+    filterRows();
+    if(focusNumber)(restoreFocus&&!restoreFocus.parentElement.hidden?restoreFocus:query).focus();
   },null,scope);
 }
 function friendRequestActions(request,scope,afterDecline){
