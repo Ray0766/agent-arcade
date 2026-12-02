@@ -27,7 +27,7 @@ function seedlingPot() {
   return { root, soilMaterial };
 }
 
-function nurseryTray(width: number, depth: number) {
+export function nurseryTray(width: number, depth: number) {
   const root = new T.Group();
   const wood = new T.MeshStandardMaterial({color:'#816446',roughness:.90});
   const tray = new T.Mesh(new T.BoxGeometry(width,.075,depth),wood);
