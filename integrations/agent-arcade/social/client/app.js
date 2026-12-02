@@ -338,6 +338,7 @@ function toggleAuthMode(mode) {
   $('#auth-error').textContent = '';
 }
 function leaveSession({discardFeedback=false,expired=false}={}) {
+  sharedAiEntry=undefined;
   closeStartMenu();
   if(expired)for(const key of localDraftKeys(draftScope))refreshLocalDraft(key.slice(draftScope.prefix.length));
   interruptedDrafts=expired?suspendChatDrafts(user?.number,[...drafts],chat):undefined;
@@ -585,6 +586,7 @@ contactQuery.addEventListener('input',renderDirectory);
 const contactText=value=>(value??'').normalize('NFKC').trim().toLowerCase();
 function renderDirectory() {
   if(!user) return;
+  if(tab!=='contacts')sharedAiEntry=undefined;
   conversationList.scope(user.number,tab==='messages');
   contactSearch.hidden=tab!=='contacts';
   renderUnreadNavigation();
@@ -637,7 +639,12 @@ function renderDirectory() {
   }
   if(tab==='contacts') {
     actions.append(button('添加朋友',showSearch),button('新的朋友'+(incoming.length?'（'+incoming.length+'）':''),showRequests),button('发起群聊',()=>showMemberPicker()));
-    actions.append(button('AI 联系人',showAiContacts));
+    if(!sharedAiEntry){
+      sharedAiEntry={button:button('AI 联系人',showAiContacts),checked:0};
+      sharedAiEntry.button.setAttribute('aria-haspopup','dialog');
+    }
+    actions.append(sharedAiEntry.button);
+    void refreshSharedAiEntry();
     const query=contactText(contactQuery.value);
     const matches=friends.filter(person=>!query||[person.remark,person.displayName,person.number].some(value=>contactText(value).includes(query)));
     const rows=matches.map(person=>row(person.remark||person.displayName,person.kind==='ai'?'AI 联系人':
@@ -675,6 +682,7 @@ async function goChat(id,focusEditor=false,expectedAccount) {
   }
 }
 function goTab(next) {
+  if(next==='contacts'&&sharedAiEntry)sharedAiEntry.checked=0;
   if(next==='feed') {
     goFeed('friends');
     return;
@@ -2230,6 +2238,7 @@ async function syncHistory(loadOlder=false) {
 }
 async function sync() {
   if(!user||syncFlight) return;
+  if(socialVisible&&!document.hidden&&tab==='contacts')void refreshSharedAiEntry();
   const epoch=generation, lock={};
   syncFlight=lock;
   try {
@@ -3912,7 +3921,43 @@ async function openWorldAiChat(account) {
   }
   if(current())showAiContacts();
 }
-function showAiContacts() {
+let sharedAiEntry;
+const offlineAiDirectory=()=>({contacts:[],directoryStatus:'offline'});
+const sharedRoles=data=>data.directoryStatus&&data.directoryStatus!=='ready'?[]:
+  data.contacts.filter(contact=>contact.kind==='ai'&&contact.source==='bothouse'&&contact.configured===true);
+function paintSharedAiEntry(entry,count){
+  entry.button.textContent=count?'分享给我的 AI（'+count+'）':'AI 联系人';
+  entry.button.classList.toggle('has-shared-ai',count>0);
+}
+async function refreshSharedAiEntry(){
+  const entry=sharedAiEntry,account=user?.number,epoch=generation;
+  if(!entry||!account||!socialVisible||document.hidden||entry.pending||Date.now()-entry.checked<15000)return;
+  entry.checked=Date.now();
+  entry.pending=true;
+  const scope=dialogGeneration;
+  let data;
+  try{
+    data=navigator.onLine?await api('/ai-contacts',undefined,{expectedAccount:account}):offlineAiDirectory();
+  }catch{data=offlineAiDirectory();}
+  entry.pending=false;
+  if(entry!==sharedAiEntry||epoch!==generation||account!==user?.number||tab!=='contacts')return;
+  if(!navigator.onLine)data=offlineAiDirectory();
+  if(scope!==dialogGeneration){entry.checked=0;return;}
+  paintSharedAiEntry(entry,sharedRoles(data).length);
+  const list=dialog.open&&dialog.querySelector('.ai-role-library');
+  if(list?.directorySnapshot&&list.directorySnapshot!==JSON.stringify(data)){
+    showAiContacts({keyword:list.querySelector('input')?.value??'',directoryData:data});
+  }
+}
+window.addEventListener('offline',()=>{
+  if(!sharedAiEntry)return;
+  paintSharedAiEntry(sharedAiEntry,0);
+  if(dialog.open&&dialog.querySelector('.ai-role-library'))showAiContacts({directoryData:offlineAiDirectory()});
+});
+window.addEventListener('online',()=>{
+  if(sharedAiEntry){sharedAiEntry.checked=0;void refreshSharedAiEntry();}
+});
+function showAiContacts({keyword='',directoryData}={}) {
   const account=user.number, epoch=generation;
   const list=el('div',null,'ai-role-library');
   const legacy=el('div'),pairing=el('div');
@@ -3924,9 +3969,13 @@ function showAiContacts() {
     }
   },null,scope);
   void perform(async()=>{
-    const {contacts,directoryStatus,directoryReason}=await api('/ai-contacts',undefined,{expectedAccount:account});
+    const data=directoryData??(navigator.onLine?
+      await api('/ai-contacts',undefined,{expectedAccount:account}).catch(()=>offlineAiDirectory()):offlineAiDirectory());
     if(generation!==epoch||dialogGeneration!==scope)return;
-    const roles=contacts.filter(contact=>contact.kind==='ai'&&contact.source==='bothouse'&&contact.configured===true);
+    const {contacts,directoryStatus,directoryReason}=data;
+    const roles=sharedRoles(data);
+    list.directorySnapshot=JSON.stringify(data);
+    if(sharedAiEntry)paintSharedAiEntry(sharedAiEntry,roles.length);
     if(directoryStatus)void perform(async()=>{
       let state;
       try{state=await api('/ai-contacts/pair',undefined,{expectedAccount:account});}
@@ -3961,6 +4010,7 @@ function showAiContacts() {
     query.placeholder='搜索角色名称或账号';
     query.setAttribute('aria-label',query.placeholder);
     query.setAttribute('aria-controls','ai-role-results');
+    query.value=keyword;
     query.maxLength=100;
     const clear=button('清空',()=>{
       query.value='';
