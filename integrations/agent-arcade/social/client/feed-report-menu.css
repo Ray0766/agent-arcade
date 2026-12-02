@@ -1,0 +1,58 @@
+.feed-report-menu {
+  justify-self: end;
+}
+
+.feed-report-menu__trigger {
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 1.2rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.feed-report-menu__trigger:hover,
+.feed-report-menu__trigger[aria-expanded="true"] {
+  background: var(--select);
+  color: var(--plum);
+}
+
+.feed-report-menu__options {
+  position: fixed;
+  inset: 0 auto auto 0;
+  box-sizing: border-box;
+  min-inline-size: min(9rem, calc(100vw - 16px));
+  max-inline-size: calc(100vw - 16px);
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 8px 24px rgb(44 34 41 / .13);
+}
+
+.feed-report-menu__options > button {
+  inline-size: 100%;
+  min-block-size: 44px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+}
+
+.feed-report-menu__options > button:hover,
+.feed-report-menu__options > button:focus-visible {
+  background: var(--select);
+}
+
+.feed-report-menu :focus-visible {
+  outline: 2px solid var(--plum);
+  outline-offset: -2px;
+}
