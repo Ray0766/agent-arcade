@@ -30,6 +30,8 @@ let socialVisible=true;
 const readThrough=new Map(), readFlights=new Map();
 let inlineVoice, messageAction;
 let feedScope='friends', feedCursor=null, feedRead=0, pendingPost;
+let feedAuthor=null;
+let authorAlbumProfile=null;
 let postDraftFallback, postPublishFlight, postDraftImageMemory;
 let feedRoles=[], feedFollowFlight=false;
 const postDraftKey='arcade.friendPost.pending';
@@ -881,9 +883,11 @@ window.addEventListener('hashchange',()=>{if(user)void openFromUrl();});
 window.addEventListener('popstate',()=>{if(user)void openFromUrl();});
 async function openFromUrl() {
   const hash=location.hash;
-  if(hash==='#feed'||hash==='#feed/mine') {
+  const authorRoute=/^#feed\/author\/([a-z0-9_]{4,24})$/.exec(hash);
+  if(hash==='#feed'||hash==='#feed/mine'||authorRoute) {
     const scope=hash==='#feed/mine'?'mine':'friends';
-    if(tab!=='feed'||scope!==feedScope)await openFeed(scope);
+    const author=authorRoute?.[1]??null;
+    if(tab!=='feed'||scope!==feedScope||author!==feedAuthor)await openFeed(scope,author);
     return;
   }
   const id=routeId();
@@ -896,10 +900,35 @@ function goFeed(scope) {
   if(location.hash!==route)window.history.pushState(null,'',route);
   void openFeed(scope);
 }
-async function openFeed(scope) {
+function visitFeedAuthor(post,entry,control){
+  history.replaceState({feedReading:{account:user.number,post:post.id,
+    offset:entry.getBoundingClientRect().top-feed.getBoundingClientRect().top,control}},'',location.href);
+  history.pushState({fromFeed:user.number},'','#feed/author/'+post.author.number);
+  void openFeed('friends',post.author.number);
+}
+$('#back-from-author').addEventListener('click',()=>{
+  if(history.state?.fromFeed===user.number)history.back();
+  else goFeed('friends');
+});
+const authorAlbumAction=$('#author-page-album');
+authorAlbumAction.addEventListener('click',()=>{
+  if(tab==='feed'&&authorAlbumProfile?.number===feedAuthor)showAuthorAlbum(authorAlbumProfile);
+});
+async function openFeed(scope,author=null) {
   if(dialog.open)closeDialog();
   tab='feed';
   feedScope=scope;
+  feedAuthor=author;
+  feed.toggleAttribute('data-author-view',Boolean(author));
+  authorAlbumAction.parentElement.hidden=!author;
+  authorAlbumAction.hidden=true;
+  authorAlbumProfile=null;
+  const visit=++feedRead;
+  const reading=!author&&history.state?.feedReading;
+  $('#back-from-author').hidden=!author;
+  $('#feed-title').textContent=author?'作者动态':'好友动态';
+  $('#feed-title').nextElementSibling.hidden=Boolean(author);
+  feed.scrollTop=0;
   renderPostDraftEntry();
   $('#feed-role').open=false;
   feedPosts.replaceChildren();
@@ -907,7 +936,19 @@ async function openFeed(scope) {
   document.querySelectorAll('[data-feed-scope]').forEach(node=>
     node.setAttribute('aria-pressed',String(node.dataset.feedScope===scope)));
   await openChat(undefined);
-  await loadFeed();
+  if(tab!=='feed'||visit!==feedRead)return;
+  if(!await loadFeed())return;
+  if(reading&&reading.account===user.number){
+    const query='[data-feed-post="'+Number(reading.post)+'"]';
+    while(!feedPosts.querySelector(query)&&feedCursor!==null&&feedCursor>reading.post){
+      if(!await loadFeed(feedCursor))return;
+    }
+    const entry=feedPosts.querySelector(query)??[...feedPosts.children].find(card=>Number(card.dataset.feedPost)<reading.post);
+    if(entry){
+      feed.scrollTop+=entry.getBoundingClientRect().top-feed.getBoundingClientRect().top-reading.offset;
+      entry.querySelector(reading.control==='avatar'?'.feed-avatar-link':'.feed-name-link')?.focus({preventScroll:true});
+    }
+  }
 }
 
 const feedImageUrl=(post,position)=>'./api/v1/friend-feed/'+post.id+'/images/'+position;
@@ -1106,6 +1147,7 @@ function feedLikeControl(post){
 
 function feedPost(post) {
   const entry=el('article',null,'feed-post');
+  entry.dataset.feedPost=post.id;
   entry.dataset.author=post.author.number;
   const head=el('div',null,'feed-post__head'), identity=el('div',null,'feed-post__author');
   const meta=el('p',null,'minor'), published=el('time',time(post.createdAt));
@@ -1113,8 +1155,21 @@ function feedPost(post) {
   meta.append(el('span',post.author.number),published);
   if(['self','group'].includes(post.audience)&&post.author.number===user.number)
     meta.append(el('span',postAudienceLabels[post.audience],'post-private-label'));
-  identity.append(el('strong',post.author.displayName+(post.author.kind==='ai'?'（AI）':'')),meta);
-  head.append(avatar(post.author.displayName,post.author.number),identity);
+  const name=post.author.displayName+(post.author.kind==='ai'?'（AI）':'');
+  const portrait=avatar(post.author.displayName,post.author.number);
+  if(feedAuthor){
+    identity.append(el('strong',name),meta);
+    head.append(portrait,identity);
+  }else{
+    const label='查看'+name+'的动态';
+    const avatarLink=button('',()=>visitFeedAuthor(post,entry,'avatar'),'feed-avatar-link');
+    avatarLink.setAttribute('aria-label',label);
+    avatarLink.append(portrait);
+    const nameLink=button(name,()=>visitFeedAuthor(post,entry,'name'),'feed-name-link');
+    nameLink.setAttribute('aria-label',label);
+    identity.append(nameLink,meta);
+    head.append(avatarLink,identity);
+  }
   const body=el('p',post.text,'feed-post__body');
   body.hidden=!post.text;
   if(post.author.kind==='human'&&post.author.number===user.number){
@@ -1136,7 +1191,7 @@ function feedPost(post) {
   }),'report-action'));
   entry.append(head,body);
   if(post.images?.length){
-    meta.append(button('作者相册',()=>showAuthorAlbum(post.author),'text-button feed-author-album'));
+    if(!feedAuthor)meta.append(button('作者相册',()=>showAuthorAlbum(post.author),'text-button feed-author-album'));
     const gallery=el('div',null,'feed-images');
     for(const {position} of post.images){
       const view=button('',()=>openFeedImage(post,position),'feed-image-button');
@@ -1228,6 +1283,8 @@ async function loadFeed(before=null,notice='',preserveScroll=false) {
   const current=()=>epoch===generation&&tab==='feed'&&read===feedRead;
   olderButton.disabled=true;
   if(before===null&&!preserveScroll) {
+    authorAlbumAction.hidden=true;
+    authorAlbumProfile=null;
     feedCursor=null;
     feedPosts.replaceChildren();
     olderButton.hidden=true;
@@ -1235,6 +1292,7 @@ async function loadFeed(before=null,notice='',preserveScroll=false) {
   feedStatus.textContent='正在读取动态…';
   try {
     const params=new URLSearchParams({scope:feedScope,comments:'1'});
+    if(feedAuthor)params.set('author',feedAuthor);
     if(before!==null)params.set('before',before);
     let payload,likeRevision;
     do{
@@ -1249,7 +1307,12 @@ async function loadFeed(before=null,notice='',preserveScroll=false) {
     feedRoles=payload.roles??(payload.role?[payload.role]:[]);
     renderFeedRoles();
     const nodes=payload.posts.map(feedPost);
-    if(before===null&&!nodes.length)nodes.push(empty(feedScope==='mine'?'你还没有发过动态。':'你和好友还没有动态。'));
+    if(feedAuthor&&before===null){
+      authorAlbumProfile=payload.posts[0]?.author??null;
+      $('#feed-title').textContent=authorAlbumProfile?authorAlbumProfile.displayName+'的动态':'作者动态';
+      authorAlbumAction.hidden=!authorAlbumProfile;
+    }
+    if(before===null&&!nodes.length)nodes.push(empty(feedAuthor?'暂无可见动态。':feedScope==='mine'?'你还没有发过动态。':'你和好友还没有动态。'));
     if(before===null&&preserveScroll){
       const scroll=feed.scrollTop;
       feedPosts.replaceChildren(...nodes);
@@ -1258,6 +1321,7 @@ async function loadFeed(before=null,notice='',preserveScroll=false) {
     feedCursor=payload.nextBefore;
     olderButton.hidden=feedCursor===null;
     feedStatus.textContent=notice;
+    return true;
   } catch(error) {
     if(current())feedStatus.textContent=textError(error);
   } finally {

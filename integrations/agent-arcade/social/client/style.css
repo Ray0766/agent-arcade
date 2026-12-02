@@ -208,6 +208,15 @@ dialog{border:1px solid var(--line);border-radius:20px;padding:16px;color:var(--
 .feed-post{display:grid;gap:10px;padding:17px 2px;border-bottom:1px solid var(--line)}
 .feed-post__head{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:9px}
 .feed-post__author{min-width:0;overflow-wrap:anywhere}
+.feed-avatar-link,.feed-name-link{padding:0;border:0;background:transparent;color:inherit}
+.feed-name-link{font-weight:700;text-align:start;overflow-wrap:anywhere;max-width:100%}
+.feed-name-link:hover{text-decoration:underline}
+.friend-feed[data-author-view] #compose-post,.friend-feed[data-author-view] .feed-toolbar [aria-label="动态范围"],
+.friend-feed[data-author-view] .feed-toolbar .actions>*:not(#refresh-feed){display:none}
+.friend-feed[data-author-view] .feed-header{column-gap:16px;align-items:flex-end;margin-bottom:8px}
+.friend-feed[data-author-view] .feed-header>div{flex:1 1 9rem}
+.friend-feed[data-author-view] .feed-header>.author-page-actions{flex:0 0 auto}
+#back-from-author{display:block;padding-inline:0;margin-bottom:3px}
 .feed-post__author .minor{display:flex;gap:0 9px;flex-wrap:wrap;line-height:1.5}
 .feed-post__author .minor:has(.feed-author-album){align-items:center}
 .feed-author-album{min-height:32px;padding:0 .35rem;text-decoration:underline;text-underline-offset:2px}

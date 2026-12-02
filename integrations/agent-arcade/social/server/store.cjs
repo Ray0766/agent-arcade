@@ -301,6 +301,7 @@ class SocialStore {
   }
   friendFeed(a,params) {
     const scope=params.get('scope')??'friends';
+    const author=params.has('author')?number(params.get('author')):null;
     const before=params.get('before');
     if(!['friends','mine'].includes(scope)||before!==null&&
        (!/^[1-9]\d*$/u.test(before)||!Number.isSafeInteger(Number(before))))
@@ -308,8 +309,8 @@ class SocialStore {
     const cursor=before===null?null:Number(before);
     const rows=this.all(`${feedAuthors}
       SELECT ${feedPostProjection}
-      ${feedAuthorPosts} WHERE ${feedPostVisible} AND ($cursor IS NULL OR p.id<$cursor)
-      ORDER BY p.id DESC LIMIT $limit`,{$viewer:a,$includeOthers:Number(scope==='friends'),$cursor:cursor,$limit:feedPageSize+1});
+      ${feedAuthorPosts} WHERE ${feedPostVisible} AND ($author IS NULL OR p.author=$author) AND ($cursor IS NULL OR p.id<$cursor)
+      ORDER BY p.id DESC LIMIT $limit`,{$viewer:a,$includeOthers:Number(scope==='friends'),$author:author,$cursor:cursor,$limit:feedPageSize+1});
     return {
       account:a,
       posts:rows.slice(0,feedPageSize).map(({id,body,created,removed_at,...author})=>
