@@ -1,0 +1,28 @@
+#resident-hide-seek {
+  max-width: min(22rem, calc(100vw - 2rem));
+  display: grid;
+  gap: .45rem;
+  pointer-events: auto;
+}
+#resident-hide-seek[hidden] { display: none; }
+#resident-hide-seek p {
+  margin: 0;
+  padding: .55rem .75rem;
+  border-radius: .65rem;
+  background: #f9f2e2;
+  color: #243a32;
+  line-height: 1.4;
+}
+#resident-hide-seek div { display: flex; flex-wrap: wrap; gap: .4rem; }
+#resident-hide-seek .quiet {
+  min-height: 36px;
+  padding: .45rem .65rem;
+  border-radius: .65rem;
+  background: #f9f2e2;
+  color: #243a32;
+  font: inherit;
+}
+
+body:not(.in-space,.building,.home-interior-active) .interaction:has(#resident-hide-seek:not([hidden])) {
+  display: block !important;
+}
