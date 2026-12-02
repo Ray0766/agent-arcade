@@ -2,8 +2,8 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "12555a02234fd05646b30420dd3ccb84fc7126f0",
-  "worldTree": "7232c3b6acdac58afbdf82ed527793439b6c3c80",
+  "worldRevision": "cdbbc511eb51ef7edd1fcdb5caf2154977f8ba92",
+  "worldTree": "2d911f9badba2589f0164cf006cf6a5d1658e337",
   "patchSHA256": "90c209260e5a9db4d57293780fd0185d744f070779a47d5d61413561edd54488",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
@@ -589,8 +589,8 @@
     {
       "action": "A",
       "path": "src/client/courtyard-planting-art.ts",
-      "blob": "d9cbec72bb2e25f8faea4eafd2db29d2995a4c8f",
-      "sha256": "f544ec492f65e1a1f989668ff195de6d74f9ee27cc8d2f194c6ce4199c7de0a6"
+      "blob": "d504835419b4e6ad64d7a529f41c5a70ec89ea73",
+      "sha256": "957f9fc5b29f65919285b3d399e92bddd3510bb4ed7bbebbe8383601ce38050c"
     },
     {
       "action": "M",
@@ -655,8 +655,8 @@
     {
       "action": "A",
       "path": "src/client/nature-art.ts",
-      "blob": "d8ecb0af9582f19ea17dea55dec7a9592c803f25",
-      "sha256": "56ce5c72f2b5ad428f99fe9aac1ca81fe844324a0456e150619e81227e239b25"
+      "blob": "7253374d42a14846ebf9cc63fca6a39e4c7e8b38",
+      "sha256": "8d62ebe38a8a227909661483e0532b1e1af181c26b7adc83d34e6595ec7c7cf1"
     },
     {
       "action": "M",
