@@ -101,6 +101,7 @@ dialog:has(.ai-role-library) #dialog-body > button {
 .profile{display:grid;gap:13px;padding:20px 8px;justify-items:start}.profile .avatar{width:62px;height:62px;font-size:1.4rem}.profile p{overflow-wrap:anywhere}.profile-number{width:100%}.profile-number input{font-family:ui-monospace,monospace}
 .chat{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-width:0}.chat>.empty{grid-row:1/-1}.chat header{display:flex;align-items:center;gap:10px;min-height:65px;padding:8px clamp(12px,2.3vw,28px);background:var(--paper);border-bottom:1px solid var(--line)}.chat-title{flex:1;min-width:0;overflow-wrap:anywhere}
 .chat-title h2{font-size:1rem}
+.chat-title .chat-typing-status{color:var(--plum)}
 .chat-tool,#chat-consent-action button{white-space:nowrap}
 #chat-consent-action:not(:has(button:not([hidden]))){display:none}
 #chat-consent-action button{background:var(--select);color:var(--plum);font-weight:650;font-size:.83rem}

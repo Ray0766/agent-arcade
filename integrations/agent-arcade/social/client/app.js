@@ -197,6 +197,87 @@ const receiveStatus = el('p', null, 'mobile-only sr-only');
 receiveStatus.id = 'chat-receive-status';
 receiveStatus.setAttribute('role','status');
 $('#chat-detail').after(receiveStatus);
+const typingStatus=el('p',null,'chat-typing-status sr-only');
+typingStatus.id='chat-typing-status';
+typingStatus.setAttribute('role','status');
+receiveStatus.after(typingStatus);
+const typingWriter=clientNonce();
+let typingLocal,typingPause,typingRemote,typingFlight;
+let typingWrites=Promise.resolve();
+
+function typingScope(){
+  if(!chat||!membershipRevision||routeId()!==chat||!socialVisible||document.hidden||
+    user?.kind!=='human'||conversation?.type!=='direct'||conversation.friendRemoved||
+    conversation.members.length!==2||conversation.members.some(member=>member.kind!=='human'))return null;
+  return {account:user.number,id:chat,revision:membershipRevision,visit:chatVisit};
+}
+
+function sameTypingScope(a,b){
+  return !!a&&!!b&&a.account===b.account&&a.id===b.id&&a.revision===b.revision&&a.visit===b.visit;
+}
+
+function writeTyping(scope,active){
+  typingWrites=typingWrites.then(async()=>{
+    if(active&&(typingLocal!==scope||!sameTypingScope(scope,typingScope())))return;
+    try{
+      await api(thread(scope.id)+'/typing',{active,writer:typingWriter,membershipRevision:scope.revision},
+        {session:false,expectedAccount:scope.account,timeoutMs:1200});
+    }catch{/* Typing expires when either window cannot reach the service. */}
+  });
+}
+
+function stopTyping(){
+  clearTimeout(typingPause);
+  if(!typingLocal)return;
+  const scope=typingLocal;
+  typingLocal=undefined;
+  writeTyping(scope,false);
+}
+
+function editTyping(){
+  const scope=typingScope();
+  if(!scope||!messageBox.value||messageBox.readOnly){stopTyping();return;}
+  const now=Date.now();
+  if(!sameTypingScope(scope,typingLocal)){
+    stopTyping();
+    typingLocal={...scope,lastSent:now};
+    writeTyping(typingLocal,true);
+  }else if(now-typingLocal.lastSent>=900){
+    typingLocal.lastSent=now;
+    writeTyping(typingLocal,true);
+  }
+  clearTimeout(typingPause);
+  typingPause=setTimeout(stopTyping,1800);
+}
+
+function paintTyping(remaining=0){
+  clearTimeout(typingRemote);
+  const active=remaining>0;
+  typingStatus.classList.toggle('sr-only',!active);
+  const text=active?'对方正在输入…':'';
+  if(typingStatus.textContent!==text)typingStatus.textContent=text;
+  if(active)typingRemote=setTimeout(()=>paintTyping(),remaining);
+}
+
+function resetTyping(){
+  stopTyping();
+  paintTyping();
+}
+
+async function pollTyping(){
+  const scope=typingScope();
+  if(!scope){resetTyping();return;}
+  if(typingFlight)return;
+  typingFlight=true;
+  const start=performance.now();
+  try{
+    const data=await api(thread(scope.id)+'/typing',undefined,{session:false,expectedAccount:scope.account,timeoutMs:1200});
+    if(sameTypingScope(scope,typingScope()))
+      paintTyping(Math.min(3600,Number(data.typingForMs)||0)-(performance.now()-start));
+  }catch{if(sameTypingScope(scope,typingScope()))paintTyping();}
+  finally{typingFlight=false;}
+}
+
 function setReceiveStatus(error) {
   const notice = error ? '暂时收不到新消息，正在重试。' : '';
   if(receiveStatus.textContent !== notice){
@@ -338,6 +419,7 @@ function toggleAuthMode(mode) {
   $('#auth-error').textContent = '';
 }
 function leaveSession({discardFeedback=false,expired=false}={}) {
+  resetTyping();
   closeStartMenu();
   if(expired)for(const key of localDraftKeys(draftScope))refreshLocalDraft(key.slice(draftScope.prefix.length));
   interruptedDrafts=expired?suspendChatDrafts(user?.number,[...drafts],chat):undefined;
@@ -1676,6 +1758,7 @@ $('#ai-proactive').addEventListener('click',async()=>{
 async function openChat(id,expectedAccount,reload=false) {
   if(!user) return;
   if(!reload&&id===chat && (conversation||!id)) {renderDirectory();showChatHeader();return;}
+  resetTyping();
   stopVoicePlayback();
   if(dialogMessage||chat&&dialogGroup===chat)closeDialog();
   const epoch=generation, visit=++chatVisit;
@@ -2281,12 +2364,15 @@ async function sync() {
   } finally {if(syncFlight===lock)syncFlight=undefined;}
 }
 setInterval(()=>{if(socialVisible&&!document.hidden)void sync();},2500);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)void sync();});
-window.addEventListener('arcade-social-deactivate',()=>{socialVisible=false;});
+setInterval(()=>void pollTyping(),950);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)resetTyping();else void sync();});
+window.addEventListener('pagehide',resetTyping);
+window.addEventListener('arcade-social-deactivate',()=>{socialVisible=false;resetTyping();});
 window.addEventListener('arcade-social-activate',()=>{socialVisible=true;void sync();});
 window.addEventListener('online',()=>void sync());
-messageBox.addEventListener('input',()=>{
+messageBox.addEventListener('input',event=>{
   if(!chat||!conversation||refreshLocalDraft(chat))return;
+  if(event.isTrusted)editTyping();
   const saved=drafts.get(chat),target=editedMention(saved?.text||'',messageBox.value,saved?.target);
   updateChatDraft(chat,{floor:historyFloor,text:messageBox.value,target});
   dismissedMention=undefined;
@@ -2323,7 +2409,7 @@ messageBox.addEventListener('keyup',event=>{
   drawMentionSuggestions();
 });
 messageBox.addEventListener('click',drawMentionSuggestions);
-messageBox.addEventListener('blur',()=>{composingMessage=false;closeMentionSuggestions();});
+messageBox.addEventListener('blur',()=>{stopTyping();composingMessage=false;closeMentionSuggestions();});
 messageBox.addEventListener('keydown',event=>{
   const popup=mentionPopup;
   if(popup&&!event.isComposing&&event.keyCode!==229&&!composingMessage&&!compositionEnded&&
@@ -2372,6 +2458,7 @@ composer.addEventListener('submit',async event=>{
   const target=drafts.get(id)?.target;
   const text=withoutMention(messageBox.value,target).trim();
   if(!id||!conversation||!text||composingMessage||sendButton.disabled||!mentionAvailable(target)) return;
+  stopTyping();
   if(taskRecipient()&&text===taskPrefix){
     $('#send-error').textContent='请写下要交办的内容。';
     messageBox.focus();
