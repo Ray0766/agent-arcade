@@ -459,3 +459,7 @@ button.message-quote { display:block; width:100%; font:inherit; color:inherit; b
 .message-quote strong { display:block; font-size:.85em; }
 .reply-target:not([hidden]) { display:flex; align-items:center; gap:.5rem; grid-column:1/-1; }
 .reply-target span { flex:1; }
+
+.shared-ai-first-message {place-content:start center;gap:8px;padding-block:38px 28px;}
+.shared-ai-first-message strong {color:var(--ink);font-size:1.05rem;}
+.first-message-actions {display:flex;justify-content:center;flex-wrap:wrap;gap:8px;margin-top:6px;}
