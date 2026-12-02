@@ -6,7 +6,7 @@ const path=require('node:path');
 
 const directory='_friends';
 const entryFiles=['index.html','client-start.js','style.css','app.js','vendor/bothouse/rh-md.js',
-  'avatar-image.js','feed-comments.js','message-reply.js','voice-queue-player.js','voice-recorder.js','voice-worklet.js','conversation-list.js'];
+  'avatar-image.js','feed-comments.js','message-reply.js','voice-queue-player.js','voice-recorder.js','voice-worklet.js','conversation-list.js','feed-report-menu.js','feed-report-menu.css'];
 const sha256=bytes=>createHash('sha256').update(bytes).digest('hex');
 
 function appWithBuild(bytes) {
@@ -18,7 +18,7 @@ function clientRelease(files) {
   for(const name of entryFiles){
     const bytes=files.get(name);
     // Preserve archived release URLs when later optional modules did not exist.
-    if(!bytes && ['avatar-image.js','feed-comments.js','message-reply.js','conversation-list.js'].includes(name))continue;
+    if(!bytes && ['avatar-image.js','feed-comments.js','message-reply.js','conversation-list.js','feed-report-menu.js','feed-report-menu.css'].includes(name))continue;
     hash.update(name+'\0');
     hash.update(bytes?sha256(bytes):'-');
   }
@@ -27,6 +27,7 @@ function clientRelease(files) {
   const document=files.get('index.html')?.toString('utf8')
     .replace('<html lang="zh-CN">','<html lang="zh-CN" data-friends-release="'+build+'">')
     .replace('href="./style.css"','href="'+prefix+'style.css"')
+    .replace('href="./feed-report-menu.css"','href="'+prefix+'feed-report-menu.css"')
     .replace('src="./vendor/bothouse/rh-md.js"','src="'+prefix+'vendor/bothouse/rh-md.js"')
     .replace('<script type="module" src="./app.js"></script>','<script src="/client-start.js"></script><script id="friends-app" type="module" src="'+prefix+'app.js"></script>');
   return {build,prefix,document,files};
