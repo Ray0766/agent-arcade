@@ -1827,8 +1827,9 @@ function textBubble(message,text) {
   if(!incomingHumanChat)return el('p',text,'body');
   const body=el('p',null,'body');
   if(!conversation.friendRemoved&&message.id>historyFloor&&/^[a-f0-9]{32}$/iu.test(text.trim())){
-    body.textContent=text;
-    body.append(receivedPairCodeControl(message,text.trim()));
+    const control=receivedPairCodeControl(message,text.trim());
+    if(message.pairClaimed)body.append(control,el('span',text,'chat-pair-original'));
+    else body.append(text,control);
     return body;
   }
   let offset=0;
@@ -1861,33 +1862,50 @@ function claimedPairCodeControl(account,source,current){
   const active=()=>area.isConnected&&current();
   const route=thread(source.chat)+'/messages/'+source.id+'/pair-claim?'+new URLSearchParams({revision:source.revision});
   const read=()=>api(route,undefined,{expectedAccount:account});
+  const unavailable=()=>{
+    actions.replaceChildren();
+    status.textContent='当前无法查看领取记录。';
+  };
+  async function openRole(role,control){
+    if(!active()||control.disabled)return;
+    control.disabled=true;
+    try{
+      let id=role.chatId;
+      if(id){
+        const latest=await read();
+        if(!active())return;
+        if(!latest.roles.some(row=>row.number===role.number&&row.chatId===id)){
+          render(latest);
+          return;
+        }
+      }else{
+        const {conversation}=await api('/ai-contacts/start',{
+          number:role.number,expectedAccount:account,claimSource:source
+        },{expectedAccount:account});
+        id=conversation.id;
+      }
+      if(active())await goChat(id,false,account,{preserveRead:true});
+    }catch(error){
+      if(!active())return;
+      if(error.message==='bothouse_unavailable'||error.message==='account_changed'||error.message==='pair_source'){
+        try{const latest=await read();if(active())render(latest);}
+        catch{if(active())unavailable();}
+      }else if(error.status===404)unavailable();
+      else status.textContent='暂时无法打开私聊，请重试。';
+    }finally{control.disabled=false;}
+  }
   function render(data){
     actions.replaceChildren();
     status.textContent=!data.claimed?'无可查看的领取记录。':data.offline?'已领取，暂时无法核对角色。':
       data.roles.length?'已领取':'已领取，当前角色不可用。';
     for(const role of data.roles){
-      if(!role.chatId){
-        actions.append(el('span',role.displayName+' · '+role.number));
-        continue;
-      }
-      const open=button('打开 '+role.displayName+' 私聊',async()=>{
-        if(!active()||open.disabled)return;
-        open.disabled=true;
-        try{
-          const latest=await read();
-          if(!active())return;
-          if(latest.roles.some(row=>row.number===role.number&&row.chatId===role.chatId))
-            await goChat(role.chatId,false,account,{preserveRead:true});
-          else render(latest);
-        }catch{
-          if(active()){
-            actions.replaceChildren();
-            status.textContent='当前无法查看领取记录。';
-          }
-        }finally{open.disabled=false;}
-      },'text-button chat-pair-code');
-      open.setAttribute('aria-label','打开 '+role.displayName+' 的原私聊，'+role.number);
-      actions.append(open);
+      const contact=el('span',null,'chat-pair-claim-role'),details=el('span',null,'chat-pair-claim-details');
+      const label=role.chatId?'打开原私聊':'开始私聊';
+      const open=button(label,()=>void openRole(role,open),'text-button chat-pair-code');
+      open.setAttribute('aria-label',label+' · '+role.displayName+'，'+role.number);
+      details.append(el('strong',role.displayName),open);
+      contact.append(avatar(role.displayName,role.number),details);
+      actions.append(contact);
     }
   }
   queueMicrotask(async()=>{

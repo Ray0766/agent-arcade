@@ -140,7 +140,10 @@ dialog:has(.ai-role-library) #dialog-body > button {
 .chat-role-number{display:inline;margin:0;padding:0;border:0;background:none;font:inherit;min-height:30px;max-width:100%;overflow-wrap:anywhere;user-select:text}
 .bubble .chat-pair-code{display:block;min-height:44px;padding-inline:0}
 .chat-pair-claim,.chat-pair-claim-roles{display:block}
-.chat-pair-claim{margin-block-start:.35rem}
+.chat-pair-claim-role{display:flex;align-items:center;gap:.55rem;margin-block:.25rem}
+.chat-pair-claim-details{min-width:0}
+.bubble .chat-pair-claim-role .chat-pair-code{font-size:.84rem}
+.chat-pair-original{display:block;border-top:1px solid var(--line);padding-top:.35rem;font:.8rem/1.5 ui-monospace,Consolas,monospace;user-select:text}
 input.received-pair-code{font-family:ui-monospace,Consolas,monospace;font-size:.85rem}
 .shared-role-identity{display:grid;justify-items:start;gap:.4rem}
 .shared-role-identity .primary{min-height:44px;margin-top:.45rem}
