@@ -69,6 +69,11 @@
   </header>
   <div id="history" class="history" aria-label="聊天记录" tabindex="-1" hidden></div>
   <form id="composer" class="composer" hidden>
+   <div id="voice-sequence-bar" hidden>
+    <span id="voice-sequence-position" role="status"></span>
+    <button type="button" id="voice-sequence-pause" class="outline">暂停</button>
+    <button type="button" id="voice-sequence-stop" class="outline">停止连听</button>
+   </div>
    <p id="send-error" class="feedback" role="alert"></p>
    <div id="reply-target" class="reply-target" hidden>
     <span></span><button id="cancel-reply" type="button" class="outline">取消引用</button>

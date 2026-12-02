@@ -28,6 +28,8 @@ let membershipRevision, historyContext, historyFinder;
 let socialVisible=true;
 const readThrough=new Map(), readFlights=new Map();
 let inlineVoice, messageAction;
+let voiceSequence;
+const nextVoiceMessage=new Map();
 let feedScope='friends', feedCursor=null, feedRead=0, pendingPost;
 let feedRoles=[], feedFollowFlight=false;
 const postDraftKey='arcade.friendPost.pending';
@@ -352,6 +354,7 @@ function leaveSession({discardFeedback=false,expired=false}={}) {
   }
   draftScope=undefined;
   stopVoicePlayback();
+  nextVoiceMessage.clear();
   ++generation;
   user = null;
   conversationList.scope();
@@ -1677,6 +1680,7 @@ async function openChat(id,expectedAccount,reload=false) {
   if(!user) return;
   if(!reload&&id===chat && (conversation||!id)) {renderDirectory();showChatHeader();return;}
   stopVoicePlayback();
+  nextVoiceMessage.clear();
   if(dialogMessage||chat&&dialogGroup===chat)closeDialog();
   const epoch=generation, visit=++chatVisit;
   chatPortrait=undefined;
@@ -1706,6 +1710,7 @@ async function openChat(id,expectedAccount,reload=false) {
     if(generation!==epoch||chatVisit!==visit) return;
     conversation=meta.conversation;
     messages=data.messages;
+    noteVoicePage(messages);
     older=messages.length===pageSize;
     moderationCursor=data.moderation?.cursor??0;
     historyFloor=data.moderation?.historyFloor??0;
@@ -1844,6 +1849,7 @@ function renderHistory(scroll) {
   const voiceButtons=new Map([...historyView.querySelectorAll('[data-voice-id]')]
     .map(node=>[Number(node.dataset.voiceId),node]));
   const focusedVoice=document.activeElement?.dataset?.voiceId?document.activeElement:null;
+  const focusedSequence=document.activeElement?.dataset?.voiceSequence;
   const focusedAction=document.activeElement?.dataset?.messageAction;
   const focusedReaction=document.activeElement?.dataset?.messageReaction;
   const focusedAnchor=document.activeElement?.classList.contains('history-anchor')?historyContext?.anchor:undefined;
@@ -1851,6 +1857,8 @@ function renderHistory(scroll) {
   const nodes=[];
   const paused=conversation?.cloudChat?.enabled===false;
   const rows=visibleHistory();
+  const voiceRuns=voiceRunLengths(rows);
+  if(voiceSequence&&!sequenceMessage(voiceSequence))stopVoicePlayback();
   if(historyContext)nodes.push(latestHistoryButton);
   if(historyContext?.older??older) nodes.push(olderButton);
   if(!rows.length) nodes.push(empty(conversation?.requiresAiCloudConsent?'在上方开启云聊天后，就可以和她打招呼。':'还没有消息。先打个招呼。'));
@@ -1929,6 +1937,12 @@ function renderHistory(scroll) {
         meta.append(heard);
       }
       content.append(meta,control);
+      const count=voiceRuns.get(message.id);
+      if(count>=2){
+        const start=button('从这里连听 '+count+' 条',()=>startVoiceSequence(message.id),'voice-sequence-start');
+        start.dataset.voiceSequence=message.id;
+        content.append(start);
+      }
     }else if(message.webResults?.length&&!message.removed){
       const results=el('div',null,'body web-results');
       const info=el('details');
@@ -1965,6 +1979,7 @@ function renderHistory(scroll) {
   if(focusedOlder&&olderButton.isConnected)olderButton.focus({preventScroll:true});
   if(!resolveMessageAction())messageActions.hidePopover();
   if(focusedVoice?.isConnected)focusedVoice.focus({preventScroll:true});
+  if(focusedSequence)historyView.querySelector('[data-voice-sequence="'+focusedSequence+'"]')?.focus({preventScroll:true});
   if(focusedAction)historyView.querySelector('[data-message-action="'+focusedAction+'"]')?.focus({preventScroll:true});
   if(focusedReaction){
     const action=focusedReaction.split('/')[0];
@@ -2201,7 +2216,8 @@ async function syncHistory(loadOlder=false) {
   try {
     const pending=messages.find(row=>!row.removed&&row.aiReply==='pending');
     const after=pending?Math.min(pending.id-1,historyAfter):historyAfter;
-    const cursor=loadOlder?'before='+(context?.messages??messages)[0].id:'after='+after;
+    const before=loadOlder?(context?.messages??messages)[0].id:undefined;
+    const cursor=loadOlder?'before='+before:'after='+after;
     const reactionIds=loadOlder?'':visibleReactionIds(), reactionAtStart=reactionMutation;
     const data=await api(thread(id)+'/messages?'+cursor+'&limit='+pageSize+'&removedAfter='+moderationCursor+
       (reactionIds?'&reactionIds='+reactionIds:''),undefined,{expectedAccount:user.number});
@@ -2221,6 +2237,7 @@ async function syncHistory(loadOlder=false) {
       olderButton.textContent='加载更早消息';
     }else historyAfter=Math.max(historyAfter,data.messages.at(-1)?.id??0);
     const nearEnd=historyView.scrollHeight-historyView.scrollTop-historyView.clientHeight<100;
+    noteVoicePage(data.messages,loadOlder?{before}:{after});
     merge(data.messages,loadOlder?'prepend':nearEnd?'end':'keep',data.moderation?.removedIds,loadOlder&&!!context);
     if(reactionAtStart===reactionMutation)applyReactionUpdates(data.reactionUpdates);
     if(!loadOlder&&nearEnd)void acknowledgeRead();
@@ -2625,6 +2642,7 @@ function highlightHistoryHit(element,text,query){
   element.append(text.slice(i,end).toWellFormed(),end<text.length?'…':'');
 }
 function displayOriginal(page,messageId){
+  noteVoicePage(page.messages);
   historyContext={anchor:messageId,messages:mergeHistoryRows(page.messages,[],false),older:page.older};
   resetOlderPage();
   renderHistory('end');
@@ -2915,7 +2933,84 @@ function paintVoice(control,durationMs,state='ready',audio) {
   control.setAttribute('aria-label',action);
   if(control.getAttribute('aria-description')!==timing)control.setAttribute('aria-description',timing);
 }
+// Only server history pages establish adjacency. Optimistic inserts and numeric ID gaps do not.
+function noteVoicePage(rows,{before,after}={}){
+  if(conversation?.type!=='direct'||!rows.length)return;
+  let previous=after;
+  for(const row of rows){
+    if(previous&&row.attachment?.type==='voice')nextVoiceMessage.set(previous,row.id);
+    previous=row.id;
+  }
+  if(before&&rows.at(-1).attachment?.type==='voice')nextVoiceMessage.set(previous,before);
+}
+function voicePeer(){
+  if(!membershipRevision||user?.kind!=='human'||conversation?.type!=='direct'||conversation.friendRemoved)return;
+  return conversation.members.find(person=>person.kind==='human'&&person.number!==user.number)?.number;
+}
+function voiceRunLengths(rows){
+  const lengths=new Map(),peer=voicePeer();
+  if(peer)for(let i=rows.length-1;i>=0;i--){
+    const row=rows[i],next=rows[i+1];
+    if(!row.removed&&!row.recalled&&row.sender.number===peer&&row.attachment?.type==='voice'){
+      const following=next&&nextVoiceMessage.get(row.id)===next.id?lengths.get(next.id):0;
+      lengths.set(row.id,1+(following||0));
+    }
+  }
+  return lengths;
+}
+const sequenceBar=$('#voice-sequence-bar'),sequencePause=$('#voice-sequence-pause');
+function showVoiceSequence(){
+  sequenceBar.hidden=!voiceSequence;
+  if(!voiceSequence)return;
+  const {index,ids,paused}=voiceSequence;
+  $('#voice-sequence-position').textContent=(paused?'已暂停':'连听中')+' · 第 '+(index+1)+' / '+ids.length+' 条';
+  sequencePause.textContent=paused?'继续':'暂停';
+}
+function sequenceMessage(s){
+  if(s!==voiceSequence||generation!==s.epoch||chatVisit!==s.visit||chat!==s.chat||
+    user?.number!==s.account||voicePeer()!==s.peer||membershipRevision!==s.revision)return;
+  return visibleHistory().find(row=>row.id===s.ids[s.index]&&!row.removed&&!row.recalled&&
+    row.attachment?.type==='voice'&&row.sender.number===s.peer);
+}
+function playSequenceMessage(s){
+  const row=sequenceMessage(s);
+  const control=row&&historyView.querySelector('[data-voice-id="'+row.id+'"]');
+  if(!control){
+    stopVoicePlayback();
+    $('#send-error').textContent='这条语音已不可播放，连听已停止。';
+    return;
+  }
+  showVoiceSequence();
+  void playVoice(row,control,s);
+}
+function startVoiceSequence(id){
+  const rows=visibleHistory(),count=voiceRunLengths(rows).get(id);
+  if(!(count>=2))return;
+  stopVoicePlayback();
+  const start=rows.findIndex(row=>row.id===id);
+  voiceSequence={ids:rows.slice(start,start+count).map(row=>row.id),index:0,paused:false,
+    chat,account:user.number,peer:voicePeer(),epoch:generation,visit:chatVisit,revision:membershipRevision};
+  playSequenceMessage(voiceSequence);
+}
+sequencePause.addEventListener('click',()=>{
+  const current=inlineVoice,s=voiceSequence;
+  if(!current||!s)return;
+  s.paused=!s.paused;
+  if(!current.loading){
+    if(s.paused){current.player.stop();paintVoice(current.control,current.durationMs,'paused',current.audio);}
+    else current.player.start();
+  }
+  showVoiceSequence();
+});
+$('#voice-sequence-stop').addEventListener('click',stopVoicePlayback);
 function stopVoicePlayback() {
+  if(voiceSequence){
+    voiceSequence=undefined;
+    showVoiceSequence();
+  }
+  releaseVoiceTrack();
+}
+function releaseVoiceTrack() {
   const active=inlineVoice;
   if(!active)return;
   inlineVoice=undefined;
@@ -2931,17 +3026,21 @@ window.addEventListener('pagehide',stopVoicePlayback);
 window.addEventListener('arcade-social-deactivate',stopVoicePlayback);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopVoicePlayback();});
 
-async function toggleVoice(message,control) {
-  const id=chat, account=user.number, durationMs=message.attachment.durationMs;
-  if(id!==message.conversationId||!visibleHistory().some(row=>row.id===message.id&&!row.removed))return;
+function toggleVoice(message,control) {
+  if(chat!==message.conversationId||!visibleHistory().some(row=>row.id===message.id&&!row.removed))return;
   const current=inlineVoice;
   if(current?.id===message.id){
     if(current.loading)stopVoicePlayback();
-    else if(current.player.running){current.player.stop();paintVoice(control,durationMs,'paused',current.audio);}
+    else if(voiceSequence)sequencePause.click();
+    else if(current.player.running){current.player.stop();paintVoice(control,current.durationMs,'paused',current.audio);}
     else current.player.start();
     return;
   }
   stopVoicePlayback();
+  void playVoice(message,control);
+}
+async function playVoice(message,control,sequence) {
+  const id=chat, account=user.number, durationMs=message.attachment.durationMs;
   const audio=el('audio');
   audio.id='inline-voice-audio';
   audio.hidden=true;
@@ -2953,6 +3052,7 @@ async function toggleVoice(message,control) {
     if(inlineVoice!==active)return;
     stopVoicePlayback();
     paintVoice(control,durationMs,'failed');
+    if(sequence)$('#send-error').textContent='第 '+(sequence.index+1)+' 条语音播放失败，连听已停止。';
   };
   const visit=chatVisit,revision=membershipRevision,epoch=generation;
   let sought=false;
@@ -2980,10 +3080,17 @@ async function toggleVoice(message,control) {
       else if(state==='completed'){
         const completed=message.sender.kind==='human'&&!sought&&audio.ended&&audio.played.length===1&&
           audio.played.start(0)<=0.05&&audio.played.end(0)>=audio.duration-0.05&&stillVisible();
-        stopVoicePlayback();
         if(completed)void saveListened();
+        if(completed&&sequence&&sequence===voiceSequence&&sequence.index+1<sequence.ids.length){
+          releaseVoiceTrack();
+          sequence.index++;
+          playSequenceMessage(sequence);
+        }else stopVoicePlayback();
       }
-      else if(state==='paused'||state==='playing')paintVoice(control,durationMs,state,audio);
+      else if(state==='paused'||state==='playing'){
+        if(sequence&&state==='paused'){sequence.paused=true;showVoiceSequence();}
+        paintVoice(control,durationMs,state,audio);
+      }
       else if(state==='loading'||state==='buffering')paintVoice(control,durationMs,'buffering',audio);
     },
     onProgress(){
@@ -3000,10 +3107,12 @@ async function toggleVoice(message,control) {
     if(!response.ok||response.headers.get('Content-Type')!=='audio/wav')throw Error('voice_unavailable');
     const blob=await response.blob();
     if(inlineVoice!==active)return;
+    if(!stillVisible()||sequence&&!sequenceMessage(sequence)){stopVoicePlayback();return;}
     active.url=URL.createObjectURL(blob);
     active.player.select({id:message.id,status:'ready',audio_url:active.url});
     active.loading=false;
-    active.player.start();
+    if(sequence?.paused)paintVoice(control,durationMs,'paused',audio);
+    else active.player.start();
   } catch {fail();}
 }
 
