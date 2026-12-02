@@ -258,6 +258,7 @@ function textError(error) {
   if(error.message==='file_session')return '账号或群成员身份已变化，请重新打开目标会话。';
   if(error.message==='invalid_pair')return '这个配对码已过期、已使用或属于其他好友账号。请向分享者索取新码。';
   if(error.message==='pair_code')return '请粘贴分享者给你的完整配对码。';
+  if(error.message==='pair_source')return '这条配对码消息已移除或不可查看，请回到原私聊核对。';
   if(error.message==='bothouse_unavailable')return '这位角色暂不可用。请到桌面 App 的「更多 → Bothouse」查看。';
   if(error.message==='unknown_role')return '当前账号已无法联系这位角色，请刷新 AI 联系人。';
   if (error.message === 'feed_session') return '账号已切换，请重新打开好友动态。';
@@ -1823,6 +1824,11 @@ function textBubble(message,text) {
     conversation.members.every(member=>member.kind==='human')&&message.conversationId===chat&&message.sender.number!==user?.number;
   if(!incomingHumanChat)return el('p',text,'body');
   const body=el('p',null,'body');
+  if(!conversation.friendRemoved&&message.id>historyFloor&&/^[a-f0-9]{32}$/iu.test(text.trim())){
+    body.textContent=text;
+    body.append(receivedPairCodeControl(message,text.trim()));
+    return body;
+  }
   let offset=0;
   // A URL is a single token even if its path contains a full role number.
   for(const match of text.matchAll(/https?:\/\/[^\s<>"，。；！？、]+|(?<![a-z0-9_@])(bh_[a-f0-9]{21})(?![a-z0-9_@])/gi)){
@@ -1832,6 +1838,18 @@ function textBubble(message,text) {
   }
   body.append(text.slice(offset));
   return body;
+}
+function receivedPairCodeControl(message,code){
+  const account=user.number,epoch=generation,visit=chatVisit,id=message.id;
+  const source={chat:message.conversationId,id,revision:membershipRevision};
+  const current=()=>generation===epoch&&user?.number===account&&chatVisit===visit&&chat===source.chat&&
+    membershipRevision===source.revision&&conversation&&!conversation.friendRemoved&&
+    !removedMessages.has(id);
+  const entry=button('使用角色配对码',()=>{
+    if(entry.isConnected&&current())
+      showBothousePair(account,false,{source,code,sender:message.sender.displayName,current});
+  },'text-button chat-pair-code');
+  return entry;
 }
 function sharedRoleNumberButton(text,message){
   const number=text.toLowerCase(),account=user.number,epoch=generation,visit=chatVisit,source=chat;
@@ -3943,23 +3961,31 @@ function showPersonalGroupAi(group){
   }
   void perform(async()=>render(await api(route)),null,scope);
 }
-function showBothousePair(account,paired) {
+function showBothousePair(account,paired,received) {
   if(user?.number!==account)return;
   const title=paired?'解除角色配对':'使用角色配对码';
   const form=el('form'),input=el('input');
-  const scope=openDialog(title,[form]);
-  const current=()=>dialogGeneration===scope&&user?.number===account;
+  const scope=openDialog(title,[form],received?.source.chat);
+  if(received)dialogMessage={chatId:received.source.chat,messageId:received.source.id};
+  const current=()=>dialogGeneration===scope&&user?.number===account&&(!received||received.current());
   if(paired){
     form.append(el('p','解除好友账号 '+account+' 的这次配对？已有聊天记录会保留，通过其他方式获准使用的角色仍可联系。'));
   }else{
     const label=el('label','一次性配对码');
     input.type='text';input.autocomplete='off';input.spellcheck=false;input.required=true;
     label.append(input);
-    form.append(el('p','向分享角色的人索取为好友账号 '+account+' 生成的配对码。'),label);
+    if(received){
+      input.classList.add('received-pair-code');
+      input.value=received.code;input.readOnly=true;
+      input.addEventListener('keydown',event=>{if(event.key==='Enter')event.preventDefault();});
+    }
+    form.append(el('p',received?'来自 '+received.sender+' 的私聊。将为好友号 '+account+' 兑换。':
+      '向分享角色的人索取为好友账号 '+account+' 生成的配对码。'),label);
   }
-  const submit=el('button',paired?'确认解除':'使用配对码','primary');
+  const submit=el('button',paired?'确认解除':received?'确认兑换':'使用配对码','primary');
   submit.type='submit';
-  form.append(submit,button('返回角色目录',showAiContacts));
+  const back=received?button('取消',closeDialog):button('返回角色目录',showAiContacts);
+  form.append(submit,back);
   form.addEventListener('submit',event=>{
     event.preventDefault();
     if(!current())return;
@@ -3973,6 +3999,7 @@ function showBothousePair(account,paired) {
       }
       let pairResult='unconfirmed';
       try {
+        if(received)body.source=received.source;
         const result=await api('/ai-contacts/pair',body,{expectedAccount:account});
         if(result.paired===true)pairResult='confirmed';
       }catch(error){
@@ -3986,7 +4013,8 @@ function showBothousePair(account,paired) {
       if(current())showAiContacts({pairResult});
     },submit,scope);
   });
-  if(!paired)input.focus();
+  if(received)back.focus();
+  else if(!paired)input.focus();
 }
 async function openWorldAiChat(account) {
   await initialSession;
