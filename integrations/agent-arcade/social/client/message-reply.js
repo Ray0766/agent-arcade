@@ -25,7 +25,7 @@ export function quoteControl(quote, locate, thumbnail) {
   author.textContent=quote.name;
   const copy=document.createElement('span');
   copy.className='message-quote-copy';
-  copy.append(author,document.createTextNode(quote.text));
+  copy.append(author,document.createTextNode(quote.file?'文件 · '+quote.text:quote.text));
   if(thumbnail)control.append(quoteThumbnail(thumbnail));
   control.append(copy);
   control.title='定位原消息';

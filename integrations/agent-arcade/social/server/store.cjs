@@ -813,16 +813,19 @@ class SocialStore {
       i.message IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM message_stickers s WHERE s.message=m.id)
         AND NOT EXISTS (SELECT 1 FROM message_drawings d WHERE d.message=m.id) AS photo,
+      f.message IS NOT NULL AS file,
       CASE WHEN v.message IS NOT NULL THEN '[语音]' WHEN i.message IS NOT NULL THEN '[图片]'
+        WHEN f.message IS NOT NULL THEN f.name
         WHEN length(m.body)>120 THEN substr(m.body,1,120)||'…' ELSE m.body END AS text
       FROM message_replies r JOIN messages child ON child.id=r.message
       LEFT JOIN messages m ON m.id=r.original AND m.chat=child.chat AND m.id>? AND m.removed=0
       LEFT JOIN users u ON u.number=m.sender
       LEFT JOIN message_voices v ON v.message=m.id LEFT JOIN message_images i ON i.message=m.id
+      LEFT JOIN message_files f ON f.message=m.id
       WHERE child.chat=? AND child.id>? AND child.removed=0 AND r.message IN (${slots})`,
       since,id,since,...messages.map(message=>message.id));
     const quotes=new Map(rows.map(row=>[row.message,row.id===null?{unavailable:true}:
-      {id:row.id,name:row.name,text:row.text,...(row.photo&&{photo:true})}]));
+      {id:row.id,name:row.name,text:row.text,...(row.photo&&{photo:true}),...(row.file&&{file:true})}]));
     return messages.map(message=>quotes.has(message.id)?{...message,quote:quotes.get(message.id)}:message);
   }
   send(a,id,body,onInsert) {
