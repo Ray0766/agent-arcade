@@ -37,6 +37,8 @@ These local commands grant or withdraw just one project for one existing account
 
 ## Execution and limits
 
+In a private conversation, the recipient can also enable scheduled greetings. The scheduler sends a fixed prompt over a separate text-only Bridge session during the selected hours after six idle hours. The daily claim and message identity survive restart. Current role access is required for the request and delivery.
+
 Friends uses authenticated `GET /api/v1/roles`, project `/users`, and the Bridge WebSocket capability snapshot and message/reply protocol. A private turn targets the stored peer. A group turn requires a current group seat, the sender’s own role access, and a selected mention. The service checks the upstream reply context, session and current authorization before delivering to the original conversation.
 
 Tasks are recorded in the Friends database, one work order per original message. The durable claim precedes dispatch. Validated deliverables appear as `任务 #… · 已交回` followed by the result. A known invalid answer can be retried explicitly. When a worker disappears after a possible dispatch, its original record becomes uncertain and is not re-submitted. Tasks needing action outside chat wait for an external executor. The adapter uses stock Bridge for text and neither imports an external Python board nor calls a project-specific text-task API. Prior external-board claims without a matching App claim are left uncertain. Replies never certify that an external side effect happened.

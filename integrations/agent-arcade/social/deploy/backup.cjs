@@ -24,6 +24,8 @@ function prepareRestoredDatabase(file) {
       store.run("UPDATE ai_direct_turns SET state='failed' WHERE state='pending'");
       store.run('UPDATE ai_direct_proactive SET enabled=0,revision=revision+1 WHERE enabled=1');
       store.run("UPDATE ai_proactive_turns SET state='failed' WHERE state='pending'");
+      store.run('UPDATE bothouse_greeting_settings SET enabled=0,revision=revision+1 WHERE enabled=1');
+      store.run("UPDATE bothouse_greeting_turns SET state='failed' WHERE state='pending'");
       store.run("UPDATE ai_appointments SET state='cancelled',revision=revision+1 WHERE state='pending'");
       store.run('DELETE FROM ai_appointment_drafts');
       store.run('DELETE FROM ai_group_role_consents');

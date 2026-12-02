@@ -305,6 +305,19 @@ CREATE TABLE IF NOT EXISTS ai_proactive_turns (
   PRIMARY KEY(chat,local_day)
 );
 CREATE INDEX IF NOT EXISTS ai_proactive_daily ON ai_proactive_turns(started,chat);
+-- A Bothouse share is independent of a built-in AI cloud grant.
+CREATE TABLE IF NOT EXISTS bothouse_greeting_settings (
+  chat TEXT PRIMARY KEY REFERENCES chats(id), enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),
+  start_minute INTEGER NOT NULL, end_minute INTEGER NOT NULL, time_zone TEXT NOT NULL, revision INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS bothouse_greeting_turns (
+  chat TEXT NOT NULL REFERENCES chats(id), local_day TEXT NOT NULL, started INTEGER NOT NULL,
+  state TEXT NOT NULL CHECK(state IN ('pending','sent','quiet','failed','cancelled')), PRIMARY KEY(chat,local_day)
+);
+CREATE INDEX IF NOT EXISTS bothouse_greeting_started ON bothouse_greeting_turns(started,chat);
+CREATE TABLE IF NOT EXISTS bothouse_greeting_messages (
+  message INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE
+);
 CREATE INDEX IF NOT EXISTS ai_proactive_last_check ON ai_proactive_turns(chat,started DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS ai_proactive_pending ON ai_proactive_turns(chat) WHERE state='pending';
 CREATE TRIGGER IF NOT EXISTS stop_proactive_on_direct_pause_insert

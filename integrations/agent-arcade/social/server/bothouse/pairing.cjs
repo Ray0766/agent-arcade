@@ -13,10 +13,18 @@ function checkAccount(account, expected) {
   if (account !== expected) fail(409,'account_changed','请回到生成配对码时使用的好友账号');
 }
 
+function disableGreetings(store,account,role=null){
+  store.run(`UPDATE bothouse_greeting_settings SET enabled=0,revision=revision+1
+    WHERE enabled=1 AND chat IN (SELECT c.id FROM chats c JOIN members m ON m.chat=c.id AND m.account=?
+    WHERE ? IS NULL OR ? IN (c.first_user,c.second_user) OR EXISTS(SELECT 1 FROM bothouse_native_numbers
+    WHERE native=? AND legacy IN (c.first_user,c.second_user)))`,account,role,role,role);
+}
+
 function revoke(store, account) {
   store.transaction(() => {
     store.run('DELETE FROM bothouse_pair_codes WHERE account=?',account);
     store.run('DELETE FROM bothouse_links WHERE account=?',account);
+    disableGreetings(store,account);
   });
   return {paired:false};
 }
@@ -75,6 +83,7 @@ async function shareProject(store,request,operation,account,project) {
       store.run('INSERT OR REPLACE INTO bothouse_links(account,scope,revision) VALUES(?,?,?)',
         account,JSON.stringify({instance:inventory?.instance || link.instance,projects:[...projects]}),randomUUID());
     else if (changed) store.run('DELETE FROM bothouse_links WHERE account=?',account);
+    if(changed&&operation==='unshare')disableGreetings(store,account,'bh_'+hash(link.instance+'\0'+project).slice(0,21));
     return {account,project,shared:projects.has(project),changed};
   });
 }
@@ -87,6 +96,7 @@ function redeem(store,account,body) {
     const pending=store.one('SELECT scope FROM bothouse_pair_codes WHERE account=? AND digest=? AND expires>?',
       account,hash(code),Date.now());
     if (!pending) fail(409,'invalid_pair','配对码已过期、已使用或属于其他账号');
+    disableGreetings(store,account);
     store.run('INSERT OR REPLACE INTO bothouse_links(account,scope,revision) VALUES(?,?,?)',account,pending.scope,randomUUID());
     store.run('DELETE FROM bothouse_pair_codes WHERE account=?',account);
     return {paired:true};

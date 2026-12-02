@@ -7,7 +7,7 @@ const CHECK_MS=60_000;
 const IDLE_MS=6*60*60_000;
 const MIN_INTERVAL_MS=20*60*60_000;
 const SCAN_LIMIT=100;
-const scopeQuery=`SELECT g.chat,g.human,g.ai,p.enabled,p.start_minute,p.end_minute,p.time_zone,p.revision,
+const scopeQuery=`SELECT 0 AS shared,g.chat,g.human,g.ai,p.enabled,p.start_minute,p.end_minute,p.time_zone,p.revision,
     coalesce(cloud.enabled,1) AS cloud_enabled,coalesce(cloud.revision,0) AS cloud_revision,
     coalesce((SELECT max(t.started) FROM ai_proactive_turns t WHERE t.chat=g.chat),-1) AS last_started
   FROM ai_direct_grants g
@@ -18,6 +18,17 @@ const scopeQuery=`SELECT g.chat,g.human,g.ai,p.enabled,p.start_minute,p.end_minu
   JOIN members b ON b.chat=g.chat AND b.account=g.ai
   LEFT JOIN ai_direct_permissions cloud ON cloud.chat=g.chat
   LEFT JOIN ai_direct_proactive p ON p.chat=g.chat`;
+const sharedScope=`SELECT 1 AS shared,c.id AS chat,h.number AS human,r.number AS ai,
+    p.enabled,p.start_minute,p.end_minute,p.time_zone,p.revision,1 AS cloud_enabled,
+    coalesce(l.revision,'') AS cloud_revision,
+    coalesce((SELECT max(t.started) FROM bothouse_greeting_turns t WHERE t.chat=c.id),-1) AS last_started
+  FROM chats c JOIN members a ON a.chat=c.id JOIN users h ON h.number=a.account AND h.kind='human'
+  JOIN members b ON b.chat=c.id JOIN users r ON r.number=b.account AND r.kind='ai'
+  LEFT JOIN bothouse_links l ON l.account=h.number
+  LEFT JOIN bothouse_greeting_settings p ON p.chat=c.id
+  WHERE c.type='direct' AND r.number GLOB 'bh_*' AND length(r.number)=24
+    AND c.first_user=min(h.number,r.number) AND c.second_user=max(h.number,r.number)`;
+const turnsTable=row=>row.shared?'bothouse_greeting_turns':'ai_proactive_turns';
 const clocks=new Map();
 
 function localClock(timeZone) {
@@ -54,30 +65,47 @@ function greeting(raw) {
   return text;
 }
 
-function createAiProactive(store,directProviders) {
+function createAiProactive(store,directProviders,bothouse) {
   const providers=new Map(directProviders.filter(([role,provider])=>providerForRole.has(role)&&
     provider?.provider===providerForRole.get(role)&&typeof provider.generate==='function'&&
     typeof provider.generateProactiveGreeting==='function'));
   const roles=[...providers.keys()];
+  const allScopes=scopeQuery+' UNION ALL '+sharedScope;
+  const scopes=bothouse?.generateGreeting?allScopes:scopeQuery;
   const active=new Map();
   let timer,scanning=false,rescan=false,stopped=false;
   // The call might already have reached the provider. Do not replay it.
   store.run("UPDATE ai_proactive_turns SET state='failed' WHERE state='pending'");
+  store.run("UPDATE bothouse_greeting_turns SET state='failed' WHERE state='pending'");
 
-  const load=chat=>store.one(scopeQuery+' WHERE g.chat=?',chat);
+  const load=chat=>store.one(`SELECT * FROM (${allScopes}) WHERE chat=?`,chat);
   function own(account,chat) {
     const prefs=load(chat);
-    if(prefs?.human!==account||!providerForRole.has(prefs.ai))fail(404,'proactive_unavailable','没有找到这位角色的私聊');
+    if(prefs?.human!==account||!(prefs.shared?/^bh_[a-f0-9]{21}$/.test(prefs.ai):providerForRole.has(prefs.ai)))fail(404,'proactive_unavailable','没有找到这位角色的私聊');
     return prefs;
   }
   function view(account,chat) {
     const prefs=own(account,chat);
-    return {account,settings:{available:providers.has(prefs.ai),cloudEnabled:Boolean(prefs.cloud_enabled),enabled:Boolean(prefs.enabled),
+    return {account,settings:{available:prefs.shared?Boolean(bothouse?.generateGreeting):providers.has(prefs.ai),cloudEnabled:Boolean(prefs.cloud_enabled),enabled:Boolean(prefs.enabled),
       startMinute:prefs.start_minute??18*60,endMinute:prefs.end_minute??21*60,
       timeZone:prefs.time_zone??null,revision:prefs.revision??0}};
   }
+  async function deliveryStatus(account,chat) {
+    const prefs=own(account,chat);
+    if(!prefs.shared)fail(404,'proactive_unavailable','没有找到这位共享角色');
+    if(!bothouse?.list||!bothouse.generateGreeting)return 'unknown';
+    const directory=await bothouse.list(account,prefs.ai);
+    if(own(account,chat).cloud_revision!==prefs.cloud_revision)return 'unknown';
+    if(directory?.directoryStatus==='empty'&&directory.directoryReason==='not_shared')return 'not_shared';
+    if(directory?.directoryStatus==='offline')return 'offline';
+    const role=directory?.contacts?.find(row=>row.number===prefs.ai||row.legacyNumber===prefs.ai);
+    if(role?.configured===true)return 'ready';
+    return role?.configured===false?'offline':'unknown';
+  }
   function cancelPending(chat) {
-    return Boolean(store.run("UPDATE ai_proactive_turns SET state='cancelled' WHERE chat=? AND state='pending'",chat).changes);
+    const legacy=store.run("UPDATE ai_proactive_turns SET state='cancelled' WHERE chat=? AND state='pending'",chat).changes;
+    const shared=store.run("UPDATE bothouse_greeting_turns SET state='cancelled' WHERE chat=? AND state='pending'",chat).changes;
+    return Boolean(legacy||shared);
   }
   function abort(chat) {
     active.get(chat)?.abort();
@@ -102,10 +130,12 @@ function createAiProactive(store,directProviders) {
     let zone;
     try {zone=new Intl.DateTimeFormat('en-CA',{timeZone}).resolvedOptions().timeZone;}
     catch {fail(400,'proactive_hours','请填写有效的联系时区');}
-    if(enabled&&(!providers.has(current.ai)||!current.cloud_enabled))fail(409,'proactive_unavailable','请先开启角色云聊天');
+    if(enabled&&current.shared&&!bothouse?.generateGreeting)fail(403,'bothouse_unavailable','房主服务暂不可用');
+    if(enabled&&(!current.shared&&!providers.has(current.ai)||!current.cloud_enabled))fail(409,'proactive_unavailable','请先开启角色云聊天');
     if(Boolean(current.enabled)===enabled&&current.start_minute===startMinute&&
        current.end_minute===endMinute&&current.time_zone===zone)return view(account,chat);
-    store.run(`INSERT INTO ai_direct_proactive(chat,enabled,start_minute,end_minute,time_zone,revision)
+    const table=current.shared?'bothouse_greeting_settings':'ai_direct_proactive';
+    store.run(`INSERT INTO ${table}(chat,enabled,start_minute,end_minute,time_zone,revision)
       VALUES(?,?,?,?,?,?) ON CONFLICT(chat) DO UPDATE SET enabled=excluded.enabled,start_minute=excluded.start_minute,
       end_minute=excluded.end_minute,time_zone=excluded.time_zone,revision=excluded.revision`,
     chat,Number(enabled),startMinute,endMinute,zone,revision+1);
@@ -121,9 +151,9 @@ function createAiProactive(store,directProviders) {
       const current=load(row.chat);
       if(!current?.enabled||current.ai!==row.ai||!current.cloud_enabled||current.revision!==row.revision||
          current.cloud_revision!==row.cloud_revision||!idle(row.chat,now)||
-         store.one('SELECT 1 FROM ai_proactive_turns WHERE chat=? AND (local_day=? OR started>?)',
+         store.one(`SELECT 1 FROM ${turnsTable(row)} WHERE chat=? AND (local_day=? OR started>?)`,
            row.chat,day,now-MIN_INTERVAL_MS)||aiBudget(store,row.chat,now))return false;
-      store.run("INSERT INTO ai_proactive_turns(chat,local_day,started,state) VALUES(?,?,?,'pending')",row.chat,day,now);
+      store.run(`INSERT INTO ${turnsTable(row)}(chat,local_day,started,state) VALUES(?,?,?,'pending')`,row.chat,day,now);
       return true;
     });
   }
@@ -132,19 +162,34 @@ function createAiProactive(store,directProviders) {
     active.set(row.chat,controller);
     try {
       let text,state='quiet';
-      try {text=greeting(await providers.get(row.ai).generateProactiveGreeting({signal:controller.signal}));}
+      try {
+        if(row.shared){
+          const allowed=async()=>Boolean((await bothouse.resolveMember(row.human,row.ai))?.configured);
+          const visible=await allowed(),prefs=load(row.chat),now=Date.now();
+          if(!visible||controller.signal.aborted||!prefs?.enabled||prefs.revision!==row.revision||
+            prefs.cloud_revision!==row.cloud_revision||!idle(row.chat,now)||windowDay(prefs,now)!==day)state='cancelled';
+          else{
+            const raw=await bothouse.generateGreeting(row,day,controller.signal);
+            if(await allowed())text=greeting(raw);
+            else state='cancelled';
+          }
+        }else text=greeting(await providers.get(row.ai).generateProactiveGreeting({signal:controller.signal}));
+      }
       catch {state='failed';}
       if(stopped)return;
       store.transaction(()=>{
-        if(store.one('SELECT state FROM ai_proactive_turns WHERE chat=? AND local_day=?',row.chat,day)?.state!=='pending')return;
+        if(store.one(`SELECT state FROM ${turnsTable(row)} WHERE chat=? AND local_day=?`,row.chat,day)?.state!=='pending')return;
         const current=load(row.chat),now=Date.now();
         if(controller.signal.aborted||!current?.enabled||current.ai!==row.ai||!current.cloud_enabled||current.revision!==row.revision||
            current.cloud_revision!==row.cloud_revision||windowDay(current,now)!==day||!idle(row.chat,now))state='cancelled';
         else if(text) {
-          store.send(row.ai,row.chat,{clientId:'ai-proactive-'+day,text});
+          const clientId='ai-proactive-'+day;
+          const replay=row.shared&&store.one('SELECT 1 FROM messages WHERE chat=? AND sender=? AND nonce=?',row.chat,row.ai,clientId);
+          const message=store.send(row.ai,row.chat,{clientId,text});
+          if(row.shared&&!replay)store.run('INSERT INTO bothouse_greeting_messages(message) VALUES(?)',message.id);
           state='sent';
         }
-        store.run('UPDATE ai_proactive_turns SET state=? WHERE chat=? AND local_day=?',state,row.chat,day);
+        store.run(`UPDATE ${turnsTable(row)} SET state=? WHERE chat=? AND local_day=?`,state,row.chat,day);
       });
     } finally {
       active.delete(row.chat);
@@ -157,9 +202,9 @@ function createAiProactive(store,directProviders) {
     while(!stopped&&active.size<GLOBAL_CONCURRENCY&&!aiBudget(store,undefined,Date.now())) {
       // Start with the people least recently offered a chance. A fixed chat
       // ordering would repeatedly favor the same people when capacity runs out.
-      const rows=store.all(`WITH opted AS (${scopeQuery}
-        WHERE g.ai IN (${roles.map(()=>'?').join(',')}) AND p.enabled=1 AND coalesce(cloud.enabled,1)=1)
-        SELECT * FROM opted WHERE last_started<=? AND (last_started,chat)>(?,?)
+      const rows=store.all(`WITH opted AS (${scopes})
+        SELECT * FROM opted WHERE (shared=1 OR ai IN (${roles.map(()=>'?').join(',')}))
+        AND enabled=1 AND cloud_enabled=1 AND last_started<=? AND (last_started,chat)>(?,?)
         ORDER BY last_started,chat LIMIT ?`,...roles,cutoff,lastStarted,lastChat,SCAN_LIMIT);
       for(const row of rows) {
         if(stopped||active.size>=GLOBAL_CONCURRENCY)return;
@@ -191,7 +236,7 @@ function createAiProactive(store,directProviders) {
     });
   }
   function start() {
-    if(!roles.length||timer)return;
+    if(!roles.length&&!bothouse?.generateGreeting||timer)return;
     stopped=false;
     timer=setInterval(wake,CHECK_MS);
     timer.unref();
@@ -203,7 +248,7 @@ function createAiProactive(store,directProviders) {
     timer=undefined;
     for(const controller of active.values())controller.abort();
   }
-  return {view,save,cancelPending,abort,start,stop,wake};
+  return {view,save,deliveryStatus,cancelPending,abort,start,stop,wake};
 }
 
 module.exports={createAiProactive};

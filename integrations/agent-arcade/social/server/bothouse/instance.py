@@ -171,7 +171,7 @@ def run(file, request):
                 "directoryReason": "no_roles" if instance is None else "not_shared"}
     if not any(r["configured"] for r in roles):
         return {"contacts": roles, "directoryStatus": "offline"} if listing else {"error": "unavailable"}
-    if not listing and (request["action"] not in ("chat", "text_task", "text_capability") or len(roles) != 1):
+    if not listing and (request["action"] not in ("chat", "greeting", "text_task", "text_capability") or len(roles) != 1):
         raise ValueError("invalid target")
 
     from websockets.sync.client import connect
