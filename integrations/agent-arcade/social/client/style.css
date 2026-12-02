@@ -212,7 +212,13 @@ dialog{border:1px solid var(--line);border-radius:20px;padding:16px;color:var(--
 .post-comments{margin-inline-start:52px;overflow-wrap:anywhere}
 .post-comments p{white-space:pre-wrap;line-height:1.6}
 .post-comments button{margin-top:4px}
-@media(max-width:600px){.post-comments{margin-inline-start:0}}
+.feed-post-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-inline-start:52px}
+.feed-like{display:inline-flex;align-items:center;gap:.35rem}
+.feed-like-icon{font-size:1.1rem;line-height:1}
+.feed-like-count{font-variant-numeric:tabular-nums}
+.feed-like[aria-pressed=true]{background:var(--select);border-color:var(--plum)}
+.feed-like[aria-disabled=true]{cursor:wait}
+@media(max-width:600px){.post-comments,.feed-post-actions{margin-inline-start:0}}
 .feed-post__body{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65;padding-inline-start:52px}
 .feed-images{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .feed-post .feed-images{margin-inline-start:52px;max-width:450px}
