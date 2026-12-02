@@ -124,6 +124,11 @@ CREATE TABLE IF NOT EXISTS chats (
   first_user TEXT REFERENCES users, second_user TEXT REFERENCES users, created TEXT NOT NULL,
   UNIQUE(first_user,second_user)
 );
+CREATE TABLE IF NOT EXISTS group_announcements (
+  chat TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
+  author TEXT NOT NULL REFERENCES users(number),
+  body TEXT NOT NULL, updated TEXT NOT NULL, revision TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS friend_remarks (
   account TEXT NOT NULL REFERENCES users(number),
   friend TEXT NOT NULL REFERENCES users(number),

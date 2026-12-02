@@ -5,6 +5,7 @@ const {stockTaskReceiver}=require('./bothouse/stock-tasks.cjs');
 const {createWorkOrders}=require('./bothouse/work-orders.cjs');
 const {commentPage,commentsRoute}=require('./feed-comments.cjs');
 const {chatFeedbackReview} = require('./chat-feedback-review.cjs');
+const {groupAnnouncement}=require('./group-announcement.cjs');
 
 const http = require('node:http');
 const fs = require('node:fs/promises');
@@ -172,6 +173,8 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     if(method==='GET')return personal.room(a,id);
     if(method==='POST')return personal.edit(a,id,body);
   }
+  if(root==='groups'&&parts.length===3&&action==='announcement'&&['GET','POST'].includes(method))
+    return groupAnnouncement(store,a,id,method,body);
   if (root === 'groups' && parts.length === 3 && action === 'ai') {
     if(method==='GET')return groupResult(aiGroup.view(a,id));
     if(method==='POST'){guard(body.number);return groupResult(aiGroup.setMember(a,id,body));}
