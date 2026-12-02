@@ -822,7 +822,7 @@ groupVoiceReadingReturn.onclick=async()=>{
     renderGroupVoiceReadingReturn();
   }
 };
-async function openReadingOrigin(origin,stillReturning){
+async function openReadingOrigin(origin,stillReturning,beforeOpen){
   const epoch=generation,visit=chatVisit,route=location.hash;
   const current=()=>generation===epoch&&chatVisit===visit&&location.hash===route&&stillReturning();
   if(!readingOriginTitle(origin))return false;
@@ -842,6 +842,7 @@ async function openReadingOrigin(origin,stillReturning){
       return false;
     const historyTarget=page?.anchor===origin.anchor&&page?.messages.some(row=>row.id===origin.anchor&&!row.removed)?
       {...page,readingOffset:origin.offset}:undefined;
+    beforeOpen?.();
     await goChat(origin.id,false,origin.account,{historyTarget,preserveRead:true});
     return routeId()===origin.id&&conversation?.id===origin.id;
   }catch(error){
@@ -860,6 +861,7 @@ function goTab(next) {
   void openChat(undefined);
 }
 function forgetConversation(id) {
+  const reminder=chat===id&&historyContext?.reminder;
   conversations=conversations.filter(item=>item.id!==id);
   if(dialogGroup===id)closeDialog();
   if(chat===id) {
@@ -871,11 +873,16 @@ function forgetConversation(id) {
   drafts.delete(id);
   writeLocalDraft(id);
   persistChatDrafts();
+  if(reminder?.account===user?.number)queueMicrotask(()=>{
+    if(!chat&&tab==='messages'&&generation===reminder.epoch)showMentionsInbox({resume:reminder});
+  });
 }
+let reminderReading;
 tabs.forEach(node=>node.addEventListener('click',()=>goTab(node.dataset.tab)));
 $('#back').addEventListener('click',()=>{
-  const previous=chat;
+  const previous=chat,origin=captureReadingOrigin();
   goTab('messages');
+  reminderReading={origin,visit:chatVisit,epoch:generation};
   ([...directory.querySelectorAll('[data-chat-id]')].find(row=>row.dataset.chatId===previous)||tabs[0]).focus();
 });
 window.addEventListener('hashchange',()=>{if(user)void openFromUrl();});
@@ -1908,7 +1915,10 @@ async function openChat(id,expectedAccount,reload=false,{historyTarget,preserveR
       if(anchor&&Number.isFinite(historyTarget.readingOffset)){
         historyView.scrollTop+=anchor.getBoundingClientRect().top-historyView.getBoundingClientRect().top-historyTarget.readingOffset;
       }
-    }else renderHistory('end');
+    }else{
+      renderHistory('end');
+      if(historyTarget?.reminder)showMentionsInbox({resume:historyTarget.reminder});
+    }
     void loadChatPortrait(id,visit);
     if(matchMedia('(max-width: 680px)').matches&&document.activeElement===document.body)
       $('#back').focus({preventScroll:true});
@@ -1917,6 +1927,7 @@ async function openChat(id,expectedAccount,reload=false,{historyTarget,preserveR
     if(generation!==epoch||chatVisit!==visit) return;
     if(error.status===403||error.status===404) {
       forgetConversation(id);
+      if(historyTarget?.reminder)showMentionsInbox({resume:historyTarget.reminder});
       $('#sync-status').textContent=textError(error);
       return;
     }
@@ -2024,7 +2035,31 @@ function sameRun(a,b){
   const first=new Date(a.createdAt),last=new Date(b.createdAt);
   return first.toDateString()===last.toDateString()&&last-first>=0&&last-first<300000;
 }
+function reminderReadingButton(origin,current,beforeOpen){
+  if(!origin?.anchor||!readingOriginTitle(origin))return;
+  const control=button('返回原阅读位置',()=>void perform(async()=>{
+    if(!current())return;
+    const result=await openReadingOrigin(origin,current,beforeOpen);
+    if(result===false&&current()){
+      control.remove();
+      $('#sync-status').textContent='原阅读会话已不可查看。';
+    }
+  },control),'outline');
+  control.dataset.reminderReturn='reading';
+  return control;
+}
+function reminderReturnControls(reminder){
+  const current=()=>historyContext?.reminder===reminder&&user?.number===reminder.account&&generation===reminder.epoch;
+  const actions=el('div',null,'actions reminder-return-actions');
+  const list=button('返回提醒',()=>{if(current())showMentionsInbox({resume:reminder});},'outline');
+  list.dataset.reminderReturn='list';
+  actions.append(list);
+  const reading=reminderReadingButton(reminder.origin,current);
+  if(reading)actions.append(reading);
+  return actions;
+}
 function renderHistory(scroll) {
+  const focusedReminderReturn=document.activeElement?.dataset?.reminderReturn;
   const oldTop=historyView.scrollTop, oldHeight=historyView.scrollHeight;
   const imageButtons=new Map([...historyView.querySelectorAll('[data-image-id]')]
     .map(node=>[Number(node.dataset.imageId),node]));
@@ -2121,6 +2156,8 @@ function renderHistory(scroll) {
       results.append(info);
       content.append(meta,results);
     }else content.append(meta,textBubble(message,text));
+    if(historyContext?.anchor===message.id&&historyContext.reminder)
+      content.append(reminderReturnControls(historyContext.reminder));
     if(message.quote&&!message.removed)meta.after(quoteControl(message.quote,locateQuotedMessage));
     if(mine&&!message.removed&&message.personalVoiceOffer)content.append(voiceOfferControls(message));
     if(message.imageQuestion){
@@ -2135,6 +2172,7 @@ function renderHistory(scroll) {
     nodes.push(bubble);
   }
   historyView.replaceChildren(...nodes);
+  if(focusedReminderReturn)historyView.querySelector('[data-reminder-return="'+focusedReminderReturn+'"]')?.focus({preventScroll:true});
   if(focusedOlder&&olderButton.isConnected)olderButton.focus({preventScroll:true});
   if(!resolveMessageAction())messageActions.hidePopover();
   if(focusedVoice?.isConnected)focusedVoice.focus({preventScroll:true});
@@ -2803,7 +2841,8 @@ function highlightHistoryHit(element,text,query){
   element.append(text.slice(i,end).toWellFormed(),end<text.length?'…':'');
 }
 function displayOriginal(page,messageId){
-  historyContext={anchor:messageId,messages:mergeHistoryRows(page.messages,[],false),older:page.older};
+  historyContext={anchor:messageId,messages:mergeHistoryRows(page.messages,[],false),older:page.older,
+    ...(page.reminder&&{reminder:page.reminder})};
   resetOlderPage();
   renderHistory('end');
   focusOriginal(historyView.querySelector('[data-history-message="'+messageId+'"]'));
@@ -2904,23 +2943,6 @@ function showConversationSearch(){
     ++seq;next=null;results.replaceChildren();more.hidden=true;status.textContent='';
   });
 }
-async function openReceivedMentionHit(hit,{account,epoch,mode,current,status,control,openHit}){
-  if(!current())return;
-  control.disabled=true;
-  try{
-    const params=new URLSearchParams({account,mode,messageId:hit.id});
-    const page=await api('/received-mentions?'+params,undefined,{expectedAccount:account});
-    if(!current())return;
-    if(!page.results.some(row=>row.id===hit.id&&row.chatId===hit.chatId)){
-      status.textContent='这条提醒已不可查看。';
-      return;
-    }
-    if(openHit)await openHit(hit,{account,epoch,mode,current,control});
-    else await jumpToConversationMessage(hit,account,epoch);
-  }catch(error){
-    if(current())status.textContent=textError(error);
-  }finally{control.disabled=false;}
-}
 function appendReceivedReactionPreview(open,entry,hit){
   const people=new Map();
   for(const {number,name,emoji} of hit.reactions){
@@ -2959,9 +2981,12 @@ function receivedReactionActor({name,emojis}){
   }
   return actor;
 }
-function showMentionsInbox({initialMode='mentions',openHit}={}){
+function showMentionsInbox({initialMode='mentions',resume}={}){
   if(!user)return;
-  const account=user.number,epoch=generation;
+  const account=user.number,epoch=generation,visit=chatVisit;
+  if(resume&&(resume.account!==account||resume.epoch!==epoch))return;
+  const origin=resume?resume.origin:captureReadingOrigin()??
+    (reminderReading?.epoch===epoch&&reminderReading.visit===visit?reminderReading.origin:undefined);
   const filters=el('div',null,'received-mention-filters');
   filters.setAttribute('role','group');
   filters.setAttribute('aria-label','提醒类型');
@@ -2971,16 +2996,23 @@ function showMentionsInbox({initialMode='mentions',openHit}={}){
   const more=button('加载更多',()=>void load());
   more.hidden=true;
   const labels=new Map([['mentions','谁 @ 我'],['replies','回复我的'],['reactions','表情回应'],['all','全部']]);
-  const scope=openDialog(initialMode==='all'?'群聊提醒':labels.get(initialMode),[filters,status,results,more]);
-  const current=()=>dialog.open&&dialogGeneration===scope&&generation===epoch&&user?.number===account;
-  let mode=initialMode,next=null,loading=false,version=0;
+  const reading=resume&&reminderReadingButton(origin,()=>current(),closeDialog);
+  const footer=reading&&el('div',null,'mention-return-footer');
+  footer?.append(reading);
+  let mode=resume?.mode??initialMode,before=resume?.before??null,next=before,loading=false,opening=false,pages=0,version=0;
+  let restoring=Boolean(resume);
+  const scope=openDialog('群聊提醒',[filters,status,results,more,...(footer?[footer]:[])]);
+  const current=()=>dialog.open&&dialogGeneration===scope&&generation===epoch&&chatVisit===visit&&user?.number===account;
   for(const [value,label] of labels){
     const filter=button(label,()=>{
       if(!current()||mode===value)return;
       mode=value;
       ++version;
       loading=false;
-      next=null;
+      opening=false;
+      restoring=false;
+      before=next=null;
+      pages=0;
       results.replaceChildren();
       more.hidden=true;
       status.textContent='正在加载…';
@@ -2994,45 +3026,93 @@ function showMentionsInbox({initialMode='mentions',openHit}={}){
     for(const control of filters.children)control.setAttribute('aria-pressed',String(control.dataset.mode===mode));
     $('#dialog-title').textContent=mode==='all'?'群聊提醒':labels.get(mode);
   }
+  async function openHit(hit,control){
+    if(!current()||loading||opening)return;
+    const requestVersion=version;
+    const active=()=>current()&&version===requestVersion;
+    const state={account,epoch,mode,before,pages,focus:hit.id,
+      offset:control.getBoundingClientRect().top-results.getBoundingClientRect().top,origin};
+    const options={expectedAccount:account};
+    opening=true;
+    control.disabled=true;
+    try{
+      const params=new URLSearchParams({account,around:hit.id});
+      const page=await api(thread(hit.chatId)+'/history-search?'+params,undefined,options);
+      if(!active())return;
+      const query=new URLSearchParams({account,mode:state.mode,messageId:hit.id});
+      const checked=await api('/received-mentions?'+query,undefined,options);
+      if(!active())return;
+      if(page.anchor!==hit.id||!page.messages.some(row=>row.id===hit.id&&!row.removed)||
+         !checked.results.some(row=>row.id===hit.id&&row.chatId===hit.chatId)){
+        showMentionsInbox({resume:state});
+        return;
+      }
+      closeDialog();
+      await goChat(hit.chatId,false,account,{historyTarget:{...page,reminder:state},preserveRead:true});
+    }catch(error){
+      if(!active())return;
+      if(error.status===403||error.status===404)showMentionsInbox({resume:state});
+      else status.textContent=textError(error);
+    }finally{
+      if(active())opening=false;
+      control.disabled=false;
+    }
+  }
+  function appendHit(hit){
+    const entry=el('li');
+    const open=button('',()=>void openHit(hit,open),'history-search-hit');
+    open.dataset.mentionHit=hit.id;
+    if(hit.reactions?.length){
+      appendReceivedReactionPreview(open,entry,hit);
+      results.append(entry);
+      return;
+    }
+    const header=el('span',null,'history-search-meta');
+    const sender=el('span',null,'history-search-author');
+    sender.append(el('strong',hit.sender),el('span',hit.senderNumber,'history-search-account'));
+    const stamp=el('time',time(hit.createdAt));stamp.dateTime=hit.createdAt;
+    header.append(sender,stamp);
+    const excerpt=el('span',null,'history-search-snippet');
+    highlightHistoryHit(excerpt,hit.text);
+    const category=hit.replied?(hit.mentioned?' · 回复并 @ 你':' · 回复你'):' · @ 你';
+    open.append(el('span',hit.groupTitle+category,'mentions-inbox-group'),header,excerpt);
+    entry.append(open);
+    results.append(entry);
+  }
   async function load(){
     if(loading||!current())return;
     const requestVersion=version;
     const active=()=>current()&&version===requestVersion;
     loading=true;
     more.disabled=true;
-    const params=new URLSearchParams({account,mode,...(next&&{before:next})});
+    const first=results.childElementCount;
     try{
-      const page=await api('/received-mentions?'+params,undefined,{expectedAccount:account});
-      if(!active())return;
-      const first=results.childElementCount;
-      for(const hit of page.results){
-        const entry=el('li');
-        const open=button('',()=>void openReceivedMentionHit(hit,{account,epoch,mode,current:active,status,control:open,openHit}),'history-search-hit');
-        if(hit.reactions?.length){
-          appendReceivedReactionPreview(open,entry,hit);
-          results.append(entry);
-          continue;
-        }
-        const header=el('span',null,'history-search-meta');
-        const sender=el('span',null,'history-search-author');
-        sender.append(el('strong',hit.sender),el('span',hit.senderNumber,'history-search-account'));
-        const stamp=el('time',time(hit.createdAt));stamp.dateTime=hit.createdAt;
-        header.append(sender,stamp);
-        const excerpt=el('span',null,'history-search-snippet');
-        highlightHistoryHit(excerpt,hit.text);
-        const category=hit.replied?(hit.mentioned?' · 回复并 @ 你':' · 回复你'):' · @ 你';
-        open.append(el('span',hit.groupTitle+category,'mentions-inbox-group'),header,excerpt);
-        entry.append(open);
-        results.append(entry);
-      }
-      next=page.next;
+      do{
+        const params=new URLSearchParams({account,mode,...(next&&{before:next})});
+        const page=await api('/received-mentions?'+params,undefined,{expectedAccount:account});
+        if(!active())return;
+        if(!pages&&before===null&&page.results.length)before=page.results[0].id+1;
+        for(const hit of page.results)appendHit(hit);
+        pages++;
+        next=page.next;
+      }while(restoring&&next&&pages<resume.pages);
       more.textContent='加载更多';
       more.hidden=!next;
       const empty={replies:'暂无群聊回复。',mentions:'暂无群聊成员 @ 你。',reactions:'暂无群友对你消息的表情回应。'};
       const count=results.childElementCount;
       status.textContent=count?(mode==='reactions'?'已显示 '+count+' 条原消息，按原消息从新到旧。':
         '已显示 '+count+' 条提醒。'):(empty[mode]??'暂无群聊提醒。');
-      if(first)results.children[first]?.querySelector('button').focus();
+      if(restoring){
+        const row=results.querySelector('[data-mention-hit="'+resume.focus+'"]');
+        if(row){
+          results.scrollTop+=row.getBoundingClientRect().top-results.getBoundingClientRect().top-resume.offset;
+          row.focus({preventScroll:true});
+        }else{
+          status.textContent='原提醒已不可查看。'+status.textContent;
+          results.querySelector('button')?.focus({preventScroll:true});
+        }
+        restoring=false;
+      }else if(first)results.children[first]?.querySelector('button').focus();
     }catch(error){
       if(!active())return;
       status.textContent=textError(error);
@@ -3045,6 +3125,7 @@ function showMentionsInbox({initialMode='mentions',openHit}={}){
   paintFilters();
   void load();
 }
+
 const historySearchButton=$('#history-search');
 // A cached page can load this script before it has the search control.
 if(historySearchButton)historySearchButton.hidden=false;
