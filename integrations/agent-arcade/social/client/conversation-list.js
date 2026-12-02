@@ -1,11 +1,11 @@
 // Adapted from OpenIM Electron's conversationSort (AGPL-3.0) and Tinode Web's
 // ContactList filter and pin/unpin menu (Apache-2.0). See THIRD_PARTY_NOTICES.md.
-const normalName = text => (text??'').normalize('NFKC').trim().toLowerCase();
+export const normalizeDirectoryText = text => (text??'').normalize('NFKC').trim().toLowerCase();
 const draftCharacters = new Intl.Segmenter(undefined,{granularity:'grapheme'});
 
 function draftExcerpt(text,query=''){
   if(!text)return;
-  const match=query?normalName(text).indexOf(query):-1;
+  const match=query?normalizeDirectoryText(text).indexOf(query):-1;
   const characters=Array.from(draftCharacters.segment(text),entry=>entry.segment);
   let start=0,end=72;
   if(match>=0){
@@ -63,7 +63,7 @@ export function mountConversationList(directory, render, savePin, hasUnread, mar
   search.hidden = true;
   const input = build('input','');
   input.type = 'search';
-  input.placeholder = '搜索会话、群成员或草稿';
+  input.placeholder = '搜索备注、名称、账号、群成员或草稿';
   input.setAttribute('aria-label','搜索会话');
   input.setAttribute('aria-controls',directory.id);
   input.autocomplete = 'off';
@@ -210,7 +210,7 @@ export function mountConversationList(directory, render, savePin, hasUnread, mar
     return item.muted?'已关闭免打扰。':'已开启免打扰。';
   },'未能设置免打扰');
   function updateQuery() {
-    query = normalName(input.value);
+    query = normalizeDirectoryText(input.value);
     clear.hidden = !input.value;
     render();
   }
@@ -290,18 +290,18 @@ export function mountConversationList(directory, render, savePin, hasUnread, mar
       const matching = items.filter(item=>{
         const draft=draftOf?.(item);
         if(draft)visibleDrafts.set(item.id,draft);
-        return (!unreadOnly||hasUnread(item))&&(!query||normalName(draft).includes(draftQuery)||
-          searchFields(item).some(value=>normalName(value).includes(query)));
+        return (!unreadOnly||hasUnread(item))&&(!query||normalizeDirectoryText(draft).includes(draftQuery)||
+          searchFields(item).some(value=>normalizeDirectoryText(value).includes(query)));
       });
       const groupNames=new Map();
       if(query)for(const item of matching){
         if(item.type!=='group')continue;
-        const title=normalName(item.title);
+        const title=normalizeDirectoryText(item.title);
         groupNames.set(title,(groupNames.get(title)??0)+1);
       }
       matching.sort((a,b)=>Number(pinned.has(b.id))-Number(pinned.has(a.id)));
       const rows = matching.map(item=>{
-        const sameGroupName=item.type==='group'&&groupNames.get(normalName(item.title))>1;
+        const sameGroupName=item.type==='group'&&groupNames.get(normalizeDirectoryText(item.title))>1;
         const row = drawRow(item,sameGroupName);
         const name = row.querySelector('strong');
         const wrapper = build('div','conversation-row');
@@ -328,7 +328,7 @@ export function mountConversationList(directory, render, savePin, hasUnread, mar
         if(small&&draftOf){
           const draft=visibleDrafts.get(item.id);
           previews.set(row,{small,item,original:small.textContent,label:row.getAttribute('aria-label')});
-          small.classList.toggle('conversation-draft-match',Boolean(draftQuery&&normalName(draft).includes(draftQuery)));
+          small.classList.toggle('conversation-draft-match',Boolean(draftQuery&&normalizeDirectoryText(draft).includes(draftQuery)));
           paintDraft(row,draftExcerpt(draft,draftQuery));
         }
         name.id = 'conversation-name-'+item.id;
@@ -343,7 +343,7 @@ export function mountConversationList(directory, render, savePin, hasUnread, mar
         return wrapper;
       });
       const emptyMessage = unreadOnly?query?'没有匹配的未读会话。':'没有未读会话。':
-        query?'未找到会话，请试试其他名称、成员或草稿关键词。':'暂无消息。添加朋友后就能开始聊天。';
+        query?'未找到会话，请试试其他备注、名称、账号、成员或草稿关键词。':'暂无消息。添加朋友后就能开始聊天。';
       directory.replaceChildren(...(rows.length?rows:[empty(emptyMessage)]));
       if (opened()) {
         const current = findRow(target);

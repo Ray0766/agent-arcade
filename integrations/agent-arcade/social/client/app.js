@@ -1,4 +1,4 @@
-import { importConversationPins, mountConversationList } from './conversation-list.js';
+import { importConversationPins, mountConversationList, normalizeDirectoryText as contactText } from './conversation-list.js';
 import { quoteControl,focusOriginal } from './message-reply.js';
 import { VoiceQueuePlayer } from './voice-queue-player.js';
 import { humanAvatarUrl, prepareAvatar, readImageData } from './avatar-image.js';
@@ -604,7 +604,6 @@ contactQuery.maxLength=100;
 contactSearch.append(contactQuery);
 directory.parentElement.querySelector('header').append(contactSearch);
 contactQuery.addEventListener('input',renderDirectory);
-const contactText=value=>(value??'').normalize('NFKC').trim().toLowerCase();
 function conversationDraftText(item){
   const draft=item&&drafts.get(item.id),anchor=item?.draftAnchor;
   if(!draft||!anchor||draft.floor!==anchor.floor||draft.membershipRevision!==anchor.revision)return;
@@ -645,19 +644,26 @@ function renderDirectory() {
   actions.replaceChildren();
   if(tab==='messages') {
     if(!startMenu)actions.append(button('发起群聊',()=>showMemberPicker()),button('添加朋友',showSearch));
-    const directNames=new Map();
+    const friendRemarks=new Map(friends.filter(person=>person.kind==='human').map(person=>[person.number,person.remark]));
+    const directNames=new Map(), directPeers=new Map(), directRemarks=new Map();
     for(const item of conversations) {
       if(item.type!=='direct')continue;
-      const name=item.title.normalize('NFC');
-      directNames.set(name,(directNames.get(name)||0)+1);
+      const peer=item.members.find(person=>person.number!==user.number);
+      if(!peer)continue;
+      const remark=peer.kind==='human'?friendRemarks.get(peer.number):peer.remark;
+      directPeers.set(item.id,peer);
+      directRemarks.set(item.id,remark);
+      for(const name of new Set([contactText(peer.displayName),contactText(remark)].filter(Boolean)))
+        directNames.set(name,(directNames.get(name)||0)+1);
     }
     conversationList.render(conversations,(item,sameGroupName)=>{
       const latest=item.lastMessage, summary=latest?latest.text:item.type==='group'?'群聊已建立':'开始发消息';
-      const peer=item.type==='direct'?item.members.find(person=>person.number!==user.number):null;
+      const peer=directPeers.get(item.id),remark=directRemarks.get(item.id);
+      const sameName=peer&&[peer.displayName,remark].some(name=>directNames.get(contactText(name))>1);
       const identity=peer?.stableNumber??(peer?.kind==='ai'?'AI 联系人':
-        peer&&(directNames.get(item.title.normalize('NFC'))>1)?peer.number:'');
+        sameName?peer.number:'');
       const unread=hasUnread(item)||(item.manualUnread?'手动未读':false);
-      const node=row(peer?.remark||item.title,summary,peer?.kind==='ai'?peer.number:item.id,event=>goChat(item.id,event.detail===0),listTime(latest?.createdAt),identity,unread,peer);
+      const node=row(remark||item.title,summary,peer?.kind==='ai'?peer.number:item.id,event=>goChat(item.id,event.detail===0),listTime(latest?.createdAt),identity,unread,peer);
       // OpenIM ConversationItem's two-line grid: name/time above, preview across the second line.
       const content=node.children[1], stamp=node.querySelector('time');
       content.classList.add('conversation-copy');
@@ -683,7 +689,8 @@ function renderDirectory() {
     },empty,conversationDraftText,item=>{
       if(item.type==='group')
         return [item.title,...item.members.flatMap(({displayName,groupNickname,number})=>[displayName,groupNickname,number])];
-      return [item.title];
+      const peer=directPeers.get(item.id);
+      return [item.title,directRemarks.get(item.id),peer?.displayName,peer?.number,peer?.stableNumber];
     });
   }
   if(tab==='contacts') {
