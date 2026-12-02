@@ -48,3 +48,7 @@
 @media(max-width:600px) {
   #golden-leaf-rubbing { margin:auto; padding:11px 12px; }
 }
+
+.leaf-print-keep:not([hidden]) { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:7px; }
+#golden-leaf-rubbing .leaf-print-keep [role=status] { flex-basis:100%; margin:2px 0; }
+.leaf-print-keep button { min-height:44px; padding:5px 10px; border-radius:4px; }

@@ -33,7 +33,13 @@ const pages = [
   },
 ];
 
+import { HomeLeafPrint } from './home-leaf-print.ts';
+
 export class HomeJournal {
+  private readonly leafPrint = new HomeLeafPrint();
+  private readonly leafPage = document.createElement('button');
+  private readonly spread=document.createElement('div');
+  private readonly controls=document.createElement('div');
   private readonly dialog = document.createElement('dialog');
   private readonly title = document.createElement('h2');
   private readonly heading = document.createElement('h3');
@@ -60,18 +66,22 @@ export class HomeJournal {
     this.image.alt = ''; // The adjacent caption describes each game view.
     this.pageNumber.setAttribute('aria-live', 'polite');
     const header = document.createElement('header');
-    const spread = document.createElement('div');
+    const spread = this.spread;
     spread.className = 'home-journal-spread';
     const figure = document.createElement('figure');
     const entry = document.createElement('article');
-    const controls = document.createElement('div');
+    const controls = this.controls;
     controls.className = 'home-journal-controls';
     header.append(this.title, this.closeButton);
     figure.append(this.image, this.caption);
     entry.append(this.heading, this.prose);
     spread.append(figure, entry);
     controls.append(this.previous, this.pageNumber, this.next);
-    this.dialog.append(header, spread, controls);
+    this.leafPage.id = 'home-journal-leaf-print';
+    this.leafPage.type = 'button';
+    this.leafPage.onclick = () => this.toggleLeafPrint();
+    this.dialog.append(header, spread, controls, this.leafPage, this.leafPrint.root);
+    this.dialog.addEventListener("close",()=>{if(!this.active)this.leafPrint.close()});
     this.closeButton.onclick = () => this.close();
     this.previous.onclick = () => this.turn(-1);
     this.next.onclick = () => this.turn(1);
@@ -94,17 +104,39 @@ export class HomeJournal {
     this.closeButton.textContent = zh ? '合上' : 'Close book';
     this.previous.textContent = zh ? '上一页' : 'Previous page';
     this.next.textContent = zh ? '下一页' : 'Next page';
+    this.leafPrint.close();
+    this.spread.hidden=this.controls.hidden=this.leafPage.hidden=false;
+    this.leafPage.textContent=zh?"我的金叶拓片":"My leaf rubbing";
     this.page = 0;
     this.render();
     this.dialog.showModal();
   }
 
-  close() { if (this.active) this.dialog.close(); }
+  get inLeafPrint() { return this.active && !this.leafPrint.root.hidden; }
+
+  openLeafPrint() {
+    if (this.active) return;
+    this.open();
+    this.toggleLeafPrint();
+    this.leafPage.hidden = true;
+  }
+
+  private toggleLeafPrint() {
+    const zh = this.locale === 'zh';
+    const viewing = !this.inLeafPrint;
+    this.spread.hidden = this.controls.hidden = viewing;
+    const label = zh ? '我的金叶拓片' : 'My leaf rubbing';
+    this.title.textContent = viewing ? label : zh ? '院落手记' : 'Courtyard Journal';
+    this.leafPage.textContent = viewing ? (zh ? '返回手记' : 'Back to journal') : label;
+    if (viewing) void this.leafPrint.open(zh); else this.leafPrint.close();
+  }
+
+  close() { this.leafPrint.close(); if (this.active) this.dialog.close(); }
   dispose() { this.close(); this.dialog.remove(); }
 
   private turn(step: number) {
     const index = this.page + step;
-    if (!this.active || index < 0 || index >= pages.length) return;
+    if (!this.active || this.inLeafPrint || index < 0 || index >= pages.length) return;
     this.page = index;
     this.render();
   }

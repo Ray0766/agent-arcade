@@ -1,11 +1,10 @@
-import atlas from '../assets/nature/leaves-twistedtree-c.webp';
-import { GOLDEN_LEAF_CUTOUT } from './nature-art.ts';
+import { LEAF_PRINT_COLORS, LEAF_PRINT_DIRECTIONS } from '../shared/home-leaf-print.ts';
+import { KeepLeafPrint } from './keep-leaf-print.ts';
+import { leafPrintCanvas as canvas, LEAF_PRINT_WIDTH as WIDTH, LEAF_PRINT_HEIGHT as HEIGHT, loadLeafPrintAtlas, renderLeafPrint } from './leaf-print-art.ts';
 import './golden-leaf-rubbing.css';
 
 type Point = { x:number; y:number };
-const WIDTH=420, HEIGHT=350, STAMP=182, BRUSH=53, REVEAL_AT=.88;
-const directions=[0, Math.PI/2, Math.PI, Math.PI*1.5];
-const inks=[{ink:'#945336', vein:'#f1c197'}, {ink:'#355f53', vein:'#caddb1'}, {ink:'#866025', vein:'#f3d598'}];
+const BRUSH=53, REVEAL_AT=.88;
 const words={
   zh:{title:'金叶拓印',direction:'叶尖方向', directions:['左上','右上','右下','左下'], color:'拓印颜色', colors:['赭红','松绿','琥珀'],
     rub:'按住纸面来回擦，叶脉会一点点显出来。也可用方向键擦。', reveal:'揭纸', cancel:'取消并拿回金叶', close:'收纸，拿回金叶',
@@ -14,11 +13,6 @@ const words={
     rub:'Rub across the paper to reveal the veins. Arrow keys also rub.', reveal:'Lift the paper', cancel:'Cancel and take back the leaf', close:'Put the print away and keep the leaf',
     done:'The paper is lifted.', paper:'Rubbing paper. Use the pointer, touch or arrow keys to rub.', progress:'Rubbing progress', load:'Laying out the paper…', error:'The paper could not open. Cancel to take back the leaf.'},
 };
-function canvas() {
-  const surface=document.createElement('canvas');
-  surface.width=WIDTH; surface.height=HEIGHT;
-  return surface.getContext('2d',{willReadFrequently:true})!;
-}
 const bound=(value:number,max:number)=>Math.max(0,Math.min(max,value));
 
 export class GoldenLeafRubbing {
@@ -28,7 +22,9 @@ export class GoldenLeafRubbing {
   private readonly rubbing=canvas();
   private readonly inked=canvas();
   private readonly cover=canvas();
-  private readonly image=new Image();
+  private readonly keep=new KeepLeafPrint();
+  private atlas?: HTMLImageElement;
+  private visitScope?: string;
   private readonly direction:HTMLSelectElement;
   private readonly color:HTMLSelectElement;
   private readonly message:HTMLElement;
@@ -60,6 +56,7 @@ export class GoldenLeafRubbing {
     this.progress=this.dialog.querySelector('progress')!;
     this.reveal=this.dialog.querySelector('[data-leaf-reveal]')!;
     this.close=this.dialog.querySelector('[data-leaf-return]')!;
+    this.dialog.querySelector('.leaf-rubbing-actions')!.before(this.keep.root);
     document.body.append(this.dialog);
     const paper=this.surface.canvas;
     paper.tabIndex=0;
@@ -69,12 +66,11 @@ export class GoldenLeafRubbing {
       if (this.reveal.disabled || !this.dialog.open) return;
       this.finished=true;
       this.paint();
+      if (this.visitScope) void this.keep.open(this.visitScope,this.print());
       this.close.focus({preventScroll:true});
     };
     this.direction.onchange=this.color.onchange=()=>this.reset();
     this.dialog.addEventListener('close',()=>{ if(!this.dialog.open) this.release(); });
-    this.image.onload=()=>this.reset();
-    this.image.onerror=()=>{ this.failed=true; this.paint(); };
     paper.onpointerdown=event=>{
       if (this.finished || !this.samplePoints.length || this.pointer!==undefined || event.button!==0) return;
       this.pointer=event.pointerId;
@@ -95,14 +91,16 @@ export class GoldenLeafRubbing {
   }
 
   get open() { return this.dialog.open; }
-  start(onClose:()=>void) {
+  start(scope:string,onClose:()=>void) {
     if (this.open || document.querySelector('dialog[open]')) return false;
     this.onClose=onClose;
+    this.visitScope=scope;
+    this.failed=false;
     this.direction.selectedIndex=0;
     this.color.selectedIndex=0;
     this.dialog.showModal();
     this.reset();
-    if (!this.image.src) this.image.src=atlas;
+    if (!this.atlas) void loadLeafPrintAtlas().then(image=>{ this.atlas=image; this.reset(); },()=>{ this.failed=true; this.paint(); });
     this.direction.focus({preventScroll:true});
     return true;
   }
@@ -111,6 +109,8 @@ export class GoldenLeafRubbing {
     this.release();
   }
   private release() {
+    this.keep.close();
+    this.visitScope=undefined;
     const done=this.onClose;
     this.onClose=undefined;
     this.pointer=undefined;
@@ -122,6 +122,11 @@ export class GoldenLeafRubbing {
     return {x:(event.clientX-bounds.left)*WIDTH/bounds.width,y:(event.clientY-bounds.top)*HEIGHT/bounds.height};
   }
 
+  private print() {
+    return {direction: LEAF_PRINT_DIRECTIONS[Math.max(0,this.direction.selectedIndex)],
+      color: LEAF_PRINT_COLORS[Math.max(0,this.color.selectedIndex)]};
+  }
+
   private reset() {
     if(!this.open)return;
     this.finished=false;
@@ -131,22 +136,8 @@ export class GoldenLeafRubbing {
     this.silhouette.clearRect(0,0,WIDTH,HEIGHT);
     this.rubbing.clearRect(0,0,WIDTH,HEIGHT);
     this.samplePoints=[];
-    const angle=directions[Math.max(0,this.direction.selectedIndex)];
-    const tone=inks[Math.max(0,this.color.selectedIndex)];
-    if(this.image.naturalWidth) {
-      const {x,y,width,height}=GOLDEN_LEAF_CUTOUT;
-      this.silhouette.save();
-      this.silhouette.translate(WIDTH/2,HEIGHT/2);
-      this.silhouette.rotate(angle);
-      this.silhouette.drawImage(this.image,x,y,width,height,-STAMP/2,-STAMP/2,STAMP,STAMP);
-      this.silhouette.restore();
-      this.rubbing.drawImage(this.silhouette.canvas,0,0);
-      this.rubbing.globalCompositeOperation='source-in';
-      this.rubbing.fillStyle=tone.ink;
-      this.rubbing.fillRect(0,0,WIDTH,HEIGHT);
-      this.rubbing.globalCompositeOperation='source-atop';
-      this.veins(angle,tone.vein);
-      this.rubbing.globalCompositeOperation='source-over';
+    if(this.atlas) {
+      renderLeafPrint(this.atlas,this.print(),this.rubbing,this.silhouette);
       const data=this.silhouette.getImageData(0,0,WIDTH,HEIGHT).data;
       for(let y=0;y<HEIGHT;y+=7)for(let x=0;x<WIDTH;x+=7){
         const index=(y*WIDTH+x)*4+3;
@@ -155,33 +146,6 @@ export class GoldenLeafRubbing {
     }
     this.progress.value=0;
     this.paint();
-  }
-
-  private veins(angle:number,color:string) {
-    const relief=this.rubbing;
-    relief.save();
-    relief.translate(WIDTH/2,HEIGHT/2);
-    relief.rotate(angle);
-    relief.translate(-STAMP/2,-STAMP/2);
-    relief.scale(STAMP/100,STAMP/100);
-    relief.strokeStyle=color;
-    relief.lineCap='round';
-    relief.lineWidth=1.4;
-    relief.beginPath();
-    relief.moveTo(86,96);
-    relief.bezierCurveTo(72,76,55,49,17,17);
-    relief.stroke();
-    relief.lineWidth=.75;
-    for (const [x,y,leftX,leftY,rightX,rightY] of [
-      [29,29,9,37,33,9],[42,42,15,54,52,18],[53,53,25,69,69,30],
-      [64,66,45,81,83,48],[74,79,62,88,91,66],
-    ]) {
-      relief.beginPath();
-      relief.moveTo(leftX,leftY); relief.quadraticCurveTo(leftX+4,leftY-7,x,y);
-      relief.quadraticCurveTo(rightX-5,rightY+1,rightX,rightY);
-      relief.stroke();
-    }
-    relief.restore();
   }
 
   private stroke(to:Point) {

@@ -171,10 +171,10 @@ export function createVisitorLeafPickup({ host, scene, releaseView, hands }: Vis
   }
 
   rub.onclick = () => {
-    if (!mayRub() || !state) return;
+    if (!mayRub() || !state || !current) return;
     const leaf = state.asset.leaf;
     releaseView();
-    if (rubbing.start(() => {
+    if (rubbing.start(current.scope, () => {
       if (!hands.holdsLeaf(leaf)) return;
       leaf.visible = true;
       requestAnimationFrame(() => { if (mayRub() && !rub.hidden && !rubbing.open) rub.focus({preventScroll:true}); });

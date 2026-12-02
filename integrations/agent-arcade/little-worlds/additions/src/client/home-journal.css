@@ -61,3 +61,18 @@
   #home-journal header { top: 0; }
   #home-journal .home-journal-controls { bottom: 0; }
 }
+
+
+#home-journal-leaf-print { margin:8px 0 10px 12px; }
+#home-leaf-print:not([hidden]) { display:grid; justify-items:center; padding:12px 18px 20px; }
+#home-leaf-print p { margin:0 0 9px; font:14px/1.5 system-ui,sans-serif; }
+#home-leaf-print canvas {
+  display:block;
+  width:min(100%, 400px, 64dvh);
+  height:auto;
+  background:#fff6de;
+  border:1px solid #c7ad83;
+  box-shadow:0 3px 0 #9b7e562c;
+}
+
+#home-journal .home-journal-spread[hidden], #home-journal .home-journal-controls[hidden] { display: none; }
