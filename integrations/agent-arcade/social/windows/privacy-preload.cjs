@@ -9,6 +9,9 @@ if(process.isMainFrame&&location.pathname==='/'&&!location.search){
       onPhotoPreview:callback=>{ipcRenderer.on('arcade:visitPhotoPreview',(_event,photo)=>callback(photo));},
     });
   }
+  require('electron').contextBridge.exposeInMainWorld('arcadeCallCamera',{
+    prepare:input=>ipcRenderer.invoke('arcade:prepareCallCamera',input),
+  });
   const versionArgument='--arcade-feedback-desktop-version=';
   const desktopVersion=process.argv.find(arg=>arg.startsWith(versionArgument))?.slice(versionArgument.length);
   document.addEventListener('DOMContentLoaded',()=>{
