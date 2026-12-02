@@ -1,7 +1,7 @@
 // The server exchanges the two complete ICE descriptions. Media travels between peers.
 const VIDEO_STALL_MS=4500;
 
-export function mountLiveCalls({api,account,goChat,chat,peerAvatar}){
+export function mountLiveCalls({api,account,goChat,chat,routeChat,peerAvatar,captureOrigin,originTitle,openOrigin}){
   const get=id=>document.getElementById(id);
   const panel=get('live-call'), remote=get('call-remote'), local=get('call-local');
   const micButton=get('call-mic'), cameraButton=get('call-camera'), feedback=get('call-media-error');
@@ -10,8 +10,9 @@ export function mountLiveCalls({api,account,goChat,chat,peerAvatar}){
   const compact=get('call-compact'), dock=get('call-compact-dock');
   const collapseButton=get('call-collapse'), restoreButton=get('call-restore');
   const compactEnd=get('call-compact-end'), compactStatus=get('call-compact-status');
+  const panelReturn=get('call-return'), compactReturn=get('call-compact-return');
   const device=crypto.randomUUID?.();
-  let active, dismissed, compactChat, revision=0, polling=false, dialing=false;
+  let active,dismissed,returnOrigin,returning,revision=0,polling=false,dialing=false;
   const route='/calls/'+device;
   function controls(message,{incoming=false,terminal=false}={}){
     panel.hidden=false;
@@ -57,7 +58,7 @@ export function mountLiveCalls({api,account,goChat,chat,peerAvatar}){
     if(compactStatus.textContent!==message)compactStatus.textContent=message;
   }
   function placeCompact(){
-    const inChat=!compact.hidden&&location.hash==='#chat/'+compactChat;
+    const inChat=!compact.hidden&&Boolean(routeChat());
     const parent=inChat?dock:document.body;
     if(compact.parentElement!==parent){
       const focus=compact.contains(document.activeElement)?document.activeElement:null;
@@ -66,13 +67,42 @@ export function mountLiveCalls({api,account,goChat,chat,peerAvatar}){
       focus?.focus({preventScroll:true});
     }else dock.hidden=!inChat;
   }
+  function refreshReturn(){
+    const title=returnOrigin&&originTitle(returnOrigin);
+    if(!title) returnOrigin=undefined;
+    const visible=Boolean(title)&&routeChat()!==returnOrigin?.id;
+    const label=visible?'回到'+title:'';
+    for(const [control,show] of [[panelReturn,!active&&compact.hidden],[compactReturn,!compact.hidden]]){
+      control.hidden=!visible||!show;
+      if(control.textContent!==label)control.textContent=label;
+      control.disabled=Boolean(returning&&returning===returnOrigin);
+    }
+  }
+  function routeChanged(){
+    placeCompact();
+    refreshReturn();
+  }
+  async function returnToOrigin(){
+    const source=returnOrigin;
+    if(!source||returning===source)return;
+    returning=source;
+    refreshReturn();
+    try{
+      const returned=await openOrigin(source,()=>returnOrigin===source);
+      if(returnOrigin!==source)return;
+      if(returned===false)returnOrigin=undefined;
+      if(returned&&!active)reset();
+    }finally{
+      if(returning===source)returning=undefined;
+      refreshReturn();
+    }
+  }
   function setCollapsed(c,collapsed){
     c.collapsed=collapsed;
     panel.dataset.collapsed=String(collapsed);
     panel.inert=collapsed;
     compact.hidden=!collapsed;
     if(collapsed){
-      compactChat=c.chat;
       get('call-compact-avatar').replaceChildren(peerAvatar(c));
       get('call-compact-name').textContent=c.displayName;
       get('call-compact-name').title=c.displayName;
@@ -81,7 +111,7 @@ export function mountLiveCalls({api,account,goChat,chat,peerAvatar}){
       if(c.kind==='video')refreshRemoteVideo(c);
       else updateCompactStatus(c.pc.connectionState==='connected'?'语音通话中':'正在重连…');
     }
-    placeCompact();
+    routeChanged();
     if(collapsed)restoreButton.focus({preventScroll:true});
     else{
       if(c.kind==='video'){
@@ -130,6 +160,7 @@ export function mountLiveCalls({api,account,goChat,chat,peerAvatar}){
     revision++;
     dialing=false;
     const old=active;
+    if(!message||returnOrigin?.callId!==old?.id)returnOrigin=undefined;
     const compactHadFocus=compact.contains(document.activeElement);
     if(old)dismissed=old.id;
     active=null;
@@ -159,10 +190,10 @@ export function mountLiveCalls({api,account,goChat,chat,peerAvatar}){
       if(compactHadFocus)compactEnd.focus({preventScroll:true});
     }else{
       compact.hidden=true;
-      placeCompact();
       if(message)controls(message,{terminal:true});
       else if(compactHadFocus)get('call-menu').querySelector('summary').focus({preventScroll:true});
     }
+    routeChanged();
   }
   function send(body,who=account()){
     return api(route,body,{expectedAccount:who});
@@ -394,19 +425,32 @@ export function mountLiveCalls({api,account,goChat,chat,peerAvatar}){
     const c=active;
     if(!c||c.accepting)return;
     c.accepting=true;
+    const source=captureOrigin(c);
     controls('正在接听…');
     ++revision;
     try{
       await goChat(c.chat,false,c.account);
       if(active!==c)return;
       const {call}=await send({action:'accept',id:c.id},c.account);
-      if(active===c)apply(call);
+      if(active===c){
+        if(call?.accepted&&call.id===c.id&&routeChat()===c.chat)returnOrigin=source;
+        apply(call);
+      }
     }catch{if(active===c)end('来电已结束。');}
   };
-  get('call-end').onclick=()=>end();
+  const hangUp=()=>end(active&&returnOrigin?.callId===active.id?'通话已结束。':undefined);
+  get('call-end').onclick=compactEnd.onclick=hangUp;
+  panelReturn.onclick=compactReturn.onclick=()=>void returnToOrigin();
   collapseButton.onclick=()=>{if(active?.connected)setCollapsed(active,true);};
-  restoreButton.onclick=()=>{if(active?.collapsed)setCollapsed(active,false);};
-  compactEnd.onclick=()=>end();
+  restoreButton.onclick=async()=>{
+    const c=active;
+    if(!c?.collapsed||c.restoring)return;
+    c.restoring=true;
+    try{
+      if(routeChat()!==c.chat)await goChat(c.chat,false,c.account);
+      if(active===c&&routeChat()===c.chat)setCollapsed(c,false);
+    }finally{c.restoring=false;}
+  };
   micButton.onclick=()=>{
     if(!active?.connected)return;
     active.mic.enabled=!active.mic.enabled;
@@ -415,8 +459,8 @@ export function mountLiveCalls({api,account,goChat,chat,peerAvatar}){
   cameraButton.onclick=()=>void toggleCamera(active);
   get('call-play').onclick=()=>remote.play().then(()=>get('call-play').hidden=true).catch(()=>{});
   remote.addEventListener('loadeddata',()=>{if(active)watchRemoteFrame(active);});
-  window.addEventListener('hashchange',placeCompact);
+  window.addEventListener('hashchange',routeChanged);
   window.addEventListener('pagehide',()=>end());
   setInterval(()=>{if(active)void poll();},900);
-  return {poll,reset,redial:id=>dial(undefined,id)};
+  return {poll,reset,routeChanged,redial:id=>dial(undefined,id)};
 }
