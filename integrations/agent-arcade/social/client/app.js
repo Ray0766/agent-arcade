@@ -1854,12 +1854,51 @@ function applyTaskUpdates(updates){
   if(historyContext)historyContext.messages=update(historyContext.messages);
   if(visibleHistory().some((row,i)=>row!==before[i]))renderHistory('keep');
 }
-function workOrderReceipt(message){
+function workOrderProgress(rows){
+  const tasks=new Map(rows.filter(row=>row.task&&!row.removed).map(row=>[row.id,row]));
+  const byPrompt=new Map(),folded=new Set();
+  for(const row of rows){
+    if(row.removed||row.id===historyContext?.anchor||row.reactions?.length||
+       row.sender.kind!=='ai'||row.attachment)continue;
+    const nonce=/^work_([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})_(\d+)_(accepted|running)$/u.exec(row.clientId);
+    const text=/^任务 #([1-9]\d*) · (已登记到看板|看板执行者已接手，正在核对交付内容)$/u.exec(row.text);
+    if(!nonce||!text)continue;
+    const prompt=tasks.get(Number(text[1])),attempt=Number(nonce[2]);
+    if(!prompt||prompt.task.messageId!==prompt.id||prompt.id>=row.id||
+       prompt.conversationId!==row.conversationId||prompt.task.target!==row.sender.number||attempt>prompt.task.attempt||
+       (nonce[3]==='accepted')!==(text[2]==='已登记到看板'))continue;
+    if(!byPrompt.has(prompt.id))byPrompt.set(prompt.id,[]);
+    byPrompt.get(prompt.id).push({row,request:nonce[1],attempt,text:text[2]});
+  }
+  for(const [id,entries] of byPrompt){
+    if(new Set(entries.map(entry=>entry.request)).size!==1){byPrompt.delete(id);continue;}
+    for(const {row} of entries)folded.add(row.id);
+  }
+  return {byPrompt,folded};
+}
+function workOrderReceipt(message,progress,expanded){
   const {task}=message;
   const role=conversation?.members.find(member=>member.number===task.target);
   const receipt=el('div',null,'work-order-receipt');
   const status=el('span',workOrderStates[task.state]??'状态待核实');
   receipt.append(el('strong','交给'+(role?.displayName??message.mention?.displayName??task.target)),status);
+  if(progress?.length){
+    const details=el('details',null,'work-order-progress');
+    details.dataset.workProgress=String(message.id);
+    details.open=expanded;
+    const summary=el('summary','任务进度');
+    summary.dataset.workProgressToggle=String(message.id);
+    const list=el('ol');
+    for(const entry of progress){
+      const item=el('li');
+      const stamp=el('time',time(entry.row.createdAt,clockTime));
+      stamp.dateTime=entry.row.createdAt;
+      item.append(stamp,el('span',(entry.attempt?'重试 '+entry.attempt+' · ':'')+entry.text));
+      list.append(item);
+    }
+    details.append(summary,list);
+    receipt.append(details);
+  }
   const retry=task.state==='failed'&&message.sender.number===user.number;
   if(task.state!=='returned'&&!retry)return receipt;
   const control=button(retry?'重试任务':'查看结果',async()=>{
@@ -1876,7 +1915,7 @@ function workOrderReceipt(message){
         if(!current())return;
         if(page.historyFloor!==historyFloor||page.membershipRevision!==membershipRevision||
            removedMessages.has(message.id)||removedMessages.has(page.anchor))throw Error('unknown_task');
-        displayOriginal(page,page.anchor);
+        displayOriginal(page,page.anchor,message.id);
       }
     }catch(error){
       if(current())$('#send-error').textContent=error.status===404||error.message==='unknown_task'?
@@ -1889,6 +1928,10 @@ function workOrderReceipt(message){
 }
 function renderHistory(scroll) {
   const oldTop=historyView.scrollTop, oldHeight=historyView.scrollHeight;
+  const expandedTasks=new Set([...historyView.querySelectorAll('details[data-work-progress][open]')]
+    .map(node=>node.dataset.workProgress));
+  const focusedProgress=document.activeElement?.dataset?.workProgressToggle;
+  const focusedTaskReturn=document.activeElement?.hasAttribute('data-work-order-return');
   const imageButtons=new Map([...historyView.querySelectorAll('[data-image-id]')]
     .map(node=>[Number(node.dataset.imageId),node]));
   const voiceButtons=new Map([...historyView.querySelectorAll('[data-voice-id]')]
@@ -1901,7 +1944,9 @@ function renderHistory(scroll) {
   const focusedOlder=document.activeElement===olderButton;
   const nodes=[];
   const paused=conversation?.cloudChat?.enabled===false;
-  const rows=visibleHistory();
+  const historyRows=visibleHistory();
+  const {byPrompt,folded}=workOrderProgress(historyRows);
+  const rows=folded.size?historyRows.filter(row=>!folded.has(row.id)):historyRows;
   if(historyContext)nodes.push(latestHistoryButton);
   if(historyContext?.older??older) nodes.push(olderButton);
   if(!rows.length) nodes.push(empty(conversation?.requiresAiCloudConsent?'在上方开启云聊天后，就可以和她打招呼。':'还没有消息。先打个招呼。'));
@@ -1985,7 +2030,17 @@ function renderHistory(scroll) {
       results.append(info);
       content.append(meta,results);
     }else content.append(meta,textBubble(message,text));
-    if(message.task&&!message.removed)content.append(workOrderReceipt(message));
+    if(message.task&&!message.removed)content.append(workOrderReceipt(message,byPrompt.get(message.id),expandedTasks.has(String(message.id))));
+    if(historyContext?.anchor===message.id&&historyContext.workOrderSource&&!message.removed){
+      const source=historyContext.workOrderSource;
+      const back=button('返回交办消息',async()=>{
+        await locateQuotedMessage(source);
+        if(historyContext?.anchor===source)
+          historyView.querySelector('[data-work-order="'+source+'"]')?.focus({preventScroll:true});
+      },'outline work-order-back');
+      back.dataset.workOrderReturn='';
+      content.append(back);
+    }
     if(message.quote&&!message.removed)meta.after(quoteControl(message.quote,locateQuotedMessage));
     if(mine&&!message.removed&&message.personalVoiceOffer)content.append(voiceOfferControls(message));
     if(message.imageQuestion){
@@ -2005,6 +2060,8 @@ function renderHistory(scroll) {
   if(focusedVoice?.isConnected)focusedVoice.focus({preventScroll:true});
   if(focusedAction)historyView.querySelector('[data-message-action="'+focusedAction+'"]')?.focus({preventScroll:true});
   if(focusedTask)historyView.querySelector('[data-work-order="'+focusedTask+'"]')?.focus({preventScroll:true});
+  if(focusedProgress)historyView.querySelector('[data-work-progress-toggle="'+focusedProgress+'"]')?.focus({preventScroll:true});
+  if(focusedTaskReturn)historyView.querySelector('[data-work-order-return]')?.focus({preventScroll:true});
   if(focusedReaction){
     const action=focusedReaction.split('/')[0];
     (historyView.querySelector('[data-message-reaction="'+focusedReaction+'"]')??
@@ -2665,8 +2722,8 @@ function highlightHistoryHit(element,text,query){
   }
   element.append(text.slice(i,end).toWellFormed(),end<text.length?'…':'');
 }
-function displayOriginal(page,messageId){
-  historyContext={anchor:messageId,messages:mergeHistoryRows(page.messages,[],false),older:page.older};
+function displayOriginal(page,messageId,workOrderSource){
+  historyContext={anchor:messageId,messages:mergeHistoryRows(page.messages,[],false),older:page.older,workOrderSource};
   resetOlderPage();
   renderHistory('end');
   focusOriginal(historyView.querySelector('[data-history-message="'+messageId+'"]'));
