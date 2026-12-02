@@ -44,6 +44,14 @@ const savedStickerVisibility=`FROM saved_stickers s JOIN messages m ON m.id=s.me
   JOIN members viewer ON viewer.chat=m.chat AND viewer.account=s.account
   WHERE s.account=? AND m.removed=0 AND m.id>viewer.since`;
 
+const historyAttachmentJoins=`LEFT JOIN message_images photo ON photo.message=m.id
+  AND NOT EXISTS (SELECT 1 FROM message_stickers WHERE message=m.id)
+  AND NOT EXISTS (SELECT 1 FROM message_drawings WHERE message=m.id)
+  LEFT JOIN message_image_captions caption ON caption.message=photo.message
+  LEFT JOIN message_files file ON file.message=m.id`;
+const historyAttachmentText='coalesce(caption.caption,file.name,m.body)';
+const historyAttachmentKind="CASE WHEN photo.message IS NOT NULL THEN 'photo' WHEN file.message IS NOT NULL THEN 'file' END";
+
 function historyHasLink(text) {
   // Match the HTTP(S) tokens and trailing punctuation used by bookmarkText in client/app.js.
   for(const match of text.matchAll(/https?:\/\/[^\s<>"，。；！？、]+/gi)){
@@ -732,13 +740,10 @@ class SocialStore {
     if(cursor!==null&&!isPostId(cursor))fail(400,'cursor','消息位置无效');
     const before=cursor===null?Number.MAX_SAFE_INTEGER:Number(cursor),limit=20;
     const rows=this.all(`WITH searchable AS (
-      SELECT m.id,m.chat,m.sender,m.created,coalesce(caption.caption,f.name,m.body) AS text,
-        CASE WHEN caption.message IS NOT NULL THEN 'photo' WHEN f.message IS NOT NULL THEN 'file' END AS attachmentKind
+      SELECT m.id,m.chat,m.sender,m.created,
+        ${historyAttachmentText} AS text,${historyAttachmentKind} AS attachmentKind
       FROM members viewer CROSS JOIN messages m
-      LEFT JOIN message_image_captions caption ON caption.message=m.id AND m.body=''
-        AND NOT EXISTS (SELECT 1 FROM message_stickers s WHERE s.message=m.id)
-        AND NOT EXISTS (SELECT 1 FROM message_drawings d WHERE d.message=m.id)
-      LEFT JOIN message_files f ON f.message=m.id AND m.body=''
+      ${historyAttachmentJoins}
       WHERE viewer.account=? AND m.chat=viewer.chat AND m.id>viewer.since AND m.id<? AND m.removed=0
         AND NOT EXISTS (SELECT 1 FROM message_voices v WHERE v.message=m.id)
     ), hits AS MATERIALIZED (
@@ -790,7 +795,7 @@ class SocialStore {
     const query=params.has('q')?string(params.get('q'),100,'搜索关键词'):null;
     const sender=params.has('sender')?number(params.get('sender')):null;
     const from=params.get('from'),until=params.get('until'),type=params.get('type');
-    if(type!==null&&!['link','sticker'].includes(type))fail(400,'history_type','消息类型无效');
+    if(type!==null&&!['link','sticker','photo','file'].includes(type))fail(400,'history_type','消息类型无效');
     if(from!==null||until!==null){
       const valid=value=>/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u.test(value)&&
         Number.isFinite(Date.parse(value))&&new Date(value).toISOString()===value;
@@ -799,16 +804,24 @@ class SocialStore {
     }
     if(!query&&!sender&&!from&&!type)fail(400,'invalid_text','请选择消息类型、日期或发送人，或填写关键词');
     const before=readId('before',Number.MAX_SAFE_INTEGER), limit=20;
+    const attachmentSearch=type===null||type==='photo'||type==='file';
+    const searchText=attachmentSearch?`coalesce(s.label,${historyAttachmentText})`:'coalesce(s.label,m.body)';
     const typeClause=type==='link'?' AND s.message IS NULL AND history_has_link(m.body)':
-      type==='sticker'?' AND s.message IS NOT NULL':'';
-    const matches=this.all(`SELECT m.id,m.body AS text,s.label AS stickerLabel,m.created AS createdAt,u.name AS sender,m.sender AS senderNumber
+      type==='sticker'?' AND s.message IS NOT NULL':
+      type==='photo'?' AND photo.message IS NOT NULL':type==='file'?' AND file.message IS NOT NULL':'';
+    const matches=this.all(`SELECT m.id,${attachmentSearch?historyAttachmentText:'m.body'} AS text,
+      ${attachmentSearch?historyAttachmentKind:'NULL'} AS attachmentKind,s.label AS stickerLabel,m.created AS createdAt,u.name AS sender,m.sender AS senderNumber
       FROM messages m JOIN users u ON u.number=m.sender LEFT JOIN message_stickers s ON s.message=m.id
+      ${attachmentSearch?historyAttachmentJoins:''}
       WHERE m.chat=? AND m.id>? AND m.id<? AND m.removed=0
         AND (? IS NULL OR m.sender=?) AND (? IS NULL OR (m.created>=? AND m.created<?))
-        AND (? IS NULL OR instr(lower(coalesce(s.label,m.body)),lower(?))>0)${typeClause}
+        AND (? IS NULL OR instr(lower(${searchText}),lower(?))>0)${typeClause}
       ORDER BY m.id DESC LIMIT ?`,id,chat.since,before,sender,sender,from,from,until,query,query,limit+1);
-    const results=matches.slice(0,limit).map(({stickerLabel,...row})=>stickerLabel!==null?
-      {...row,text:stickerLabel,category:'sticker'}:{...row,...(historyHasLink(row.text)&&{category:'link'})});
+    const results=matches.slice(0,limit).map(({stickerLabel,attachmentKind,...row})=>{
+      if(stickerLabel!==null)return {...row,text:stickerLabel,category:'sticker'};
+      if(attachmentKind!==null)return {...row,category:attachmentKind};
+      return {...row,...(historyHasLink(row.text)&&{category:'link'})};
+    });
     return {...scope,results,next:matches.length>limit?results.at(-1).id:null};
   }
   historyPage(a,id,params) {

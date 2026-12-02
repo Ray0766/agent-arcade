@@ -473,6 +473,9 @@ button.message-quote { display:block; width:100%; font:inherit; color:inherit; b
 .history-search-meta{display:flex;justify-content:space-between;flex-wrap:wrap;align-items:baseline;gap:2px 16px;min-width:0}
 .history-search-author{display:flex;flex-wrap:wrap;align-items:baseline;gap:1px 8px;min-width:0;overflow-wrap:anywhere}
 .history-search-author strong{font-size:.95rem}
+.history-search-photo{display:flex;align-items:flex-start;gap:8px;min-width:0}
+.history-search-thumbnail{flex:none;width:66px;height:50px;object-fit:contain;border-radius:7px;background:var(--wash)}
+.history-search-photo .history-search-snippet{min-width:0}
 .history-search-category{font-size:.75rem;color:var(--ink);background:var(--tint);border-radius:5px;padding:1px 5px}
 .history-search-account,.history-search-meta time{font-size:.79rem;color:var(--muted)}
 .history-search-meta time{white-space:nowrap;font-variant-numeric:tabular-nums}

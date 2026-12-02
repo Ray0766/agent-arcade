@@ -3037,7 +3037,8 @@ historySearchButton?.addEventListener('click',()=>{
   const dateLabel=el('label','日期（本地时间）'),day=el('input');
   day.type='date';
   const typeLabel=el('label','消息类型'),messageType=el('select');
-  messageType.append(new Option('全部类型',''),new Option('链接','link'),new Option('表情','sticker'));
+  messageType.append(new Option('全部类型',''),new Option('图片','photo'),new Option('文件','file'),
+    new Option('链接','link'),new Option('表情','sticker'));
   typeLabel.append(messageType);
   sender.append(new Option('全部发送人',''));
   senderLabel.append(sender);
@@ -3123,9 +3124,28 @@ historySearchButton?.addEventListener('click',()=>{
       for(const hit of data.results){
         if(removedMessages.has(hit.id))continue;
         const snippet=el('span',null,'history-search-snippet');
-        highlightHistoryHit(snippet,hit.text,filters.q);
+        if(hit.category==='photo'&&!hit.text)snippet.textContent='无配文';
+        else highlightHistoryHit(snippet,hit.text,filters.q);
         const open=button('',()=>void jumpTo(hit.id),'history-search-hit');
-        open.append(el('span',hit.sender+'　'+time(hit.createdAt),'minor'),...(hit.category?[el('span',{link:'链接',sticker:'表情'}[hit.category],'history-search-category')]:[]),snippet);
+        const header=el('span',null,'history-search-meta');
+        const author=el('span',null,'history-search-author');
+        author.append(el('strong',hit.sender));
+        if(hit.senderNumber)author.append(el('span',hit.senderNumber,'history-search-account'));
+        const category={photo:'图片',file:'文件',link:'链接',sticker:'表情'}[hit.category];
+        if(category)author.append(el('span',category,'history-search-category'));
+        const stamp=el('time',time(hit.createdAt));stamp.dateTime=hit.createdAt;
+        header.append(author,stamp);
+        open.append(header);
+        if(hit.category==='photo'&&canAttach(conversation)){
+          const image=el('img',null,'history-search-thumbnail');
+          image.alt='';image.loading='lazy';image.decoding='async';
+          image.addEventListener('error',()=>image.remove(),{once:true});
+          const scope=new URLSearchParams({account,revision:data.membershipRevision,view:'history.'+panel+'.'+seq});
+          image.src='./api/v1'+thread(id)+'/messages/'+hit.id+'/album-thumbnail?'+scope;
+          const preview=el('span',null,'history-search-photo');
+          preview.append(image,snippet);
+          open.append(preview);
+        }else open.append(snippet);
         const entry=el('li');
         entry.dataset.historyHit=hit.id;
         entry.append(open);results.append(entry);
