@@ -27,6 +27,7 @@ let chatVisit=0, moderationCursor=0, historyFloor=0, historyAfter=0, dialogMessa
 let membershipRevision, historyContext, historyFinder;
 let socialVisible=true;
 const readThrough=new Map(), readFlights=new Map();
+const voiceDrafts=new Map();
 let inlineVoice, messageAction;
 let feedScope='friends', feedCursor=null, feedRead=0, pendingPost;
 let feedRoles=[], feedFollowFlight=false;
@@ -340,6 +341,7 @@ function toggleAuthMode(mode) {
   $('#auth-error').textContent = '';
 }
 function leaveSession({discardFeedback=false,expired=false}={}) {
+  voiceDrafts.clear();
   closeStartMenu();
   if(expired)for(const key of localDraftKeys(draftScope))refreshLocalDraft(key.slice(draftScope.prefix.length));
   interruptedDrafts=expired?suspendChatDrafts(user?.number,[...drafts],chat):undefined;
@@ -704,6 +706,7 @@ function goTab(next) {
   void openChat(undefined);
 }
 function forgetConversation(id) {
+  voiceDrafts.delete(id);
   conversations=conversations.filter(item=>item.id!==id);
   if(dialogGroup===id)closeDialog();
   if(chat===id) {
@@ -1440,7 +1443,7 @@ function showChatHeader() {
     !mentionAvailable(drafts.get(meta.id)?.target);
   $('#composer-media').hidden=!canSendPhoto(meta);
   stickerButton.hidden=!canSendPhoto(meta);
-  $('#record-voice').hidden=!canAttach(meta);
+  updateVoiceDraftControl();
   if($('#attach-file'))$('#attach-file').hidden=!canAttach(meta);
   if($('#chat-screenshot'))$('#chat-screenshot').hidden=!canSendPhoto(meta);
   $('#mention-member').hidden=meta.type!=='group';
@@ -2258,6 +2261,7 @@ async function sync() {
     const [people,requests,threads]=await Promise.all([api('/friends'),api('/friend-requests'),api('/conversations')]);
     if(generation!==epoch||syncFlight!==lock) return;
     if(people.account!==undefined&&people.account!==user.number){leaveSession();return;}
+    pruneVoiceDrafts(threads.conversations);
     const changed=JSON.stringify([friends,incoming,outgoing,conversations])!==JSON.stringify([people.friends,requests.incoming,requests.outgoing,threads.conversations]);
     const removedFriend=tab==='feed'&&friends.some(friend=>friend.kind==='human'&&!people.friends.some(next=>next.number===friend.number));
     friends=people.friends;incoming=requests.incoming;outgoing=requests.outgoing;conversations=threads.conversations;
@@ -2986,15 +2990,38 @@ async function toggleVoice(message,control) {
 
 let recorderLoadAttempt=0;
 const recorderUnavailable='录音组件暂时加载失败。请点「重新录音」重试。';
+function updateVoiceDraftControl(){
+  const control=$('#record-voice');
+  if(!canAttach(conversation)||!membershipRevision) {
+    control.hidden=true;
+    return;
+  }
+  if(voiceDrafts.has(chat)&&voiceDrafts.get(chat).revision!==membershipRevision)voiceDrafts.delete(chat);
+  control.hidden=false;
+  control.querySelector('span').textContent=voiceDrafts.has(chat)?'语音草稿':'录音';
+}
+function pruneVoiceDrafts(items){
+  for(const [id,draft] of voiceDrafts){
+    const item=items.find(row=>row.id===id);
+    if(canAttach(item)&&item.draftAnchor?.revision===draft.revision)continue;
+    voiceDrafts.delete(id);
+    if(chat===id){
+      if(dialogGroup===id&&$('#voice-recording-elapsed'))closeDialog();
+      $('#record-voice span').textContent='录音';
+    }
+  }
+}
 $('#record-voice').addEventListener('click',()=>{
-  if(!canAttach(conversation))return;
+  if(!canAttach(conversation)||!membershipRevision)return;
   stopVoicePlayback();
-  const id=chat, account=user.number;
+  const id=chat, account=user.number, epoch=generation, revision=membershipRevision;
+  const saved=voiceDrafts.get(id);
+  if(saved&&(saved.revision!==revision||saved.sending))return;
   const audio=el('audio',null,'voice-player'), status=el('p','正在加载录音组件…','minor');
   const elapsed=el('p',null,'minor');
   elapsed.id='voice-recording-elapsed';elapsed.hidden=true;
   audio.controls=true;audio.hidden=true;status.setAttribute('role','status');
-  let capture, recording, voice;
+  let capture, recording=saved?.recording, voice=saved?.voice;
   const stop=button('停止录音',()=>{
     stop.disabled=true;
     status.textContent='正在结束录音…';
@@ -3003,38 +3030,68 @@ $('#record-voice').addEventListener('click',()=>{
   stop.disabled=true;
   const cancel=button('取消录音',closeDialog);
   const rerecord=button('重新录音',()=>void record());
+  const storeDraft=button('暂存语音',()=>{
+    if(!recording||!current())return;
+    voiceDrafts.set(id,{recording,voice,revision});
+    updateVoiceDraftControl();
+    closeDialog();
+  });
+  const discard=button('丢弃草稿',()=>{
+    if(!saved||!current())return;
+    voiceDrafts.delete(id);
+    updateVoiceDraftControl();
+    closeDialog();
+  });
   const send=button('发送语音',async()=>{
-    if(!recording||signal.aborted||send.disabled)return;
-    send.disabled=cancel.disabled=rerecord.disabled=true;
+    if(!recording||!current()||send.disabled)return;
+    send.disabled=cancel.disabled=rerecord.disabled=storeDraft.disabled=discard.disabled=true;
+    if(saved)saved.sending=true;
     $('#dialog-error').textContent='';
     status.textContent='正在发送…';
     try {
       const {message}=await api(thread(id)+'/voices',recording,{expectedAccount:account,voice});
-      if(signal.aborted)return;
+      if(generation!==epoch)return;
+      if(saved&&voiceDrafts.get(id)===saved)voiceDrafts.delete(id);
+      if(chat===id)updateVoiceDraftControl();
+      if(!current())return;
       closeDialog();
       merge([message],'end');
       void sync();
     } catch(error) {
-      if(signal.aborted)return;
+      if([401,403,404,409].includes(error.status)&&saved&&voiceDrafts.get(id)===saved){
+        voiceDrafts.delete(id);
+        if(chat===id)updateVoiceDraftControl();
+      }
+      if(!current())return;
       send.disabled=false;cancel.disabled=false;
+      if(saved&&[401,403,404,409].includes(error.status)){
+        closeDialog();
+        $('#send-error').textContent='账号或会话权限已改变，语音草稿已清除。';
+        return;
+      }
+      discard.disabled=false;
       // If delivery is uncertain, retries must keep the original client ID.
       rerecord.disabled=error.status!==422;
       status.textContent='';
       $('#dialog-error').textContent=[401,403,404,409].includes(error.status)?
         '账号或会话权限已改变，请重新打开会话。':error.status===422?
         '无法发送这段录音，请点「重新录音」。':'暂时无法确认发送结果，请重试这段录音。';
+      if(saved&&error.status===422)$('#dialog-error').textContent='无法发送这段录音，请丢弃语音草稿后重新录制。';
+    } finally {
+      if(saved)saved.sending=false;
     }
   },'primary');
-  send.hidden=true;
-  const actions=el('div',null,'actions');actions.append(stop,cancel,rerecord,send);
-  const {signal,preview,clearPreview}=voiceDialog('录制语音',audio,[status,elapsed,audio,actions],id);
+  const actions=el('div',null,'actions');actions.append(stop,cancel,rerecord,storeDraft,discard,send);
+  const {signal,preview,clearPreview}=voiceDialog(saved?'语音草稿':'录制语音',audio,[status,elapsed,audio,actions],id);
+  const current=()=>!signal.aborted&&generation===epoch&&chat===id&&membershipRevision===revision&&canAttach(conversation);
   async function record(){
     if(signal.aborted)return;
     const restoreFocus=document.activeElement===rerecord;
     clearPreview();
     elapsed.hidden=true;elapsed.textContent='';
     recording=capture=undefined;
-    send.hidden=rerecord.hidden=true;
+    storeDraft.disabled=false;
+    send.hidden=rerecord.hidden=storeDraft.hidden=true;
     stop.hidden=false;stop.disabled=true;
     status.textContent='正在加载录音组件…';
     $('#dialog-error').textContent='';
@@ -3064,9 +3121,9 @@ $('#record-voice').addEventListener('click',()=>{
       const blob=await capture.result;
       if(signal.aborted)return;
       recording=blob;
-      voice={mime:'audio/wav',clientId:clientNonce()};
+      voice={mime:'audio/wav',clientId:clientNonce(),revision};
       preview(recording);
-      send.hidden=false;
+      send.hidden=storeDraft.hidden=false;
       status.textContent='可以先试听，再发送。';
     } catch(error) {
       if(signal.aborted)return;
@@ -3085,7 +3142,13 @@ $('#record-voice').addEventListener('click',()=>{
       }
     }
   }
-  void record();
+  discard.hidden=!saved;
+  if(saved){
+    cancel.textContent='关闭试听';
+    stop.hidden=rerecord.hidden=storeDraft.hidden=true;
+    status.textContent='可以继续试听，再发送或丢弃。';
+    preview(recording);
+  }else void record();
 });
 function showOriginalImage(message) {
   if(chat!==message.conversationId||!visibleHistory().some(row=>row.id===message.id&&!row.removed))return;

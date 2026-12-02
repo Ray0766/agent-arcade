@@ -455,10 +455,13 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
         const account=current(store,req);
         if(req.headers['x-social-account']!==account)fail(409,'voice_session','账号已切换，请重新打开会话');
         const scope=store.humanAttachmentAccess(account,chat,'voice');
+        const revision=req.headers['x-social-member-revision'];
+        if(revision!==undefined&&revision!==scope.membershipRevision)
+          fail(409,'voice_session','会话权限已变更，请重新选择语音');
         const voice=await readVoiceUpload(req);
         if(current(store,req)!==account)fail(409,'voice_session','账号已切换，请重新打开会话');
         const sent=store.transaction(()=>{
-          if(scope.type==='direct'&&store.access(account,chat).membershipRevision!==scope.membershipRevision)
+          if(store.access(account,chat).membershipRevision!==scope.membershipRevision)
             fail(409,'voice_session','会话权限已变更，请重新选择语音');
           return store.sendVoice(account,chat,voice.clientId,voice);
         });
