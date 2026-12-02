@@ -1,7 +1,7 @@
 'use strict';
 const {stockTaskReceiver}=require('./bothouse/stock-tasks.cjs');
 const {createWorkOrders}=require('./bothouse/work-orders.cjs');
-const {commentPage,commentsRoute}=require('./feed-comments.cjs');
+const {commentPage,commentsRoute,repliesInbox,openInboxReply}=require('./feed-comments.cjs');
 const {feedLikeSummary,changeFeedLike}=require('./feed-likes.cjs');
 const {chatFeedbackReview} = require('./chat-feedback-review.cjs');
 
@@ -160,8 +160,11 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
       return {...page,role:aiFeed.subscription(a),roles:aiFeed.subscriptions(a)};
     }
     case 'POST friend-feed': return {post:store.publishFriendPost(a,body)};
+    case 'GET friend-feed/replies-inbox': return repliesInbox(store,a,params);
     case 'POST friend-feed/follow': return aiFeed.follow(a,body);
   }
+  if(root==='friend-feed'&&id==='replies-inbox'&&parts.length===3&&method==='GET')
+    return openInboxReply(store,a,action);
   if(root==='friend-feed'&&parts.length===3&&action==='comments'&&['GET','POST'].includes(method))
     return commentsRoute(store,a,id,method,params,body);
   if(root==='friend-feed'&&parts.length===3&&action==='like'&&method==='POST')

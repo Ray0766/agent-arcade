@@ -106,6 +106,8 @@ CREATE TABLE IF NOT EXISTS friend_post_comment_replies (
   target INTEGER REFERENCES friend_post_comments(id) ON DELETE SET NULL,
   CHECK (target<>comment)
 );
+CREATE INDEX IF NOT EXISTS comment_replies_by_target ON friend_post_comment_replies(target,comment);
+CREATE INDEX IF NOT EXISTS comments_by_author ON friend_post_comments(author,id);
 CREATE TABLE IF NOT EXISTS friend_post_edit_origins (
   post INTEGER PRIMARY KEY REFERENCES friend_posts(id) ON DELETE CASCADE,
   published_digest TEXT NOT NULL

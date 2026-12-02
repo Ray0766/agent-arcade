@@ -1,13 +1,14 @@
 'use strict';
 
-const {fail,string}=require('./store.cjs');
+const {fail,string,feedAuthors,feedAuthorPosts,feedPostVisible}=require('./store.cjs');
 
 const validId=id=>/^[1-9]\d*$/u.test(id)&&Number.isSafeInteger(Number(id));
 const friends=(a,b)=>`EXISTS (SELECT 1 FROM friend_chats WHERE first_user=min(${a},${b}) AND second_user=max(${a},${b}))`;
-const visibleComment=author=>`(${author}=$viewer OR ${author}=$owner OR ${friends(author,'$viewer')})
-  AND (${author}=$owner OR $shared=1 AND (
-    ($kind='human' AND ${friends(author,'$owner')}) OR
-    ($kind='ai' AND EXISTS (SELECT 1 FROM ai_feed_follows WHERE account=${author} AND role=$owner))))`;
+const visibleComment=(author,{owner='$owner',kind='$kind',shared='$shared=1'}={})=>
+  `(${author}=$viewer OR ${author}=${owner} OR ${friends(author,'$viewer')})
+  AND (${author}=${owner} OR ${shared} AND (
+    (${kind}='human' AND ${friends(author,owner)}) OR
+    (${kind}='ai' AND EXISTS (SELECT 1 FROM ai_feed_follows WHERE account=${author} AND role=${owner}))))`;
 
 // Keep both the reader and the commenter inside the current post audience.
 // Resolve the parent independently: a reader may see a reply but not its target.
@@ -34,6 +35,44 @@ function visibleCommentById(store,viewer,post,id){
   const comment=validId(id)&&commentPage(store,viewer,post,null,1,Number(id)).comments[0];
   if(!comment)fail(404,'unknown_comment','原评论已删除或不再可见');
   return comment;
+}
+function repliesToViewer(store,viewer,{before=null,reply=null,limit=20}){
+  const audience={owner:'p.author',kind:'u.kind',shared:'p.removed_at IS NULL'};
+  return store.all(`${feedAuthors}
+    SELECT c.id,c.post AS postId,parent.id AS targetId,c.created AS createdAt,
+      sender.number,sender.name AS displayName,substr(c.body,1,160) AS excerpt,length(c.body)>160 AS clipped
+    ${feedAuthorPosts}
+    JOIN friend_post_comments parent ON parent.post=p.id AND parent.author=$viewer
+    JOIN friend_post_comment_replies r ON r.target=parent.id
+    JOIN friend_post_comments c ON c.id=r.comment AND c.post=p.id
+    JOIN users sender ON sender.number=c.author
+    WHERE c.author<>$viewer AND ${feedPostVisible}
+      AND ${visibleComment('parent.author',audience)} AND ${visibleComment('c.author',audience)}
+      ${before===null?'':'AND c.id<$before'} ${reply===null?'':'AND c.id=$reply'}
+    ORDER BY c.id DESC LIMIT $limit`,{$viewer:viewer,$includeOthers:1,$limit:limit,
+    ...(before!==null&&{$before:before}),...(reply!==null&&{$reply:reply})});
+}
+function repliesInbox(store,viewer,params){
+  const before=params.get('before'),limit=20;
+  if(before!==null&&!validId(before))fail(400,'feed_filter','回复分页无效');
+  const rows=repliesToViewer(store,viewer,{before:before===null?null:Number(before),limit:limit+1});
+  return {
+    account:viewer,
+    replies:rows.slice(0,limit).map(({id,createdAt,number,displayName,excerpt,clipped})=>({
+      id,createdAt,author:{number,displayName},excerpt:excerpt+(clipped?'…':''),
+    })),
+    nextBefore:rows.length>limit?rows[limit-1].id:null,
+  };
+}
+function openInboxReply(store,viewer,id){
+  const reply=validId(id)&&repliesToViewer(store,viewer,{reply:Number(id),limit:1})[0];
+  if(!reply)fail(404,'unknown_inbox_reply','这条回复已删除或不再可见');
+  const post=store.readFriendPost(viewer,reply.postId);
+  const target=visibleCommentById(store,viewer,post,reply.targetId);
+  const comment=visibleCommentById(store,viewer,post,reply.id);
+  if(comment.replyTo?.id!==target.id)fail(404,'unknown_inbox_reply','这条回复已删除或不再可见');
+  const older=commentPage(store,viewer,post,String(target.id));
+  return {account:viewer,post,targetId:target.id,comments:[comment,target,...older.comments],nextBefore:older.nextBefore};
 }
 function commentsRoute(store,viewer,id,method,params,body){
   const post=validId(id)&&store.visibleFriendPost(viewer,Number(id));
@@ -65,4 +104,4 @@ function commentsRoute(store,viewer,id,method,params,body){
   if(target!==null)store.run('INSERT INTO friend_post_comment_replies(comment,target) VALUES(?,?)',commentId,target);
   return {account:viewer,commentId};
 }
-module.exports={commentPage,commentsRoute};
+module.exports={commentPage,commentsRoute,repliesInbox,openInboxReply};

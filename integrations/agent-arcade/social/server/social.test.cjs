@@ -29,6 +29,69 @@ function client(base) {
   };
 }
 
+test('feed replies inbox paginates only visible direct replies to the viewer and anchors old comments',async t=>{
+  const store=new SocialStore(':memory:');
+  const server=createServer(store).listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(async()=>{
+    await new Promise(resolve=>server.close(resolve));
+    store.db.close();
+  });
+  const base=()=> 'http://127.0.0.1:'+server.address().port;
+  const a=client(base),b=client(base),c=client(base);
+  const owner='inbox_owner',viewer='inbox_viewer',replier='inbox_replier';
+  for(const [session,number] of [[a,owner],[b,viewer],[c,replier]])
+    await session('/register',{number,password:'synthetic feed replies inbox',displayName:number});
+  async function link(from,to,number){
+    const {request}=await from('/friend-requests',{number});
+    return (await to('/friend-requests/'+request.id+'/accept',{})).conversation.id;
+  }
+  await link(a,b,viewer);
+  await link(a,c,replier);
+  const peer=await link(b,c,replier);
+  const {post}=await a('/friend-feed',{expectedAccount:owner,clientId:'inbox_feed_post',text:'合成动态'});
+  const postPath='/friend-feed/'+post.id,comments=postPath+'/comments',inbox='/friend-feed/replies-inbox';
+  const write=(session,expectedAccount,clientId,text,replyTo)=>session(comments,
+    {expectedAccount,clientId,text,...(replyTo!==undefined&&{replyTo})});
+  const root=(await write(b,viewer,'root_comment_b','这一条是我的原评论。')).commentId;
+  const other=(await write(a,owner,'root_comment_a','这一条是别人的原评论。')).commentId;
+  await write(c,replier,'reply_to_owner','回复动态作者。',other);
+  await write(c,replier,'top_level_comment','不是定向回复。');
+  await write(b,viewer,'reply_to_myself','我自己的补充。',root);
+  const ids=[];
+  for(let index=0;index<22;index++)
+    ids.push((await write(c,replier,'inbox_reply_'+index,'回复详情'.repeat(70),root)).commentId);
+  const first=await b(inbox);
+  assert.equal(first.account,viewer);
+  assert.deepEqual(first.replies.map(row=>row.id),ids.slice(2).reverse());
+  assert.equal(Array.from(first.replies[0].excerpt).length,161);
+  assert.equal(first.replies[0].postId,undefined);
+  assert.deepEqual((await b(inbox+'?before='+first.nextBefore)).replies.map(row=>row.id),ids.slice(0,2).reverse());
+  assert.deepEqual((await c(inbox)).replies,[]);
+  await c(inbox+'/'+ids[0],undefined,404);
+  assert(!(await b(comments)).comments.some(row=>row.id===root));
+  const anchor=await b(inbox+'/'+ids[0]);
+  assert.equal(anchor.post.id,post.id);
+  assert.equal(anchor.targetId,root);
+  assert.deepEqual(anchor.comments.map(row=>row.id),[ids[0],root]);
+  const {moderation}=await b('/conversations/'+peer+'/messages?removedAfter=latest');
+  await b('/conversations/'+peer+'/remove-friend',{expectedAccount:viewer,number:replier,revision:moderation.membershipRevision});
+  assert.equal((await b(postPath)).post.id,post.id);
+  assert.equal((await b(comments+'?comment='+root)).comment.id,root);
+  assert.deepEqual((await b(inbox)).replies,[]);
+  assert.deepEqual(await b(inbox+'/'+ids[0],undefined,404),await b(inbox+'/99999999',undefined,404));
+  const fromOwner=(await write(a,owner,'owner_inbox_reply','公开动态作者的回复。',root)).commentId;
+  assert.equal((await b(inbox)).replies[0].id,fromOwner);
+  store.run('DELETE FROM friend_post_comments WHERE id=?',root);
+  assert.deepEqual((await b(inbox)).replies,[]);
+  await b(inbox+'/'+fromOwner,undefined,404);
+  const keep=(await write(b,viewer,'new_target_comment','删帖前仍可查看。')).commentId;
+  const doomed=(await write(a,owner,'new_reply_comment','随后会删除动态。',keep)).commentId;
+  await a(postPath+'/delete',{expectedAccount:owner});
+  assert.deepEqual((await b(inbox)).replies,[]);
+  await b(inbox+'/'+doomed,undefined,404);
+});
+
 test('feed comment replies bind the nonce and protect the target audience',async t=>{
   const store=new SocialStore(':memory:');
   const server=createServer(store).listen(0,'127.0.0.1');

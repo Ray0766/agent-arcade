@@ -1,5 +1,6 @@
 // Opened from a post in the current, account-scoped feed.
-export function openComments(post,{account,api,el,button,openDialog,closeDialog,clientNonce,textError,current,refresh}){
+export function openComments(post,{account,api,el,button,openDialog,closeDialog,clientNonce,textError,current,refresh,
+  anchor,backToInbox,feedImageUrl}){
   const path='/friend-feed/'+post.id+'/comments',key='arcade.feed.comment.'+account+'.'+post.id;
   const list=el('div',null,'feed-comment-list'),status=el('p',null,'minor');
   status.setAttribute('role','status');
@@ -26,7 +27,26 @@ export function openComments(post,{account,api,el,button,openDialog,closeDialog,
     input.value=pending.text;
     if(Number.isSafeInteger(pending.replyTo)&&pending.replyTo>0)replyId=pending.replyTo;
   }else pending=null;
-  const scope=openDialog('动态评论',[el('p',post.text,'feed-post__body feed-comment-post'),list,more,reload,form,status]);
+  const latest=button('查看最新评论',()=>void read(null));
+  latest.hidden=!anchor;
+  const nodes=[];
+  if(anchor){
+    const actions=el('div',null,'actions');
+    actions.append(button('返回回复我的',backToInbox,'text-button'),latest);
+    nodes.push(actions,el('p',post.author.displayName+'（'+post.author.number+'）','minor'));
+  }
+  nodes.push(el('p',post.text,'feed-post__body feed-comment-post'));
+  if(anchor&&post.images?.length){
+    const gallery=el('div',null,'feed-images');
+    for(const {position} of post.images){
+      const image=el('img');
+      image.src=feedImageUrl(post,position);image.alt='动态配图 '+position;
+      image.addEventListener('error',()=>image.remove(),{once:true});
+      gallery.append(image);
+    }
+    nodes.push(gallery);
+  }
+  const scope=openDialog('动态评论',[...nodes,list,more,reload,form,status]);
   const authorName=author=>author.displayName+'（'+author.number+'）';
   function remember(value){
     pending=value;
@@ -111,9 +131,8 @@ export function openComments(post,{account,api,el,button,openDialog,closeDialog,
       const result=await api(path+(before?'?before='+before:''));
       if(!active())return;
       if(result.account!==account){unavailable(new Error('feed_session'));return;}
-      if(!before)list.replaceChildren();
-      list.append(...result.comments.map(commentRow));
-      cursor=result.nextBefore;more.hidden=!cursor;reload.hidden=true;form.hidden=false;
+      if(!before)latest.hidden=true;
+      renderPage(result,before);
       status.textContent=focusId?'回复已发送。':list.childElementCount?'':'还没有评论。';
       paintComposer();
       if(focusId)list.querySelector('[data-feed-comment="'+focusId+'"]')?.focus();
@@ -122,6 +141,12 @@ export function openComments(post,{account,api,el,button,openDialog,closeDialog,
       if(!active()||unavailable(error))return;
       failedPage=before;status.textContent=textError(error);reload.hidden=false;
     }finally{if(active())more.disabled=reload.disabled=false;}
+  }
+  function renderPage(result,before){
+    if(!before)list.replaceChildren();
+    list.append(...result.comments.map(commentRow));
+    cursor=result.nextBefore;
+    more.hidden=!cursor;reload.hidden=true;form.hidden=false;
   }
   form.addEventListener('submit',async event=>{
     event.preventDefault();
@@ -155,5 +180,76 @@ export function openComments(post,{account,api,el,button,openDialog,closeDialog,
       }else status.textContent=textError(error)+' 可以重试。';
     }finally{posting=false;if(current(scope))paintComposer();}
   });
+  if(anchor){
+    renderPage(anchor,null);
+    paintComposer();
+    const targetRow=list.querySelector('[data-feed-comment="'+anchor.targetId+'"]');
+    targetRow?.focus({preventScroll:true});
+    targetRow?.scrollIntoView({block:'center'});
+    void restoreReply(anchor.comments);
+  }else void read(null);
+}
+
+export function openFeedReplyInbox({account,api,el,button,openDialog,textError,current,time,openTarget}){
+  const path='/friend-feed/replies-inbox';
+  const status=el('p',null,'history-search-status');
+  status.setAttribute('role','status');
+  const results=el('ul',null,'history-search-results mentions-inbox');
+  let cursor=null,failedBefore=null,opening=false,readVersion=0;
+  const more=button('更早的回复',()=>void read(cursor));
+  const retry=button('重新读取',()=>void read(failedBefore));
+  more.hidden=retry.hidden=true;
+  const scope=openDialog('回复我的',[status,results,more,retry]);
+  async function locate(id){
+    if(opening||!current(scope))return;
+    opening=true;
+    ++readVersion;
+    results.replaceChildren();
+    more.hidden=retry.hidden=true;
+    status.textContent='正在核对动态和原评论…';
+    try{
+      const result=await api(path+'/'+id,undefined,{expectedAccount:account});
+      if(!current(scope))return;
+      if(result.account!==account)throw new Error('feed_session');
+      openTarget(result);
+    }catch(error){
+      if(current(scope))await read(null,error.status===404?'这条回复已删除或不再可见。':textError(error));
+    }finally{opening=false;}
+  }
+  async function read(before,notice=''){
+    const version=++readVersion;
+    const active=()=>current(scope)&&readVersion===version;
+    more.disabled=retry.disabled=true;
+    status.textContent=notice||'正在读取回复…';
+    try{
+      const page=await api(path+(before===null?'':'?before='+before),undefined,{expectedAccount:account});
+      if(!active())return;
+      if(page.account!==account)throw new Error('feed_session');
+      if(before===null)results.replaceChildren();
+      for(const reply of page.replies){
+        const row=el('li'),hit=button('',()=>void locate(reply.id),'history-search-hit');
+        const meta=el('span',null,'history-search-meta'),who=el('span',null,'history-search-author');
+        const date=el('time',time(reply.createdAt));
+        date.dateTime=reply.createdAt;
+        who.append(el('strong',reply.author.displayName),el('span',reply.author.number,'history-search-account'));
+        meta.append(who,date);
+        hit.append(meta,el('span',reply.excerpt,'history-search-snippet'));
+        row.append(hit);results.append(row);
+      }
+      cursor=page.nextBefore;
+      more.hidden=cursor===null;
+      retry.hidden=true;
+      status.textContent=notice||(results.childElementCount?'':'还没有收到针对你评论的回复。');
+    }catch(error){
+      if(!active())return;
+      if(error.message==='feed_session'){
+        results.replaceChildren();
+        more.hidden=true;
+      }
+      failedBefore=before;
+      retry.hidden=false;
+      status.textContent=notice||textError(error);
+    }finally{if(active())more.disabled=retry.disabled=false;}
+  }
   void read(null);
 }
