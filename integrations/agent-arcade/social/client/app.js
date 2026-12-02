@@ -1340,6 +1340,24 @@ function planetInviteCard(name,open){
   if(open)card.append(button('拜访星球',open,'outline'));
   return card;
 }
+async function openOwnPlanetInvite(message,control){
+  const account=user?.number,id=chat,visit=chatVisit,revision=membershipRevision;
+  const peer=conversation?.type==='direct'&&!conversation.friendRemoved&&
+    conversation.members.find(person=>person.number!==account&&person.kind==='human');
+  if(user?.kind!=='human'||!id||!revision||!peer||message.sender.number!==account||
+    message.conversationId!==id||routeId()!==id||!control.isConnected||control.disabled)return;
+  const current=()=>chatVisit===visit&&user?.number===account&&chat===id&&routeId()===id&&membershipRevision===revision;
+  const feedback=$('#send-error');
+  feedback.textContent='';
+  control.disabled=true;
+  try{
+    const answer=await window.arcadeWorldVisit.openOwn({account,number:peer.number,visitId:clientNonce(),invitation:message.id});
+    if(current()&&answer?.state!=='opened')feedback.textContent=answer?.state==='changed'?
+      '这张邀请卡已不可用，请重新打开私聊。':'小星球暂时无法连接，请稍后再试。';
+  }catch{
+    if(current())feedback.textContent='小星球暂时无法连接，请稍后再试。';
+  }finally{control.disabled=false;}
+}
 const inviteFriendPlanet=$('#invite-friend-planet');
 chatSettings.addEventListener('toggle',async()=>{
   inviteFriendPlanet.hidden=true;
@@ -2002,7 +2020,14 @@ function renderHistory(scroll) {
       meta.append(control);
     }
     if(message.planetInvite&&!message.removed){
-      content.append(meta,planetInviteCard(message.sender.displayName,mine?undefined:()=>void openFriendPlanet(message.id)));
+      const ownAction=mine&&!conversation?.friendRemoved&&user.kind==='human'&&
+        typeof window.arcadeWorldVisit?.openOwn==='function';
+      const card=planetInviteCard(message.sender.displayName,mine?undefined:()=>void openFriendPlanet(message.id));
+      if(ownAction){
+        const open=button('打开我的小星球',()=>void openOwnPlanetInvite(message,open),'outline');
+        card.append(open);
+      }
+      content.append(meta,card);
     }else if(message.attachment?.type==='image'&&!message.removed){
       let open=imageButtons.get(message.id);
       if(!open){
