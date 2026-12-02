@@ -1789,7 +1789,51 @@ function textBubble(message,text) {
       // Only this bubble falls back to plain text.
     }
   }
-  return el('p',text,'body');
+  const body=el('p',null,'body');
+  if(message.sender.kind==='human'&&!message.removed)
+    appendLinkedText(body,text,url=>groupMessageLink(url,message),/[.,!?;)\]）】》]+$/u);
+  else body.textContent=text;
+  return body;
+}
+
+function groupMessageLink(value,message) {
+  let url;
+  try{url=new URL(value);}catch{return;}
+  if(url.origin!==location.origin||url.pathname!==location.pathname||url.username||url.password||url.search)return;
+  const id=/^#chat\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/u.exec(url.hash)?.[1];
+  if(!id||id===chat&&conversation?.type!=='group'||
+    conversations.some(item=>item.id===id&&item.type!=='group'))return;
+  const link=el('a',value,'chat-group-link');
+  link.href=url.href;
+  const account=user.number,epoch=generation,visit=chatVisit,source=chat;
+  const current=()=>user?.number===account&&generation===epoch&&chatVisit===visit&&chat===source&&
+    !removedMessages.has(message.id);
+  link.addEventListener('auxclick',event=>event.preventDefault());
+  link.addEventListener('click',async event=>{
+    event.preventDefault();
+    if(!link.isConnected||!current())return;
+    try{
+      const {conversation:target}=await api(thread(id),undefined,{expectedAccount:account});
+      if(!current())return;
+      if(target.type==='group')await goChat(id,false,account);
+      else $('#send-error').textContent=textError({status:404});
+    }catch(error){
+      if(current())$('#send-error').textContent=textError(error);
+    }
+  });
+  return link;
+}
+
+function appendLinkedText(body,text,renderLink,trailingPunctuation=/[.,!?;)\]]+$/u) {
+  let offset=0;
+  for(const match of text.matchAll(/https?:\/\/[^\s<>"，。；！？、]+/gi)){
+    const url=match[0].replace(trailingPunctuation,'');
+    const link=renderLink(url);
+    if(!link)continue;
+    body.append(text.slice(offset,match.index),link);
+    offset=match.index+url.length;
+  }
+  body.append(text.slice(offset));
 }
 const latestHistoryButton=button('回到最新消息',()=>{
   if(!historyContext)return;
