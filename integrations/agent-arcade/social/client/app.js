@@ -2077,6 +2077,8 @@ function showMessageActions(id,control){
   const favorite=$('#save-message-sticker');
   favorite.hidden=row.attachment?.type!=='image';
   favorite.disabled=false;favorite.textContent='收藏为表情';
+  $('#announcement-from-message').hidden=!membershipRevision||conversation?.type!=='group'||
+    conversation.ownerNumber!==user.number||!canUseAnnouncementText(row,user.number,chat);
   $('#message-action-status').textContent='';
   messageActions.showPopover({source:control});
   positionMessageActions();
@@ -4430,9 +4432,22 @@ function confirmRemoveMember(group, member) {
   ],group.id);
   cancel.focus();
 }
-async function showGroupAnnouncement(){
+function canUseAnnouncementText(row,account,id){
+  return Boolean(row&&row.conversationId===id&&row.sender?.number===account&&row.sender.kind==='human'&&
+    !row.removed&&!row.attachment&&!row.forwarded&&!row.callRecord&&!row.task&&!row.aiReply&&
+    !row.imageQuestion&&!row.webResults?.length&&row.text.trim());
+}
+$('#announcement-from-message').addEventListener('click',()=>{
+  const row=resolveMessageAction(),account=user?.number;
+  if(!account||!membershipRevision||conversation?.type!=='group'||conversation.ownerNumber!==account||
+     !canUseAnnouncementText(row,account,chat))return;
+  messageActions.hidePopover();
+  void showGroupAnnouncement({sourceMessageId:row.id});
+});
+async function showGroupAnnouncement({sourceMessageId}={}){
   if(conversation?.type!=='group'||!chat)return;
   const id=chat,account=user.number,visit=chatVisit,epoch=generation;
+  const sourceMembership=membershipRevision;
   const route='/groups/'+encodeURIComponent(id)+'/announcement';
   const panel=el('div',null,'announcement-reader');
   const actions=el('div',null,'actions announcement-controls');
@@ -4484,7 +4499,7 @@ async function showGroupAnnouncement(){
       paintPending(state.pending);
       panel.append(pendingLabel);
     }
-    actions.append(button(announcement?'编辑公告':'发布公告',edit,'primary'));
+    actions.append(button(announcement?'编辑公告':'发布公告',()=>edit(),'primary'));
     if(announcement)actions.append(button('撤下公告',confirmWithdrawal));
   }
   async function save(action,text,control){
@@ -4516,15 +4531,15 @@ async function showGroupAnnouncement(){
         action==='acknowledge'?'暂时无法确认群公告，请重试。':'暂时无法保存群公告，请重试。';
     }finally{control.disabled=false;}
   }
-  function edit(){
+  function edit(sourceText){
     const form=el('form',null,'announcement-editor');
     const label=el('label','公告正文');
     const input=el('textarea');
     input.required=true;input.maxLength=1000;input.rows=5;
-    input.value=state.announcement?.text??'';
+    input.value=sourceText??state.announcement?.text??'';
     label.append(input);
     const buttons=el('div',null,'actions announcement-controls');
-    const submit=el('button',state.announcement?'保存修改':'发布公告','primary');
+    const submit=el('button',state.announcement?(sourceText===undefined?'保存修改':'发布新版'):'发布公告','primary');
     submit.type='submit';
     buttons.append(submit,button('取消',render));
     form.append(label,buttons);
@@ -4532,10 +4547,12 @@ async function showGroupAnnouncement(){
       event.preventDefault();
       if(!current()||submit.disabled)return;
       if(!input.value.trim()){error.textContent='请填写公告正文。';input.focus();return;}
+      if(Array.from(input.value.trim()).length>1000){error.textContent='公告正文最多 1000 字。';input.focus();return;}
       void save('save',input.value,submit);
     });
     panel.className='';
     panel.replaceChildren(form);actions.replaceChildren();error.textContent='';
+    if(Array.from(input.value.trim()).length>1000)error.textContent='公告正文最多 1000 字，请缩短后发布。';
     input.focus();
   }
   function confirmWithdrawal(){
@@ -4545,8 +4562,19 @@ async function showGroupAnnouncement(){
     actions.replaceChildren(button('取消',render),confirm);
   }
   try{
+    const source=sourceMessageId===undefined?null:await api(thread(id)+'/history-search?'+
+      new URLSearchParams({account,around:String(sourceMessageId)}),undefined,{expectedAccount:account}).catch(()=>null);
+    if(!current())return;
     state=await api(route,undefined,{expectedAccount:account});
-    if(current())render();
+    if(!current())return;
+    if(sourceMessageId===undefined||!state.canManage){render();return;}
+    const row=source?.messages.find(message=>message.id===sourceMessageId);
+    if(source?.membershipRevision===sourceMembership&&membershipRevision===sourceMembership&&
+       source.anchor===sourceMessageId&&canUseAnnouncementText(row,account,id))edit(row.text);
+    else{
+      render();
+      error.textContent='这条原消息已不可用，请重新选择。';
+    }
   }catch(failure){
     if(!current())return;
     panel.replaceChildren(el('p',failure.status===404?'群会话权限已变化。':'暂时无法读取群公告。','minor'));
