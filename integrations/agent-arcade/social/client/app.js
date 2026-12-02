@@ -748,6 +748,47 @@ function openFeedImage(post,position) {
   image.src=feedImageUrl(post,position);
 }
 
+const pendingFeedLikes=new Set();
+let feedLikeRevision=0;
+function paintFeedLike(control,likes){
+  control.setAttribute('aria-pressed',String(likes.mine));
+  control.querySelector('.feed-like-icon').textContent=likes.mine?'♥':'♡';
+  control.querySelector('.feed-like-count').textContent=likes.count;
+}
+function feedLikeControl(post){
+  const account=user.number,epoch=generation,id=post.id,token=epoch+'/'+id;
+  const current=()=>generation===epoch&&tab==='feed';
+  const controls=()=>feedPosts.querySelectorAll('[data-feed-like="'+id+'"]');
+  const control=button('',async()=>{
+    if(!current()||!control.isConnected||pendingFeedLikes.has(token))return;
+    const active=control.getAttribute('aria-pressed')!=='true';
+    pendingFeedLikes.add(token);
+    controls().forEach(node=>node.setAttribute('aria-disabled','true'));
+    try{
+      const result=await api('/friend-feed/'+id+'/like',{expectedAccount:account,active},{expectedAccount:account});
+      if(generation!==epoch||result.account!==account||result.postId!==id)return;
+      ++feedLikeRevision;
+      if(current())controls().forEach(node=>paintFeedLike(node,result.likes));
+    }catch(error){
+      if(!current())return;
+      if(error.message==='unknown_post'){
+        controls().forEach(node=>node.closest('.feed-post').remove());
+        void loadFeed(null,'这条动态已删除或不再可见。',true);
+      }else feedStatus.textContent=textError(error);
+    }finally{
+      pendingFeedLikes.delete(token);
+      if(current())controls().forEach(node=>node.removeAttribute('aria-disabled'));
+    }
+  },'outline feed-like');
+  control.dataset.feedLike=id;
+  const icon=el('span',null,'feed-like-icon');
+  icon.setAttribute('aria-hidden','true');
+  control.append(icon,el('span','点赞'),el('span',null,'feed-like-count'));
+  paintFeedLike(control,post.likes);
+  if(pendingFeedLikes.has(token))control.setAttribute('aria-disabled','true');
+  return control;
+}
+
 function feedPost(post) {
   const entry=el('article',null,'feed-post');
   entry.dataset.author=post.author.number;
@@ -776,6 +817,8 @@ function feedPost(post) {
     }
     entry.append(gallery);
   }
+  const actions=el('div',null,'feed-post-actions');
+  if(post.likes)actions.append(feedLikeControl(post));
   if(Array.isArray(post.recentComments)){
     const comments=el('div',null,'post-comments');
     for(const row of post.recentComments){
@@ -790,8 +833,10 @@ function feedPost(post) {
         current:scope=>generation===epoch&&tab==='feed'&&dialogGeneration===scope,
         refresh:notice=>loadFeed(null,notice,true)});
     },control),'report-action');
-    comments.append(control);entry.append(comments);
+    actions.append(control);
+    if(comments.childElementCount)entry.append(comments);
   }
+  if(actions.childElementCount)entry.append(actions);
   return entry;
 }
 
@@ -861,7 +906,11 @@ async function loadFeed(before=null,notice='',preserveScroll=false) {
   try {
     const params=new URLSearchParams({scope:feedScope,comments:'1'});
     if(before!==null)params.set('before',before);
-    const payload=await api('/friend-feed?'+params);
+    let payload,likeRevision;
+    do{
+      likeRevision=feedLikeRevision;
+      payload=await api('/friend-feed?'+params);
+    }while(current()&&likeRevision!==feedLikeRevision);
     if(!current())return;
     if(payload.account!==account) {
       leaveSession();
