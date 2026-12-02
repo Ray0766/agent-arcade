@@ -3349,9 +3349,15 @@ function showOriginalImage(message,album) {
   resend.hidden=true;
   image.addEventListener('load',()=>{loaded=true;save.hidden=false;resend.hidden=!available;},{once:true});
   image.addEventListener('error',()=>{loaded=false;image.hidden=save.hidden=ask.hidden=resend.hidden=true;status.textContent='原图目前不可查看。';});
+  const caption=message.attachment.caption?el('p',message.attachment.caption,'chat-original-caption'):null;
+  if(caption){
+    caption.hidden=true;
+    image.addEventListener('load',()=>{caption.hidden=false;},{once:true});
+    image.addEventListener('error',()=>{caption.hidden=true;},{once:true});
+  }
   const albumActions=album?[button('返回'+album.title,()=>void album.back(),'text-button'),
     button('查看原消息',()=>void album.locate(),'outline')]:[];
-  const scope=openDialog('原图',[...albumActions,image,save,ask,resend,note,status],chat);
+  const scope=openDialog('原图',[...albumActions,image,...(caption?[caption]:[]),save,ask,resend,note,status],chat);
   albumActions[0]?.focus();
   const current=()=>scope===dialogGeneration&&generation===epoch&&chat===group&&membershipRevision===revision&&
     (!direct||conversation?.cloudChat?.revision===aiConsentRevision);
