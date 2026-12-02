@@ -655,6 +655,25 @@ class SocialStore {
     this.run('INSERT INTO message_voices VALUES(?,?,?,?)',row.lastInsertRowid,voice.durationMs,voice.digest,voice.bytes);
     return this.message(this.one('SELECT * FROM messages WHERE id=?',row.lastInsertRowid));
   }
+  markVoiceListened(a,id,message,{expectedAccount,revision}) {
+    if(expectedAccount!==a)fail(409,'voice_session','账号已切换，请重新打开会话');
+    const chat=this.access(a,id);
+    if(revision!==chat.membershipRevision)fail(409,'voice_session','会话权限已变更，请重新打开');
+    const visible=this.one(`SELECT 1 FROM message_voices v JOIN messages m ON m.id=v.message
+      JOIN users sender ON sender.number=m.sender AND sender.kind='human'
+      WHERE m.chat=? AND m.id=? AND m.id>? AND m.removed=0`,id,message,chat.since);
+    if(!visible)fail(404,'unknown_voice','这条语音已无法播放');
+    this.run('INSERT INTO voice_listens(account,message) VALUES(?,?) ON CONFLICT DO NOTHING',a,message);
+    return {listened:true};
+  }
+  withVoiceListens(a,messages){
+    const ids=messages.filter(row=>row.attachment?.type==='voice'&&row.sender.kind==='human').map(row=>row.id);
+    if(!ids.length)return messages;
+    const slots=ids.map(()=>'?').join(',');
+    const heard=new Set(this.all(`SELECT message FROM voice_listens WHERE account=? AND message IN (${slots})`,
+      a,...ids).map(row=>row.message));
+    return messages.map(row=>heard.has(row.id)?{...row,listened:true}:row);
+  }
   messageVoice(a,id,message) {
     const chat=this.access(a,id);
     const voice=this.one(`SELECT v.bytes FROM message_voices v JOIN messages m ON m.id=v.message
@@ -723,8 +742,18 @@ class SocialStore {
       if(!/^[1-9]\d*$/u.test(raw)||!Number.isSafeInteger(value))fail(400,'cursor','消息位置无效');
       return value;
     };
+    const filters=['q','sender','from','until','before','type','listenStatus'];
+    if(params.has('senders')){
+      if(params.has('around')||filters.some(key=>params.has(key)))fail(400,'cursor','请选择一种查询方式');
+      const senders=this.all(`SELECT u.number,u.name AS displayName FROM users u JOIN (
+        SELECT account AS number FROM members WHERE chat=?
+        UNION
+        SELECT sender FROM messages WHERE chat=? AND id>? AND removed=0
+      ) visible ON visible.number=u.number ORDER BY u.name,u.number`,id,id,chat.since);
+      return {...scope,senders};
+    }
     if(params.has('around')){
-      if(params.has('q')||params.has('before'))fail(400,'cursor','请选择一种查询方式');
+      if(filters.some(key=>params.has(key)))fail(400,'cursor','请选择一种查询方式');
       const target=readId('around',null);
       const original=this.one('SELECT * FROM messages WHERE chat=? AND id=? AND id>? AND removed=0',id,target,chat.since);
       if(!original)fail(404,'unknown_message','这条消息已移除或不可查看');
@@ -733,13 +762,34 @@ class SocialStore {
       return {...scope,anchor:target,older:before.length>25,
         messages:this.withGroupCards(a,id,[...before.slice(0,25).reverse(),original,...after].map(row=>this.message(row)))};
     }
-    const query=string(params.get('q'),100,'搜索关键词');
+    const query=params.has('q')?string(params.get('q'),100,'搜索关键词'):null;
+    const sender=params.has('sender')?number(params.get('sender')):null;
+    const from=params.get('from'),until=params.get('until');
+    const type=params.get('type'),listenStatus=params.get('listenStatus');
+    if(type!==null&&type!=='voice')fail(400,'history_type','消息类型无效');
+    if(listenStatus!==null&&(type!=='voice'||!['listened','unlistened'].includes(listenStatus)))
+      fail(400,'history_type','语音收听状态无效');
+    if(from!==null||until!==null){
+      const valid=value=>/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u.test(value)&&
+        Number.isFinite(Date.parse(value))&&new Date(value).toISOString()===value;
+      if(!valid(from)||!valid(until)||until<=from||Date.parse(until)-Date.parse(from)>48*3600000)
+        fail(400,'history_date','搜索日期无效');
+    }
+    if(!query&&!sender&&!from&&!type)fail(400,'invalid_text','请选择日期或发送人，或填写关键词');
     const before=readId('before',Number.MAX_SAFE_INTEGER), limit=20;
-    const matches=this.all(`SELECT m.id,m.body AS text,m.created AS createdAt,u.name AS sender
+    const typeClause=type==='voice'?' AND v.message IS NOT NULL':'';
+    const listenClause=listenStatus===null?'':` AND u.kind='human' AND heard.message IS ${listenStatus==='listened'?'NOT ':''}NULL`;
+    const matches=this.all(`SELECT m.id,m.body AS text,m.created AS createdAt,u.name AS sender,v.duration_ms AS durationMs,
+      CASE WHEN v.message IS NOT NULL AND u.kind='human' THEN heard.message IS NOT NULL END AS listened
       FROM messages m JOIN users u ON u.number=m.sender
-      WHERE m.chat=? AND m.id>? AND m.id<? AND m.removed=0 AND instr(lower(m.body),lower(?))>0
-      ORDER BY m.id DESC LIMIT ?`,id,chat.since,before,query,limit+1);
-    const results=matches.slice(0,limit);
+      LEFT JOIN message_voices v ON v.message=m.id
+      LEFT JOIN voice_listens heard ON heard.message=v.message AND heard.account=?
+      WHERE m.chat=? AND m.id>? AND m.id<? AND m.removed=0
+        AND (? IS NULL OR m.sender=?) AND (? IS NULL OR (m.created>=? AND m.created<?))
+        AND (? IS NULL OR instr(lower(m.body),lower(?))>0)${typeClause}${listenClause}
+      ORDER BY m.id DESC LIMIT ?`,a,id,chat.since,before,sender,sender,from,from,until,query,query,limit+1);
+    const results=matches.slice(0,limit).map(({durationMs,listened,...row})=>durationMs===null?row:
+      {...row,category:'voice',durationMs,...(listened!==null&&{listened:Boolean(listened)})});
     return {...scope,results,next:matches.length>limit?results.at(-1).id:null};
   }
   historyPage(a,id,params) {

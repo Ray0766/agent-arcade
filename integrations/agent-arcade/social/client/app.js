@@ -1923,7 +1923,21 @@ function renderHistory(scroll) {
       if(!control){
         control=button('',()=>void toggleVoice(message,control),'outline voice-bubble');
         control.dataset.voiceId=message.id;
+        const icon=el('span',null,'voice-bubble-icon');
+        const detail=el('span',null,'voice-bubble-detail');
+        const readout=el('span',null,'voice-bubble-readout');
+        const progress=el('progress',null,'voice-playhead');
+        progress.max=1;
+        detail.setAttribute('aria-hidden','true');
+        icon.setAttribute('aria-hidden','true');
+        readout.append(el('span',null,'voice-bubble-status'),el('span',null,'voice-bubble-time'));
+        detail.append(readout,progress);
+        control.append(icon,detail);
         paintVoice(control,message.attachment.durationMs);
+      }
+      if(message.sender.kind==='human'){
+        const heard=el('span',message.listened?'已听完':'还没听完','voice-listened');
+        meta.append(heard);
       }
       content.append(meta,control);
     }else if(message.event&&!message.removed){
@@ -2628,6 +2642,7 @@ function showStickerPicker() {
 // Based on bothouse role-household/rh/static/rh-history.js at 8ec73a8f (Apache-2.0).
 // Cursor search and latest-response wins are kept; the local service supplies a bounded context page.
 function highlightHistoryHit(element,text,query){
+  if(!query){element.textContent=text?text.slice(0,200).toWellFormed()+(text.length>200?'…':''):'附件或语音消息';return;}
   const fold=value=>value.replace(/[A-Z]/g,c=>c.toLowerCase()); // Match SQLite's case folding without changing offsets.
   const needle=fold(query),lower=fold(text);
   const first=lower.indexOf(needle), start=Math.max(0,first-40);
@@ -2669,10 +2684,23 @@ historySearchButton?.addEventListener('click',()=>{
   if(!user||!chat||!conversation)return;
   const id=chat,account=user.number,visit=chatVisit,epoch=generation;
   const form=el('form',null,'history-search-form'), label=el('label','关键词');
-  const input=el('input');input.type='search';input.id='history-keyword';input.maxLength=100;input.required=true;
+  const input=el('input');input.type='search';input.id='history-keyword';input.maxLength=100;
   label.htmlFor=input.id;
   const submit=el('button','搜索','primary');submit.type='submit';
-  form.append(label,input,submit);
+  const senderLabel=el('label','发送人'),sender=el('select');
+  const dateLabel=el('label','日期（本地时间）'),day=el('input');
+  day.type='date';
+  sender.append(new Option('全部发送人',''));
+  senderLabel.append(sender);
+  dateLabel.append(day);
+  const typeLabel=el('label','消息类型'),messageType=el('select');
+  messageType.append(new Option('全部类型',''),new Option('语音','voice'));
+  typeLabel.append(messageType);
+  const listenStatusLabel=el('label','收听状态'),listenStatus=el('select');
+  listenStatus.append(new Option('全部状态',''),new Option('已听完','listened'),new Option('还没听完','unlistened'));
+  listenStatusLabel.append(listenStatus);
+  listenStatusLabel.hidden=true;
+  form.append(label,input,senderLabel,dateLabel,typeLabel,listenStatusLabel,submit);
   const status=el('p',null,'minor');status.setAttribute('role','status');
   const results=el('ul',null,'history-search-results');
   const more=button('更多结果',()=>void search(true),'outline');more.hidden=true;
@@ -2689,10 +2717,16 @@ historySearchButton?.addEventListener('click',()=>{
   historyFinder=marker;
   dialogCleanup=()=>{if(historyFinder===marker)historyFinder=undefined;};
   input.focus();
-  let searchSeq=0, query='', next=null, locateFlight;
+  let searchSeq=0, filters={}, next=null, locateFlight;
   const current=()=>dialog.open&&dialogGeneration===panel&&chat===id&&chatVisit===visit&&generation===epoch;
   const inScope=data=>data.historyFloor===historyFloor&&data.membershipRevision===membershipRevision;
   const route=params=>thread(id)+'/history-search?'+new URLSearchParams({account,...params});
+  void api(route({senders:1})).then(data=>{
+    if(!current()||!inScope(data))return;
+    for(const person of data.senders) sender.append(new Option(person.displayName+'（'+person.number+'）',person.number));
+  }).catch(()=>{
+    if(current())sender.options[0].textContent='加载发送人失败，请重新打开搜索';
+  });
   async function jumpTo(messageId){
     if(!current()||locateFlight)return;
     const seq=searchSeq, lock={};locateFlight=lock;
@@ -2711,21 +2745,53 @@ historySearchButton?.addEventListener('click',()=>{
   async function search(append){
     if(!current()||append&&!next)return;
     const seq=++searchSeq;
-    if(!append){query=input.value.trim();next=null;results.replaceChildren();}
-    if(!query)return;
+    if(!append){
+      filters={};
+      next=null;
+      results.replaceChildren();
+      const query=input.value.trim();
+      if(query)filters.q=query;
+      if(sender.value)filters.sender=sender.value;
+      if(messageType.value)filters.type=messageType.value;
+      if(filters.type==='voice'&&listenStatus.value)filters.listenStatus=listenStatus.value;
+      if(day.value){
+        if(!/^\d{4}-\d{2}-\d{2}$/u.test(day.value)){
+          status.textContent='请选择有效日期。';return;
+        }
+        const start=new Date(day.value+'T00:00:00');
+        const nextDay=new Date(day.value+'T00:00:00Z');
+        nextDay.setUTCDate(nextDay.getUTCDate()+1);
+        const end=new Date(nextDay.toISOString().split('T')[0]+'T00:00:00');
+        if(!Number.isFinite(end.getTime())||start>=end){
+          status.textContent='请选择有效日期。';return;
+        }
+        filters.from=start.toISOString();
+        filters.until=end.toISOString();
+      }
+      if(!Object.keys(filters).length){
+        status.textContent='请选择日期或发送人，或填写关键词。';return;
+      }
+    }
     const before=next;
     more.hidden=true;status.textContent='正在搜索…';
     try{
-      const data=await api(route({q:query,...(append&&{before})}));
+      const data=await api(route({...filters,...(append&&{before})}));
       if(!current()||seq!==searchSeq)return;
       if(!inScope(data)){status.textContent='会话权限已变化，请重新打开。';return;}
       let firstAdded;
       for(const hit of data.results){
         if(removedMessages.has(hit.id))continue;
         const snippet=el('span',null,'history-search-snippet');
-        highlightHistoryHit(snippet,hit.text,query);
+        if(hit.category==='voice'&&!hit.text){
+          snippet.textContent=hit.durationMs<1000?'不到 1 秒':voiceTime(Math.floor(hit.durationMs/1000));
+        }else highlightHistoryHit(snippet,hit.text,filters.q);
         const open=button('',()=>void jumpTo(hit.id),'history-search-hit');
-        open.append(el('span',hit.sender+'　'+time(hit.createdAt),'minor'),snippet);
+        const author=el('span',hit.sender+'　'+time(hit.createdAt),'minor');
+        if(hit.category==='voice'){
+          author.append(' · 语音');
+          if(typeof hit.listened==='boolean')author.append(' · '+(hit.listened?'已听完':'还没听完'));
+        }
+        open.append(author,snippet);
         const entry=el('li');
         entry.dataset.historyHit=hit.id;
         entry.append(open);results.append(entry);
@@ -2741,7 +2807,8 @@ historySearchButton?.addEventListener('click',()=>{
     }
   }
   form.addEventListener('submit',event=>{event.preventDefault();void search(false);});
-  input.addEventListener('input',()=>{
+  form.addEventListener('input',()=>{
+    listenStatusLabel.hidden=messageType.value!=='voice';
     ++searchSeq;locateFlight=undefined;next=null;results.replaceChildren();more.hidden=true;status.textContent='';
   });
 });
@@ -2910,11 +2977,26 @@ function showAiVoice({owned=false,selectedRole}={}){
 function voiceTime(seconds) {
   return Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
 }
-function paintVoice(control,durationMs,action='播放语音',audio) {
-  const total=durationMs<1000?'不到 1 秒':voiceTime(Math.floor(durationMs/1000));
-  const elapsed=audio?voiceTime(Math.floor(audio.currentTime))+' / ':'';
-  control.textContent=action+' · '+elapsed+total;
-  control.setAttribute('aria-label',action+' · '+total);
+const voiceBubbleStates={
+  ready:['语音','播放语音'],
+  loading:['正在加载','取消加载语音'],
+  buffering:['正在缓冲','暂停语音'],
+  playing:['播放中','暂停语音'],
+  paused:['已暂停','继续播放语音'],
+  failed:['播放失败','重试播放语音'],
+};
+function paintVoice(control,durationMs,state='ready',audio) {
+  const duration=Number.isFinite(audio?.duration)&&audio.duration>0?audio.duration:durationMs/1000;
+  const elapsed=Math.min(audio?.currentTime||0,duration);
+  const total=duration<1?'不到 1 秒':voiceTime(Math.floor(duration));
+  const timing=audio?voiceTime(Math.floor(elapsed))+' / '+total:total;
+  const [status,action]=voiceBubbleStates[state];
+  control.dataset.voiceState=state;
+  control.querySelector('.voice-bubble-status').textContent=status;
+  control.querySelector('.voice-bubble-time').textContent=timing;
+  control.querySelector('.voice-playhead').value=duration>0?elapsed/duration:0;
+  control.setAttribute('aria-label',action);
+  if(control.getAttribute('aria-description')!==timing)control.setAttribute('aria-description',timing);
 }
 function stopVoicePlayback() {
   const active=inlineVoice;
@@ -2938,7 +3020,7 @@ async function toggleVoice(message,control) {
   const current=inlineVoice;
   if(current?.id===message.id){
     if(current.loading)stopVoicePlayback();
-    else if(current.player.running){current.player.stop();paintVoice(control,durationMs,'继续播放语音',current.audio);}
+    else if(current.player.running){current.player.stop();paintVoice(control,durationMs,'paused',current.audio);}
     else current.player.start();
     return;
   }
@@ -2953,23 +3035,46 @@ async function toggleVoice(message,control) {
   const fail=()=>{
     if(inlineVoice!==active)return;
     stopVoicePlayback();
-    paintVoice(control,durationMs,'无法播放，重试语音');
+    paintVoice(control,durationMs,'failed');
   };
+  const visit=chatVisit,revision=membershipRevision,epoch=generation;
+  let sought=false;
+  audio.addEventListener('seeking',()=>{sought=true;});
+  const stillVisible=()=>generation===epoch&&chatVisit===visit&&chat===id&&user?.number===account&&
+    membershipRevision===revision&&visibleHistory().some(row=>row.id===message.id&&!row.removed);
+  async function saveListened(){
+    try{
+      await api(thread(id)+'/messages/'+message.id+'/listened',{expectedAccount:account,revision},{expectedAccount:account});
+      if(!stillVisible())return;
+      for(const rows of [messages,historyContext?.messages]){
+        const row=rows?.find(item=>item.id===message.id);
+        if(row)row.listened=true;
+      }
+      renderHistory(false);
+    }catch{
+      if(stillVisible())$('#send-error').textContent='听完状态未保存，可重新播放。';
+    }
+  }
   active.player=new VoiceQueuePlayer(audio,{
     baseURL:location.href,
     onState(state){
       if(inlineVoice!==active)return;
       if(state==='failed')fail();
-      else if(state==='completed')stopVoicePlayback();
-      else if(state==='paused')paintVoice(control,durationMs,'继续播放语音',audio);
-      else if(state==='loading'||state==='buffering')paintVoice(control,durationMs,'正在缓冲语音',audio);
+      else if(state==='completed'){
+        const completed=message.sender.kind==='human'&&!sought&&audio.ended&&audio.played.length===1&&
+          audio.played.start(0)<=0.05&&audio.played.end(0)>=audio.duration-0.05&&stillVisible();
+        stopVoicePlayback();
+        if(completed)void saveListened();
+      }
+      else if(state==='paused'||state==='playing')paintVoice(control,durationMs,state,audio);
+      else if(state==='loading'||state==='buffering')paintVoice(control,durationMs,'buffering',audio);
     },
     onProgress(){
-      if(inlineVoice===active&&active.player.running&&!audio.paused&&!audio.ended)
-        paintVoice(control,durationMs,'暂停语音',audio);
+      if(inlineVoice===active&&active.player.running)
+        paintVoice(control,durationMs,control.dataset.voiceState,audio);
     },
   });
-  paintVoice(control,durationMs,'取消加载语音');
+  paintVoice(control,durationMs,'loading');
   try {
     const response=await fetch('./api/v1'+thread(id)+'/messages/'+message.id+'/voice',{
       headers:{'X-Social-Account':account},credentials:'same-origin',cache:'no-store',

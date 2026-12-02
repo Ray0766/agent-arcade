@@ -197,7 +197,7 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     if (parts.length === 3 && action === 'read' && method === 'POST') return store.markConversationRead(a,id,body);
     if (parts.length === 3 && action === 'history-search' && method === 'GET') {
       const page=store.historySearch(a,id,params);
-      return page.messages?{...page,messages:store.withMessageReactions(a,id,store.withReplyPreviews(a,id,page.messages))}:page;
+      return page.messages?{...page,messages:store.withVoiceListens(a,store.withMessageReactions(a,id,store.withReplyPreviews(a,id,page.messages)))}:page;
     }
     if (parts.length === 3 && action === 'ai-consent' && method === 'POST') {
       if(!claudeUi)guard(store.directAiConsent(a,id)?.ai);
@@ -224,7 +224,7 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
         const ids=params.has('reactionIds')?params.get('reactionIds').split(','):[];
         if(ids.length>100||ids.some(value=>!(/^[1-9]\d*$/u.test(value)&&Number.isSafeInteger(Number(value)))))
           fail(400,'cursor','消息位置无效');
-        return {...page,messages:store.withMessageReactions(a,id,visible),
+        return {...page,messages:store.withVoiceListens(a,store.withMessageReactions(a,id,visible)),
           ...(ids.length&&params.get('eventUpdates')==='1'&&{eventUpdates:store.eventSummaries(a,id,ids.map(Number))}),
           ...(ids.length&&params.get('pollUpdates')==='1'&&{pollUpdates:store.pollSummaries(a,id,ids.map(Number))}),
           ...(ids.length&&{reactionUpdates:store.reactionSummaries(a,id,ids.map(Number))})};
@@ -248,6 +248,8 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
         return {message,directTurn,groupTurn,personalTurn,abortProactive,bothouseTurn};
       }
     }
+    if(parts.length===5&&action==='messages'&&sub==='listened'&&method==='POST'&&/^[1-9]\d*$/u.test(msg))
+      return store.markVoiceListened(a,id,Number(msg),body);
     if(parts.length===5&&action==='messages'&&sub==='reaction'&&method==='POST'&&/^[1-9]\d*$/u.test(msg))
       return store.setMessageReaction(a,id,Number(msg),body);
     if(parts.length===5&&action==='messages'&&sub==='task-retry'&&method==='POST'&&/^[1-9]\d*$/u.test(msg))
