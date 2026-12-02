@@ -23,15 +23,24 @@ const source=`using System;using System.IO;using System.Diagnostics;using System
 class ArcadeInert {
  [System.Runtime.InteropServices.DllImport("kernel32.dll",SetLastError=true)]
  static extern Microsoft.Win32.SafeHandles.SafeWaitHandle OpenProcess(uint access,bool inherit,int pid);
+ static int HoldUntilCleanup() {
+  Console.OpenStandardOutput().WriteByte(1);
+  Thread.Sleep(Timeout.Infinite);
+  return 0;
+ }
  static int Main(string[] args) {
+  if(args.Length==2 && args[0]=="--reserve-test-pids"){
+   using(var manager=OpenProcess(0x100000,false,int.Parse(args[1]))){
+    return manager.IsInvalid ? 4 : HoldUntilCleanup();
+   }
+  }
   if(args.Length==4 && args[0]=="--reserve-test-pids"){
    // SYNCHRONIZE can wait for exit; it grants no right to stop a process.
    using(var manager=OpenProcess(0x100000,false,int.Parse(args[1])))
    using(var launcher=OpenProcess(0x100000,false,int.Parse(args[2])))
    using(var ownedChild=OpenProcess(0x100000,false,int.Parse(args[3]))){
     if(manager.IsInvalid || launcher.IsInvalid || ownedChild.IsInvalid)return 4;
-    Console.OpenStandardOutput().WriteByte(1);
-    Thread.Sleep(Timeout.Infinite);
+    return HoldUntilCleanup();
    }
   }
   if (Path.GetFileName(Process.GetCurrentProcess().MainModule.FileName).Equals("QQ.exe",StringComparison.OrdinalIgnoreCase)) { while(true) Thread.Sleep(1000); }
@@ -95,8 +104,9 @@ async function buildFixture(t,{detached=false}={}){
 }
 // Positive crash cases require the original PIDs to stay absent across independent
 // native observations. The control holds wait-only handles before the worker exits.
-async function privateControl(f,{samePath=false,worker}={}){
- const reserve=[];
+async function privateControl(f,{samePath=false,worker,managerProof}={}){
+ assert(!(worker && managerProof),'choose either the worker tree or its manager');
+ const reserve=managerProof?[managerProof]:[];
  if(worker){
   const launcher=worker.ready.rows.find(row=>row.parentPid===worker.proof.pid);
   assert(launcher,'expected a recorded launcher owned by the live worker');
