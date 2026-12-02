@@ -922,8 +922,8 @@ class SocialStore {
   recallMessage(a,id,message,body){
     const source=this.messageRecallSource(a,id,message,body);
     if(!source.removed){
-      const [view]=this.withGroupCards(a,id,[this.message(source)]);
-      if(!source.body.trim()||view.attachment||view.task||view.imageQuestion||view.poll||view.event||view.preparationCard)
+      const view=this.message(source);
+      if(!source.body.trim()||view.attachment||view.task||view.imageQuestion)
         fail(403,'recall_unavailable','仅支持撤回本人发送的普通文字消息');
       this.run('INSERT INTO recalled_message_text(message,body) VALUES(?,?)',message,source.body);
       this.run("UPDATE messages SET removed=1,body='' WHERE id=?",message);
