@@ -477,3 +477,19 @@ button.message-quote { display:block; width:100%; font:inherit; color:inherit; b
 .group-poll-fields {display:grid;gap:8px}
 .group-poll-field {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end}
 .group-poll-field label,.group-poll-field input {min-width:0;width:100%}
+.group-event-card {display:grid;gap:10px;width:min(100%,28rem);box-sizing:border-box;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--paper);overflow-wrap:anywhere}
+.bubble:has(.group-event-card) {width:min(88%,32rem)}
+.bubble:has(.group-event-card) .bubble-content {flex:1;min-width:0}
+.history-anchor .group-event-card {outline:2px solid var(--plum);outline-offset:3px}
+.group-event-card h3 {font-size:1.04rem;line-height:1.35;margin:0}
+.group-event-facts {display:grid;grid-template-columns:auto minmax(0,1fr);gap:7px 10px;padding:9px 10px;margin:0;border-radius:8px;background:var(--wash)}
+.group-event-facts dt {font-size:.84rem;color:var(--muted)}
+.group-event-facts dd {margin:0}
+.group-event-facts time {font-weight:700;font-variant-numeric:tabular-nums}
+.group-event-zone {display:block;font-size:.75rem;color:var(--muted)}
+.group-event-participants,.group-event-card .feedback {margin:0}
+.group-event-card .feedback:empty {display:none}
+.group-event-response {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px}
+.group-event-joined {color:var(--plum);font-weight:700}
+.group-event-form {display:grid;gap:12px}
+.group-event-form input {display:block;width:100%;min-width:0}

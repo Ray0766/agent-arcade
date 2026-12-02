@@ -6,7 +6,7 @@ const {once}=require('node:events');
 const {SocialStore}=require('./store.cjs');
 const {createServer}=require('./http.cjs');
 
-test('group poll messages keep one private choice per voter across reads, retries and membership changes',async t=>{
+async function pollGroup(t){
   const store=new SocialStore(':memory:');
   const server=createServer(store).listen(0,'127.0.0.1');
   t.after(async()=>{await new Promise(resolve=>server.close(resolve));store.db.close();});
@@ -28,10 +28,15 @@ test('group poll messages keep one private choice per voter across reads, retrie
       headers:{Cookie:cookies.get(account),'Content-Type':'application/json','X-Social-Account':account},
       body:body&&JSON.stringify(body)});
     const data=await response.json();
-    assert.equal(response.status,status,JSON.stringify(data));
+    assert([status].flat().includes(response.status),response.status+' '+JSON.stringify(data));
     return data;
   }
   const write=(account,clientId)=>({expectedAccount:account,membershipRevision:store.access(account,group).membershipRevision,clientId});
+  return {store,owner,peer,third,guest,direct,group,request,write};
+}
+
+test('group poll messages keep one private choice per voter across reads, retries and membership changes',async t=>{
+  const {store,owner,peer,third,guest,group,direct,request,write}=await pollGroup(t);
   const options=['北门蓝色长椅','东桥入口','桥下台阶'];
   const input={...write(owner,'create-first'),question:'周日在哪里碰面？',options};
   assert.equal((await request(owner,'/polls',{...input,options:['东桥',' 东桥 ']},400)).error.code,'poll_invalid');
@@ -84,4 +89,56 @@ test('group poll messages keep one private choice per voter across reads, retrie
   assert.deepEqual((await request(owner,updates)).pollUpdates,{});
   assert.equal((await request(third,'/messages')).messages[0].poll,undefined);
   assert.equal((await request(third,route,secondBallot,404)).error.code,'unknown_poll');
+});
+
+test('group event attendance follows the original message and current group membership',async t=>{
+  const {store,owner,peer,third,group,direct,request,write}=await pollGroup(t);
+  const create={...write(owner,'event-create'),title:'周日河边散步 · 东桥集合',location:'东桥入口的蓝色长椅',
+    startsAt:'2026-11-28T23:00:00.000Z',timeZone:'Australia/Sydney'};
+  for(const change of [{startsAt:'2026-02-31T09:00:00.000Z'},{timeZone:'Nowhere/City'},{location:'  '}])
+    await request(owner,'/events',{...create,...change},400);
+  await request(owner,'/events',create,400,direct);
+  const [first,retry]=await Promise.all([request(owner,'/events',create),request(owner,'/events',create)]);
+  assert.deepEqual(retry,first);
+  const {message}=first,id=message.id,route='/messages/'+id+'/attendance';
+  assert.equal(message.event.title,create.title);
+  assert.equal(message.event.total,0);
+  await request(owner,'/events',{...create,location:'北门'},409);
+  const signup={...write(peer,'event-zhou-join'),attending:true};
+  await Promise.all([request(peer,route,signup),request(peer,route,signup),
+    request(third,route,{...write(third,'event-chen-join'),attending:true})]);
+  const update='/messages?after='+id+'&reactionIds='+id+'&eventUpdates=1';
+  const view=async account=>(await request(account,update)).eventUpdates[id];
+  const joined=await view(peer);
+  assert.deepEqual(joined.participants,[{number:third,displayName:'陈屿'},{number:peer,displayName:'周宁'}]);
+  assert.deepEqual([joined.total,joined.version,joined.myAttending],[2,2,true]);
+  assert.equal((await view(owner)).myAttending,false);
+  assert.deepEqual((await request(peer,'/history-search?account='+peer+'&around='+id)).messages[0].event,joined);
+  assert.deepEqual((await request(peer,'')).conversation.lastMessage.event,joined);
+  assert.equal((await request(peer,'/messages')).messages.length,1);
+  const second=store.createGroup(owner,'另一河边小队',[peer,third]).id;
+  const otherWrite={...signup,membershipRevision:store.access(peer,second).membershipRevision};
+  await request(peer,route,otherWrite,404,second);
+  assert.deepEqual((await request(peer,update,undefined,200,second)).eventUpdates,{});
+  await request(third,route,signup,409);
+  await request(peer,route,{...signup,attending:false},409);
+  const cancel={...write(peer,'event-zhou-cancel'),attending:false};
+  const cancelled=(await request(peer,route,cancel)).event;
+  assert.deepEqual([cancelled.myAttending,cancelled.total,cancelled.version],[false,1,3]);
+  assert.deepEqual((await request(peer,route,signup)).event,cancelled);
+  assert.deepEqual((await request(peer,route,cancel)).event,cancelled);
+  assert.equal((await request(owner,'/events',create)).message.id,id);
+  store.remove(owner,group,third,false);
+  const empty=await view(owner);
+  assert.deepEqual([empty.total,empty.participants,empty.version],[0,[],4]);
+  await request(third,update,undefined,404);
+  await request(third,route,{...signup,expectedAccount:third},404);
+  store.addMembers(owner,group,[third]);
+  assert.deepEqual((await request(third,update)).eventUpdates,{});
+  assert.equal((await request(third,'/messages')).messages.length,0);
+  await request(third,route,{...write(third,'event-rejoin'),attending:true},404);
+  assert.deepEqual(await view(owner),empty);
+  store.run("UPDATE messages SET removed=1,body='' WHERE id=?",id);
+  assert.deepEqual((await request(owner,update)).eventUpdates,{});
+  await request(peer,route,signup,404);
 });
