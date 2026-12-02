@@ -32,7 +32,7 @@ export function openComments(post,{account,api,el,button,openDialog,closeDialog,
   const nodes=[];
   if(anchor){
     const actions=el('div',null,'actions');
-    actions.append(button('返回回复我的',backToInbox,'text-button'),latest);
+    actions.append(button('返回评论与回复',backToInbox,'text-button'),latest);
     nodes.push(actions,el('p',post.author.displayName+'（'+post.author.number+'）','minor'));
   }
   nodes.push(el('p',post.text,'feed-post__body feed-comment-post'));
@@ -190,16 +190,16 @@ export function openComments(post,{account,api,el,button,openDialog,closeDialog,
   }else void read(null);
 }
 
-export function openFeedReplyInbox({account,api,el,button,openDialog,textError,current,time,openTarget}){
-  const path='/friend-feed/replies-inbox';
+export function openFeedCommentInbox({account,api,el,button,openDialog,textError,current,time,openTarget}){
+  const path='/friend-feed/comments-inbox';
   const status=el('p',null,'history-search-status');
   status.setAttribute('role','status');
   const results=el('ul',null,'history-search-results mentions-inbox');
   let cursor=null,failedBefore=null,opening=false,readVersion=0;
-  const more=button('更早的回复',()=>void read(cursor));
+  const more=button('更早的消息',()=>void read(cursor));
   const retry=button('重新读取',()=>void read(failedBefore));
   more.hidden=retry.hidden=true;
-  const scope=openDialog('回复我的',[status,results,more,retry]);
+  const scope=openDialog('评论与回复',[status,results,more,retry]);
   async function locate(id){
     if(opening||!current(scope))return;
     opening=true;
@@ -213,33 +213,34 @@ export function openFeedReplyInbox({account,api,el,button,openDialog,textError,c
       if(result.account!==account)throw new Error('feed_session');
       openTarget(result);
     }catch(error){
-      if(current(scope))await read(null,error.status===404?'这条回复已删除或不再可见。':textError(error));
+      if(current(scope))await read(null,error.status===404?'这条评论或回复已删除或不再可见。':textError(error));
     }finally{opening=false;}
   }
   async function read(before,notice=''){
     const version=++readVersion;
     const active=()=>current(scope)&&readVersion===version;
     more.disabled=retry.disabled=true;
-    status.textContent=notice||'正在读取回复…';
+    status.textContent=notice||'正在读取评论与回复…';
     try{
       const page=await api(path+(before===null?'':'?before='+before),undefined,{expectedAccount:account});
       if(!active())return;
       if(page.account!==account)throw new Error('feed_session');
       if(before===null)results.replaceChildren();
-      for(const reply of page.replies){
-        const row=el('li'),hit=button('',()=>void locate(reply.id),'history-search-hit');
+      for(const item of page.items){
+        const row=el('li'),hit=button('',()=>void locate(item.id),'history-search-hit');
         const meta=el('span',null,'history-search-meta'),who=el('span',null,'history-search-author');
-        const date=el('time',time(reply.createdAt));
-        date.dateTime=reply.createdAt;
-        who.append(el('strong',reply.author.displayName),el('span',reply.author.number,'history-search-account'));
+        const date=el('time',time(item.createdAt));
+        date.dateTime=item.createdAt;
+        who.append(el('strong',item.author.displayName),el('span',item.author.number,'history-search-account'));
         meta.append(who,date);
-        hit.append(meta,el('span',reply.excerpt,'history-search-snippet'));
+        const action=el('span',item.kind==='comment'?'评论了你的动态':'回复了你的评论','mentions-inbox-group');
+        hit.append(meta,action,el('span',item.excerpt,'history-search-snippet'));
         row.append(hit);results.append(row);
       }
       cursor=page.nextBefore;
       more.hidden=cursor===null;
       retry.hidden=true;
-      status.textContent=notice||(results.childElementCount?'':'还没有收到针对你评论的回复。');
+      status.textContent=notice||(results.childElementCount?'':'还没有收到动态评论或评论回复。');
     }catch(error){
       if(!active())return;
       if(error.message==='feed_session'){

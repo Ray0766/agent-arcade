@@ -51,27 +51,54 @@ function repliesToViewer(store,viewer,{before=null,reply=null,limit=20}){
     ORDER BY c.id DESC LIMIT $limit`,{$viewer:viewer,$includeOthers:1,$limit:limit,
     ...(before!==null&&{$before:before}),...(reply!==null&&{$reply:reply})});
 }
-function repliesInbox(store,viewer,params){
+function commentsToAuthor(store,viewer,{before=null,comment=null,limit=20}){
+  const audience={owner:'p.author',post:'p.id',kind:"'human'",marker:'p.removed_at'};
+  return store.all(`SELECT c.id,c.post AS postId,c.id AS targetId,c.created AS createdAt,
+      sender.number,sender.name AS displayName,substr(c.body,1,160) AS excerpt,length(c.body)>160 AS clipped
+    FROM friend_posts p
+    JOIN friend_post_comments c ON c.post=p.id
+    JOIN users sender ON sender.number=c.author
+    WHERE p.author=$viewer AND c.author<>$viewer AND ${feedPostVisible}
+      AND ${visibleComment('c.author',audience)}
+      AND NOT EXISTS (SELECT 1 FROM friend_post_comment_replies r WHERE r.comment=c.id)
+      ${before===null?'':'AND c.id<$before'} ${comment===null?'':'AND c.id=$comment'}
+    ORDER BY c.id DESC LIMIT $limit`,{$viewer:viewer,$limit:limit,
+    ...(before!==null&&{$before:before}),...(comment!==null&&{$comment:comment})});
+}
+function repliesInbox(store,viewer,params,includeComments=false){
   const before=params.get('before'),limit=20;
-  if(before!==null&&!validId(before))fail(400,'feed_filter','回复分页无效');
-  const rows=repliesToViewer(store,viewer,{before:before===null?null:Number(before),limit:limit+1});
+  if(before!==null&&!validId(before))fail(400,'feed_filter','评论收件分页无效');
+  const page={before:before===null?null:Number(before),limit:limit+1};
+  const rows=repliesToViewer(store,viewer,page);
+  if(includeComments){
+    rows.push(...commentsToAuthor(store,viewer,page));
+    rows.sort((a,b)=>b.id-a.id);
+  }
   return {
     account:viewer,
-    replies:rows.slice(0,limit).map(({id,createdAt,number,displayName,excerpt,clipped})=>({
+    [includeComments?'items':'replies']:rows.slice(0,limit).map(({id,targetId,createdAt,number,displayName,excerpt,clipped})=>({
       id,createdAt,author:{number,displayName},excerpt:excerpt+(clipped?'…':''),
+      ...(includeComments&&{kind:id===targetId?'comment':'reply'}),
     })),
     nextBefore:rows.length>limit?rows[limit-1].id:null,
   };
 }
-function openInboxReply(store,viewer,id){
-  const reply=validId(id)&&repliesToViewer(store,viewer,{reply:Number(id),limit:1})[0];
-  if(!reply)fail(404,'unknown_inbox_reply','这条回复已删除或不再可见');
-  const post=store.readFriendPost(viewer,reply.postId);
-  const target=visibleCommentById(store,viewer,post,reply.targetId);
-  const comment=visibleCommentById(store,viewer,post,reply.id);
-  if(comment.replyTo?.id!==target.id)fail(404,'unknown_inbox_reply','这条回复已删除或不再可见');
+function openInboxReply(store,viewer,id,includeComments=false){
+  const entry=validId(id)&&(repliesToViewer(store,viewer,{reply:Number(id),limit:1})[0]??
+    (includeComments?commentsToAuthor(store,viewer,{comment:Number(id),limit:1})[0]:undefined));
+  const unavailable=()=>fail(404,'unknown_inbox_reply',includeComments?
+    '这条评论或回复已删除或不再可见':'这条回复已删除或不再可见');
+  if(!entry)unavailable();
+  const post=store.readFriendPost(viewer,entry.postId);
+  const target=visibleCommentById(store,viewer,post,entry.targetId);
+  const comments=[];
+  if(entry.id!==entry.targetId){
+    const reply=visibleCommentById(store,viewer,post,entry.id);
+    if(reply.replyTo?.id!==target.id)unavailable();
+    comments.push(reply);
+  }
   const older=commentPage(store,viewer,post,String(target.id));
-  return {account:viewer,post,targetId:target.id,comments:[comment,target,...older.comments],nextBefore:older.nextBefore};
+  return {account:viewer,post,targetId:target.id,comments:[...comments,target,...older.comments],nextBefore:older.nextBefore};
 }
 function commentsRoute(store,viewer,id,method,params,body){
   const post=validId(id)&&store.visibleFriendPost(viewer,Number(id));
