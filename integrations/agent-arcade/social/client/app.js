@@ -5850,7 +5850,7 @@ function showGroupHighlights({resume}={}){
       if(active()){opening=false;control.disabled=false;}
     }
   }
-  const types={text:'文字',image:'图片',file:'文件',voice:'语音'};
+  const types={text:'文字',image:'图片',file:'文件',poll:'投票',event:'活动',voice:'语音'};
   function add(row){
     const entry=el('li');
     entry.dataset.highlightMessage=row.id;
@@ -5860,6 +5860,7 @@ function showGroupHighlights({resume}={}){
     meta.append(el('strong',row.sender),date);
     const kind=types[row.kind]??(row.image?'图片':'文字');
     const category=el('span',kind,'group-highlight-kind');
+    if(row.status)category.append(el('span',row.status,'group-highlight-state'));
     const title=el('span',row.title||(row.image?'图片':row.text||'群消息'),'group-highlight-excerpt');
     jump.append(category,title,meta);
     if(row.reason){

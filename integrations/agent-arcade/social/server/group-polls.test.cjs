@@ -289,3 +289,23 @@ test('an existing poll opens on upgrade and its final version and counts survive
   store=new SocialStore(filename);
   assert.deepEqual(read(),{...open,closed:true,version:2});
 });
+
+test('highlight summaries follow the readable original poll and event status',async t=>{
+  const {store,group,owner,peer,guest,request,write}=await pollGroup(t);
+  const {groupHighlights}=require('./group-highlights.cjs');
+  const poll=(await request(owner,'/polls',{...write(owner,'highlight-poll'),question:'周日在哪里碰面？',options:['东桥','北门']})).message.id;
+  const event=(await request(owner,'/events',{...write(owner,'highlight-event'),title:'河边散步',location:'东桥',
+    startsAt:new Date(Date.now()+86400000).toISOString(),timeZone:'Australia/Sydney'})).message.id;
+  for(const message of [poll,event])groupHighlights(store,owner,group,null,{...write(owner),active:true,message});
+  const list=account=>groupHighlights(store,account,group,new URLSearchParams({account})).items;
+  assert.deepEqual(list(peer).map(({id,kind,title,status})=>[id,kind,title,status]),[
+    [event,'event','河边散步','未开始'],[poll,'poll','周日在哪里碰面？','投票中']
+  ]);
+  await request(owner,'/messages/'+poll+'/close-poll',write(owner,'close-highlight'));
+  await request(owner,'/messages/'+event+'/cancel-event',{...write(owner,'cancel-highlight'),expectedRevision:0});
+  assert.deepEqual(list(peer).map(row=>row.status),['已取消','已结束']);
+  assert.throws(()=>list(guest),{status:404});
+  store.remove(owner,group,peer,false);
+  store.addMembers(owner,group,[peer]);
+  assert.deepEqual(list(peer),[]);
+});
