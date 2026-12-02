@@ -756,20 +756,22 @@ function refreshContactVisits(force=false){
   const numbers=friends.filter(person=>person.kind==='human'&&person.number!==account).map(person=>person.number).sort();
   const key=numbers.join(',');
   if(contactVisitState?.key!==key||contactVisitState.account!==account||contactVisitState.epoch!==epoch)
-    contactVisitState={account,epoch,key,allowed:new Set(),checkedAt:0};
+    contactVisitState={account,epoch,key,allowed:new Map(),checkedAt:0};
   const state=contactVisitState;
   if(state.loading||!force&&Date.now()-state.checkedAt<5000)return;
   const current=()=>contactVisitState===state&&generation===epoch&&user?.number===account&&
     tab==='contacts'&&contactGroupFilter.value==='visitable';
   state.loading=true;
-  const allowed=new Set();
+  const allowed=new Map();
   let cursor=0,offline=false;
   async function check(){
     while(current()&&!offline&&cursor<numbers.length){
       const number=numbers[cursor++];
       try{
-        const peer=await visitDestination(account,number);
-        if(peer.account===account&&peer.number===number&&peer.available===true&&peer.planetId)allowed.add(number);
+        const query=new URLSearchParams({available:'1',summary:'1',number});
+        const peer=await api('/friend-planet?'+query,undefined,{expectedAccount:account,timeoutMs:5500});
+        if(peer.account===account&&peer.number===number&&peer.available===true&&peer.planetId)
+          allowed.set(number,peer.planetName??'');
       }catch(error){
         if(error.message==='planet_offline')offline=true;
       }
@@ -779,7 +781,7 @@ function refreshContactVisits(force=false){
     if(!current())return;
     if(offline)allowed.clear();
     const changed=!state.checkedAt||offline!==state.offline||allowed.size!==state.allowed.size||
-      [...allowed].some(number=>!state.allowed.has(number));
+      [...allowed].some(([number,name])=>state.allowed.get(number)!==name);
     Object.assign(state,{allowed,offline,checkedAt:Date.now(),loading:false});
     if(changed)renderDirectory();
   });
@@ -872,6 +874,7 @@ function renderDirectory() {
     const selected=contactGroupFilter.value,query=contactText(contactQuery.value);
     const visitable=selected==='visitable';
     contactVisitNotice.hidden=!visitable;
+    contactQuery.placeholder=visitable?'搜索好友或星球名':'搜索备注、昵称或用户号';
     if(!visitable)contactVisitNotice.textContent='';
     refreshContactVisits();
     const visitedFocus=document.activeElement?.dataset.contactPlanet;
@@ -880,16 +883,24 @@ function renderDirectory() {
       const group=membership.get(person.number);
       const inGroup=visitable?person.kind==='human'&&contactVisitState?.allowed.has(person.number):
         selected==='all'||group===selected||selected==='unfiled'&&person.kind==='human'&&!group;
-      return inGroup&&(!query||[person.remark,person.displayName,person.number].some(value=>contactText(value).includes(query)));
+      const planetName=visitable?contactVisitState?.allowed.get(person.number):undefined;
+      return inGroup&&(!query||[person.remark,person.displayName,person.number,planetName]
+        .some(value=>contactText(value).includes(query)));
     });
     const rows=matches.map(person=>{
       const name=person.remark||person.displayName;
       const identity=[person.remark&&person.displayName,person.number].filter(Boolean).join(' · ');
       if(visitable){
         const entry=row(name,identity,person.number,()=>void openContactPlanet(person.number,entry),'','',false,person);
+        const planetName=contactVisitState.allowed.get(person.number);
+        if(planetName){
+          const summary=el('small',planetName,'contact-visit-planet-name');
+          summary.title=planetName;
+          entry.children[1].append(summary);
+        }
         entry.append(el('span','拜访星球','contact-visit-action'));
         entry.dataset.contactPlanet=person.number;
-        entry.setAttribute('aria-label',[name,identity,'拜访星球'].join('，'));
+        entry.setAttribute('aria-label',[name,identity,planetName,'拜访星球'].filter(Boolean).join('，'));
         return entry;
       }
       const account=user.number;
