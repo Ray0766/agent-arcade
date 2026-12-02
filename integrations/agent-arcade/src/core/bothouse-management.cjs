@@ -9,6 +9,7 @@ const crypto = require('node:crypto');
 const {execFile} = require('node:child_process');
 const {promisify} = require('node:util');
 const {worldResidentControls}=require('./world-resident-controls.cjs');
+const {worldVisitSettings}=require('./world-visit-settings.cjs');
 const {installVisitPhoto}=require('./visit-photo-return.cjs');
 const run = promisify(execFile);
 const fail = code => { throw Object.assign(new Error(code), {code}); };
@@ -228,8 +229,13 @@ function mountBothouse({window,WebContentsView,session,dialog,profile,language,i
     if(['residents-open','residents-connect','residents-disconnect'].includes(value?.action)){
       return guest?.residents ? guest.residents(value.action.slice('residents-'.length)) : {state:'closed'};
     }
-    if(['visits-status','visits-allow','visits-close'].includes(value?.action)){
-      return guest?.visits?guest.visits(value.action):{state:'closed'};
+    if(['visits-status','visits-save'].includes(value?.action)){
+      return guest?.visits?guest.visits(value.action,value):{state:'closed'};
+    }
+    if(value?.action==='world-host-overlay'){
+      if(!guest?.visits||typeof value.open!=='boolean')return false;
+      guest.view.setVisible(!value.open);
+      return true;
     }
     if(value?.action==='world-layout'){
       if(guest?.residents && Number.isFinite(value.headerBottom)&&value.headerBottom>=1&&value.headerBottom<=200){
@@ -320,19 +326,8 @@ function mountBothouse({window,WebContentsView,session,dialog,profile,language,i
       guest={view};top=value.headerBottom;
       if(world){
         const friends=session.fromPartition('persist:arcade-social');
-        if(!value.friend)guest.visits=async action=>{
-          const url=socialOrigin+'/api/v1/planet-visits';
-          try{
-            const reply=action==='visits-status'?await friends.fetch(url,{credentials:'include',redirect:'error',
-              cache:'no-store',signal:AbortSignal.timeout(7000)}):await postWorldJSON(friends,url,
-              {expectedAccount:target.account,worldOrigin:origin,sharing:action==='visits-allow'});
-            if(!current())return {state:'closed'};
-            const result=await reply.json();
-            if(!reply.ok)return {state:result.error?.code==='planet_home'?'home':'unavailable'};
-            if(result.account!==target.account||typeof result.sharing!=='boolean')return {state:'unavailable'};
-            return {state:'ready',sharing:result.sharing};
-          }catch{return {state:'unavailable'};}
-        };
+        if(!value.friend)guest.visits=worldVisitSettings({session:friends,socialOrigin,worldOrigin:origin,
+          account:target.account,current,post:postWorldJSON});
         guest.residents=worldResidentControls({world:isolated,worldOrigin:origin,socialOrigin,
           friends:session.fromPartition('persist:arcade-social'),account:target.account,current,
           onRollback:value=>{rollbackPending=value;}});

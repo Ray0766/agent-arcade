@@ -52,7 +52,7 @@
   const socialTools=[];
   let bothouseActive=false,bothouseEpoch=0,bothousePanel,bothouseBack,bothouseCopy,bothouseRetry,bothouseChoose;
   let worldActive=false,residentStrip,residentButton,residentRetry,residentNote,residentState,residentBusy=false;
-  let worldFriend,visitsButton,visitsNote,visitSharing;
+  let worldFriend,visitSettings;
   const residentMessages={
     ready:['连接后，访客可见已授权 AI 的名称、形象和近期活动。好友来访可单独设置。','Visitors can see your connected AI and their recent activity. You can control friend visits separately.'],
     home:['请先回到自己的星球。','Land on your own planet first.'],
@@ -86,23 +86,9 @@
       const value=await window.arcade.storeBothouse({action:'residents-'+action});
       if(visit===bothouseEpoch&&bothouseActive&&worldActive && value?.state!=='closed'){
         residentState=value?.state?value:{state:'unavailable',connected:residentState.connected};
-        if(action!=='open'&&!visitsButton.disabled)void visitPreference('visits-status');
       }
     }catch{if(visit===bothouseEpoch)residentState={state:'unavailable',connected:residentState.connected};}
     finally{if(visit===bothouseEpoch){residentBusy=false;drawResidents();}}
-  }
-  async function visitPreference(action){
-    const epoch=bothouseEpoch;
-    visitsButton.disabled=true;
-    const response=await window.arcade.storeBothouse({action}).catch(()=>null);
-    if(epoch!==bothouseEpoch||!worldActive||!bothouseActive)return;
-    const ok=response?.state==='ready';
-    visitSharing=ok?response.sharing:undefined;
-    visitsButton.disabled=false;
-    setText(visitsButton,visitSharing===undefined?tr('重试来访设置','Retry visit settings'):
-      visitSharing?tr('关闭好友来访','Stop friend visits'):tr('允许好友来访','Allow friend visits'));
-    setText(visitsNote,ok?(visitSharing?tr('离线时好友也能从私聊拜访。','Friends can visit from chat while you’re offline.'):''):
-      response?.state==='home'?tr('请先建立自己的家园。','Create your home first.'):tr('暂时无法核对来访设置。','Visit settings are unavailable.'));
   }
   const worldMessage={
     'original-home':['请先在原设备用同一好友账号打开自己的星球，再回到这里重试。','Open your planet on the original device with the same Friends account, then retry here.'],
@@ -131,6 +117,7 @@
   }
   async function showBothouse(action='open',friend){
     worldFriend=friend;
+    visitSettings?.reset();
     toggleSocialMenu(false,{focus:false});
     leaveSocial();
     bothouseActive=true;worldActive=action==='world';
@@ -149,9 +136,6 @@
       if(worldActive&&state==='ready'&&!friend){
         residentState={state:'ready',connected:false};
         residentStrip.hidden=false;bar.dataset.worldResidents='open';
-        visitSharing=undefined;
-        setText(visitsButton,tr('正在读取来访设置…','Loading visit settings…'));setText(visitsNote,'');
-        void visitPreference('visits-status');
         void residentsAction('open');
       }
     }
@@ -159,6 +143,7 @@
   function leaveBothouse(photoReceipt){
     if(!bothouseActive)return;
     bothouseActive=false;++bothouseEpoch;
+    visitSettings?.reset();
     residentStrip.hidden=true;residentBusy=false;delete bar.dataset.worldResidents;
     delete document.documentElement.dataset.storeBothouse;
     delete document.documentElement.dataset.storeSocial;
@@ -243,9 +228,17 @@
       residentRetry.onclick=()=>void residentsAction('connect');
       residentNote=el('span','store-resident-note');residentNote.id='store-resident-status';residentNote.setAttribute('role','status');
       residentButton.setAttribute('aria-describedby',residentNote.id);
-      visitsButton=el('button','shell-ws-button');visitsButton.type='button';visitsButton.id='store-friend-visits';
-      visitsButton.onclick=()=>void visitPreference(visitSharing===undefined?'visits-status':visitSharing?'visits-close':'visits-allow');
-      visitsNote=el('span','store-resident-note');visitsNote.setAttribute('role','status');
+      const visitsButton=el('button','shell-ws-button');visitsButton.type='button';visitsButton.id='store-friend-visits';
+      visitsButton.setAttribute('aria-haspopup','dialog');
+      socialTools.push({label:['谁可以来我家','Who can visit my home'],button:visitsButton});
+      const visitsNote=el('span','store-resident-note');visitsNote.setAttribute('role','status');
+      visitSettings=window.ArcadeFriendVisitSettings({
+        request:payload=>window.arcade.storeBothouse(payload),
+        setOverlay:open=>window.arcade.storeBothouse({action:'world-host-overlay',open}),
+        current:()=>bothouseActive&&worldActive&&!worldFriend&&!residentStrip.hidden,
+        tr,opener:visitsButton,announce:text=>setText(visitsNote,text),
+      });
+      visitsButton.onclick=()=>void visitSettings.open();
       residentStrip.append(residentButton,residentRetry,residentNote,visitsButton,visitsNote);bar.append(residentStrip);
       new ResizeObserver(()=>{if(!residentStrip.hidden&&bothouseActive&&worldActive){
         void window.arcade.storeBothouse({action:'world-layout',headerBottom:bar.getBoundingClientRect().bottom}).catch(()=>{});
@@ -255,7 +248,7 @@
       bothouseRetry=el('button','shell-ws-button');bothouseRetry.type='button';bothouseRetry.onclick=()=>void showBothouse(worldActive?'world':'open',worldFriend);
       bothouseChoose=el('button','shell-ws-button');bothouseChoose.type='button';bothouseChoose.onclick=()=>void showBothouse('choose');
       bothousePanel.append(bothouseCopy,bothouseRetry,bothouseChoose);document.body.append(bothousePanel);
-      window.arcade.onStoreBothouseUnavailable?.(()=>{if(bothouseActive){residentStrip.hidden=true;delete bar.dataset.worldResidents;paintBothouse('offline');}});
+      window.arcade.onStoreBothouseUnavailable?.(()=>{if(bothouseActive){visitSettings?.reset();residentStrip.hidden=true;delete bar.dataset.worldResidents;paintBothouse('offline');}});
       window.arcade.onStoreFriendVisit?.(friend=>{if(socialActive&&!imageFeedbackReturn)void showBothouse('world',friend);});
       window.arcade.onStoreBothouseReturn?.(intent=>{
         if(!bothouseActive||intent?.photoReceipt&&intent.visitId!==worldFriend?.visitId)return;
