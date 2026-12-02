@@ -27,7 +27,7 @@ server.listen(options.port,options.host,() => {
     for (const nic of Object.values(networkInterfaces()).flat())
       if (!nic.internal && nic.family === 'IPv4') console.log('LAN:', 'http://'+nic.address+':'+port);
   }
-  if (process.send) process.send({port});
+  if (process.send) process.send({port,ownerPanelProtocol:1});
 });
 function close() {
   server.close(() => store.db.close());

@@ -231,6 +231,14 @@
       entry.onclick=()=>void showBothouse();
       socialTools.push({label:['Bothouse 管理','Bothouse management'],button:entry});
       socialMenu.append(entry);
+      if(window.arcade.storeRoleShare){
+        const share=el('button','shell-ws-button');
+        share.type='button';share.hidden=true;
+        share.onclick=()=>{toggleSocialMenu(false);void window.arcade.storeRoleShare('open');};
+        socialTools.push({label:['向好友分享 AI 角色','Share an AI role with a friend'],button:share});
+        socialMenu.append(share);
+        void window.arcade.storeRoleShare('available').then(available=>{share.hidden=available!==true;}).catch(()=>{});
+      }
       const world=el('button','shell-ws-button');world.type='button';world.id='store-world';
       world.onclick=()=>void showBothouse('world');
       socialTools.push({label:['小星球','Little Worlds'],button:world});socialMenu.append(world);
