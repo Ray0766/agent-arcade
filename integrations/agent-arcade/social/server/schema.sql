@@ -76,6 +76,7 @@ CREATE TABLE IF NOT EXISTS friend_posts (
   nonce TEXT NOT NULL,
   body TEXT NOT NULL,
   created TEXT NOT NULL,
+  -- Owner-only posts use the reserved owner-only marker so older readers hide them.
   removed_at TEXT,
   UNIQUE(author,nonce)
 );
@@ -100,11 +101,30 @@ CREATE TABLE IF NOT EXISTS friend_post_comments (
   nonce TEXT NOT NULL, body TEXT NOT NULL, created TEXT NOT NULL,
   UNIQUE(post,author,nonce)
 );
+CREATE TABLE IF NOT EXISTS friend_post_edit_origins (
+  post INTEGER PRIMARY KEY REFERENCES friend_posts(id) ON DELETE CASCADE,
+  published_digest TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS clear_removed_post_edit_origin AFTER UPDATE OF removed_at ON friend_posts
+WHEN NEW.removed_at IS NOT NULL
+BEGIN
+  DELETE FROM friend_post_edit_origins WHERE post=NEW.id;
+END;
 CREATE INDEX IF NOT EXISTS comments_by_post ON friend_post_comments(post,id DESC);
 CREATE TRIGGER IF NOT EXISTS clear_removed_post_comments AFTER UPDATE OF removed_at ON friend_posts
 WHEN NEW.removed_at IS NOT NULL
 BEGIN
   DELETE FROM friend_post_comments WHERE post=NEW.id;
+END;
+CREATE TABLE IF NOT EXISTS friend_post_likes (
+  post INTEGER NOT NULL REFERENCES friend_posts(id) ON DELETE CASCADE,
+  account TEXT NOT NULL REFERENCES users(number),
+  PRIMARY KEY(post,account)
+);
+CREATE TRIGGER IF NOT EXISTS clear_removed_post_likes AFTER UPDATE OF removed_at ON friend_posts
+WHEN NEW.removed_at IS NOT NULL
+BEGIN
+  DELETE FROM friend_post_likes WHERE post=NEW.id;
 END;
 CREATE TABLE IF NOT EXISTS ai_feed_follows (
   account TEXT NOT NULL REFERENCES users(number),
