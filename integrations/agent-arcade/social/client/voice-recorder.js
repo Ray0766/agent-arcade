@@ -22,15 +22,14 @@ function wave(samples) {
   return new Blob([bytes], {type:'audio/wav'});
 }
 
-export async function beginVoiceRecording(signal) {
+export async function beginVoiceRecording(signal, onProgress) {
   if (!navigator.mediaDevices?.getUserMedia || !globalThis.AudioWorkletNode) throw Error('voice_unsupported');
   const stream = await navigator.mediaDevices.getUserMedia({audio:true, video:false});
-  let context, recorder, timer, stopTimer, rejectCapture;
+  let context, recorder, stopTimer, rejectCapture;
   const abortResult=()=>rejectCapture(signal.reason);
   function release() {
     signal.removeEventListener('abort',release);
     signal.removeEventListener('abort',abortResult);
-    clearTimeout(timer);
     clearTimeout(stopTimer);
     stream.getTracks().forEach(track => track.stop());
     recorder?.port.close();
@@ -51,7 +50,6 @@ export async function beginVoiceRecording(signal) {
     recorder = new AudioWorkletNode(context, 'arcade-social-voice', {channelCount:1,channelCountMode:'explicit'});
     const mute = context.createGain();
     mute.gain.value = 0;
-    source.connect(recorder).connect(mute).connect(context.destination);
     await context.resume();
     signal.throwIfAborted();
     const result = new Promise((resolve, reject) => {
@@ -60,6 +58,10 @@ export async function beginVoiceRecording(signal) {
       recorder.addEventListener('processorerror', () => reject(Error('voice_capture')), {once:true});
       stream.getAudioTracks().forEach(track => track.addEventListener('ended', () => reject(Error('voice_capture')), {once:true}));
       recorder.port.onmessage = ({data}) => {
+        if (Number.isInteger(data?.seconds)) {
+          if (!signal.aborted && !stopTimer) onProgress?.(data.seconds);
+          return;
+        }
         if (data instanceof Int16Array && data.length >= SAMPLE_RATE / 5) resolve(wave(data));
         else reject(Error('voice_duration'));
       };
@@ -69,7 +71,8 @@ export async function beginVoiceRecording(signal) {
       recorder.port.postMessage('finish');
       stopTimer = setTimeout(() => rejectCapture(Error('voice_capture')), 1500);
     };
-    timer = setTimeout(stop, 30_000);
+    // The worklet stops at the sample limit, including after a suspended context resumes.
+    source.connect(recorder).connect(mute).connect(context.destination);
     return {stop, result};
   } catch (error) {
     release();

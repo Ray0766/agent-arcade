@@ -2969,10 +2969,13 @@ $('#record-voice').addEventListener('click',()=>{
   stopVoicePlayback();
   const id=chat, account=user.number;
   const audio=el('audio',null,'voice-player'), status=el('p','正在加载录音组件…','minor');
+  const elapsed=el('p',null,'minor');
+  elapsed.id='voice-recording-elapsed';elapsed.hidden=true;
   audio.controls=true;audio.hidden=true;status.setAttribute('role','status');
   let capture, recording, voice;
   const stop=button('停止录音',()=>{
     stop.disabled=true;
+    status.textContent='正在结束录音…';
     capture.stop();
   });
   stop.disabled=true;
@@ -3002,11 +3005,12 @@ $('#record-voice').addEventListener('click',()=>{
   },'primary');
   send.hidden=true;
   const actions=el('div',null,'actions');actions.append(stop,cancel,rerecord,send);
-  const {signal,preview,clearPreview}=voiceDialog('录制语音',audio,[status,audio,actions],id);
+  const {signal,preview,clearPreview}=voiceDialog('录制语音',audio,[status,elapsed,audio,actions],id);
   async function record(){
     if(signal.aborted)return;
     const restoreFocus=document.activeElement===rerecord;
     clearPreview();
+    elapsed.hidden=true;elapsed.textContent='';
     recording=capture=undefined;
     send.hidden=rerecord.hidden=true;
     stop.hidden=false;stop.disabled=true;
@@ -3025,9 +3029,14 @@ $('#record-voice').addEventListener('click',()=>{
       }
       if(signal.aborted)return;
       status.textContent='正在请求使用麦克风…';
-      capture=await recorder.beginVoiceRecording(signal);
+      capture=await recorder.beginVoiceRecording(signal,seconds=>{
+        elapsed.textContent='已录 '+seconds+' / 30 秒';
+        if(seconds===25)status.textContent='接近 30 秒上限，即将自动停止。';
+      });
       if(signal.aborted){await capture.result;return;}
-      status.textContent='录音中，最多 30 秒。';
+      status.textContent='录音中';
+      elapsed.textContent='已录 0 / 30 秒';
+      elapsed.hidden=false;
       stop.disabled=false;
       if(restoreFocus&&document.activeElement===cancel)stop.focus();
       const blob=await capture.result;
@@ -3046,6 +3055,7 @@ $('#record-voice').addEventListener('click',()=>{
         error.message==='voice_duration'?'录音太短。请点「重新录音」，再录一句。':'无法录音。请检查麦克风后重新录音。';
     } finally{
       if(!signal.aborted){
+        elapsed.hidden=true;elapsed.textContent='';
         const focusReview=document.activeElement===stop||document.activeElement===document.body;
         stop.hidden=true;
         rerecord.hidden=false;

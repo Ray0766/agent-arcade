@@ -1,10 +1,12 @@
-const MAX_SAMPLES = 16000 * 30;
+const MAX_SECONDS = 30;
+const MAX_SAMPLES = sampleRate * MAX_SECONDS;
 
 class SocialVoiceProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
     this.pcm = new Int16Array(MAX_SAMPLES);
     this.length = 0;
+    this.reportedSeconds = 0;
     this.port.onmessage = () => this.finish();
   }
 
@@ -25,6 +27,11 @@ class SocialVoiceProcessor extends AudioWorkletProcessor {
         this.finish();
         return false;
       }
+    }
+    const seconds = Math.floor(this.length / sampleRate);
+    if (seconds > this.reportedSeconds) {
+      this.reportedSeconds = seconds;
+      this.port.postMessage({seconds});
     }
     return true;
   }
