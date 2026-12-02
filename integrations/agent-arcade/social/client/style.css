@@ -441,10 +441,12 @@ dialog{border:1px solid var(--line);border-radius:20px;padding:16px;color:var(--
 }
 
 /* Conversation controls share the Friends list's palette and touch targets. */
-.conversation-search{flex:1 0 100%;min-width:0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px;margin-top:4px}
-.conversation-search input{grid-column:1/-1;grid-row:1;padding-inline-end:3.4rem}
+.conversation-search{flex:1 0 100%;min-width:0;display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px;margin-top:4px}
+.conversation-search input{grid-column:1/3;grid-row:1;padding-inline-end:3.4rem}
 .conversation-search input::-webkit-search-cancel-button{display:none}
 .conversation-search button{grid-column:2;grid-row:1;padding-inline:.6rem;font-size:.8rem}
+.conversation-search .conversation-unread-filter{grid-column:3;min-height:44px;padding-inline:.7rem;border:1px solid var(--line);white-space:nowrap}
+.conversation-search .conversation-unread-filter[aria-pressed=true]{color:var(--plum);background:var(--select);border-color:var(--plum)}
 .conversation-row{display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:center;border-radius:10px}
 .conversation-row[data-pinned]{background:var(--wash)}
 .conversation-row .row{min-width:0}

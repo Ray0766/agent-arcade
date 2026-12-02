@@ -25,7 +25,7 @@ function build(tag, className, text = '') {
   return element;
 }
 
-export function mountConversationList(directory, render, savePin) {
+export function mountConversationList(directory, render, savePin, hasUnread) {
   const search = build('div','conversation-search');
   search.hidden = true;
   const input = build('input','');
@@ -43,7 +43,10 @@ export function mountConversationList(directory, render, savePin) {
   const problem = build('p','feedback conversation-pin-error');
   problem.setAttribute('role','alert');
   problem.hidden = true;
-  search.append(input,clear,status,problem);
+  const unread = build('button','conversation-unread-filter','只看未读');
+  unread.setAttribute('aria-pressed','false');
+  unread.setAttribute('aria-controls',directory.id);
+  search.append(input,clear,unread,status,problem);
   directory.parentElement.querySelector('header').append(search);
 
   const menu = build('div','action-popover conversation-menu');
@@ -55,7 +58,7 @@ export function mountConversationList(directory, render, savePin) {
   menu.append(pin);
   document.body.append(menu);
 
-  let account, visible = false, query = '', pinned = new Set(), target, saving;
+  let account, visible = false, query = '', unreadOnly = false, pinned = new Set(), target, saving;
   const opened = () => menu.matches(':popover-open');
   const findRow = id => [...directory.querySelectorAll('.conversation-row')].find(row => row.dataset.id === id);
   const triggerOf = row => row?.querySelector('.conversation-row-actions');
@@ -140,6 +143,11 @@ export function mountConversationList(directory, render, savePin) {
     input.focus();
   }
   clear.onclick = resetQuery;
+  unread.onclick = ()=>{
+    unreadOnly = !unreadOnly;
+    unread.setAttribute('aria-pressed',String(unreadOnly));
+    render();
+  };
   input.addEventListener('input',updateQuery);
   input.addEventListener('keydown',event=>{
     if (event.isComposing || event.keyCode === 229) return;
@@ -165,6 +173,8 @@ export function mountConversationList(directory, render, savePin) {
         pin.disabled=false;
         pinned.clear();
         input.value = query = status.textContent = '';
+        unreadOnly = false;
+        unread.setAttribute('aria-pressed','false');
         clear.hidden = problem.hidden = true;
       }
       visible = show;
@@ -179,7 +189,7 @@ export function mountConversationList(directory, render, savePin) {
       // The server already sorts by activity. Preserve that order inside each
       // bucket and change only the pinned/unpinned rank (OpenIM conversationSort).
       pinned=new Set(items.filter(item=>item.pinned&&!item.friendRemoved).map(item=>item.id));
-      const matching = items.filter(item=>!query || normalName(item.title).includes(query));
+      const matching = items.filter(item=>(!unreadOnly||hasUnread(item))&&(!query||normalName(item.title).includes(query)));
       matching.sort((a,b)=>Number(pinned.has(b.id))-Number(pinned.has(a.id)));
       const rows = matching.map(item=>{
         const row = drawRow(item);
@@ -211,8 +221,9 @@ export function mountConversationList(directory, render, savePin) {
         if(!item.friendRemoved)wrapper.append(trigger);
         return wrapper;
       });
-      directory.replaceChildren(...(rows.length ? rows : [empty(query ? '未找到会话，请试试其他名称。' :
-        '暂无消息。添加朋友后就能开始聊天。')]));
+      const emptyMessage = unreadOnly?query?'没有匹配的未读会话。':'没有未读会话。':
+        query?'未找到会话，请试试其他名称。':'暂无消息。添加朋友后就能开始聊天。';
+      directory.replaceChildren(...(rows.length?rows:[empty(emptyMessage)]));
       if (opened()) {
         const current = findRow(target);
         if (current&&triggerOf(current)) {
@@ -222,9 +233,10 @@ export function mountConversationList(directory, render, savePin) {
       }
       if (oldId && focus !== document.activeElement) {
         const restored = findRow(oldId);
-        (focusedTrigger ? triggerOf(restored) : restored?.querySelector('[data-chat-id]'))?.focus({preventScroll:true});
+        const control = focusedTrigger ? triggerOf(restored) : restored?.querySelector('[data-chat-id]');
+        (control??unread).focus({preventScroll:true});
       }
-      const result = query ? '找到 '+rows.length+' 个会话。' : '';
+      const result = unreadOnly?'显示 '+rows.length+' 个未读会话。':query?'找到 '+rows.length+' 个会话。':'';
       if (status.textContent !== result) status.textContent = result;
     }
   };
