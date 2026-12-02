@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "dedf1d2745e969e04e7c505cd4aebdb1e78e49c7",
-  "worldTree": "ca834bed6c63d62bd95750359547eb3ef4a3c77b",
-  "patchSHA256": "8e46e042ba72e515aa4248266a17e3585b365cad675bc6e2a46af8e01ecf09af",
+  "worldRevision": "2e0450bb4a7690c926e230c3ae518816bec8c290",
+  "worldTree": "b0771af4b142a6cb7fe48d41d2c11307ba1273fa",
+  "patchSHA256": "ca4ba6718c9391eef173eaa27c0346ab637cc16dc81250c5046f90483f5a933e",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -637,8 +637,8 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "82c6edda4b290ca55f9dcd5e1b51d2a6a152fb4f",
-      "sha256": "13822fc7d283779d519283d132e96fc1142f23ef1e496f8473c5ba7659a9df18"
+      "blob": "b7c3e734dff227d7784f7b9cca51f94cfcb430b6",
+      "sha256": "82015d7077041f990e6dba867fb1b38b86f9e12db8def7a5ea5b96b0c11395bc"
     },
     {
       "action": "M",
@@ -685,8 +685,14 @@
     {
       "action": "A",
       "path": "src/client/paired-nell-greenhouse-controls.ts",
-      "blob": "2e2fcf3fce81916ed875ba978cd00517af29abe3",
-      "sha256": "8d5ff13d795e110d8454ecc40701745103cd1e9817a3620e8ca0a2492f0b7595"
+      "blob": "8d9b7fe416e9fe2ac8a29e124da92dab0fdf0285",
+      "sha256": "8bac8c7463b65e5a6ea33356020bbffe65ff77a97fb8b8c3f60cb1a1b1de20d3"
+    },
+    {
+      "action": "A",
+      "path": "src/client/paired-next-stop-controls.ts",
+      "blob": "6d9214e2456535856ee17481a3bf92cb99569ed2",
+      "sha256": "7b5290858ac861ca5d16801636d5c2cd804ec37443ebb471bbf036c1cdeba2c1"
     },
     {
       "action": "A",
@@ -715,8 +721,8 @@
     {
       "action": "A",
       "path": "src/client/paired-quay-repair-controls.ts",
-      "blob": "b2c8b7fd973cecdfe5bb89291e423ea39678526a",
-      "sha256": "50ee994e6ff0acc7d41553c5b0649c735b924a0527892950c3ee35b64acd786a"
+      "blob": "1e0c40990dc42fd51026cea981e92351fc6ce34b",
+      "sha256": "0d18155f3388c64e7ade8d516fb526899f9be084e1d5b3ca9fc1dd1da22fedc2"
     },
     {
       "action": "M",
@@ -955,20 +961,20 @@
     {
       "action": "A",
       "path": "src/server/paired-nell.ts",
-      "blob": "9979d1769ce719e827ea7325c36a32280152404c",
-      "sha256": "cccdf9800c86b19b0ce888e26e525ebf3236b8bd442985bad8e2e048c9b2fecd"
+      "blob": "dff10c1cb95e9f9cb2bf9d97f6662c35cefc35e2",
+      "sha256": "4b65fb09f66407d4f6792f980311c2141a30e24748a89c00f1b3b7eecebd2bc4"
     },
     {
       "action": "A",
       "path": "src/server/paired-public-flight.ts",
-      "blob": "460be871c570c0bd3ddbb5b9022a26040a1f2394",
-      "sha256": "d7c3cad8033af6b9564e23433009370f587a1a86d30e2c96254f1d388b9b3fb4"
+      "blob": "3ee9351cdb095df59df71c663a571d09e93835ba",
+      "sha256": "83a7f04448a066b818f18eacbdbe54be776ec170e5f01833f67d0ef7077a24b8"
     },
     {
       "action": "A",
       "path": "src/server/paired-quay-repair.ts",
-      "blob": "da73de70a6edb2cf47f5aa0c8cd6b91a19f07d73",
-      "sha256": "3f3d9e926172a704c1296c4a539401028f48e687d15e9d13760010f7e12982c8"
+      "blob": "48a166c0a3edb45c6f3b85ac61312f04066dabac",
+      "sha256": "34391df7f2043fa2a1f850d1737e3ada6fdb450b17934033190b4025416a250e"
     },
     {
       "action": "A",
@@ -1039,20 +1045,26 @@
     {
       "action": "A",
       "path": "src/shared/paired-nell.ts",
-      "blob": "643d6422d24e6081629da3095c71fbf194735ec1",
-      "sha256": "23374fc707d45c74c731fa82b6c2e3fe3435883aa8c792ad9131175ba36a061a"
+      "blob": "b7015e67ce6f29adbf2ef2bbb03ab8846a06c611",
+      "sha256": "2aa79c2f8e38f4d88ca992c6b0d1a531c9ba35df55f5456ae5892ddbb4eb8663"
+    },
+    {
+      "action": "A",
+      "path": "src/shared/paired-next-stop.ts",
+      "blob": "3477e5bd70c1a4c2d4287b002cd5be59b8989621",
+      "sha256": "fc7b55d106d8c6370e2b916a96fb38a4d8e40642e248136c8530524a727e1304"
     },
     {
       "action": "A",
       "path": "src/shared/paired-public-flight.ts",
-      "blob": "d86888200582dd939ae6088b1bef3dd39a7bfece",
-      "sha256": "125fb355f23d494e911544f9ced53f38c17d6ca75840a991bdfc104e4490d308"
+      "blob": "127e3eb74a9f9bdc64d4c36a6c7958a62d0578cc",
+      "sha256": "1d41879ab3d745c3fcbaffd81bf5dcacca4bdc5bf4e6bbbb72525d454dd05b67"
     },
     {
       "action": "A",
       "path": "src/shared/paired-quay-repair.ts",
-      "blob": "620ead66e99ca1610f7165a0b4c64186d05bd366",
-      "sha256": "04f5b0a8b54757279bc33ecdd3275f268ea52e1c569dc5f95fc98e250e6d2346"
+      "blob": "651b6141fc338440ae644df290bad5d337b4f7c7",
+      "sha256": "2546f5d43c29d7b90b3589a33373f023ad18a18ae2032447ad1180331cb91460"
     },
     {
       "action": "A",

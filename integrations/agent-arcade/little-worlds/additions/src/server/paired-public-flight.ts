@@ -18,6 +18,7 @@ interface Round {
   id: string; from: WindowMember; to: WindowMember; agreed: boolean; until: number;
   repair?: QuayRepairRound;
   nell?: PairedNellRound;
+  next?: { revision:number; proposer?:string; closed?:boolean };
   trips: Map<WindowMember, { id: string; journey: number; request: string }>;
 }
 interface Access {
@@ -35,6 +36,13 @@ const windowId = (value: unknown): value is string => typeof value === 'string' 
 const changed = () => new RequestError(409, 'This shared departure is no longer available.');
 function parseCommand(value: unknown): PublicFlightCommand | undefined {
   if (value === undefined) return;
+  if (value && typeof value === 'object' && 'action' in value && value.action === 'nextStop') {
+    const c = value as Record<string,unknown>;
+    if (Object.keys(c).length === 5 && uuid(c.id) && Number.isSafeInteger(c.version) && Number(c.version)>0 &&
+        Number.isSafeInteger(c.revision) && Number(c.revision)>0 && typeof c.move === 'string' &&
+        ['offer','accept','decline','withdraw'].includes(c.move)) return c as unknown as PublicFlightCommand;
+    throw new RequestError(400,'Invalid next stop action.');
+  }
   if (value && typeof value === 'object' && 'id' in value && uuid(value.id) && (isQuayCommand(value as Record<string,unknown>) || isNellCommand(value as Record<string,unknown>)))
     return value as PublicFlightCommand;
   if (value && typeof value === 'object' && Object.keys(value).length === 2 && 'action' in value &&
@@ -50,6 +58,47 @@ export function pairedPublicFlights(access: Access, now = Date.now) {
     const p = access.state(m.player);
     if (!p.ground?.grounded || p.planetId !== 'hub' || distance(sign,p.position,p.worldRadius)>2.0) return;
     return access.hubPresence(m.player,m.epoch+2);
+  }
+  function nextStop(r:Round, member:WindowMember) {
+    const finished = r.nell?.togetherAtFinish || r.repair?.togetherAtFinish;
+    if (!finished) { if(r.next) r.next.closed=true; return; }
+    const atStation = r.nell ? access.atNell : access.atQuay;
+    const next = r.next ??= {revision:1};
+    if(!atStation(r.from.player) || !atStation(r.to.player)) next.closed=true;
+    if(next.closed) return;
+    const destination = r.nell ? 'repair' as const : 'nell' as const;
+    const state = !next.proposer ? 'available' as const : next.proposer===member.player ? 'outgoing' as const : 'incoming' as const;
+    return {revision:next.revision,destination,state};
+  }
+  function continueAtNextStop(r:Round, member:WindowMember, cmd:Extract<PublicFlightCommand,{action:'nextStop'}>) {
+    const offer=nextStop(r,member), next=r.next;
+    if(!offer || !next || cmd.revision!==offer.revision) throw changed();
+    const source=r.nell?.view(member.player,true) ?? r.repair?.view(member.player,(member===r.from?r.to:r.from).player,true);
+    if(!source || source.id!==cmd.id || source.version!==cmd.version) throw changed();
+    switch(cmd.move) {
+      case 'offer':
+        if(offer.state!=='available')throw changed();
+        next.proposer=member.player;
+        break;
+      case 'withdraw':
+      case 'decline':
+        if(offer.state!==(cmd.move==='withdraw'?'outgoing':'incoming'))throw changed();
+        delete next.proposer;
+        break;
+      case 'accept': {
+        if(offer.state!=='incoming' || !next.proposer)throw changed();
+        if(offer.destination==='repair') {
+          r.repair=QuayRepairRound.walking(next.proposer);
+          delete r.nell;
+        } else {
+          r.nell=PairedNellRound.walking(randomUUID(),next.proposer);
+          delete r.repair;
+        }
+        delete r.next;
+        return;
+      }
+    }
+    next.revision++;
   }
   const empty = (): PublicFlightView => ({peers: [], round: null});
   function end(round?: Round) {
@@ -116,7 +165,7 @@ export function pairedPublicFlights(access: Access, now = Date.now) {
   return {
     async pulse(player: string, session: string, body: Record<string,unknown>): Promise<PublicFlightView> {
       if (!windowId(body.client) || Object.keys(body).some(k => k !== 'client' && k !== 'command')) throw new RequestError(400,'Invalid departure window.');
-      const command = parseCommand(body.command);
+      let command = parseCommand(body.command);
       sweep();
       const m = locate(player,session,body.client);
       if (!m) { if (command) throw changed(); return empty(); }
@@ -135,7 +184,8 @@ export function pairedPublicFlights(access: Access, now = Date.now) {
         m.pulse = now();
       }
       if (command?.action === 'invite' && !m.invitations.has(command.requestId)) {
-        const other = [...members.values()].find(b => b.peer.id === command.peerId);
+        const peerId = command.peerId;
+        const other = [...members.values()].find(b => b.peer.id === peerId);
         if (!other || !available(m,other) || !await authorized(other) || !available(m,other)) throw changed();
         if (m.invitations.size >= 128) throw new RequestError(429,'Reopen the departure window.');
         m.invitations.add(command.requestId);
@@ -146,6 +196,10 @@ export function pairedPublicFlights(access: Access, now = Date.now) {
       if (r) {
         if (!await check(r)) return empty();
         m.pulse = now();
+        if (command?.action === 'nextStop') {
+          continueAtNextStop(r,m,command);
+          command=undefined;
+        }
         if (command?.action === 'meet') {
           if (command.id !== r.id || !r.agreed) throw changed();
           if (!r.repair && !r.nell) {
@@ -172,7 +226,10 @@ export function pairedPublicFlights(access: Access, now = Date.now) {
             }
           }else if(command && command.action!=='meet')throw changed();
           const nell=r.nell.view(m.player,near);
-          if(nell)nell.peerId=access.hubPresence(other.player,other.epoch+2);
+          if(nell){
+            nell.peerId=access.hubPresence(other.player,other.epoch+2);
+            if(nell.phase==='done')nell.nextStop=nextStop(r,m);
+          }
           return nell?{peers:[],round:null,nell}:empty();
         }
         if(command?.action==='nell')throw changed();
@@ -184,6 +241,7 @@ export function pairedPublicFlights(access: Access, now = Date.now) {
             if (!q.apply(m.player,command,near,()=>!!bySign(m) && !!bySign(other))) { end(r); return empty(); }
           } else if (command && command.action !== 'meet') throw changed();
           const repair = q.view(m.player,other.player,near);
+          if(repair?.phase==='done')repair.nextStop=nextStop(r,m);
           return repair ? {peers:[],round:null,repair} : empty();
         }
         if (command?.action === 'repair') throw changed();

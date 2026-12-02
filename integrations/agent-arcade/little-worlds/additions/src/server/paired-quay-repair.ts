@@ -38,6 +38,13 @@ export class QuayRepairRound {
   private ready = new Set<string>();
   private left = new Set<string>();
 
+  static walking(holder: string) {
+    const round = new QuayRepairRound();
+    round.phase = 'walking';
+    round.holder = holder;
+    return round;
+  }
+  get togetherAtFinish() { return this.phase === 'done' && this.left.size === 0; }
   role(member: string): QuayRole | null { return !this.holder ? null : this.holder === member ? 'holder' : 'wrench'; }
 
   stillAtBench(member: string, near: boolean) {

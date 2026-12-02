@@ -16,5 +16,6 @@ export interface PublicFlightView { nell?: import('./paired-nell.ts').PairedNell
 export type PublicFlightCommand =
   | { action: 'invite'; peerId: string; requestId: string }
   | import('./paired-quay-repair.ts').PairedQuayCommand
+  | import('./paired-next-stop.ts').PairedNextStopCommand
   | import('./paired-nell.ts').PairedNellCommand
   | { action: 'accept' | 'decline' | 'cancel' | 'meet'; id: string };

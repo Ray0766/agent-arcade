@@ -1456,7 +1456,7 @@ index 7a870819b29ebed6159a71a69de0600400265e76..bf706cd6fa139b03cabbd15bbdea1995
 +  language = saved === 'en' || saved === 'zh' ? saved : fallback;
    document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'en';
 diff --git a/src/client/main.ts b/src/client/main.ts
-index 0639a7b2e636be2963ca2599618308f12632025a..82c6edda4b290ca55f9dcd5e1b51d2a6a152fb4f 100644
+index 0639a7b2e636be2963ca2599618308f12632025a..b7c3e734dff227d7784f7b9cca51f94cfcb430b6 100644
 --- a/src/client/main.ts
 +++ b/src/client/main.ts
 @@ -1,3 +1,10 @@
@@ -1667,7 +1667,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..82c6edda4b290ca55f9dcd5e1b51d2a6
    raycaster.setFromCamera(new T.Vector2(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1),renderCamera());
    const hit=raycaster.intersectObject(world.globe)[0];
    if(hit) {target=logicalNormal(hit.point.normalize());destinationRing.position.copy(surfacePoint(target,.05));destinationRing.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),surfaceNormal(target));}
-@@ -698,7 +779,150 @@ async function interact() {
+@@ -698,7 +779,159 @@ async function interact() {
      player.greet(elapsed);
    }catch(error){failed(error);}finally{busy=false;action.disabled=false;}
  }
@@ -1715,7 +1715,15 @@ index 0639a7b2e636be2963ca2599618308f12632025a..82c6edda4b290ca55f9dcd5e1b51d2a6
 +  retryResume: () => pairedFlight.retryResume(),
 +  dismissResume: () => pairedFlight.dismissResume(),
 +});
++async function sendTownNextStop(view:{id:string;version:number;nextStop?:import('../shared/paired-next-stop.ts').PairedNextStopView},
++  move:import('../shared/paired-next-stop.ts').PairedNextStopMove) {
++  if(!view.nextStop) throw new Error('This invitation is no longer available.');
++  const command={action:'nextStop' as const,id:view.id,version:view.version,revision:view.nextStop.revision,move};
++  if(move==='offer'||move==='accept'){await savePosition(true);await queue;}
++  await pairedFlight.command(command);
++}
 +const pairedNellControls = new PairedNellGreenhouseControls($('travel-guidance'), {
++  nextStop:sendTownNextStop,
 +  send:async(view,move)=>{
 +    if(move!=='decline' && move!=='leave'){
 +      if(move==='ready' && nellSeedlings.active)throw new Error('Finish the solo planting first.');
@@ -1726,6 +1734,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..82c6edda4b290ca55f9dcd5e1b51d2a6
 +  restoreFocus:()=>lookButton.focus({preventScroll:true}),
 +});
 +const pairedQuayRepair = new PairedQuayRepairControls($('travel-guidance'), {
++  nextStop:sendTownNextStop,
 +  offerNell:async view=>{
 +    await savePosition(true);await queue;
 +    await pairedFlight.command({action:'nell',id:view.id,version:view.version,move:'offer'});
@@ -1819,7 +1828,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..82c6edda4b290ca55f9dcd5e1b51d2a6
  setInterval(()=>void savePosition(),350);
  setInterval(async()=>{
    if(!online||!walker||state?.appearanceRequired||state?.flight.mode!=='ground'||document.hidden)return;
-@@ -721,17 +945,100 @@ setInterval(async()=>{
+@@ -721,17 +954,100 @@ setInterval(async()=>{
    if(online || busy || physicsMismatch || stateLoader.pending) return;
    if(!state&&(arrival.stopped||Date.now()<arrival.next))return;
    try {
@@ -1923,7 +1932,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..82c6edda4b290ca55f9dcd5e1b51d2a6
    if(graphicsLost)return;
    if(qualityApplyPending&&!photoMode?.capturing)resize();
    observeQualityFrame(now-previous,{ready:!!walker&&!worldPending&&!homeInterior?.preparing,foreground:!document.hidden,paused:photoPaused||homeTransition||!!document.querySelector('dialog[open]')||document.body.matches('.workshop-open,.shipyard-open,.history-open,.terrain-workshop-open')});
-@@ -751,6 +1058,7 @@ function animate(now:number) {
+@@ -751,6 +1067,7 @@ function animate(now:number) {
    if(worldPending||homeInterior?.preparing)return;
    if(photoPaused){photoMode?.frame();return;}
    exteriorHomeDoor.frame(dt,reduced);
@@ -1931,7 +1940,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..82c6edda4b290ca55f9dcd5e1b51d2a6
    if(homeInterior?.active){if(indoorRoomView.room)setIndoorRoom(null);homeInterior.frame(dt,elapsed);readyWelcome();return;}
    if(!walker || (document.body.classList.contains('workshop-open')||document.body.classList.contains('shipyard-open')||document.body.classList.contains('history-open')||document.body.classList.contains('terrain-workshop-open'))) return;
    if(flight?.active&&indoorRoomView.room)setIndoorRoom(null);
-@@ -779,7 +1087,7 @@ function animate(now:number) {
+@@ -779,7 +1096,7 @@ function animate(now:number) {
    // A rejected isolated pose must not let unrendered motion reach the save
    // timer. Only this synchronous frame's new movement can be rolled back.
    if(groundWorld&&standing){
@@ -1940,7 +1949,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..82c6edda4b290ca55f9dcd5e1b51d2a6
        physicsClock=Math.min(.05,physicsClock+dt);
        while(physicsClock>=FIXED_STEP&&motionPending.length<MAX_PATH_STEPS){
          physicsClock-=FIXED_STEP;const before=standing;
-@@ -798,7 +1106,14 @@ function animate(now:number) {
+@@ -798,7 +1115,14 @@ function animate(now:number) {
    }
    destinationRing.visible=!!target;
    const feet=walker.up.clone().multiplyScalar(standing?.radius??groundPose(walker.up.toArray() as Vec3,groundField()).radius);
@@ -1956,7 +1965,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..82c6edda4b290ca55f9dcd5e1b51d2a6
    const fov=activeRadius>20&&!overview?(innerWidth<600?62:54):activePlanet==='hub'?(innerWidth<600?65:55):(innerWidth<600&&!overview?58:48);if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix();}
    const renderUp=surfaceNormal(walker.up);
    const hub=activePlanet==='hub',phone=innerWidth<600;
-@@ -871,7 +1186,7 @@ function animate(now:number) {
+@@ -871,7 +1195,7 @@ function animate(now:number) {
      }else{
        const probe=(start:T.Vector3,end:T.Vector3)=>groundWorld?.cameraDistance(start,end,.06)??start.distanceTo(end);
        const pose=legacyOutdoorCameraPose(walker,phone,groundRadius(),feet,renderUp,cameraPitch,probe);
@@ -1965,7 +1974,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..82c6edda4b290ca55f9dcd5e1b51d2a6
        // Retain the baseline hub/craft geometry checks alongside static proxies.
        const shortenAgainst=(root:T.Object3D)=>{
          const offset=pose.position.clone().sub(headPoint),length=offset.length();
-@@ -908,14 +1223,42 @@ function animate(now:number) {
+@@ -908,14 +1232,42 @@ function animate(now:number) {
    fitGroundSunShadowDepth(sun);
    if('setSunDirection' in world)world.setSunDirection(sun.position.clone().sub(sun.target.position).normalize().toArray() as Vec3);
    const cutawayFrame=cameraLocalExceptionB&&!overview?committedCutawayFrame:activeTownCutaway&&groundWorld?activeTownCutaway.update({world:groundWorld,camera,feet,up:renderUp,dt,enabled:cameraCutawayB&&!overview,diagnostics:measureCamera}):null;
@@ -2009,7 +2018,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..82c6edda4b290ca55f9dcd5e1b51d2a6
      frameSeq:++cameraFrameSequence,frameTime:now,recordedAt:performance.now(),planet:activePlanet,overview,fov:camera.fov,aspect:camera.aspect,near:camera.near,
      position:walker.up.toArray(),radius:standing?.radius??groundRadius(),grounded:standing?.grounded??true,
      head:headPoint.toArray(),eye:camera.position.toArray(),heading:walker.north.toArray(),pitch:cameraPitch,
-@@ -947,10 +1290,11 @@ function animate(now:number) {
+@@ -947,10 +1299,11 @@ function animate(now:number) {
        const d=distance(walker.up.toArray() as Vec3,NPCS[n.id].position,groundRadius());
        if(canTalkToTaskResident(n.id))near=n.id;
        const p=n.anchor.position.clone().addScaledVector(n.anchor.position.clone().normalize(),2.12);
@@ -2024,7 +2033,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..82c6edda4b290ca55f9dcd5e1b51d2a6
        const active=state.quest!=='delivered'&&n.id===(state.quest==='available'?'mica':'sol');
        const offscreen=Math.abs(p.x)>.84||Math.abs(p.y)>.84;
        label.hidden=!visible||p.z>1||(!active&&offscreen)||(d>3&&!document.body.classList.contains('delivery-open'));
-@@ -962,10 +1306,31 @@ function animate(now:number) {
+@@ -962,10 +1315,31 @@ function animate(now:number) {
      // readable and updates in place. Menus and scene transitions still close it.
      teleportStations?.frame(walker.up.toArray() as Vec3,groundRadius(),!scenePaused&&!paused&&!nearDock&&!!standing?.grounded&&online&&state.flight.mode==='ground'&&state.location?.kind!=='interior'&&!colony?.building&&!homeTransition);
      nearResident=!scenePaused&&standing?.grounded&&!near&&!nearDock&&!homeControls?.canEnter&&!teleportStations?.canUse?residents?.nearest(walker.up.toArray() as Vec3,standing.radius)??null:null;
@@ -2057,7 +2066,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..82c6edda4b290ca55f9dcd5e1b51d2a6
      else if(nearResident){
        const language=document.documentElement.lang.startsWith('zh')?'zh':'en';
        const promptKey=`${nearResident.id}|${language}`;
-@@ -976,6 +1341,24 @@ function animate(now:number) {
+@@ -976,6 +1350,24 @@ function animate(now:number) {
          setText($('nearby'),`${language==='zh'?'小镇居民':'Village resident'} · ${nearResident.role[language]} · ${nearResident.place[language]}`,true);
        }
      }
@@ -2082,7 +2091,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..82c6edda4b290ca55f9dcd5e1b51d2a6
      else{delete action.dataset.residentPrompt;setText($('nearby'), '');}
      if(state.quest!=='delivered') {
        const destination=new T.Vector3(...NPCS[state.quest==='available'?'mica':'sol'].position);
-@@ -1030,15 +1413,22 @@ function ensureColony() {
+@@ -1030,15 +1422,22 @@ function ensureColony() {
      confirm:body=>serial(()=>request<Universe>('teleport/station/confirm',body)),
      ghost:addition=>{colony?.previewHome(addition);if(addition){overview=true;setAttribute($('view-mode'),'aria-label','Walking view');setHTML($('view-mode'),'↗ <span>Walking view</span>');}},
      apply:next=>{if(colony?.universe!==next)colony?.accept(next);},notice});
@@ -2107,7 +2116,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..82c6edda4b290ca55f9dcd5e1b51d2a6
    });
    mountOnboarding({findShip:()=>worldGuide.findShip(),read:()=>colony?.universe?{universe:colony.universe,mode:state.flight.mode,building:colony.building,nearDock,online:online&&colony.syncing}:null});
    tutorial=mountTutorial({read:tutorialContext,retryHome:async()=>{const next=await serial(()=>request<PlayerState>('arrival/retry',{}));accept(next);tutorial?.frame(tutorialContext());}});
-@@ -1059,12 +1449,36 @@ photoMode=new PhotoMode({renderer,
+@@ -1059,12 +1458,36 @@ photoMode=new PhotoMode({renderer,
        const bearing=camera.position.clone().normalize();view.position.copy(bearing.multiplyScalar(distance));view.up.copy(walker.north);view.lookAt(target);
      }
      view.updateProjectionMatrix();view.updateMatrixWorld(true);
