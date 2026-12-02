@@ -475,7 +475,7 @@ index 9e2e1f9978b075934705f6aaaf25981ddaa57039..cf66adee112e1a728e103bd3fc2ef720
   }};
  }
 diff --git a/src/client/colony.ts b/src/client/colony.ts
-index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..11396600802be752713ef06cfcdc3215a6b1a3d6 100644
+index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..2c357c487a65c6099a0d252af5bb2086fe9b60dd 100644
 --- a/src/client/colony.ts
 +++ b/src/client/colony.ts
 @@ -1,15 +1,27 @@
@@ -498,7 +498,8 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..11396600802be752713ef06cfcdc3215
 +import { CATALOGUE, MAX_OBJECTS, isBuildKind, objectName, objectRadius, objectHeight, placementProblem } from '../shared/planets.ts';
  import type { BuildKind, PlacedObject, PlanetView, Universe } from '../shared/planets.ts';
  import type { PlayerState, Vec3 } from '../shared/world.ts';
- import {RADIUS} from '../shared/world.ts';
+-import {RADIUS} from '../shared/world.ts';
++import {distance,RADIUS} from '../shared/world.ts';
  import { builtObject, disposeGeometry } from './build-art.ts';
 +import { flowerPlacementHint } from './bothouse-resident-sites.ts';
 +import { courtyardPlacementImpact } from './courtyard-placement-impact.ts';
@@ -518,7 +519,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..11396600802be752713ef06cfcdc3215
    libraryRead: () => Promise<LibraryEntry[]>; librarySave: (body:unknown) => Promise<LibraryEntry>;
    universe:(u:Universe)=>void; bearing:(id:string)=>void;
    flush: () => Promise<void>; notice: (text:string) => void;
-@@ -42,30 +55,60 @@ export interface ColonyBridge {
+@@ -42,30 +55,61 @@ export interface ColonyBridge {
    cameraCutaway?:boolean;
  }
  type Draft = Omit<PlacedObject,'position'|'version'> & {position:Vec3|null;version?:number};
@@ -569,8 +570,9 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..11396600802be752713ef06cfcdc3215
 +    addCourtyardFlower.hidden=true;
 +    setText(addCourtyardFlower,'Place a courtyard flower pot');
 +    el('build-mode').after(addCourtyardFlower,workshopButton);
-+    this.courtyardInspiration=createCourtyardInspiration(addCourtyardFlower,kind=>{
-+      if(!this.startCourtyardPlacement(kind))return;
++    this.courtyardInspiration=createCourtyardInspiration(addCourtyardFlower,(kind,another)=>{
++      const existing=kind==='bed'&&!another?this.preparedCourtyardBed():undefined;
++      if(!(existing?this.openPreparedCourtyardBed(existing.id):this.startCourtyardPlacement(kind)))return;
 +      this.courtyardInspiration.close();
 +      bridge.canvas.focus({preventScroll:true});
 +    });
@@ -580,7 +582,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..11396600802be752713ef06cfcdc3215
      workshopButton.onclick=()=>void openPanel(workshopButton,loadWorkshop,async panel=>{if(!this.universe?.currentPlanet.mine||this.universe.player.flight.mode!=='ground'||!this.setBuilding(false))return;await bridge.flush();el<HTMLDialogElement>('menu-dialog').close();await panel.open();});
      el<HTMLSelectElement>('region-select').onchange=()=>{this.cards='';this.starMap();};
      el('open-map').onclick=()=>{el<HTMLDialogElement>('menu-dialog').close();bridge.pause(this.building);this.cards='';if(this.universe)this.starMap();this.map.showModal();void this.poll();};
-@@ -82,12 +125,52 @@ export class Colony {
+@@ -82,12 +126,52 @@ export class Colony {
      el('move-object').after(editStructure);editStructure.onclick=()=>{if(this.selected)void this.openStructureWorkshop(this.selected);};
      el('cancel-object').onclick=()=>{if(!this.discardPlacement())return;this.clearDraft();this.editor();};
      el('save-object').onclick=()=>void this.save();
@@ -634,7 +636,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..11396600802be752713ef06cfcdc3215
      }
      bridge.canvas.addEventListener('pointerdown',e=>{
        this.pointer=this.building&&!this.busy&&!document.querySelector('dialog[open]')&&e.button===0&&e.isPrimary!==false?{id:e.pointerId,x:e.clientX,y:e.clientY}:null;
-@@ -109,6 +192,7 @@ export class Colony {
+@@ -109,6 +193,7 @@ export class Colony {
      void this.poll();
    }
    get paused() { return this.building || this.map.open || this.busy || this.workshop?.opened; }
@@ -642,7 +644,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..11396600802be752713ef06cfcdc3215
    private setKitCollapsed(collapsed:boolean){
      const panel=el('builder'),choices=el('building-kit-choices'),toggle=el('toggle-building-kit');
      panel.classList.toggle('kit-collapsed',collapsed);toggle.setAttribute('aria-expanded',String(!collapsed));
-@@ -116,8 +200,30 @@ export class Colony {
+@@ -116,8 +201,43 @@ export class Colony {
      // Move keyboard focus before its selected catalogue control is visually hidden.
      if(collapsed&&choices.contains(document.activeElement))toggle.focus();
    }
@@ -650,7 +652,20 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..11396600802be752713ef06cfcdc3215
 -  private hasDraft(){const d=this.draft;if(!d?.position)return false;const old=this.universe?.currentPlanet.objects.find(o=>o.id===d.id);return !old||old.rotation!==d.rotation||old.position.some((v,i)=>Math.abs(v-d.position![i])>1e-8);}
 +  private canArrangeCourtyard(){
 +    const world=this.universe;
-+    return !!world?.currentPlanet.mine&&world.player.flight.mode==='ground'&&world.player.location?.kind!=='interior';
++    return !!world?.currentPlanet.mine&&world.player.planetId===world.currentPlanet.id&&world.player.flight.mode==='ground'&&world.player.location?.kind!=='interior';
++  }
++  private preparedCourtyardBed(){
++    const u=this.universe;
++    if(!u?.currentPlanet.mine)return;
++    const {objects,radius}=u.currentPlanet, from=u.player.position;
++    return objects.filter(o=>o.kind==='structure'&&o.blueprintHash===COURTYARD_PLANTINGS.bed.hash)
++      .sort((a,b)=>distance(from,a.position,radius)-distance(from,b.position,radius)||a.id.localeCompare(b.id))[0];
++  }
++  private openPreparedCourtyardBed(id:string){
++    if(!this.canArrangeCourtyard()||!this.syncing||this.busy||!this.discardPlacement())return false;
++    this.setBuilding(true);
++    this.select(id);
++    return this.selected===id;
 +  }
 +  private startCourtyardPlacement(kind: CourtyardChoice) {
 +    if (!this.canArrangeCourtyard() || !this.syncing || this.busy || !this.discardPlacement()) return false;
@@ -675,7 +690,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..11396600802be752713ef06cfcdc3215
    private discardPlacement(){return !this.hasDraft()||window.confirm(translate('Discard the unsaved building placement or changes?'));}
    private setBuilding(value:boolean,force=false){
      if(!value&&!force&&!this.discardPlacement())return false;
-@@ -165,6 +271,7 @@ export class Colony {
+@@ -165,6 +285,7 @@ export class Colony {
    }
    accept(next:Universe){
      if(!canAcceptUniverse(this.universe,next)||!this.bridge.applyPlayer(next.player))return;
@@ -683,7 +698,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..11396600802be752713ef06cfcdc3215
      const changed=this.universe?.currentPlanet.id!==next.currentPlanet.id;
      this.universe=next;el('open-history').hidden=!next.currentPlanet.mine;el('open-terrain').hidden=!next.currentPlanet.mine||next.player.flight.mode!=='ground';this.syncing=true;this.bridge.universe(next);
      if(changed){this.setBuilding(false,true);this.clearDraft();}
-@@ -177,10 +284,65 @@ export class Colony {
+@@ -177,10 +298,65 @@ export class Colony {
          this.commitObjects(next.currentPlanet,objects,cutaway);
        }catch(error){cutaway?.dispose();for(const group of objects.values())disposeGeometry(group);throw error;}
      }
@@ -750,7 +765,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..11396600802be752713ef06cfcdc3215
      this.bridge.canvas.dataset.placedAssetKit=SHARED_ASSET_VERSION;this.bridge.canvas.dataset.placedAssetKinds=planet.objects.map(o=>o.kind).join(',');
      // Restore source materials before the old model handles release their
      // owned lamps/geometry. Shared library resources remain library-owned.
-@@ -188,10 +350,16 @@ export class Colony {
+@@ -188,10 +364,16 @@ export class Colony {
      this.shadows.clear();for(const child of [...this.layer.children])disposeGeometry(child);this.layer.clear();this.objects=objects;
      for(const group of objects.values())this.layer.add(group);this.shadows.replace(objects);
      const list=el<HTMLSelectElement>('built-list');list.replaceChildren(localizedOption('Select a saved object…', ''));
@@ -768,7 +783,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..11396600802be752713ef06cfcdc3215
    }
    async prepareObjects(planet:PlanetView,options:{signal:AbortSignal;yieldFrame:()=>Promise<void>;onProgress?:(done:number,total:number)=>void;budgetMs?:number}){
      const root=new T.Group(),objects=new Map<string,T.Group>();let released=false,cutaway:TownCameraCutaway|undefined;
-@@ -208,6 +376,26 @@ export class Colony {
+@@ -208,6 +390,26 @@ export class Colony {
        check();return {root,cutaway,dispose,commit:()=>{if(released)return;check();this.commitObjects(planet,objects,cutaway);released=true;root.removeFromParent();}};
      }catch(error){dispose();throw error;}
    }
@@ -795,7 +810,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..11396600802be752713ef06cfcdc3215
    previewHome(addition:HomeSetupAddition|undefined){
      this.previewPaths([]);if(!addition||!this.universe)return;
      const parts=addition.blueprint.parts,planet=this.universe.currentPlanet;
-@@ -224,7 +412,17 @@ export class Colony {
+@@ -224,7 +426,17 @@ export class Colony {
    private async poll(){
      if(this.pollBusy||this.busy||this.workshop?.opened)return;this.pollBusy=true;
      const before=this.universe;
@@ -814,7 +829,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..11396600802be752713ef06cfcdc3215
    }
    private async command(route:string,body:unknown){
      if(this.busy||!this.syncing)return false;this.busy=true;this.editor();this.hud();
-@@ -237,7 +435,10 @@ export class Colony {
+@@ -237,7 +449,10 @@ export class Colony {
      if(!this.universe)return;
      if(await this.command('planets/claim',{planetId:this.universe.currentPlanet.id})){this.bridge.notice('This world is yours. Enter Build mode when you are ready.');}
    }
@@ -826,7 +841,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..11396600802be752713ef06cfcdc3215
    private problem(d:Draft){
      const planet=this.universe?.currentPlanet,field=fieldOf(planet?.environment,planet?.radius),blueprints={...planet?.blueprints,...(d.blueprintHash?{[d.blueprintHash]:this.parts(d.blueprintHash)}:{})};
      const spacing=placementProblem(d.kind,d.position,planet?.objects??[],d.id,d.radius,planet?.radius,d.assetVersion??1,{rotation:d.rotation,blueprintHash:d.blueprintHash,blueprints,field,terrainSeating:!!planet?.environment});
-@@ -267,15 +468,25 @@ export class Colony {
+@@ -267,15 +482,25 @@ export class Colony {
        group.traverse(node=>{if(node instanceof T.Mesh)cutaway.unregisterMesh(node);});disposeGeometry(group);throw error;
      }
    }
@@ -858,7 +873,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..11396600802be752713ef06cfcdc3215
      const transform=placedTransform({dir:obj.position,yaw:obj.rotation},fit);
      model.object.position.fromArray(transform.position);model.object.quaternion.fromArray(transform.quaternion);
      model.object.userData.disposeOwned=()=>{finish.dispose();model.dispose();};
-@@ -291,6 +502,11 @@ export class Colony {
+@@ -291,6 +516,11 @@ export class Colony {
    }
    private point(x:number,y:number){
      this.ray.setFromCamera(new T.Vector2(x/innerWidth*2-1,-y/innerHeight*2+1),this.bridge.camera);
@@ -870,7 +885,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..11396600802be752713ef06cfcdc3215
      if(this.placing&&this.draft){const hit=this.ray.intersectObject(this.bridge.ground())[0];if(hit){this.draft.position=hit.point.normalize().toArray() as Vec3;this.preview();this.editor();}return;}
      const hit=this.ray.intersectObjects([...this.objects.values()],true)[0];
      const surface=this.ray.intersectObject(this.bridge.ground())[0];
-@@ -312,18 +528,75 @@ export class Colony {
+@@ -312,18 +542,75 @@ export class Colony {
      const body={planetId:this.universe.currentPlanet.id,objectId:d.id,position:d.position,rotation:d.rotation,...(d.version?{expectedVersion:d.version}:{kind:d.kind,...(d.blueprintHash?{blueprintHash:d.blueprintHash}:{})})};
      if(await this.command(route,body)){this.clearDraft();this.editor();this.bridge.notice('Saved. Everyone visiting can see your change.');}
    }
@@ -951,14 +966,14 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..11396600802be752713ef06cfcdc3215
      document.querySelectorAll<HTMLButtonElement>('.catalogue-item').forEach(b=>{b.disabled=this.busy||!this.syncing;b.setAttribute('aria-pressed',String(b.dataset.kind===d?.kind));});
    }
    private hud(){
-@@ -338,6 +611,10 @@ export class Colony {
+@@ -338,6 +625,10 @@ export class Colony {
      el<HTMLButtonElement>('claim-planet').disabled=this.busy||!this.syncing;
      el<HTMLButtonElement>('build-mode').hidden=!p.mine;setText(el('build-mode'), this.building?'Building…':'Build on my planet');
      el<HTMLButtonElement>('build-mode').disabled=this.busy||!this.syncing;
 +    const courtyardFlower=el<HTMLButtonElement>('place-courtyard-flower');
 +    courtyardFlower.hidden=!this.canArrangeCourtyard();
 +    courtyardFlower.disabled=this.busy||!this.syncing;
-+    this.courtyardInspiration.update(!courtyardFlower.hidden,!courtyardFlower.disabled);
++    this.courtyardInspiration.update(!courtyardFlower.hidden,!courtyardFlower.disabled,!!this.preparedCourtyardBed());
      el<HTMLButtonElement>('open-workshop').hidden=!p.mine||u.player.flight.mode!=='ground';el<HTMLButtonElement>('open-workshop').disabled=this.busy||!this.syncing;
      el('delivery-toggle').hidden=p.kind!=='hub';
      el('my-planet').hidden=!u.ownedPlanetId||u.ownedPlanetId===p.id;
@@ -2624,7 +2639,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..5527573e1a605ce3523c4a6ef0b27118
  async function startInitialVisit(){
    initialStateReady=false;welcomeCommitted=false;welcome.stage('connecting');
 diff --git a/src/client/messages.ts b/src/client/messages.ts
-index d70699bd82d9f5a8977872996503a0f5100d8343..0a98d55c6d71c41f15eee8ef72a56a5d55ee4aac 100644
+index d70699bd82d9f5a8977872996503a0f5100d8343..b2f3ce51996247a7030a0cee2786a71b844dde47 100644
 --- a/src/client/messages.ts
 +++ b/src/client/messages.ts
 @@ -1,6 +1,36 @@
@@ -2722,7 +2737,7 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..0a98d55c6d71c41f15eee8ef72a56a5d
    "Extend the home": "扩建房屋",
    "Original cottage": "恢复初始小屋",
    "Undo last remodel": "撤销上次改造",
-@@ -1031,6 +1098,36 @@ export const messages: Record<string, string> = {
+@@ -1031,6 +1098,39 @@ export const messages: Record<string, string> = {
    "A little world awaits": "一颗小星球在等你",
    "Find a blank planet, make it yours, and invite the world in.": "找一颗空白星球，安个家，欢迎大家来做客。",
    "Make this my planet": "认领这颗星球",
@@ -2742,8 +2757,11 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..0a98d55c6d71c41f15eee8ef72a56a5d
 +  "Save flower colours": "保存配色",
 +  "Flower bed colours saved.": "花圃配色已保存。",
 +  "This flower bed changed. Select it again.": "这座花圃已有改动，请重新选中。",
-+  "Flower drift": "双色花圃",
-+  "Lay the flowers across the grass to make a broad band of colour.": "沿草地横摆，让两色花叶连成一片。",
++  "Flower drift": "白石花圃",
++  "After a friend is approved to visit, meet at this bed. The visitor can choose Arrange flowers together.": "好友获准来访后，两人走近同一座白石花圃，由好友点「一起搭花」。",
++  "View saved white stone flower bed": "查看已放置的白石花圃",
++  "Preview white stone flower bed": "预览白石花圃",
++  "Preview another white stone flower bed": "另放一座白石花圃",
 +  "Low stone edging": "矮石边",
 +  "Turn the trim along the grass edge. Keep the path and the front of both seats clear.": "把石边转向草地边缘，留出石板路和两张椅子前的活动空间。",
 +  "Golden-leaf tree": "金叶树",
@@ -2759,7 +2777,7 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..0a98d55c6d71c41f15eee8ef72a56a5d
    "Build on my planet": "在我的星球建造",
    "Mark my planet ↗": "标记我的星球 ↗",
    "Try a delivery": "体验投递任务",
-@@ -1172,6 +1269,27 @@ export const messages: Record<string, string> = {
+@@ -1172,6 +1272,27 @@ export const messages: Record<string, string> = {
    "Saving your change…": "正在保存改动…",
    "Connection lost. Building is paused.": "连接已断开，建造已暂停。",
    "Tap an open spot on the planet, then save.": "点击星球上的空地，然后保存。",
@@ -2787,7 +2805,7 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..0a98d55c6d71c41f15eee8ef72a56a5d
    "Object selected. Move, rotate or remove it.": "已选中物件，可以移动、旋转或移除。",
    "Saving…": "正在保存…",
    "Save changes": "保存改动",
-@@ -1233,6 +1351,7 @@ export const messages: Record<string, string> = {
+@@ -1233,6 +1354,7 @@ export const messages: Record<string, string> = {
  
  // Third tuple item lists system-term slots. Other slots, including user names, stay verbatim.
  export const patterns: readonly (readonly [string, string, (readonly number[])?])[] = [
@@ -2795,7 +2813,7 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..0a98d55c6d71c41f15eee8ef72a56a5d
    ["Fly to {0}? Your current trip stays unchanged until you confirm.","飞往 {0}？确认前不会改变当前旅程。"],
    ["Main planet · {0}","主星球 · {0}"], ["My planet · {0}","我的星球 · {0}"], ["Neighbour · {0}","邻居星球 · {0}"], ["Unclaimed · {0}","未认领 · {0}"],
    ["{0} · Your saved home","{0} · 你保存的家园"], ["{0} · Public starport","{0} · 公共星港"], ["{0} · Visit only · building belongs to its owner","{0} · 可参观，建筑由主人管理"], ["{0} · An unclaimed world to explore","{0} · 可探索的未认领星球"],
-@@ -1293,6 +1412,15 @@ export const patterns: readonly (readonly [string, string, (readonly number[])?]
+@@ -1293,6 +1415,15 @@ export const patterns: readonly (readonly [string, string, (readonly number[])?]
      "Turn: {0}°",
      "朝向：{0}°"
    ],
@@ -2811,11 +2829,11 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..0a98d55c6d71c41f15eee8ef72a56a5d
    [
      "{0} / {1} objects",
      "{0} / {1} 个物件"
-@@ -1479,6 +1607,9 @@ export const patterns: readonly (readonly [string, string, (readonly number[])?]
+@@ -1479,6 +1610,9 @@ export const patterns: readonly (readonly [string, string, (readonly number[])?]
      "Custom structure {0}",
      "自定义建筑 {0}"
    ],
-+  ["Flower drift {0}", "双色花圃 {0}"],
++  ["Flower drift {0}", "白石花圃 {0}"],
 +  ["Low stone edging {0}", "矮石边 {0}"],
 +  ["Golden-leaf tree {0}", "金叶树 {0}"],
    [

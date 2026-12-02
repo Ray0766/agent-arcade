@@ -51,3 +51,10 @@ body:has(#courtyard-inspiration[open]) #menu-dialog::backdrop { background: tran
 @media (max-width: 620px) {
   .courtyard-inspiration-layout { grid-template-columns: 1fr; gap: 12px; }
 }
+
+.courtyard-inspiration-items .courtyard-inspiration-extra {
+  width: fit-content;
+  padding: 6px 10px;
+  background: transparent;
+  font-size: 13px;
+}
