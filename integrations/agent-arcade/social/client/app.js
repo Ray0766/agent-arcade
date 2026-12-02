@@ -252,6 +252,8 @@ function time(value, format=date) {
   return value && !Number.isNaN(Date.parse(value)) ? format.format(new Date(value)) : '';
 }
 function textError(error) {
+  if (error.message === 'invalid_group_nickname') return '群名片须为 40 字以内的单行文字。';
+  if (error.message === 'group_nickname_session') return '账号或群成员身份已变化，请重新打开群聊。';
   if(error.message==='file_name')return '文件名含不支持的字符，请重命名后再选择。';
   if(error.message==='file_too_large')return '文件超过 16 MiB，请选择较小的文件。';
   if(error.message==='file_session')return '账号或群成员身份已变化，请重新打开目标会话。';
@@ -1041,6 +1043,7 @@ $('#refresh-feed').addEventListener('click',()=>void loadFeed());
 $('#older-posts').addEventListener('click',()=>{if(feedCursor!==null)void loadFeed(feedCursor);});
 $('#compose-post').addEventListener('click',showPostComposer);
 const thread = id => '/conversations/'+encodeURIComponent(id);
+const groupMemberName=person=>person.groupNickname||person.displayName;
 function mentionLabel(person) {
   return '@'+person.displayName+(person.kind==='ai'?'（AI）':'（'+person.number+'）');
 }
@@ -1062,9 +1065,9 @@ function activeMention(text,caret) {
 function rankMentionMembers(members,query) {
   const q=query.toLowerCase();
   const score=member=>{
-    const name=member.displayName.toLowerCase(),id=member.number.toLowerCase();
-    if(name.startsWith(q)||id.startsWith(q))return 0;
-    if(name.includes(q)||id.includes(q))return 1;
+    const names=[member.displayName,member.number,...(member.groupNickname?[member.groupNickname]:[])].map(name=>name.toLowerCase());
+    if(names.some(name=>name.startsWith(q)))return 0;
+    if(names.some(name=>name.includes(q)))return 1;
   };
   return members.map(member=>({member,score:score(member)})).filter(row=>row.score!==undefined)
     .sort((a,b)=>Number(a.member.kind==='human')-Number(b.member.kind==='human')||a.score-b.score||
@@ -1123,7 +1126,7 @@ function drawMentionSuggestions() {
   const popup={chat,text,caret,active,people,index:selected};
   mentionPopup=popup;
   mentionSuggestions.replaceChildren(...people.map((person,index)=>{
-    const option=button(person.displayName+' · '+(person.kind==='ai'?'AI · ':'')+person.number,()=>chooseMention(person,popup));
+    const option=button(groupMemberName(person)+' · '+(person.kind==='ai'?'AI · ':'')+person.number,()=>chooseMention(person,popup));
     option.id='mention-suggestion-'+index;option.tabIndex=-1;option.setAttribute('role','option');
     option.addEventListener('pointerdown',event=>event.preventDefault());
     return option;
@@ -1869,14 +1872,17 @@ function renderHistory(scroll) {
     bubble.dataset.sequence=continued?(continues?'middle':'last'):(continues?'first':'single');
     if(historyContext?.anchor===message.id){bubble.classList.add('history-anchor');bubble.tabIndex=-1;}
     const content=el('div',null,'bubble-content');
-    const senderProfile=mine?user:conversation?.members.find(member=>member.number===message.sender.number)??message.sender;
+    const member=conversation?.members.find(person=>person.number===message.sender.number);
+    const senderProfile=mine?user:member??message.sender;
     bubble.append(personAvatar(senderProfile),content);
     const aiLabel=message.sender.aiOwner?' · '+message.sender.aiOwner+' 的 AI':message.sender.kind==='ai'?' · AI':'';
-    const sender=mine?'我':message.sender.displayName+aiLabel;
+    const nickname=conversation?.type==='group'?member?.groupNickname:undefined;
+    const sender=mine?(nickname?nickname+'（我）':'我'):(nickname||message.sender.displayName)+aiLabel;
     const address=message.mention?.aiOwner?'@'+message.mention.displayName+'（'+message.mention.aiOwner+' 的 AI）':message.mention&&mentionLabel(message.mention);
     const text=address&&!message.removed?address+' '+message.text:message.text;
     const meta=el('div',null,'meta');
     const label=el('span',sender,'message-sender');
+    if(nickname)label.title=message.sender.displayName+'（'+message.sender.number+'）';
     const stamp=el('time',time(message.createdAt,clockTime));
     stamp.dateTime=message.createdAt;
     stamp.title=time(message.createdAt,reportDate);
@@ -2271,11 +2277,15 @@ async function sync() {
         else if(active.title!==conversation.title||active.webSearch?.revision!==conversation.webSearch?.revision||
             active.type==='direct'&&changed||
             JSON.stringify(active.members)!==JSON.stringify(conversation.members)) {
-          const avatarsChanged=active.members.some(member=>member.avatarRevision!==
-            conversation.members.find(previous=>previous.number===member.number)?.avatarRevision);
+          const previousMembers=new Map(conversation.members.map(member=>[member.number,member]));
+          const currentMembers=new Set(active.members.map(member=>member.number));
+          const memberAppearanceChanged=active.members.some(member=>{
+            const previous=previousMembers.get(member.number);
+            return member.avatarRevision!==previous?.avatarRevision||member.groupNickname!==previous?.groupNickname;
+          })||conversation.members.some(member=>member.groupNickname&&!currentMembers.has(member.number));
           conversation=active;showChatHeader();
           if(dialog.open&&dialog.dataset.memberPanel===active.id)showGroupMembers(active);
-          if(avatarsChanged)renderHistory();
+          if(memberAppearanceChanged)renderHistory('keep');
         }
       }
 
@@ -4591,15 +4601,106 @@ function confirmRemoveMember(group, member) {
   ],group.id);
   cancel.focus();
 }
+function editMyGroupNickname(group,member){
+  const id=group.id,account=user.number,visit=chatVisit,revision=membershipRevision;
+  if(!revision||chat!==id)return;
+  const nickname=field('本群昵称','groupNickname',40,member.groupNickname??'');
+  nickname.input.required=false;
+  nickname.input.placeholder='例如：小周·摄影';
+  const form=el('form'),save=el('button','保存群名片','primary');
+  save.type='submit';
+  const cancel=button('返回群成员',()=>showGroupMembers(conversation));
+  const actions=el('div',null,'actions');
+  actions.append(save,cancel);
+  form.append(el('p',group.title+' · '+member.number,'minor'),nickname.node,
+    el('p','群成员会看到此昵称。清空并保存后，恢复显示你的账号昵称。','minor'),actions);
+  const scope=openDialog('我的群名片',[form],id);
+  nickname.input.focus();
+  form.addEventListener('submit',event=>{
+    event.preventDefault();
+    void perform(async()=>{
+      const current=()=>chatVisit===visit&&chat===id&&user?.number===account&&
+        membershipRevision===revision&&scope===dialogGeneration;
+      if(!current())return;
+      const result=await api('/groups/'+encodeURIComponent(id)+'/nickname',
+        {expectedAccount:account,revision,groupNickname:nickname.input.value},{expectedAccount:account});
+      if(result.account!==account||result.chat!==id)return;
+      syncFlight=undefined;
+      const apply=meta=>({...meta,members:meta.members.map(member=>{
+        if(member.number!==account)return member;
+        const updated={...member};
+        if(result.groupNickname)updated.groupNickname=result.groupNickname;
+        else delete updated.groupNickname;
+        return updated;
+      })});
+      conversations=conversations.map(meta=>meta.id===id?apply(meta):meta);
+      if(chatVisit===visit&&chat===id&&membershipRevision===revision&&conversation){
+        conversation=apply(conversation);
+        showChatHeader();
+        renderHistory('keep');
+        if(current()){
+          showGroupMembers(conversation);
+          dialog.querySelector('[data-my-group-nickname]')?.focus();
+        }
+      }
+      renderDirectory();
+      void sync();
+    },save,scope);
+  });
+}
+
+async function contactGroupMember(group,member,control,memberScope) {
+  const account=user.number,visit=chatVisit;
+  const active=()=>user?.number===account&&chatVisit===visit&&chat===group.id;
+  const path='/groups/'+encodeURIComponent(group.id)+'/member-contact/'+encodeURIComponent(member.number);
+  await perform(async()=>{
+    const state=await api(path+'?account='+encodeURIComponent(account),undefined,{expectedAccount:account});
+    if(!active()||memberScope!==dialogGeneration)return;
+    const openDirect=id=>{closeDialog();void goChat(id,false,account);};
+    if(state.chat){openDirect(state.chat);return;}
+    const identity=el('div',null,'request'),actions=el('div');
+    identity.append(el('strong',state.person.displayName),el('p',state.person.number,'minor'));
+    const back=button('返回群成员',()=>showGroupMembers(conversation));
+    const scope=openDialog('好友申请',[identity,actions,back],group.id);
+    const render=({chat:direct,incoming:received,outgoing:sent})=>{
+      if(direct){openDirect(direct);return;}
+      if(received){
+        actions.replaceChildren(el('p','对方已向你发来好友请求。','minor'),
+          friendRequestActions(received,scope,node=>node.replaceWith(el('p','已拒绝这条好友请求。','minor'))));
+      }else if(sent){
+        actions.replaceChildren(el('p','已发送好友请求，等待对方接受。','minor'));
+      }else{
+        const send=button('发送好友请求',()=>void perform(async()=>{
+          const next=await api(path,{expectedAccount:account},{expectedAccount:account});
+          if(active()&&scope===dialogGeneration)render(next);
+          void sync();
+        },send,scope),'primary');
+        actions.replaceChildren(send);
+      }
+    };
+    render(state);
+  },control,memberScope);
+}
+
 function showGroupMembers(group,{mentionOnly=false}={}) {
   if(!group||group.type!=='group')return;
   const list=el('div'), actions=el('div',null,'actions');
   for(const member of group.members) {
     const card=el('div',null,mentionOnly?'request':'request group-member-row');
     if(!mentionOnly)card.append(avatar(member.displayName,member.number));
-    card.append(el('strong',member.displayName+(member.kind==='ai'?' · AI':'')),
+    card.append(el('strong',groupMemberName(member)+(member.kind==='ai'?' · AI':'')),
       el('p',member.number+(member.number===group.ownerNumber?'　群主':''),'minor'),
       button(mentionLabel(member),()=>pickMention(member,group.id,scope)));
+    if(!mentionOnly&&member.kind==='human'&&member.number!==user.number){
+      const contact=button('联系',()=>void contactGroupMember(group,member,contact,scope));
+      contact.setAttribute('aria-label','联系 '+groupMemberName(member)+'（'+member.number+'）');
+      card.append(contact);
+    }
+    if(!mentionOnly&&member.number===user.number&&member.kind==='human'){
+      const edit=button('我的群名片',()=>editMyGroupNickname(group,member));
+      edit.dataset.myGroupNickname='';
+      card.append(edit);
+    }
     if(!mentionOnly&&group.ownerNumber===user.number&&member.kind==='human'&&member.number!==user.number) {
       const remove=button('移出群聊',()=>confirmRemoveMember(group,member));
       remove.setAttribute('aria-label','移出群聊 '+member.displayName+'（'+member.number+'）');
