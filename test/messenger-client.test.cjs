@@ -25,13 +25,31 @@ async function fixture(t){
     if(req.method==='POST'&&req.url===`/v26.0/${PAGE}/messages`){writes.push(body);res.end(JSON.stringify({recipient_id:OWNER,message_id:`mid_${writes.length}`}));return;}
     res.statusCode=404;res.end('{}');
   });
-  const relayServer=await listen((req,res)=>relay.handler()(req,res));
-  const state={intercept:null};
+  const state={intercept:null,ackTrace:null};
+  const relayServer=await listen((req,res)=>{
+    const trace=req.url==='/v1/ack'?state.ackTrace:null;
+    if(trace){
+      trace.push({stage:'relay-request'});
+      res.once('finish',()=>trace.push({stage:'relay-response',status:res.statusCode}));
+    }
+    return relay.handler()(req,res);
+  });
   const fetchImpl=async(url,opts)=>{
     const u=new URL(url);if(!['https://relay.fixture','https://graph.facebook.com'].includes(u.origin))throw Error('Unexpected network origin in local-only fixture');
     if(state.intercept){const result=await state.intercept(url,opts);if(result!==undefined)return result;}
     if(u.origin==='https://relay.fixture')calls.push({host:'relay',method:opts.method,url:u.pathname,authorization:opts.headers.authorization,body:opts.body&&JSON.parse(opts.body)});
-    return fetch((u.origin==='https://relay.fixture'?relayServer.origin:graph.origin)+u.pathname+u.search,opts);
+    const address=(u.origin==='https://relay.fixture'?relayServer.origin:graph.origin)+u.pathname+u.search;
+    const trace=u.origin==='https://relay.fixture'&&u.pathname==='/v1/ack'?state.ackTrace:null;
+    if(!trace)return fetch(address,opts);
+    trace.push({stage:'client-request'});
+    try{
+      const result=await fetch(address,opts);
+      trace.push({stage:'client-headers',status:result.status});
+      return result;
+    }catch(error){
+      trace.push({stage:'client-fetch-error',aborted:opts.signal?.aborted===true});
+      throw error;
+    }
   };
   const make=changes=>{const client=new MessengerDesktop({appId:APP,pageId:PAGE,ownerId:OWNER,pageAccessToken:PAGE_TOKEN,relayOrigin:'https://relay.fixture',relayToken:AUTH,fetchImpl,now:()=>now,...changes});clients.push(client);return client;};
   const client=make();
@@ -47,7 +65,27 @@ test('real loopback webhook → durable claim → exact ACK → fixed owner RESP
   await assert.rejects(f.client.acknowledge(batch.deliveryId,{durablyClaimed:()=>false}),{code:'durable_claim_required'});
   const journal=new MessageJournal({root:f.dir,now:()=>f.now});assert(journal.available);const scope=`messenger:${PAGE}:${OWNER}`;
   const claimed=new Set();for(const m of batch.messages){assert(journal.claim(scope,m.id,'api'));claimed.add(m.id);}
-  await f.client.acknowledge(batch.deliveryId,{durablyClaimed:id=>claimed.has(id)});
+  const ackTrace=[];
+  f.state.ackTrace=ackTrace;
+  const acknowledge=f.relay.acknowledge.bind(f.relay);
+  f.relay.acknowledge=value=>{
+    ackTrace.push({stage:'relay-acknowledge'});
+    try{
+      const result=acknowledge(value);
+      ackTrace.push({stage:'relay-committed'});
+      return result;
+    }catch(error){
+      const code=typeof error?.code==='string'&&/^[a-z0-9_]{1,40}$/i.test(error.code)?error.code:'unknown';
+      ackTrace.push({stage:'relay-ack-error',code,...(Number.isInteger(error?.errcode)?{sqliteCode:error.errcode}:{})});
+      throw error;
+    }
+  };
+  try{
+    await f.client.acknowledge(batch.deliveryId,{durablyClaimed:id=>claimed.has(id)});
+  }catch(error){
+    t.diagnostic('Synthetic ACK phases: '+JSON.stringify(ackTrace));
+    throw error;
+  }
   const sent=await f.client.sendText(OWNER,'hello back',batch.messages[0].contextToken,'reply_1');assert.equal(sent.id,'mid_1');
   assert.deepEqual(f.writes,[{recipient:{id:OWNER},messaging_type:'RESPONSE',message:{text:'hello back'}}]);
   assert(f.calls.filter(c=>c.host==='graph').every(c=>c.authorization===`Bearer ${PAGE_TOKEN}`));
