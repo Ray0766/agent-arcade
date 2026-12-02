@@ -17,6 +17,7 @@ import { courtyardVisit } from '../shared/courtyard-arrival.ts';
 import { distance } from '../shared/world.ts';
 import type { ResidentGuideRow } from './world-guide.ts';
 
+import { clearPour, planResidentWatering, ResidentWateringTool, wateringSoil, type ResidentWateringPlan } from './resident-watering.ts';
 type Resident = PlanetResident & Parameters<typeof residentPortrait>[1];
 type Portrait = ReturnType<typeof residentPortrait>;
 const actions = {
@@ -30,6 +31,7 @@ const WAVE_MS = 1800;
 const GREETING_REACH = 2.6;
 const BENCH_REST_SECONDS = 4.2;
 type BenchModels = { usedByPlayer?: string; getModel(id: string): T.Object3D | undefined };
+type WateringPots = { pots: PlanetView['objects']; getModel: BenchModels['getModel']; busy: boolean };
 
 class ResidentFigure {
   readonly model: ReturnType<typeof createBothouseResidentModel>;
@@ -51,6 +53,14 @@ class ResidentFigure {
   private nextFlowerPause=1.2;
   private nextBenchPause=4;
   private bench: { plan: ResidentBenchPlan; started: number; sat?: number } | null = null;
+  private watering: { plan: ResidentWateringPlan; started: number; atPot?: true; pouring?: number } | null = null;
+  private wateringTool?: ResidentWateringTool;
+  private nextWatering:number;
+  get wateringPot() { return this.watering?.plan.pot.id; }
+  get wateringSnapshot() {
+    return this.watering && {potId:this.watering.plan.pot.id,phase:this.watering.pouring===undefined?'approach':'pour',
+      approach:this.watering.plan.approach,stream:this.wateringTool?.endpoints??null};
+  }
   get restBenchId() { return this.bench?.plan.id; }
   get occupiedBench() { return this.bench?.sat !== undefined ? this.bench.plan : null; }
   get benchPose() { return this.bench ? this.bench.sat === undefined ? 'approaching' : 'seated' : 'standing'; }
@@ -63,7 +73,7 @@ class ResidentFigure {
   private lastText='';
   private text=document.createElement('span');
 
-  constructor(scene:T.Scene, private readonly world:GroundWorld, public role:Resident, readonly slot:number,
+  constructor(private readonly scene:T.Scene, private readonly world:GroundWorld, public role:Resident, readonly slot:number,
     feet:T.Vector3, readonly key:string, portrait:Portrait, readonly flower:Vec3|undefined) {
     this.model=createBothouseResidentModel(key);
     this.model.animate(role.activity,0,true);
@@ -71,6 +81,7 @@ class ResidentFigure {
     this.dockFacing=new T.Vector3(...pad);
     const end=residentWalkEnd(start,this.dockFacing,world.baseRadius).toArray() as Vec3;
     this.phase=slot*.75;
+    this.nextWatering=3.65+slot*2.4;
     this.motion=new TownResidentMotion(world,{position:start.toArray() as Vec3,facing:pad,
       route:[start.toArray() as Vec3,end],activity:'walk',phase:this.phase,speed:.55});
     this.label.scale.set(1.38,.33,1);
@@ -105,6 +116,7 @@ class ResidentFigure {
     if(role.activity!=='idle'){
       this.waveStart=-Infinity;
       this.flowerPause=0;
+      this.stopWatering();
       if(this.bench){this.finishBench();this.align(true,0);}
     }
     if(changed)this.model.animate(role.activity,0,true);
@@ -143,10 +155,52 @@ class ResidentFigure {
   greet(now:number) {
     this.waveStart=now;
     this.flowerPause=0;
+    this.stopWatering();
     if(this.bench)this.finishBench();
   }
   stopGreeting() { this.waveStart = -Infinity; }
   canGreet(now:number) { return this.role.activity === 'idle' && now - this.waveStart >= WAVE_MS; }
+  stopWatering() {
+    if(!this.watering)return;
+    this.watering=null;
+    this.wateringTool?.hide();
+    this.motion.blockedSeconds=0;
+    this.nextWatering=this.elapsed+21;
+  }
+  private wateringFrame(allowed:boolean, context:WateringPots) {
+    if(this.watering){
+      const {pot,model}=this.watering.plan;
+      const current=context.pots.find(item=>item.id===pot.id);
+      if(!allowed||current?.version!==pot.version||context.getModel(pot.id)!==model||!model.parent||!model.visible)
+        this.stopWatering();
+    }
+    if(!allowed)return;
+    if(!this.watering&&!context.busy&&!this.flowerPause&&this.elapsed>=this.nextWatering){
+      this.nextWatering=this.elapsed+6;
+      const plan=planResidentWatering(this.world,this.motion.pose,context.pots,context.getModel);
+      if(plan){
+        this.motion.blockedSeconds=0;
+        this.watering={plan,started:this.elapsed};
+      }
+    }
+    const action=this.watering;
+    if(!action)return;
+    if(action.pouring!==undefined){
+      if(this.elapsed-action.pouring>=2.65)this.stopWatering();
+    }else if(this.elapsed-action.started>14||this.motion.blockedSeconds>1){
+      this.stopWatering();
+    }else if(this.motion.pose.grounded&&distance(this.motion.pose.position,action.plan.approach,this.world.baseRadius)<.12){
+      if(!action.atPot&&!clearPour(this.world,this.motion.pose,action.plan))this.stopWatering();
+      else {
+        action.atPot=true;
+        const up=new T.Vector3(...this.motion.pose.position);
+        const toward=new T.Vector3(...action.plan.pot.position).projectOnPlane(up).normalize();
+        const facing=new T.Vector3(0,0,1).applyQuaternion(this.model.root.quaternion);
+        if(facing.dot(toward)>.985)action.pouring=this.elapsed;
+      }
+    }
+    return this.watering;
+  }
   private finishBench() {
     this.bench=null;
     this.motion.blockedSeconds=0;
@@ -174,27 +228,30 @@ class ResidentFigure {
     return T.MathUtils.smoothstep(Math.min(duration,BENCH_REST_SECONDS-duration),0,.32);
   }
   frame(dt:number,reduced:boolean,viewer:Vec3,neighbours:Vec3[],now:number,findBench:()=>ResidentBenchPlan|null,getModel:(id:string)=>T.Object3D|undefined,
-    walk?: { destination?: Vec3; waiting: boolean }) {
+    pots:WateringPots,walk?: { destination?: Vec3; waiting: boolean }) {
     if(!this.motion.valid)return;
     const activity=this.role.activity, live=activity!=='offline'&&activity!=='unknown';
     const wave=(now-this.waveStart)/WAVE_MS;
     const greeting=!walk&&wave<1&&!reduced&&activity==='idle';
     if(!reduced&&live)this.elapsed+=dt;
-    const sitting=this.benchFrame(!walk&&!reduced&&!greeting&&activity==='idle',findBench,getModel);
-    if(!walk&&!reduced&&activity==='idle'&&!greeting&&!this.bench&&this.flower){
+    const idle=!walk&&!reduced&&!greeting&&activity==='idle';
+    const water=this.wateringFrame(idle&&!this.bench,pots);
+    const sitting=this.benchFrame(idle&&!water,findBench,getModel);
+    if(idle&&!water&&!this.bench&&this.flower){
       if(this.flowerPause>0)this.flowerPause=Math.max(0,this.flowerPause-dt);
       else if(this.elapsed>=this.nextFlowerPause){
         this.flowerPause=2.6;
         this.nextFlowerPause=this.elapsed+15;
       }
     }
-    const looking=!walk&&!greeting&&!reduced&&activity==='idle'&&this.flowerPause>0;
+    const looking=idle&&!water&&this.flowerPause>0;
+    const pouring=water?.pouring!==undefined;
     // A short walk between rests uses the same capsule, slope and neighbour checks as town residents.
-    if(activity==='idle'&&(walk ? !!walk.destination : !reduced&&!looking&&!greeting&&this.bench?.sat===undefined)){
+    if(activity==='idle'&&(walk ? !!walk.destination : !reduced&&!looking&&!greeting&&!water?.atPot&&this.bench?.sat===undefined)){
       this.step+=dt;
-      if(this.step>=.05){this.motion.tick(this.step,viewer,neighbours,walk?.destination??this.bench?.plan.approach);this.step=0;}
+      if(this.step>=.05){this.motion.tick(this.step,viewer,neighbours,walk?.destination??water?.plan.approach??this.bench?.plan.approach);this.step=0;}
     }else{this.motion.moving=false;this.step=0;}
-    this.align(reduced&&live,live&&!reduced?dt:0,greeting||walk?.waiting?viewer:looking?this.flower:undefined);
+    this.align(reduced&&live,live&&!reduced?dt:0,greeting||walk?.waiting?viewer:water?.atPot?water.plan.pot.position:looking?this.flower:undefined);
     if(sitting&&this.bench){
       this.model.root.position.lerp(this.bench.plan.seat.position,sitting);
       this.model.root.quaternion.slerp(this.bench.plan.seat.rotation,sitting);
@@ -202,6 +259,10 @@ class ResidentFigure {
     }
     const lean=looking?T.MathUtils.smoothstep(Math.min(this.flowerPause,2.6-this.flowerPause),0,.5):0;
     this.model.animate(activity,this.elapsed+this.phase,reduced||!live,Number(this.motion.moving),greeting?wave:0,lean,sitting);
+    if(pouring){
+      this.wateringTool??=new ResidentWateringTool(this.scene,this.model.root);
+      this.wateringTool.draw(this.elapsed-water.pouring!,wateringSoil(water.plan));
+    }
   }
   findBench(models:ReadonlyMap<string,T.Object3D>) {return planResidentBench(this.world,this.motion.pose,models);}
   private photoNameSprite() {
@@ -251,6 +312,7 @@ class ResidentFigure {
     }
   }
   dispose() {
+    this.wateringTool?.dispose();
     this.disposed=true;this.model.root.removeFromParent();this.model.dispose();this.badge?.dispose();
     this.label.removeFromParent();this.label.material.map?.dispose();this.label.material.dispose();
     this.disposePhotoName();
@@ -281,6 +343,8 @@ export class BothouseResidents {
   private bounds=new T.Sphere(new T.Vector3(),1.5);
   private figures=new Map<string,ResidentFigure>();
   private benchIds: string[] = [];
+  private potObjects:PlanetView['objects']=noObjects;
+  private pots:PlanetView['objects']=noObjects;
   private summary=document.createElement('p');
   private settings=document.createElement('a');
   private bodySettings:ResidentBodySettings;
@@ -302,7 +366,7 @@ export class BothouseResidents {
     actions.append(this.settings);
     this.bodySettings=new ResidentBodySettings(actions);
   }
-  frame(world:GroundWorld|null,planet:string|null,epoch:number,now:number,owner:boolean,objects=noObjects) {
+  frame(world:GroundWorld|null,planet:string|null,epoch:number,now:number,owner:boolean,objects=noObjects,scenery?:PlanetView['homeManifest']) {
     this.arrivalWorld=!owner&&planet===this.greetingTarget?world:null;
     this.settings.hidden=!owner;
     const settingsText=zh()?'连接星球搭档':'Connect planet companions';
@@ -319,6 +383,11 @@ export class BothouseResidents {
     const visit=planet?planet+'/'+epoch+'/'+(world?.revision??'loading'):'';
     if(visit!==this.visit){
       this.visit=visit;this.request?.abort();this.request=null;this.clear();this.closure.hidden=true;this.next=0;
+    }
+    if(this.potObjects!==objects){
+      this.potObjects=objects;
+      const installed=new Set(scenery?.objects?.map(object=>object.id));
+      this.pots=objects.filter(object=>object.kind==='flowers'&&!installed.has(object.id));
     }
     this.visitorWorld = !owner && planet === this.friendPlanet ? world : null;
     if (!this.visitorWorld) this.cancelVisitorGreeting();
@@ -426,6 +495,7 @@ export class BothouseResidents {
         this.bounds.center.dot(camera.position)>=pose.radius**2-2.8*camera.position.length();
       f.setVisible(visible,labelStyle);
       if(enabled&&visible&&this.bounds.center.distanceTo(camera.position)<18)near.push(f);
+      else f.stopWatering();
     }
     const now=performance.now();
     const walkFrame=enabled ? this.courtyardWalkFrame(viewer) : undefined;
@@ -454,7 +524,8 @@ export class BothouseResidents {
           if(model)available.set(id,model);
         }
         return f.findBench(available);
-      },getModel,f===walkingFigure?walkFrame:undefined);
+      },getModel,{pots:this.visitorAllowed?this.pots:noObjects,getModel,
+        busy:Array.from(this.figures.values()).some(other=>other!==f&&!!other.wateringPot)},f===walkingFigure?walkFrame:undefined);
     }
   }
   /** Opt-in frame evidence; uses the same transforms rendered in the game. */
@@ -469,6 +540,7 @@ export class BothouseResidents {
       return {id:f.role.id,model:root.name,body:root.uuid,badge:badgeImage?.getAttribute('src')??null,look:f.key,activity:f.role.activity,position:root.position.toArray(),
         rotation:root.quaternion.toArray(),armAngle:root.getObjectByName('upper1')!.rotation.z,
         moving:f.motion.moving,meshes,sprites,center:center.toArray(),benchPose:f.benchPose,occupiedBench:f.occupiedBench?.id??null,
+        watering:f.wateringSnapshot,
         kneeAngle:root.getObjectByName('knee1')!.rotation.x,ledgerVisible:root.getObjectByName('work-ledger')!.visible,
         checkingFlowers:root.getObjectByName('body')!.rotation.x>.25,flower:f.flower};
     });
