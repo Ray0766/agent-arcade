@@ -298,6 +298,7 @@ function textError(error) {
   if (error.message === 'feed_role_unavailable') return '这位角色暂时无法发表新动态。请稍后再试。';
   if (error.message === 'feed_removed') return '这条动态已删除。再次发布会创建新动态。';
   if (error.message === 'feed_conflict') return '发布编号冲突，请重新打开发布窗口。';
+  if (error.message === 'feed_edit_conflict') return '这条动态已在别处更新。请先复制当前文字，再刷新动态后编辑。';
   if (error.message === 'feed_image_limit') return '每条动态最多 3 张图片，每张不超过 4 MB。';
   if (error.message === 'feed_upload_busy') return '动态图片上传正忙，请稍后重试。';
   if (error.message === 'image_format') return '请选择静态 PNG 或 JPEG。';
@@ -798,14 +799,26 @@ function feedPost(post) {
   meta.append(el('span',post.author.number),published);
   identity.append(el('strong',post.author.displayName+(post.author.kind==='ai'?'（AI）':'')),meta);
   head.append(avatar(post.author.displayName,post.author.number),identity);
-  if(post.author.number===user.number)head.append(button('删除',()=>confirmDeletePost(post),'report-action'));
+  const body=el('p',post.text,'feed-post__body');
+  body.hidden=!post.text;
+  if(post.author.kind==='human'&&post.author.number===user.number){
+    const controls=el('div',null,'feed-post-owner-actions');
+    const edit=button('编辑',()=>showPostEditor(post,updated=>{
+      post.text=updated.text;
+      body.textContent=updated.text;
+      body.hidden=!updated.text;
+      if(edit.isConnected)edit.focus({preventScroll:true});
+      else if(tab==='feed')void loadFeed(null,'已保存修改。',true);
+    }),'report-action');
+    controls.append(edit,button('删除',()=>confirmDeletePost(post),'report-action'));
+    head.append(controls);
+  }
   else head.append(button('举报动态',()=>showContentReport({
     kind:'动态',text:post.text||'含 '+(post.images?.length??0)+' 张图片',author:post.author,path:'/friend-feed/'+post.id+'/report',
     available:()=>tab==='feed'&&entry.isConnected,
     ...(post.images?.length&&{guidance:'举报会保存这条动态的正文和你填写的原因。请在原因里注明涉及的图片编号。'}),
   }),'report-action'));
-  entry.append(head);
-  if(post.text)entry.append(el('p',post.text,'feed-post__body'));
+  entry.append(head,body);
   if(post.images?.length){
     const gallery=el('div',null,'feed-images');
     for(const {position} of post.images){
@@ -927,6 +940,9 @@ async function loadFeed(before=null,notice='',preserveScroll=false) {
   }
 }
 
+function validatePostText(input){
+  input.setCustomValidity(Array.from(input.value.trim()).length>1000?'动态最多 1000 字。':'');
+}
 function showPostComposer() {
   if(!user||postPublishFlight)return;
   const account=user.number, epoch=generation;
@@ -992,7 +1008,7 @@ function showPostComposer() {
   input.setSelectionRange(input.value.length,input.value.length);
 
   function saveDraft(){
-    input.setCustomValidity(Array.from(input.value.trim()).length>1000?'动态最多 1000 字。':'');
+    validatePostText(input);
     if(!current()||input.value===(record?.text??''))return;
     record={text:input.value,id:clientNonce(),audience:postAudience};
     writePostDraft(account,record);
@@ -1116,6 +1132,56 @@ function showPostComposer() {
   });
 }
 
+function showPostEditor(post,onSaved){
+  if(user?.number!==post.author.number)return;
+  const account=user.number,epoch=generation,expectedText=post.text;
+  const form=el('form'),label=el('label','动态正文'),input=el('textarea');
+  input.id='post-edit-content';
+  input.maxLength=2000;
+  input.required=!post.images?.length;
+  input.value=expectedText;
+  label.htmlFor=input.id;
+  const audience=el('p','你与当前好友可见','post-composer-audience');
+  const note=el('p','最多 1000 字。','minor');
+  note.id='post-edit-limit';
+  input.setAttribute('aria-describedby',note.id);
+  const cancel=button('取消',closeDialog);
+  const save=el('button','保存修改','primary');
+  save.type='submit';
+  const actions=el('div',null,'actions post-composer-actions');
+  actions.append(cancel,save);
+  form.append(audience,label,input,note,actions);
+  const scope=openDialog('编辑动态',[form]);
+  const current=()=>scope===dialogGeneration&&epoch===generation&&user?.number===account;
+  input.focus();
+  input.setSelectionRange(input.value.length,input.value.length);
+  input.addEventListener('input',()=>validatePostText(input));
+  form.addEventListener('submit',event=>{
+    event.preventDefault();
+    if(!current()||save.disabled)return;
+    const text=input.value.trim();
+    if(!text&&!post.images?.length){
+      $('#dialog-error').textContent='请输入动态正文。';
+      input.focus();
+      return;
+    }
+    void perform(async()=>{
+      input.readOnly=cancel.disabled=true;
+      let updated;
+      try{
+        ({post:updated}=await api('/friend-feed/'+post.id+'/edit',{expectedAccount:account,expectedText,text}));
+      }catch(error){
+        if(current())input.focus({preventScroll:true});
+        throw error;
+      }finally{
+        input.readOnly=cancel.disabled=false;
+      }
+      if(epoch!==generation)return;
+      if(current())closeDialog();
+      onSaved(updated);
+    },save,scope);
+  });
+}
 function confirmDeletePost(post) {
   if(post.author.number!==user.number)return;
   const account=user.number, epoch=generation;
