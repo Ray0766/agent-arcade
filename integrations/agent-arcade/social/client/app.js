@@ -961,6 +961,75 @@ async function openFeed(scope,author=null) {
 
 const feedImageUrl=(post,position)=>'./api/v1/friend-feed/'+post.id+'/images/'+position;
 
+function originalZoom(image,album=false) {
+  const view=el('div',null,'original-zoom');
+  const viewport=el('div',null,album?'original-zoom-viewport album-original-stage':'original-zoom-viewport');
+  const fit=el('div',null,'original-zoom-fit');
+  const toggle=button('放大',event=>{
+    setZoom(!zoomed);
+    if(zoomed&&event.detail===0)viewport.focus({preventScroll:true});
+  },'outline');
+  const hint=el('span','拖动查看局部','minor');
+  const actions=el('div',null,'original-zoom-actions');
+  hint.hidden=true;
+  let zoomed=false,drag;
+  view.hidden=true;
+  image.draggable=false;
+  fit.append(image);
+  viewport.append(fit);
+  actions.append(toggle,hint);
+  view.append(viewport,actions);
+
+  function setZoom(active){
+    zoomed=active;
+    viewport.toggleAttribute('data-zoomed',active);
+    hint.hidden=!active;
+    toggle.textContent=active?'恢复全图':'放大';
+    viewport.tabIndex=active?0:-1;
+    if(!active){
+      fit.style.removeProperty('width');
+      fit.style.removeProperty('height');
+      viewport.removeAttribute('aria-label');
+      viewport.removeAttribute('role');
+      viewport.scrollTo(0,0);
+      return;
+    }
+    const width=viewport.clientWidth,height=viewport.clientHeight;
+    const scale=4*Math.min(width/image.naturalWidth,height/image.naturalHeight);
+    fit.style.width=Math.max(width,Math.round(image.naturalWidth*scale))+'px';
+    fit.style.height=Math.max(height,Math.round(image.naturalHeight*scale))+'px';
+    viewport.setAttribute('role','region');
+    viewport.setAttribute('aria-label','局部原图，可拖动或用方向键移动');
+    viewport.scrollTo((viewport.scrollWidth-width)/2,(viewport.scrollHeight-height)/2);
+  }
+  image.addEventListener('load',()=>{
+    if(!album)viewport.style.aspectRatio=image.naturalWidth+' / '+image.naturalHeight;
+    view.hidden=false;
+  },{once:true});
+  image.addEventListener('error',()=>{view.hidden=true;},{once:true});
+  viewport.addEventListener('pointerdown',event=>{
+    if(!zoomed||!event.isPrimary||event.button!==0)return;
+    event.preventDefault();
+    if(event.pointerType==='mouse')viewport.focus({preventScroll:true});
+    viewport.setPointerCapture(event.pointerId);
+    drag={x:event.clientX+viewport.scrollLeft,y:event.clientY+viewport.scrollTop};
+  });
+  viewport.addEventListener('pointermove',event=>{
+    if(drag&&viewport.hasPointerCapture(event.pointerId))
+      viewport.scrollTo(drag.x-event.clientX,drag.y-event.clientY);
+  });
+  viewport.addEventListener('lostpointercapture',()=>{drag=undefined;});
+  viewport.addEventListener('keydown',event=>{
+    if(!zoomed||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
+    const step={ArrowLeft:[-48,0],ArrowRight:[48,0],ArrowUp:[0,-48],ArrowDown:[0,48]}[event.key];
+    if(!step)return;
+    event.preventDefault();
+    event.stopPropagation();
+    viewport.scrollBy(...step);
+  });
+  return view;
+}
+
 function openFeedImage(post,position) {
   const account=user.number,epoch=generation,author=feedAuthor;
   const active=()=>user?.number===account&&generation===epoch&&tab==='feed'&&feedAuthor===author;
@@ -1071,7 +1140,7 @@ function openFeedPhotoViewer(author,initialPage,initialIndex,{account,active,rea
     try{
       const {dataUrl,caption}=await readAlbumOriginal(photo,account,controller.signal);
       if(!stillSelected())return;
-      stage.replaceChildren(feedOriginalContent(image,caption));
+      stage.replaceChildren(feedOriginalContent(originalZoom(image,!single),caption));
       image.src=dataUrl;
       status.textContent='';
     }catch{showUnavailable();}
@@ -4325,7 +4394,7 @@ function showOriginalImage(message,backToAlbum,locateFromAlbum,navigation) {
   }
   const albumActions=backToAlbum?[button(direct?'返回共享照片':'返回群相册',backToAlbum,'text-button'),
     button('查看原消息',()=>void locateFromAlbum(scope),'outline')]:[];
-  const scope=openDialog('原图',[...albumActions,image,...(navigation?[navigation]:[]),...(caption?[caption]:[]),save,ask,resend,note,status],chat);
+  const scope=openDialog('原图',[...albumActions,originalZoom(image),...(navigation?[navigation]:[]),...(caption?[caption]:[]),save,ask,resend,note,status],chat);
   albumActions[0]?.focus();
   const current=()=>scope===dialogGeneration&&generation===epoch&&chat===group&&membershipRevision===revision&&
     (!direct||conversation?.cloudChat?.revision===aiConsentRevision);
