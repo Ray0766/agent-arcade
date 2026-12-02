@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "6442b7118c46384948497945407bc9a23fcc28ec",
-  "worldTree": "50d8e5451bb83976bc4d3c4304678a5132b6902f",
-  "patchSHA256": "195b61c5a80efd5b107dbe35c084a51848d32035cde91e533de2a12d8b8df156",
+  "worldRevision": "bebedb07b83b64963b61cc9a50bd4c06a9f30605",
+  "worldTree": "e8a9500090ed56b57a4e02edc386c4ee771dd982",
+  "patchSHA256": "a0fb142328adda8f9ebe978a4e82a8432ea716f8606b615165fc1adc63a0a09b",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -279,6 +279,12 @@
       "path": "src/assets/courtyard-inspiration.webp",
       "blob": "3321f15bdc5b7689473957566d30e0c1befdb484",
       "sha256": "ca42e181c93dcefa9844457d5a01fc8e8d44767c174c50c596d1efa77c3937b2"
+    },
+    {
+      "action": "A",
+      "path": "src/assets/home-journal-dock.webp",
+      "blob": "f1f7b241debc9cd08499a9e2a53662300524cb3a",
+      "sha256": "6289ac3d39ee206af75656636087f3944c22cc4d5ff2686ac06edbee9080c946"
     },
     {
       "action": "A",
@@ -643,8 +649,20 @@
     {
       "action": "M",
       "path": "src/client/home-interior.ts",
-      "blob": "6310a7ccdec8f79384919eff9f3798deb29bd5cf",
-      "sha256": "22a86dde03473428438b766affedf5f30139721cf0e77a117abea71f57495430"
+      "blob": "5595a5d79506c7a29ded4d0a54aae0c57a38351b",
+      "sha256": "02efdec8d6b6ad7ebf8cccc4818596f90cdc7cd2a6310da18358066b9b38556a"
+    },
+    {
+      "action": "A",
+      "path": "src/client/home-journal.css",
+      "blob": "1f22ba1330b1c7c35a9a32c8ea2acee83762ed2a",
+      "sha256": "d31a94c6ee10b9b7d992f1ccd3e1091febfec0d7abcf3cf464168c672516dd0b"
+    },
+    {
+      "action": "A",
+      "path": "src/client/home-journal.ts",
+      "blob": "afe6074f4c2419b17672a919b49bb951b79adc67",
+      "sha256": "3b6096475d5a197be3037036989df32e45910af88ad7b58df26b049f5df80848"
     },
     {
       "action": "M",
@@ -661,8 +679,8 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "f7368c90eda65556eb7bed04944b36756a62dfa6",
-      "sha256": "9564264fc3de5aa0aff15af912ffb1d3c791e9aeef26d1a8deb3a663c06db12f"
+      "blob": "a2a751e036f8246b4f4f05d1a9a85bff069973c4",
+      "sha256": "199c040a048f5b7aed15baeb7d5773dec0ad030187ac58f6ebcfdf2431b1a34d"
     },
     {
       "action": "M",
