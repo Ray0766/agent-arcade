@@ -1,3 +1,4 @@
+import { originalPhotoFrame, photoCompositionEditor } from './chat-photo-composition-ui.js';
 import { cleanPhotoCopy } from './photo-copy.js';
 import { mountConversationList } from './conversation-list.js';
 import { quoteControl,focusOriginal } from './message-reply.js';
@@ -3446,7 +3447,7 @@ function canSelectLocalPhotoBatch(meta){
     meta.members.every(member=>member.kind==='human')&&(meta.type==='group'||meta.members.length===2);
 }
 
-function localPhotoBatchDialog(){
+function localPhotoBatchDialog(droppedFile){
   const id=chat,visit=chatVisit,epoch=generation,account=user.number,revision=membershipRevision;
   const meta=conversation,peer=meta.members.find(member=>member.number!==account);
   const form=el('form',null,'local-photo-batch');
@@ -3468,19 +3469,67 @@ function localPhotoBatchDialog(){
   const eligible=()=>revision&&membershipRevision===revision&&canSelectLocalPhotoBatch(conversation)&&
     conversation.photoBatchRevision===meta.photoBatchRevision;
   const feedback=$('#dialog-error');
-  let selected=[],selecting=false,busy=false,prepared,selectionSerial=0;
-  dialogDismiss=()=>{if(!busy)closeDialog();};
+  let selected=[],selecting=false,busy=false,prepared,editing,selectionSerial=0;
+  dialogDismiss=()=>{if(editing)editing.cancel();else if(!busy)closeDialog();};
   function refresh(){
-    submit.disabled=selecting||busy||!selected.length;
+    submit.disabled=selecting||busy||Boolean(editing)||!selected.length;
     submit.textContent=busy?'正在发送…':prepared?'重试发送':selected.length>1?'发送 '+selected.length+' 张图片':'发送图片';
-    chooseFiles.disabled=input.disabled=busy||Boolean(prepared);
+    chooseFiles.disabled=input.disabled=busy||Boolean(prepared)||Boolean(editing);
     chooseFiles.textContent=selected.length?'重新选图':'选择图片';
     privacy.label.hidden=!selected.length;
     privacy.input.disabled=busy||Boolean(prepared);
     cancel.disabled=busy;
     for(const row of selected){
       row.caption.readOnly=busy||Boolean(prepared);
-      row.remove.disabled=busy||Boolean(prepared);
+      row.remove.disabled=row.adjust.disabled=selecting||busy||Boolean(prepared)||Boolean(editing);
+    }
+  }
+  async function adjustPhoto(row){
+    if(!current()||!eligible()||busy||prepared||editing||selecting)return;
+    const original=row.file;
+    let composition,editor;
+    const finish=()=>{
+      composition?.close();
+      editor?.panel.remove();
+      delete form.dataset.composing;
+      if(editing?.cancel===finish)editing=undefined;
+      if(current()){
+        dialogCleanup=undefined;
+        refresh();
+        row.adjust.focus({preventScroll:true});
+      }
+    };
+    editing={cancel:finish};
+    dialogCleanup=finish;
+    const active=()=>current()&&editing?.cancel===finish&&selected.includes(row);
+    feedback.textContent='';
+    refresh();
+    try{
+      const {createPhotoComposition}=await import('./photo-copy.js');
+      if(!active())return;
+      composition=await createPhotoComposition(original);
+      if(!active()){composition.close();return;}
+      editor=photoCompositionEditor({el,button,composition,initial:row.frame??originalPhotoFrame,
+        onCancel:finish,onApply:async(frame,options)=>{
+          if(!active())return;
+          const adjusted=Boolean(options.quarterTurns||options.crop);
+          const image=adjusted?await preparePostImage(await composition.export(options)):undefined;
+          if(!active())return;
+          row.frame=frame;
+          row.adjusted=image;
+          row.image.src=image?.url??row.url;
+          row.image.alt=image?'调整后的发送预览':'';
+          row.adjust.textContent=image?'重新构图':'调整构图';
+          row.composed.hidden=!image;
+          finish();
+        }});
+      form.dataset.composing='true';
+      form.append(editor.panel);
+      editor.focus();
+    }catch(error){
+      if(!active())return;
+      finish();
+      feedback.textContent=error.message||'无法打开照片构图。';
     }
   }
   function renderSelection(){
@@ -3488,6 +3537,7 @@ function localPhotoBatchDialog(){
       row.heading.textContent=(index+1)+'. '+row.file.name;
       row.caption.setAttribute('aria-label','第 '+(index+1)+' 张图片配文');
       row.remove.setAttribute('aria-label','移除第 '+(index+1)+' 张图片');
+      row.adjust.setAttribute('aria-label','调整第 '+(index+1)+' 张图片构图');
     }
     list.replaceChildren(...selected.map(row=>row.item));
     refresh();
@@ -3506,14 +3556,18 @@ function localPhotoBatchDialog(){
       (selected[index]?.remove??selected.at(-1)?.remove??chooseFiles).focus();
       feedback.textContent='';
     },'outline');
-    const row={file,url,item,heading,caption,remove};
-    item.append(image,label,remove);
+    const adjust=button('调整构图',()=>void adjustPhoto(row),'outline local-photo-adjust');
+    const composed=el('small','已应用构图 · 发送预览','minor');
+    composed.hidden=true;
+    label.append(composed);
+    const controls=el('div',null,'local-photo-controls');
+    controls.append(adjust,remove);
+    const row={file,url,item,heading,caption,remove,adjust,composed,image};
+    item.append(image,label,controls);
     return row;
   }
-  input.addEventListener('change',async()=>{
-    const files=[...input.files];
-    input.value='';
-    if(!current()||!files.length)return;
+  async function selectFiles(files){
+    if(!current()||editing||!files.length)return;
     const serial=++selectionSerial;
     feedback.textContent='';
     if(files.length>3){
@@ -3535,6 +3589,11 @@ function localPhotoBatchDialog(){
     }finally{
       if(current()&&serial===selectionSerial){selecting=false;refresh();}
     }
+  }
+  input.addEventListener('change',()=>{
+    const files=[...input.files];
+    input.value='';
+    void selectFiles(files);
   });
   form.addEventListener('submit',async event=>{
     event.preventDefault();
@@ -3547,7 +3606,7 @@ function localPhotoBatchDialog(){
       if(!prepared){
         const photos=[];
         for(const row of selected){
-          const file=privacy.input.checked?await cleanPhotoCopy(row.file,row.url):row.file;
+          const file=row.adjusted?.file??(privacy.input.checked?await cleanPhotoCopy(row.file,row.url):row.file);
           if(!current())return;
           photos.push({file,caption:row.caption.value.trim()});
         }
@@ -3581,10 +3640,11 @@ function localPhotoBatchDialog(){
     }
   });
   refresh();
+  if(droppedFile)void selectFiles([droppedFile]);
 }
 
 function photoDialog(screenshot,droppedFile,snipRequest){
-  if(!screenshot&&!droppedFile&&canSelectLocalPhotoBatch(conversation))return localPhotoBatchDialog();
+  if(!screenshot&&canSelectLocalPhotoBatch(conversation))return localPhotoBatchDialog(droppedFile);
   if(!canSendPhoto(conversation))return;
   const id=chat, visit=chatVisit, epoch=generation, account=user.number;
   const revision=membershipRevision;

@@ -23,7 +23,7 @@ async function fixture(t, options = {}) {
     });
   });
   const client = new QQClient({url:`ws://127.0.0.1:${server.address().port}/`,token:'synthetic-friend-token',ownerId:OWNER,
-    expectedAccountId:ACCOUNT,acceptAfter:state.now-60000,now:()=>state.now,timeoutMs:100,pollTimeoutMs:1,
+    expectedAccountId:ACCOUNT,acceptAfter:state.now-60000,now:()=>state.now,pollTimeoutMs:1,
     onFriendRequest:(event, source)=>events.push({event,source}),...options});
   t.after(async()=>{ client.close(); for (const s of server.clients) s.terminate(); await new Promise(r=>server.close(r)); });
   return {client,state,events,requests,writes:()=>requests.filter(r=>r.action==='set_friend_add_request'),
@@ -99,10 +99,21 @@ test('wrong self, offline and unverifiable status preflight fail before the deci
 });
 
 test('same-object generation or owner changes across status await cannot submit', async t => {
-  for(const mutate of [f=>f.client.generation++,f=>f.client.ownerId='99999999']){
-    const f=await fixture(t); await f.client.connect(); const gate=deferred(); f.state.statusGate=reply=>gate.resolve(reply);
-    const decision=f.client.decideFriendRequest({flag:'x',approve:true}); const reply=await gate.promise; mutate(f); reply(f.state.status);
-    const result=await decision; assert.equal(result.outcome,'not_submitted'); assert.equal(f.writes().length,0);
+  for (const [mutate, code] of [
+    [client => client.generation++, 'disconnected'],
+    [client => client.ownerId = '99999999', 'account_changed'],
+  ]) {
+    const f = await fixture(t);
+    await f.client.connect();
+    const request = f.client._request.bind(f.client);
+    f.client._request = async (action, ...args) => {
+      const response = await request(action, ...args);
+      // Change scope after the real status frame arrives, before the decision resumes.
+      if (action === 'get_status') mutate(f.client);
+      return response;
+    };
+    assert.deepEqual(await f.client.decideFriendRequest({flag: 'x', approve: true}), {outcome: 'not_submitted', code});
+    assert.equal(f.writes().length, 0);
   }
 });
 
@@ -130,8 +141,27 @@ test('null and omitted successful responses are accepted; arbitrary data remain 
   assert.equal(f.writes().length,7);
 });
 
-test('bad echo/status/retcode and disconnect after write stay unknown and never send again', async t => {
-  for(const patch of [{echo:'unrelated'},{status:'failed'},{retcode:'0'},{retcode:1},{status:undefined},'disconnect']){
+test('an unrelated echo leaves the original decision pending and abort never sends again', {timeout: 15000}, async t => {
+  const f = await fixture(t);
+  await f.client.connect();
+  const written = deferred();
+  f.state.writeGate = (reply, request) => {
+    reply(undefined, {echo: 'unrelated'});
+    written.resolve(request.echo);
+  };
+  const controller = new AbortController();
+  const decision = f.client.decideFriendRequest({flag: 'x', approve: true}, {signal: controller.signal});
+  const echo = await written.promise;
+  // A read-only round trip on the same socket confirms the unrelated reply was received.
+  await f.client._request('get_status', {});
+  assert.equal(f.client.pending.has(echo), true);
+  controller.abort();
+  assert.deepEqual(await decision, {outcome: 'unknown', code: 'unknown'});
+  assert.equal(f.writes().length, 1);
+});
+
+test('bad status/retcode and disconnect after write stay unknown and never send again', async t => {
+  for(const patch of [{status:'failed'},{retcode:'0'},{retcode:1},{status:undefined},'disconnect']){
     const f=await fixture(t);await f.client.connect();f.state.writeGate=(reply,_req,socket)=>patch==='disconnect'?socket.terminate():reply(undefined,patch);
     assert.deepEqual(await f.client.decideFriendRequest({flag:'x',approve:true}),{outcome:'unknown',code:'unknown'});assert.equal(f.writes().length,1);
   }

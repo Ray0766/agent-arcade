@@ -540,3 +540,17 @@ button.message-quote { display:block; width:100%; font:inherit; color:inherit; b
 .local-photo-item strong {display:block;margin-bottom:3px;overflow-wrap:anywhere;font-size:.82rem}
 .local-photo-item textarea {min-height:44px;resize:vertical}
 .local-photo-item button {padding-inline:.5rem}
+
+.local-photo-batch[data-composing] > :not(.photo-compose){display:none}
+.local-photo-controls{display:flex;flex-wrap:wrap;gap:6px;grid-column:2}
+.local-photo-controls button{font-size:.8rem;min-height:36px;padding:.3rem .55rem}
+.local-photo-item label small{grid-row:2}
+.photo-compose{display:grid;gap:12px;min-width:0}
+.photo-compose h3,.photo-compose-status{margin:0}
+.photo-compose-stage{display:block;width:min(100%,56.4dvh);height:auto;margin-inline:auto;background:#251d29;border-radius:10px;touch-action:none}
+.photo-compose-stage:focus-visible{outline:2px solid var(--plum);outline-offset:2px}
+.photo-compose-tools,.photo-compose-ratios{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.photo-compose-tools button,.photo-compose-actions button{min-height:44px}
+.photo-compose-ratios{margin-inline-start:auto}
+.photo-compose-ratios [aria-pressed="true"]{background:var(--select);border-color:var(--plum)}
+.photo-compose-actions .text-button{margin-inline-end:auto}
