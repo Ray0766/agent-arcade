@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "0ab3e43468068b6498ffa1a4e1f8c93bd427a469",
-  "worldTree": "d3adb053315530cacbfffcee3322e5d425dda8ff",
-  "patchSHA256": "39a5faeeba713647e1f7678faceda1d6c7a60da3090d5f5660a0bc2aee2569c9",
+  "worldRevision": "ea8c8d65933540bf2a51a77ff6320b4b48c76b5e",
+  "worldTree": "a2ac4ca25bc660105083c879409096bda2947e9f",
+  "patchSHA256": "fa72eafac39903c3620712223f42aee1d1e203ac5cfe2d8eb35619b498860e1a",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -541,8 +541,8 @@
     {
       "action": "A",
       "path": "src/client/bench-rest.ts",
-      "blob": "bcfc85fc472f9947a6fb03468589e415f575c8c7",
-      "sha256": "7ee3f4c7d1daeb91bb0926078b48d9d1545665fa2996373e97f7a80383a1002e"
+      "blob": "2726dae0af7c01a05ead5d184aa7092d718d2cd7",
+      "sha256": "99d709c8797b7a599d5e6a7ba6a8a0ae0a96abfc4fadc4ae5c85257c8310802f"
     },
     {
       "action": "A",
@@ -601,14 +601,14 @@
     {
       "action": "M",
       "path": "src/client/character-sample.ts",
-      "blob": "476cff39c7370268fea1d1d66ee80b72bf419645",
-      "sha256": "ff1a1a80141ad91b808aeabd2dd68a81cc1973785b81febbf4a1f381ced7dc55"
+      "blob": "cf66adee112e1a728e103bd3fc2ef7209f5069cd",
+      "sha256": "7594ccfba06bc7d06ea822faa8b7a607f073736df8011c694652aef1f2712da3"
     },
     {
       "action": "M",
       "path": "src/client/character.ts",
-      "blob": "7728b7642d53855c5e9a1326bb550c2973f8fc28",
-      "sha256": "b984766fc51027343728690ac126cf20d93457c064b54a62bb4e2de30f537003"
+      "blob": "9d3e0d081a9264ffd29a225b64c20728a0b25540",
+      "sha256": "225a2f6b9755d8a26c4918c7f4cb914c6f7fb1200283e13a4724c5de94f95251"
     },
     {
       "action": "M",
@@ -757,8 +757,8 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "0dbd925c971447709be1608496dbc58daa7878c7",
-      "sha256": "c9e085ac250788e3e035ddf043d431a4d3b1a5223f0975fd3e436078ef51eebe"
+      "blob": "43e04aeb5aa8f6bebf9a003a1fbb643ddd43f5a0",
+      "sha256": "0d0ad5ba77625ca6f9c543d4f65b86c7b66468450679830dfb2c3e030b651231"
     },
     {
       "action": "M",
@@ -823,8 +823,8 @@
     {
       "path": "src/client/presence.ts",
       "action": "M",
-      "blob": "97741af10d7efd6587a2624c99cb8aa055ea18b1",
-      "sha256": "fd2fb1dfc4b016c001ba054c457cbec24847d15917121c02fc9371dda7f8e8a2"
+      "blob": "deea6df03a7f6ef21aa93956478fdeaa25c83562",
+      "sha256": "35fa5df0b3bbcfad795473ef457442c1b46a8ee86baef86fad30ec3bf668da65"
     },
     {
       "action": "M",
@@ -1075,8 +1075,8 @@
     {
       "action": "M",
       "path": "src/server/index.ts",
-      "blob": "d76d9c122ace20ef47e0781001cd7ec0c8635456",
-      "sha256": "308ac549ff883db1abeefeb8b08278157ff9f86fcfe141a31799b8e4a5e121f2"
+      "blob": "6d2321c0365cf4d5b637c60d18fc54d6a8e39ae5",
+      "sha256": "7787fa3219a3cd249f7ca65c525e3b64ad43338311c16278696dea18d178e86e"
     },
     {
       "action": "A",
@@ -1099,8 +1099,8 @@
     {
       "path": "src/server/presence.ts",
       "action": "M",
-      "blob": "7da98e1f9b652c753db5bc20d11dcf782de1c716",
-      "sha256": "e29089cecc8c6253168770913d3ddff53549ba67b1fc779abb4447bdf79245ab"
+      "blob": "81c10a771cac5e7eb5c20e2fcb15564a5c17c631",
+      "sha256": "11854d39fa511fad08e2e75823371c37a6a8105daba24a05973c9a2da2995f55"
     },
     {
       "action": "A",
@@ -1153,8 +1153,8 @@
     {
       "path": "src/shared/presence.ts",
       "action": "M",
-      "blob": "38a0e84f95e5bd9c67225787ec980f9a7b7713d0",
-      "sha256": "733547d2f7f8c86b553bb2e9f68e9ad7bf8c76142f56781415b52de47e5e815d"
+      "blob": "df79c218a8b012eb9ce8ef19c337d53566b4fea5",
+      "sha256": "d66ee14f688e00bcba1b562aa30c24f4c4b6e8709e89ef82b1a8b1bb7eff67f3"
     },
     {
       "action": "A",
