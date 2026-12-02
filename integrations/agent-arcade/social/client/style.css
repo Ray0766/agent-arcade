@@ -57,6 +57,8 @@ dialog:has(.ai-role-library) #dialog-body > button {
 .ai-onboarding-number p{margin:0}
 .ai-onboarding-number button{justify-self:start}
 .ai-onboarding-number small:empty{display:none}
+.ai-pair-notice{display:grid;gap:.35rem;padding:.75rem;border-inline-start:3px solid var(--plum);background:var(--wash)}
+.ai-pair-notice p{margin:0;overflow-wrap:anywhere}
 .ai-role-library .ai-role-notices {
   display: grid;
   gap: .35rem;

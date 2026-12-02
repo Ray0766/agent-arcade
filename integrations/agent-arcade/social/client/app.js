@@ -3862,9 +3862,11 @@ function showPersonalGroupAi(group){
   void perform(async()=>render(await api(route)),null,scope);
 }
 function showBothousePair(account,paired) {
+  if(user?.number!==account)return;
   const title=paired?'解除角色配对':'使用角色配对码';
   const form=el('form'),input=el('input');
   const scope=openDialog(title,[form]);
+  const current=()=>dialogGeneration===scope&&user?.number===account;
   if(paired){
     form.append(el('p','解除好友账号 '+account+' 的这次配对？已有聊天记录会保留，通过其他方式获准使用的角色仍可联系。'));
   }else{
@@ -3878,12 +3880,28 @@ function showBothousePair(account,paired) {
   form.append(submit,button('返回角色目录',showAiContacts));
   form.addEventListener('submit',event=>{
     event.preventDefault();
-    if(dialogGeneration!==scope||user?.number!==account)return;
+    if(!current())return;
     void perform(async()=>{
       const body=paired?{expectedAccount:account}:{expectedAccount:account,code:input.value.trim()};
-      const result=await api('/ai-contacts/'+(paired?'unpair':'pair'),body,{expectedAccount:account});
-      if(result.paired!==!paired)throw Error('request_failed');
-      if(dialogGeneration===scope&&user?.number===account)showAiContacts();
+      if(paired){
+        const result=await api('/ai-contacts/unpair',body,{expectedAccount:account});
+        if(result.paired!==false)throw Error('request_failed');
+        if(current())showAiContacts();
+        return;
+      }
+      let pairResult='unconfirmed';
+      try {
+        const result=await api('/ai-contacts/pair',body,{expectedAccount:account});
+        if(result.paired===true)pairResult='confirmed';
+      }catch(error){
+        if(error.message==='account_changed'&&current()){
+          leaveSession({expired:true});
+          return;
+        }
+        if(error.message==='invalid_pair')pairResult='invalid';
+        else if(error.status>=400&&error.status<500)throw error;
+      }
+      if(current())showAiContacts({pairResult});
     },submit,scope);
   });
   if(!paired)input.focus();
@@ -3915,32 +3933,74 @@ async function openWorldAiChat(account) {
   }
   if(current())showAiContacts();
 }
-function showAiContacts() {
+const offlineAiDirectory=()=>({contacts:[],directoryStatus:'offline'});
+function pairResultNotice(result,paired,data,roles){
+  const association=paired===true?'当前账号已有角色配对。':paired===false?'当前账号没有角色配对。':'当前账号的配对状态暂时无法核对。';
+  let next;
+  if(roles.length)next='请选择下方可用角色，打开私聊。';
+  else if(!data.directoryStatus||data.directoryStatus==='offline')next='暂时无法读取角色目录，请刷新授权状态。';
+  else if(paired===false&&result==='invalid')next='请向分享人索取为该账号生成的新配对码。';
+  else if(paired===true)next='目前没有可用角色。请分享人核对该账号的角色授权，再刷新。';
+  else next='请刷新授权状态，或请分享人核对该账号的角色授权。';
+  return association+' '+next;
+}
+function showAiContacts({pairResult}={}) {
   const account=user.number, epoch=generation;
   const list=el('div',null,'ai-role-library');
   const legacy=el('div'),pairing=el('div');
-  const scope=openDialog('AI 联系人',[list,pairing,legacy]);
+  const notice=el('div',null,'ai-role-notices ai-pair-notice');
+  const title=pairResult==='confirmed'?'角色配对成功':pairResult?'核对角色配对':'AI 联系人';
+  if(pairResult){
+    notice.setAttribute('role','status');
+    if(pairResult==='unconfirmed')notice.append(el('strong','未能确认这次配对码的兑换结果。'));
+    if(pairResult==='invalid')notice.append(el('strong','这次配对码未被接受。'));
+    notice.append(el('p','好友号 '+account),el('p','正在核对当前授权…'));
+    pairing.classList.add('actions');
+    pairing.append(button('刷新授权状态',()=>showAiContacts({pairResult})));
+  }
+  const scope=openDialog(title,[...(pairResult?[notice]:[]),list,pairing,legacy]);
+  const current=()=>generation===epoch&&dialogGeneration===scope&&user?.number===account;
+  if(pairResult)$('#dialog-close').focus();
+  const options={expectedAccount:account};
   void perform(async()=>{
-    const {identity}=await api('/personal-ai',undefined,{expectedAccount:account});
-    if(identity&&generation===epoch&&dialogGeneration===scope){
+    const {identity}=await api('/personal-ai',undefined,options);
+    if(identity&&current()){
       legacy.append(button('原有 AI 的授权与资料',()=>showLegacyAiSettings(identity)));
     }
   },null,scope);
+  async function readPairState(){
+    try{return (await api('/ai-contacts/pair',undefined,options)).paired;}
+    catch(error){
+      if(error.message==='account_changed'&&current())leaveSession({expired:true});
+      else if(!pairResult&&error.status!==404)throw error;
+    }
+  }
   void perform(async()=>{
-    const {contacts,directoryStatus,directoryReason}=await api('/ai-contacts',undefined,{expectedAccount:account});
-    if(generation!==epoch||dialogGeneration!==scope)return;
+    const [directoryResult,paired]=await Promise.all([
+      navigator.onLine?api('/ai-contacts',undefined,options).catch(offlineAiDirectory):offlineAiDirectory(),
+      pairResult?readPairState():undefined,
+    ]);
+    if(!current())return;
+    const data=Array.isArray(directoryResult.contacts)?directoryResult:offlineAiDirectory();
+    const {contacts,directoryStatus,directoryReason}=data;
     const roles=contacts.filter(contact=>contact.kind==='ai'&&contact.source==='bothouse'&&contact.configured===true);
     const canUsePairCode=directoryStatus==='empty'&&directoryReason!=='no_roles'&&!contacts.length;
-    if(directoryStatus)void perform(async()=>{
-      let state;
-      try{state=await api('/ai-contacts/pair',undefined,{expectedAccount:account});}
-      catch(error){if(error.status===404)return;throw error;}
-      if(generation!==epoch||dialogGeneration!==scope)return;
-      if(state.paired===true)pairing.append(button('解除角色配对',()=>showBothousePair(account,true)));
-      else if(state.paired===false&&canUsePairCode)
+    if(pairResult){
+      notice.lastElementChild.textContent=pairResultNotice(pairResult,paired,data,roles);
+      if(paired===false&&canUsePairCode&&!roles.length)
+        pairing.append(button('输入新的配对码',()=>showBothousePair(account,false)));
+    }else if(directoryStatus)void perform(async()=>{
+      const paired=await readPairState();
+      if(!current())return;
+      if(paired===true)pairing.append(button('解除角色配对',()=>showBothousePair(account,true)));
+      else if(paired===false&&canUsePairCode){
         pairing.prepend(button('使用角色配对码',()=>showBothousePair(account,false)));
+        const hint=list.querySelector('.ai-onboarding-number p');
+        if(hint)hint.textContent='把完整好友号告诉分享人，请对方为这个账号分享角色或生成配对码。';
+      }
     },null,scope);
     if(!roles.length){
+      if(pairResult)return;
       if(directoryStatus==='offline'){
         list.replaceChildren(el('p','暂时连不上 Bothouse。'),
           el('p','请稍后重试。如果仍连不上，请联系这台好友服务的管理员。','minor'),
@@ -3951,7 +4011,7 @@ function showAiContacts() {
           button('刷新 AI 联系人',showAiContacts));
       }else if(directoryStatus==='empty'){
         const numberPanel=el('div',null,'ai-onboarding-number');
-        numberPanel.append(el('p','把完整好友号告诉分享人，请对方为这个账号分享角色或生成配对码。','minor'),
+        numberPanel.append(el('p','把完整好友号告诉分享人，请对方核对这个账号的角色授权。','minor'),
           ...ownNumberControls('好友号'));
         list.replaceChildren(el('p',directoryReason==='not_shared'?
           '还没有角色分享给当前账号。':'当前账号还没有可用的 AI 联系人。'),
@@ -3975,9 +4035,9 @@ function showAiContacts() {
       item.append(header);
       const start=button('打开私聊',()=>void perform(async()=>{
         const response=await api('/ai-contacts/start',{number:contact.number,expectedAccount:account},{expectedAccount:account});
-        if(generation!==epoch||dialogGeneration!==scope)return;
+        if(!current())return;
         closeDialog();
-        goChat(response.conversation.id);
+        goChat(response.conversation.id,false,account);
         void sync();
       },start,scope),'primary');
       item.append(start);cards.append(item);
