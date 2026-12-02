@@ -25,6 +25,7 @@ const feedbackColumns = `id,body AS text,created AS createdAt,client_type AS cli
   (SELECT desktop_version FROM feedback_desktop_versions WHERE feedback_id=feedback.id) AS desktopVersion`;
 const feedbackWithReplies = `SELECT ${feedbackColumns},reply_text AS replyText,retest_version AS retestVersion,replied_at AS repliedAt
   FROM feedback LEFT JOIN feedback_replies ON feedback_replies.feedback_id=feedback.id`;
+const groupEventPrefix='[群活动] ';
 const groupPollPrefix='[群投票] ';
 const feedPageSize = 30;
 const isPostId=id=>/^[1-9]\d*$/u.test(id)&&Number.isSafeInteger(Number(id));
@@ -687,7 +688,7 @@ class SocialStore {
     const search=hasAi&&this.webSearchSetting(id);
     const webSearch=hasAi&&{enabled:!!search?.enabled,revision:search?.revision??0,canManage:c.type==='direct'||c.owner===a};
     return {id, type:c.type, title:c.type === 'direct' ? members.find(m => m.number !== a).displayName : c.title,
-      ownerNumber:c.owner, members, lastMessage:last ? this.withGroupPolls(a,id,[this.message(last)])[0] : null, readThrough, unreadThrough, ...(cloudChat&&{cloudChat}),
+      ownerNumber:c.owner, members, lastMessage:last ? this.withGroupCards(a,id,[this.message(last)])[0] : null, readThrough, unreadThrough, ...(cloudChat&&{cloudChat}),
       ...(c.friendRemoved&&{friendRemoved:true}),
       ...(aiProvider&&{aiProvider}),...(requiresAiCloudConsent&&{requiresAiCloudConsent}),...(webSearch&&{webSearch}),
       ...(personal&&{personalAi:true,personalAiOwner:personal.owner===a,
@@ -730,7 +731,7 @@ class SocialStore {
       const before=this.all('SELECT * FROM messages WHERE chat=? AND id>? AND id<? ORDER BY id DESC LIMIT 26',id,chat.since,target);
       const after=this.all('SELECT * FROM messages WHERE chat=? AND id>? ORDER BY id LIMIT 24',id,target);
       return {...scope,anchor:target,older:before.length>25,
-        messages:this.withGroupPolls(a,id,[...before.slice(0,25).reverse(),original,...after].map(row=>this.message(row)))};
+        messages:this.withGroupCards(a,id,[...before.slice(0,25).reverse(),original,...after].map(row=>this.message(row)))};
     }
     const query=string(params.get('q'),100,'搜索关键词');
     const before=readId('before',Number.MAX_SAFE_INTEGER), limit=20;
@@ -771,7 +772,7 @@ class SocialStore {
       moderation = {cursor,removedIds,historyFloor:chat.since,membershipRevision:chat.membershipRevision};
     }
     const rows = this.all('SELECT * FROM messages WHERE chat=? AND id>? AND id<? ORDER BY id ' + (forward ? 'ASC' : 'DESC') + ' LIMIT ?',id,start,end,limit);
-    const messages = this.withGroupPolls(a,id,(forward ? rows : rows.reverse()).map(r => this.message(r)));
+    const messages = this.withGroupCards(a,id,(forward ? rows : rows.reverse()).map(r => this.message(r)));
     return moderation ? {messages,moderation} : {messages};
   }
   pollSummaries(account,chat,ids){
@@ -798,13 +799,39 @@ class SocialStore {
     }
     return polls;
   }
-  withGroupPolls(account,chat,messages){
-    // The text prefix is a readable fallback for older clients. Only a stored
-    // poll row can attach choices or counts, even if a user types that prefix.
-    const ids=messages.filter(row=>!row.removed&&row.text.startsWith(groupPollPrefix)).map(row=>row.id);
-    if(!ids.length)return messages;
-    const polls=this.pollSummaries(account,chat,ids);
-    return messages.map(row=>polls[row.id]?{...row,poll:polls[row.id]}:row);
+  eventSummaries(account,chat,ids){
+    const events={};
+    if(!ids.length)return events;
+    const rows=this.all(`SELECT m.id,m.body,coalesce(edit.starts_at,e.starts_at) AS startsAt,
+      coalesce(edit.time_zone,e.time_zone) AS timeZone,coalesce(edit.location,e.location) AS location,e.version,
+      coalesce(edit.revision,0) AS editRevision,edit.time_changed,edit.location_changed,m.sender=viewer.account AS canEdit,
+      u.number,u.name AS displayName FROM group_message_events e JOIN messages m ON m.id=e.message AND m.chat=e.chat
+      LEFT JOIN group_event_edits edit ON edit.message=m.id
+      JOIN members viewer ON viewer.chat=m.chat AND viewer.account=?
+      LEFT JOIN group_event_attendees a ON a.message=e.message
+      LEFT JOIN users u ON u.number=a.account
+      WHERE m.chat=? AND m.id>viewer.since AND m.removed=0 AND m.id IN (${ids.map(()=>'?').join(',')})
+      ORDER BY m.id,u.number`,account,chat,...ids);
+    for(const {id,body,startsAt,timeZone,location,version,editRevision,time_changed,location_changed,canEdit,number,displayName} of rows){
+      const event=events[id]??={title:body.slice(groupEventPrefix.length),startsAt,timeZone,location,version,
+        timeZoneLabel:new Intl.DateTimeFormat('zh-CN',{timeZone,timeZoneName:'shortGeneric'}).formatToParts(new Date(startsAt))
+          .find(part=>part.type==='timeZoneName')?.value??timeZone,
+        editRevision,canEdit:Boolean(canEdit),lastEdit:editRevision?{time:Boolean(time_changed),location:Boolean(location_changed)}:null,
+        participants:[],total:0,myAttending:false};
+      if(number){
+        event.participants.push({number,displayName});
+        event.total++;
+        if(number===account)event.myAttending=true;
+      }
+    }
+    return events;
+  }
+  withGroupCards(account,chat,messages){
+    // The text prefix alone never makes ordinary text an interactive card.
+    const matching=prefix=>messages.filter(row=>!row.removed&&row.text.startsWith(prefix)).map(row=>row.id);
+    const polls=this.pollSummaries(account,chat,matching(groupPollPrefix));
+    const events=this.eventSummaries(account,chat,matching(groupEventPrefix));
+    return messages.map(row=>polls[row.id]?{...row,poll:polls[row.id]}:events[row.id]?{...row,event:events[row.id]}:row);
   }
   reactionSummaries(a,id,ids) {
     const summaries=Object.fromEntries(ids.map(message=>[message,[]]));
@@ -905,4 +932,4 @@ class SocialStore {
     return {id:receipt,status:'open',...(includeMedia&&{sharedMedia:r.mediaMime})};
   }
 }
-module.exports = { SocialStore, fail, number, string, AI_NUMBER, AI_DRAGON_NUMBER, feedbackWithReplies,groupPollPrefix };
+module.exports = { SocialStore, fail, number, string, AI_NUMBER, AI_DRAGON_NUMBER, feedbackWithReplies,groupPollPrefix,groupEventPrefix };

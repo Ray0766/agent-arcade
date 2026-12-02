@@ -593,3 +593,42 @@ CREATE TABLE IF NOT EXISTS group_poll_vote_receipts (
   PRIMARY KEY(account,nonce),
   FOREIGN KEY(message,option_id) REFERENCES group_poll_options(message,option_id) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS group_message_events (
+  message INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+  chat TEXT NOT NULL REFERENCES chats, starts_at TEXT NOT NULL, time_zone TEXT NOT NULL,
+  location TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 0,
+  UNIQUE(message,chat)
+);
+-- Keep the original event for publication retries. Only the current correction is shown.
+CREATE TABLE IF NOT EXISTS group_event_edits (
+  message INTEGER PRIMARY KEY REFERENCES group_message_events(message) ON DELETE CASCADE,
+  revision INTEGER NOT NULL, starts_at TEXT NOT NULL, time_zone TEXT NOT NULL, location TEXT NOT NULL,
+  time_changed INTEGER NOT NULL, location_changed INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS group_event_edit_receipts (
+  account TEXT NOT NULL REFERENCES users, nonce TEXT NOT NULL,
+  message INTEGER NOT NULL REFERENCES group_message_events(message) ON DELETE CASCADE, digest TEXT NOT NULL,
+  PRIMARY KEY(account,nonce)
+);
+CREATE TABLE IF NOT EXISTS group_event_attendees (
+  message INTEGER NOT NULL, chat TEXT NOT NULL, account TEXT NOT NULL,
+  PRIMARY KEY(message,account),
+  FOREIGN KEY(message,chat) REFERENCES group_message_events(message,chat) ON DELETE CASCADE,
+  FOREIGN KEY(chat,account) REFERENCES members(chat,account) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS group_event_attendees_by_member ON group_event_attendees(chat,account);
+CREATE TRIGGER IF NOT EXISTS group_event_joined AFTER INSERT ON group_event_attendees BEGIN
+  UPDATE group_message_events SET version=version+1 WHERE message=NEW.message;
+END;
+CREATE TRIGGER IF NOT EXISTS group_event_left AFTER DELETE ON group_event_attendees BEGIN
+  UPDATE group_message_events SET version=version+1 WHERE message=OLD.message;
+END;
+CREATE TRIGGER IF NOT EXISTS group_event_attendee_renamed AFTER UPDATE OF name ON users WHEN NEW.name<>OLD.name BEGIN
+  UPDATE group_message_events SET version=version+1 WHERE message IN
+    (SELECT message FROM group_event_attendees WHERE account=NEW.number);
+END;
+CREATE TABLE IF NOT EXISTS group_event_attendance_receipts (
+  account TEXT NOT NULL REFERENCES users, nonce TEXT NOT NULL,
+  message INTEGER NOT NULL REFERENCES group_message_events(message) ON DELETE CASCADE,
+  attending INTEGER NOT NULL CHECK(attending IN (0,1)), PRIMARY KEY(account,nonce)
+);

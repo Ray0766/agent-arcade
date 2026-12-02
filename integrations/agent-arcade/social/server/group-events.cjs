@@ -1,0 +1,91 @@
+'use strict';
+
+const {fail,groupEventPrefix}=require('./store.cjs');
+const {createHash}=require('node:crypto');
+
+function checkWriter(store,account,chatId,body){
+  if(body.expectedAccount!==account)fail(409,'event_session','账号已切换，请重新打开群聊');
+  const chat=store.group(account,chatId);
+  if(body.membershipRevision!==chat.membershipRevision)fail(409,'event_session','成员身份已变化，请重新打开群聊');
+  if(store.user(account).kind!=='human')fail(403,'event_human_only','请用真人群成员账号操作');
+  if(typeof body.clientId!=='string'||!/^[A-Za-z0-9_-]{8,100}$/u.test(body.clientId))fail(400,'client_id','重试编号无效');
+}
+
+function singleLine(input,limit){
+  if(typeof input!=='string'||!input.isWellFormed()||!input.trim()||Array.from(input.trim()).length>limit||
+     /[\u0000-\u001f\u007f\u2028\u2029]/u.test(input))fail(400,'event_invalid','请核对活动名称和集合地点');
+  return input.trim();
+}
+
+function meetingDetails(body){
+  const location=singleLine(body.location,160);
+  const {startsAt,timeZone}=body;
+  if(typeof startsAt!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/u.test(startsAt)||
+     !Number.isFinite(Date.parse(startsAt))||new Date(startsAt).toISOString()!==startsAt)
+    fail(400,'event_invalid','请核对集合日期和时间');
+  if(typeof timeZone!=='string'||timeZone.length>100||!/^[a-zA-Z][a-zA-Z0-9_+/-]*$/u.test(timeZone))
+    fail(400,'event_invalid','请选择集合地时区');
+  try{new Intl.DateTimeFormat('zh-CN',{timeZone});}catch{fail(400,'event_invalid','请选择集合地时区');}
+  return {startsAt,timeZone,location};
+}
+
+function createEvent(store,account,chatId,body){
+  checkWriter(store,account,chatId,body);
+  const title=singleLine(body.title,80),{startsAt,timeZone,location}=meetingDetails(body);
+  const message=store.send(account,chatId,{clientId:body.clientId,membershipRevision:body.membershipRevision,
+    text:groupEventPrefix+title},row=>{
+    store.run('INSERT INTO group_message_events(message,chat,starts_at,time_zone,location) VALUES(?,?,?,?,?)',
+      row.id,chatId,startsAt,timeZone,location);
+  });
+  const event=store.eventSummaries(account,chatId,[message.id])[message.id];
+  if(!event||!store.one('SELECT 1 FROM group_message_events WHERE message=? AND starts_at=? AND time_zone=? AND location=?',
+      message.id,startsAt,timeZone,location))
+    fail(409,'message_conflict','此编号已用于另一条消息或群活动');
+  return {message:{...message,event}};
+}
+
+function setAttendance(store,account,chatId,message,body){
+  checkWriter(store,account,chatId,body);
+  if(typeof body.attending!=='boolean')fail(400,'event_invalid','请选择参加或取消报名');
+  const event=store.eventSummaries(account,chatId,[message])[message];
+  if(!event)fail(404,'unknown_event','这项群活动已不可查看');
+  const requested=Number(body.attending);
+  const receipt=store.one('SELECT message,attending FROM group_event_attendance_receipts WHERE account=? AND nonce=?',account,body.clientId);
+  if(receipt){
+    if(receipt.message!==message||receipt.attending!==requested)fail(409,'message_conflict','此编号已用于另一次报名操作');
+    return {event};
+  }
+  store.run('INSERT INTO group_event_attendance_receipts(account,nonce,message,attending) VALUES(?,?,?,?)',
+    account,body.clientId,message,requested);
+  if(event.myAttending===body.attending)return {event};
+  if(body.attending)store.run('INSERT INTO group_event_attendees(message,chat,account) VALUES(?,?,?)',message,chatId,account);
+  else store.run('DELETE FROM group_event_attendees WHERE message=? AND account=?',message,account);
+  return {event:store.eventSummaries(account,chatId,[message])[message]};
+}
+
+function editEvent(store,account,chatId,message,body){
+  checkWriter(store,account,chatId,body);
+  const event=store.eventSummaries(account,chatId,[message])[message];
+  if(!event)fail(404,'unknown_event','这项群活动已不可查看');
+  if(!event.canEdit)fail(403,'event_creator_only','只有活动发起者可以更正集合信息');
+  const {expectedRevision,clientId}=body,{startsAt,timeZone,location}=meetingDetails(body);
+  if(!Number.isSafeInteger(expectedRevision)||expectedRevision<0)fail(400,'event_invalid','请重新读取活动');
+  const digest=createHash('sha256').update(JSON.stringify([expectedRevision,startsAt,timeZone,location])).digest('hex');
+  const receipt=store.one('SELECT message,digest FROM group_event_edit_receipts WHERE account=? AND nonce=?',account,clientId);
+  if(receipt){
+    if(receipt.message!==message||receipt.digest!==digest)fail(409,'message_conflict','此编号已用于另一次更正');
+    return {event};
+  }
+  if(event.editRevision!==expectedRevision)fail(409,'event_edit_conflict','集合信息已变化，请重新核对');
+  store.run('INSERT INTO group_event_edit_receipts(account,nonce,message,digest) VALUES(?,?,?,?)',account,clientId,message,digest);
+  const timeChanged=startsAt!==event.startsAt||timeZone!==event.timeZone,locationChanged=location!==event.location;
+  if(!timeChanged&&!locationChanged)return {event};
+  store.run(`INSERT INTO group_event_edits(message,revision,starts_at,time_zone,location,time_changed,location_changed)
+    VALUES(?,?,?,?,?,?,?) ON CONFLICT(message) DO UPDATE SET revision=excluded.revision,starts_at=excluded.starts_at,
+    time_zone=excluded.time_zone,location=excluded.location,time_changed=excluded.time_changed,location_changed=excluded.location_changed`,
+    message,expectedRevision+1,startsAt,timeZone,location,Number(timeChanged),Number(locationChanged));
+  store.run('UPDATE group_message_events SET version=version+1 WHERE message=?',message);
+  return {event:store.eventSummaries(account,chatId,[message])[message]};
+}
+
+module.exports={createEvent,setAttendance,editEvent};
