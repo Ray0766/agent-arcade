@@ -265,6 +265,42 @@ class SocialStore {
       WHERE c.first_user=? OR c.second_user=? ORDER BY u.name,u.number`, a,a,a,a)
       .map(({avatarRevision,remark,...user})=>({...user,...(avatarRevision&&{avatarRevision}),...(remark&&{remark})}));
   }
+  contactGroups(account) {
+    const groups=this.all('SELECT id,name FROM friend_contact_groups WHERE account=? ORDER BY name,id',account);
+    const members=this.all(`SELECT m.friend AS number,m.group_id AS groupId FROM friend_contact_group_members m
+      JOIN friend_chats c ON c.first_user=min(m.account,m.friend) AND c.second_user=max(m.account,m.friend)
+      WHERE m.account=? ORDER BY m.friend`,account);
+    return {groups,members};
+  }
+  changeContactGroup(account,action,{expectedAccount,id,name,number:peer}) {
+    if(expectedAccount!==account)fail(409,'contact_group_session','账号已切换，请重新打开通讯录');
+    if(action!=='create'&&!(action==='assign'&&id===null)&&
+       (typeof id!=='string'||!this.one('SELECT 1 FROM friend_contact_groups WHERE account=? AND id=?',account,id)))
+      fail(404,'contact_group_missing','分组已不存在，请重新选择');
+    if(action==='create'||action==='rename'){
+      if(typeof name!=='string'||!name.trim()||name.trim().length>40||/[\u0000-\u001f\u007f\u2028\u2029]/u.test(name))
+        fail(400,'contact_group_name','请输入 1–40 字的单行分组名');
+      name=name.trim();
+      const existing=this.one('SELECT id FROM friend_contact_groups WHERE account=? AND name=?',account,name);
+      if(existing&&(action==='create'||existing.id!==id))fail(409,'contact_group_duplicate','已有同名分组');
+      if(action==='create'){
+        if(this.one('SELECT count(*) AS total FROM friend_contact_groups WHERE account=?',account).total>=100)
+          fail(409,'contact_group_limit','最多可创建 100 个分组');
+        id=randomUUID();
+        this.run('INSERT INTO friend_contact_groups(account,id,name) VALUES(?,?,?)',account,id,name);
+      }else this.run('UPDATE friend_contact_groups SET name=? WHERE account=? AND id=?',name,account,id);
+    }
+    if(action==='delete')this.run('DELETE FROM friend_contact_groups WHERE account=? AND id=?',account,id);
+    if(action==='assign'){
+      peer=number(peer);
+      if(!this.direct(account,peer)||this.user(peer).kind!=='human')
+        fail(403,'contact_group_friend','只能给现有真人好友设置分组');
+      if(id===null)this.run('DELETE FROM friend_contact_group_members WHERE account=? AND friend=?',account,peer);
+      else this.run(`INSERT INTO friend_contact_group_members(account,friend,group_id) VALUES(?,?,?)
+        ON CONFLICT(account,friend) DO UPDATE SET group_id=excluded.group_id`,account,peer,id);
+    }
+    return {account,id,contactGroups:this.contactGroups(account)};
+  }
   friendFeed(a,params) {
     const scope=params.get('scope')??'friends';
     const before=params.get('before');

@@ -482,6 +482,11 @@ dialog:has(.album-original-header) .original-image{max-height:55dvh}
 .conversation-search input{grid-column:1/-1;grid-row:1;padding-inline-end:3.4rem}
 .conversation-search input::-webkit-search-cancel-button{display:none}
 .conversation-search button{grid-column:2;grid-row:1;padding-inline:.6rem;font-size:.8rem}
+.contact-group-bar,.contact-group-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px}
+.contact-group-bar{margin-top:6px}
+.contact-group-select{font:inherit;width:100%;min-width:0;min-height:44px;padding:0 .5rem;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:10px}
+.contact-group-select:focus-visible{outline:2px solid var(--plum);outline-offset:2px}
+.contact-group-bar button,.contact-group-row > button:last-child{padding-inline:.5rem;font-size:.82rem}
 .conversation-row{display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:center;border-radius:10px}
 .conversation-row[data-pinned]{background:var(--wash)}
 .conversation-row .row{min-width:0}

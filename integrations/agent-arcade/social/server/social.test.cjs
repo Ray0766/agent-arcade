@@ -29,6 +29,71 @@ function client(base) {
   };
 }
 
+test('private contact groups survive login and restart without changing the direct chat',async t=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'arcade-contact-groups-'));
+  const db=path.join(dir,'social.sqlite');
+  let store,server,base;
+  async function start(){
+    store=new SocialStore(db);
+    server=createServer(store).listen(0,'127.0.0.1');
+    await once(server,'listening');
+    base='http://127.0.0.1:'+server.address().port;
+  }
+  async function stop(){
+    if(server?.listening)await new Promise(resolve=>server.close(resolve));
+    store?.db.close();
+    store=undefined;
+  }
+  t.after(async()=>{
+    await stop();
+    await fs.rm(dir,{recursive:true,force:true});
+  });
+  await start();
+  const a=client(()=>base),b=client(()=>base);
+  const accounts=['group_alpha','group_bravo'],password='synthetic group test';
+  const [alpha,bravo]=accounts;
+  await a('/register',{number:alpha,password,displayName:'同名'});
+  await b('/register',{number:bravo,password,displayName:'同名'});
+  const change=(session,account,action,fields,status=200)=>
+    session('/contact-groups/'+action,{expectedAccount:account,...fields},status);
+  const view=async session=>(await session('/friends')).contactGroups;
+  const empty={groups:[],members:[]};
+  const {id}=await change(a,alpha,'create',{name:' 周末 '});
+  await change(a,alpha,'create',{name:'周末'},409);
+  await change(a,alpha,'assign',{id,number:bravo},403);
+
+  const request=(await a('/friend-requests',{number:bravo})).request;
+  const {conversation:{id:chat}}=await b('/friend-requests/'+request.id+'/accept',{});
+  const messages='/conversations/'+chat+'/messages';
+  await a(messages,{clientId:'group_message_1',text:'分组前的私聊'});
+  await change(a,alpha,'assign',{id,number:bravo.toUpperCase()});
+  assert.deepEqual(await view(a),{groups:[{id,name:'周末'}],members:[{number:bravo,groupId:id}]});
+  assert.deepEqual(await view(b),empty);
+  await change(b,alpha,'delete',{id},409);
+  await change(b,bravo,'rename',{id,name:'对方改名'},404);
+  await change(b,bravo,'assign',{id,number:alpha},404);
+  await change(b,bravo,'delete',{id},404);
+  const {id:other}=await change(b,bravo,'create',{name:'周末'});
+  await change(b,bravo,'assign',{id:other,number:alpha});
+  await change(a,alpha,'rename',{id,name:'球友'});
+  await a('/logout',{});
+  await a('/friends',undefined,401);
+  await stop();
+  await start();
+  await a('/login',{number:alpha,password});
+  assert.deepEqual(await view(a),{groups:[{id,name:'球友'}],members:[{number:bravo,groupId:id}]});
+  assert.deepEqual(await view(b),{groups:[{id:other,name:'周末'}],members:[{number:alpha,groupId:other}]});
+  await change(a,alpha,'assign',{id:null,number:bravo});
+  assert.deepEqual((await view(a)).members,[]);
+  await change(a,alpha,'assign',{id,number:bravo});
+  await change(a,alpha,'delete',{id});
+  assert.deepEqual(await view(a),empty);
+  assert.equal((await view(b)).members[0].groupId,other);
+  assert.equal((await a('/friends')).friends[0].number,bravo);
+  assert.equal((await a('/direct',{number:bravo})).conversation.id,chat);
+  assert.equal((await a(messages)).messages[0].text,'分组前的私聊');
+});
+
 test('feed replies inbox paginates only visible direct replies to the viewer and anchors old comments',async t=>{
   const store=new SocialStore(':memory:');
   const server=createServer(store).listen(0,'127.0.0.1');

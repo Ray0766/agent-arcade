@@ -330,6 +330,12 @@ function textError(error) {
   if (error.message === 'report_session') return '账号已切换，请重新打开会话再举报。';
   if (error.message === 'image_session') return '账号已切换，请重新打开会话。';
   if (error.message === 'sticker_session') return '会话权限已变更，请重新打开表情包。';
+  if (error.message === 'contact_group_name') return '请输入 1–40 字的单行分组名。';
+  if (error.message === 'contact_group_duplicate') return '已有同名分组，请换个名字。';
+  if (error.message === 'contact_group_missing') return '该分组已删除，请重新选择。';
+  if (error.message === 'contact_group_limit') return '最多可创建 100 个分组。';
+  if (error.message === 'contact_group_friend') return '只能给现有真人好友设置分组。';
+  if (error.message === 'contact_group_session') return '账号已切换，请重新打开通讯录。';
   if (error.status === 413) return '图片超过大小或尺寸限制，请换一张。';
   if (error.status === 415 || error.status === 422) return '请选择可打开的静态 PNG 或 JPEG。';
   if (!error.status) return '暂时连不上服务，请检查网络后重试。';
@@ -401,6 +407,9 @@ function leaveSession({discardFeedback=false,expired=false}={}) {
   conversationList.scope();
   contactQuery.value='';
   contactSearch.hidden=true;
+  contactGroupState={groups:[],members:[]};
+  contactGroupFilter.replaceChildren();
+  contactGroupBar.hidden=true;
   chatPortrait=undefined;
   chat = conversation = historyContext = historyFinder = undefined;
   friends = incoming = outgoing = conversations = messages = [];
@@ -629,10 +638,108 @@ contactSearch.append(contactQuery);
 directory.parentElement.querySelector('header').append(contactSearch);
 contactQuery.addEventListener('input',renderDirectory);
 const contactText=value=>(value??'').normalize('NFKC').trim().toLowerCase();
+let contactGroupState={groups:[],members:[]},contactGroupRevision=0;
+const contactGroupFilter=el('select',null,'contact-group-select');
+contactGroupFilter.setAttribute('aria-label','按好友分组筛选');
+contactGroupFilter.setAttribute('aria-controls',directory.id);
+contactGroupFilter.addEventListener('change',renderDirectory);
+const contactGroupManage=button('管理分组',showContactGroups);
+const contactGroupBar=el('div',null,'contact-group-bar');
+contactGroupBar.hidden=true;
+contactGroupBar.append(contactGroupFilter,contactGroupManage);
+contactSearch.after(contactGroupBar);
+
+function groupOption(label,value) {
+  const option=el('option',label);
+  option.value=value;
+  return option;
+}
+function groupSelectOptions(select,options,selected) {
+  const previous=Array.from(select.options,option=>[option.textContent,option.value]);
+  if(JSON.stringify(previous)!==JSON.stringify(options))
+    select.replaceChildren(...options.map(([label,value])=>groupOption(label,value)));
+  select.value=options.some(([,id])=>id===selected)?selected:options[0]?.[1]??'';
+}
+function contactGroupChoices() {
+  return contactGroupState.groups.map(({id,name})=>[name,id]);
+}
+function editContactGroups(title,content,action,submit,values,onSaved) {
+  const account=user.number,epoch=generation;
+  const scope=openDialog(title,[content]);
+  const current=()=>epoch===generation&&scope===dialogGeneration&&user?.number===account;
+  content.addEventListener('submit',event=>{
+    event.preventDefault();
+    void perform(async()=>{
+      if(!current())return;
+      const result=await api('/contact-groups/'+action,{expectedAccount:account,...values()},{expectedAccount:account});
+      if(epoch!==generation||result.account!==account)return;
+      ++contactGroupRevision;
+      contactGroupState=result.contactGroups;
+      if(current()){
+        closeDialog();
+        onSaved?.(result.id);
+      }
+      renderDirectory();
+    },submit,scope);
+  });
+}
+function showContactGroupName(group) {
+  const name=field('分组名称','name',40,group?.name);
+  const form=el('form'),save=el('button',group?'保存名称':'创建分组','primary');
+  save.type='submit';
+  form.append(name.node,save);
+  editContactGroups(group?'重命名分组':'新建分组',form,group?'rename':'create',save,
+    ()=>({id:group?.id,name:name.input.value}),id=>{
+      if(!group){
+        renderContactGroupFilter();
+        contactGroupFilter.value=id;
+      }
+      contactGroupManage.focus();
+    });
+  name.input.focus();
+}
+function showContactGroupDelete(group) {
+  const form=el('form'),confirm=el('button','删除分组','outline');
+  confirm.type='submit';
+  form.append(el('p','删除「'+group.name+'」后，组内好友会回到未分组。好友关系和私聊会保留。'),
+    button('返回管理分组',showContactGroups),confirm);
+  editContactGroups('删除分组',form,'delete',confirm,()=>({id:group.id}),()=>contactGroupManage.focus());
+}
+function showContactGroups() {
+  const nodes=[el('p','分组仅你可见。每位真人好友可归入一个分组。','minor'),
+    button('新建分组',()=>showContactGroupName(),'primary')];
+  if(contactGroupState.groups.length){
+    const label=el('label','选择要管理的分组');
+    const select=el('select',null,'contact-group-select');
+    groupSelectOptions(select,contactGroupChoices(),contactGroupFilter.value);
+    label.append(select);
+    const selected=()=>contactGroupState.groups.find(group=>group.id===select.value);
+    const actions=el('div',null,'actions');
+    actions.append(button('重命名',()=>{const group=selected();if(group)showContactGroupName(group);}),
+      button('删除分组',()=>{const group=selected();if(group)showContactGroupDelete(group);}));
+    nodes.push(label,actions);
+  }
+  openDialog('管理好友分组',nodes);
+}
+function showFriendContactGroup(person,groupId) {
+  const form=el('form'),label=el('label','放入分组'),select=el('select',null,'contact-group-select');
+  groupSelectOptions(select,[['未分组',''],...contactGroupChoices()],groupId??'');
+  label.append(select);
+  const save=el('button','保存分组','primary');
+  save.type='submit';
+  form.append(el('p',(person.remark||person.displayName)+'（'+person.number+'）'),label,save);
+  editContactGroups('设置好友分组',form,'assign',save,()=>({id:select.value||null,number:person.number}),
+    ()=>contactGroupFilter.focus());
+}
+function renderContactGroupFilter() {
+  groupSelectOptions(contactGroupFilter,[['全部联系人','all'],['未分组好友','unfiled'],...contactGroupChoices()],
+    contactGroupFilter.value);
+}
 function renderDirectory() {
   if(!user) return;
   conversationList.scope(user.number,tab==='messages');
   contactSearch.hidden=tab!=='contacts';
+  contactGroupBar.hidden=tab!=='contacts';
   renderUnreadNavigation();
   const badge=$('#contact-count');
   badge.hidden=!incoming.length;
@@ -684,15 +791,34 @@ function renderDirectory() {
   if(tab==='contacts') {
     actions.append(button('添加朋友',showSearch),button('新的朋友'+(incoming.length?'（'+incoming.length+'）':''),showRequests),button('发起群聊',()=>showMemberPicker()));
     actions.append(button('AI 联系人',showAiContacts));
-    const query=contactText(contactQuery.value);
-    const matches=friends.filter(person=>!query||[person.remark,person.displayName,person.number].some(value=>contactText(value).includes(query)));
-    const rows=matches.map(person=>row(person.remark||person.displayName,person.kind==='ai'?'AI 联系人':
-      [person.remark&&person.displayName,person.number].filter(Boolean).join(' · '),person.number,()=>perform(async()=>{
-      const response=await api('/direct',{number:person.number});
-      goChat(response.conversation.id);
-      void sync();
-    }),'','',false,person));
-    directory.replaceChildren(...(rows.length?rows:[empty(query?'没有匹配的联系人。':'通讯录还没有好友。用用户号添加朋友。')]));
+    renderContactGroupFilter();
+    const selected=contactGroupFilter.value,query=contactText(contactQuery.value);
+    const membership=new Map(contactGroupState.members.map(({number,groupId})=>[number,groupId]));
+    const matches=friends.filter(person=>{
+      const group=membership.get(person.number);
+      const inGroup=selected==='all'||group===selected||
+        selected==='unfiled'&&person.kind==='human'&&!group;
+      return inGroup&&(!query||[person.remark,person.displayName,person.number].some(value=>contactText(value).includes(query)));
+    });
+    const rows=matches.map(person=>{
+      const account=user.number;
+      const entry=row(person.remark||person.displayName,person.kind==='ai'?'AI 联系人':
+        [person.remark&&person.displayName,person.number].filter(Boolean).join(' · '),person.number,()=>perform(async()=>{
+        const response=await api('/direct',{number:person.number});
+        if(user?.number!==account)return;
+        void goChat(response.conversation.id,false,account);
+        void sync();
+      }),'','',false,person);
+      if(person.kind!=='human'||!contactGroupState.groups.length)return entry;
+      const wrapper=el('div',null,'contact-group-row');
+      const assign=button('分组',()=>showFriendContactGroup(person,membership.get(person.number)),'text-button');
+      assign.setAttribute('aria-label',(person.remark||person.displayName)+'的分组');
+      wrapper.append(entry,assign);
+      return wrapper;
+    });
+    const emptyMessage=query?'没有匹配的联系人。':selected==='all'?'通讯录还没有好友。用用户号添加朋友。':
+      selected==='unfiled'?'没有未分组的好友。':'分组里还没有好友。在全部联系人中选择「分组」即可添加。';
+    directory.replaceChildren(...(rows.length?rows:[empty(emptyMessage)]));
   }
   if(tab==='profile') {
     const profile=el('div',null,'profile');
@@ -2684,12 +2810,15 @@ async function syncHistory(loadOlder=false) {
 }
 async function sync() {
   if(!user||syncFlight) return;
-  const epoch=generation, lock={};
+  const epoch=generation, lock={},groupRevision=contactGroupRevision;
   syncFlight=lock;
   try {
     const [people,requests,threads]=await Promise.all([api('/friends'),api('/friend-requests'),api('/conversations')]);
     if(generation!==epoch||syncFlight!==lock) return;
     if(people.account!==undefined&&people.account!==user.number){leaveSession();return;}
+    const groups=groupRevision===contactGroupRevision?people.contactGroups??{groups:[],members:[]}:contactGroupState;
+    const groupsChanged=JSON.stringify(contactGroupState)!==JSON.stringify(groups);
+    contactGroupState=groups;
     const changed=JSON.stringify([friends,incoming,outgoing,conversations])!==JSON.stringify([people.friends,requests.incoming,requests.outgoing,threads.conversations]);
     const removedFriend=tab==='feed'&&friends.some(friend=>friend.kind==='human'&&!people.friends.some(next=>next.number===friend.number));
     friends=people.friends;incoming=requests.incoming;outgoing=requests.outgoing;conversations=threads.conversations;
@@ -2702,7 +2831,7 @@ async function sync() {
     }
     if(removedDrafts.length)persistChatDrafts();
     for(const item of conversations)readThrough.set(item.id,Math.max(readThrough.get(item.id)??0,item.readThrough??0));
-    if(changed)renderDirectory();
+    if(changed||groupsChanged&&tab==='contacts')renderDirectory();
     if(removedFriend){
       if(dialog.open&&$('#dialog-body .feed-post__body'))closeDialog();
       const albumAuthor=dialog.querySelector('[data-album-author]')?.dataset.albumAuthor;
