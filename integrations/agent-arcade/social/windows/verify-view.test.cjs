@@ -386,14 +386,14 @@ test('Windows rectangle tool launch is fixed and limited to the active chat fram
 
 test('a planet visit uses the peer in the current active human conversation',async()=>{
   const origin='http://127.0.0.1:18747',chat='31234567-1980-4000-8000-123456789abc';
-  let active=true,handler,changeDuringRead=false;
+  let active=true,handler,changeDuringRead=false,friendRemoved=false,verifyReturn,invalidations=0;
   const sent=[],peer={account:'visitor',number:'friend'};
   const session=Object.assign(new EventEmitter(),{
-    setPermissionRequestHandler(){},setPermissionCheckHandler(){},webRequest:{onBeforeRequest(){}},
+    cookies:new EventEmitter(),setPermissionRequestHandler(){},setPermissionCheckHandler(){},webRequest:{onBeforeRequest(){}},
     async fetch(url,{headers}){
       assert.equal(url,origin+'/api/v1/conversations/'+chat);assert.equal(headers['X-Social-Account'],'visitor');
       if(changeDuringRead)view.webContents.mainFrame.url=origin+'/';
-      return Response.json({conversation:{id:chat,type:'direct',members:[{number:'visitor',kind:'human'},{number:'friend',kind:'human'}]}});
+      return Response.json({conversation:{id:chat,type:'direct',friendRemoved,members:[{number:'visitor',kind:'human'},{number:'friend',kind:'human',displayName:'青禾',remark:'私人备注'}]}});
     }
   });
   class Guest{
@@ -403,13 +403,20 @@ test('a planet visit uses the peer in the current active human conversation',asy
     }
   }
   const {view}=createSocialView({WebContentsView:Guest,session:{fromPartition:()=>session},configuration:{mode:'test',origin},
-    isActive:()=>active,visitFriend:request=>sent.push(request)});
+    isActive:()=>active,visitReturnInvalidated:()=>invalidations++,visitFriend:(request,verify)=>{sent.push(request);verifyReturn=verify;}});
   const event={sender:view.webContents,senderFrame:view.webContents.mainFrame};
   assert.equal((await handler(event,peer)).state,'opened');
   assert.equal((await handler(event,{...peer,invitation:7,chat:'ignored'})).state,'opened');
   assert.equal((await handler(event,{...peer,invitation:-1})).state,'changed');
   assert.equal((await handler(event,{...peer,number:'other'})).state,'changed');
   active=false;assert.equal((await handler(event,peer)).state,'changed');
+  assert.equal(await verifyReturn(),'青禾');
+  friendRemoved=true;assert.equal(await verifyReturn(),undefined);friendRemoved=false;
+  session.cookies.emit('changed',{}, {name:'arcade_social',domain:'another.example'});
+  assert.equal(invalidations,0);
+  session.cookies.emit('changed',{}, {name:'arcade_social',domain:'127.0.0.1'});
+  assert.equal(invalidations,1);
+  assert.equal(await verifyReturn(),undefined);
   active=true;changeDuringRead=true;assert.equal((await handler(event,peer)).state,'changed');
   assert.deepEqual(sent,[peer,{...peer,invitation:7,chat}]);
 });
