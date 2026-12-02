@@ -1,0 +1,43 @@
+#courtyard-recommendation-controls {
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid var(--ui-dialog-border);
+}
+#courtyard-recommendation-controls summary {
+  cursor: pointer;
+  font-size: .84rem;
+  font-weight: 600;
+  padding: 6px 0;
+}
+#courtyard-recommendation-choice {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 40px;
+  margin: 4px 0 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--ui-dialog-border);
+  border-radius: 5px;
+  background: var(--ui-choice);
+  color: var(--ink);
+  font: inherit;
+}
+#travel-guidance > #courtyard-recommendation-route {
+  pointer-events: auto;
+  min-height: 44px;
+  padding: 7px 12px;
+  border: 1px solid #96b6a3;
+  border-radius: 10px;
+  background: #e0eee2;
+  color: #293c38;
+  cursor: pointer;
+  font: 600 13px system-ui;
+}
+#courtyard-recommendation-route:focus-visible {
+  outline: 3px solid #287e69;
+  outline-offset: 2px;
+}
+#world-guide-recommendation {
+  width: 100%;
+  margin-top: 6px;
+  text-align: left;
+}
