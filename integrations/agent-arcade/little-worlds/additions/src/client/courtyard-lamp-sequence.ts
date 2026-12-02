@@ -13,6 +13,7 @@ interface Site {
   epoch: number;
   mine: boolean;
   interactive: boolean;
+  mutePresentation?: boolean;
 }
 const letters=['A','B'] as const;
 const initial:LampSequence=['A','B','A'];
@@ -28,7 +29,7 @@ const labels={
 };
 const label=()=>document.documentElement.lang.startsWith('zh')?labels.zh:labels.en;
 
-function badge(letter:LampLetter){
+export function createCourtyardLampBadge(letter:LampLetter){
   const canvas=document.createElement('canvas'); canvas.width=canvas.height=96;
   const ctx=canvas.getContext('2d')!;
   ctx.fillStyle=letter==='A'?'#285748':'#7b4731';
@@ -60,7 +61,7 @@ export function createCourtyardLampSequence(host:HTMLElement,scene:T.Scene,repor
     control.hidden=true;control.onclick=()=>{if(!control.hidden&&!control.disabled)fn();};controls.append(control);
     return control;
   };
-  const markers=letters.map(letter=>badge(letter));scene.add(...markers);
+  const markers=letters.map(letter=>createCourtyardLampBadge(letter));scene.add(...markers);
   let site:Site|null=null, scope='', puzzle:LampPuzzle|null=null;
   let draft:[LampRef|null,LampRef|null]=[null,null];
   let selected=false, nextPoll=0, busy=false, load:AbortController|undefined;
@@ -73,7 +74,7 @@ export function createCourtyardLampSequence(host:HTMLElement,scene:T.Scene,repor
       ? [{object,index,range:distance(view.pose.position,object.position,view.world.baseRadius)}]:[])
       .sort((a,b)=>a.range-b.range||a.object.id.localeCompare(b.object.id))[0]??null;
   }
-  const atSign=()=>!!site?.interactive&&site.pose.grounded&&distance(site.pose.position,site.landmark,site.world.baseRadius)<2.55;
+  const atSign=()=>!!site?.interactive&&!site.mutePresentation&&site.pose.grounded&&distance(site.pose.position,site.landmark,site.world.baseRadius)<2.55;
   function accept(published:LampPuzzle|null){
     if(puzzle?.id!==published?.id){
       active=false;step=0;last=null;message='';
@@ -141,7 +142,7 @@ export function createCourtyardLampSequence(host:HTMLElement,scene:T.Scene,repor
   const start=button('start',()=>{if(atSign()&&puzzle){active=true;step=0;last=null;message='';}});
   const confirm=button('confirm',check);
   const stop=button('stop',()=>{active=false;step=0;last=null;message='';});
-  return { frame(view:Site|null,now=performance.now()){
+  return {get pairSite(){return puzzle&&atSign()?{kind:'lamps' as const,id:puzzle.id,version:1}:undefined;}, frame(view:Site|null,now=performance.now()){
     site=view;
     const key=view?view.planet.id+'/'+view.epoch+'/'+view.mine:'';
     if(key!==scope){
@@ -150,7 +151,7 @@ export function createCourtyardLampSequence(host:HTMLElement,scene:T.Scene,repor
     }
     if(view&&!busy&&!load&&now>=nextPoll){nextPoll=now+1500;void poll(view);}
     if(view&&puzzle&&puzzleLamps(view.planet,puzzle.lamps).some(o=>!o))accept(null);
-    const mine=!!view?.mine, nearBoard=atSign(), interact=!!view?.interactive, w=label();
+    const mine=!!view?.mine, nearBoard=atSign(), interact=!!view?.interactive&&!view.mutePresentation, w=label();
     const currentLamp=view&&interact?(mine?closest(view):active&&puzzle?closest(view,puzzle.lamps):null):null;
     if(last&&view&&puzzle){
       const previous=puzzleLamps(view.planet,puzzle.lamps)[letters.indexOf(last)];
