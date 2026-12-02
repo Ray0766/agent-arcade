@@ -2559,6 +2559,10 @@ else {
       const {createSocialImageSaver}=require('./core/store-social-image-save.cjs');
       const {createGroupCardPicker}=require('./core/store-group-card-picker.cjs');
       const configuration=require('../service.json');
+      const {hostRolePanel}=require('./core/friends-owner-panel.cjs');
+      register('storeRoleShare',hostRolePanel(new URL(configuration.origin).origin,()=>{
+        if(!win.isDestroyed())void dialog.showMessageBox(win,{type:'error',message:'无法打开房主分享工具，请检查好友服务安装目录及 Python 的 Tk 支持。'});
+      }));
       const {mountBothouse}=require('./core/bothouse-management.cjs');
       register('storeBothouse',mountBothouse({window:win,WebContentsView:require('electron').WebContentsView,
         session,dialog,profile:root,language:()=>config.language,socialOrigin:new URL(configuration.origin).origin,

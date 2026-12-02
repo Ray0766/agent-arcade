@@ -6,6 +6,18 @@ const {issue,revoke,shareProject}=require('./pairing.cjs');
 
 async function main([operation,account,mode,...values]) {
   const request=localInstance();
+  if(operation==='owner-panel-action'){
+    const {existsSync}=require('node:fs');
+    const path=require('node:path');
+    if(!path.isAbsolute(process.env.SOCIAL_DB||'')||!existsSync(databasePath())||
+       !path.isAbsolute(process.env.SOCIAL_BOTHOUSE_CONNECTION||''))throw Error('请使用好友服务的本机数据库和连接配置。');
+    let input='';
+    for await(const chunk of process.stdin){input+=chunk;if(input.length>8192)throw Error('输入过长');}
+    const store=new SocialStore(databasePath());
+    try{console.log(JSON.stringify(await require('./owner-share.cjs').ownerShare(store,request,JSON.parse(input))));}
+    finally{store.db.close();}
+    return;
+  }
   if(operation==='projects'){
     const result=await request({action:'authority'});
     if(!result?.projects)throw Error('本机 Bothouse 目录暂不可用');

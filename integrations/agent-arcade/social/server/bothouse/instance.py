@@ -143,7 +143,7 @@ def run(file, request):
         access = get(access_route)
         if authority:
             ids = {value for rule in access.get("roles", {}).values() for value in rule.get("user_ids", [])}
-            roles.append(dict(id=project, displayName=label,
+            roles.append(dict(id=project, number=number, displayName=label,
                               selectable=access.get("configured") is False and project in text_projects, matches=request.get("identity") in ids))
             continue
         authorized = upstream_identity(access, actor, link, instance, project)

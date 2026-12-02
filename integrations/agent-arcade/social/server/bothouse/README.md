@@ -27,6 +27,12 @@ Enable the two authenticated endpoints on the selected instance. The adapter con
 
 ## Share and withdraw
 
+Windows 房主可在桌面「更多 → 向好友分享 AI 角色」输入完整注册号，核对收件人、选择显示名及完整稳定号，再确认生成五分钟一次性配对码。点「复制配对码」，切到与好友的原私聊，粘贴后亲自发送。已配对账号使用下方 `share` 追加。
+
+保留签码窗口时可点「撤回本次码」。工具按该次签出的码核对，已被替换或兑换的码会被拒绝。要撤回已兑换的单角色配对，请重新核对账号后选择「撤回配对授权」。其他来源的权限由各自的授权方管理。实例身份改变后，请重新核对目标。
+
+房主在好友服务所在 Windows 主机，以能访问该服务数据库及私有描述文件的系统账号启动桌面。给桌面沿用服务的 `SOCIAL_DB`、`SOCIAL_BOTHOUSE_CONNECTION`（均为已存在文件的绝对路径）及服务地址配置。安装版另设 `SOCIAL_OPERATOR_ROOT` 为同版服务模块目录（内含 `social/server/bothouse/pair.cjs`）。工具使用服务的 Python 3.11+（含 Tk）及 Node 22.13+。Node 不在 PATH 时可用 `SOCIAL_OPERATOR_NODE` 指定。只有配置相符的本机桌面显示入口。也可在该环境用 `python -I -B social/server/bothouse/owner-share.py` 直接打开。
+
 After the intended person registers, the trusted operator confirms their exact Friends number. From the Agent Arcade module directory with the same database and descriptor:
 ```sh
 node social/server/bothouse/pair.cjs projects
