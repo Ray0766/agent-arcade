@@ -136,6 +136,20 @@ CREATE TABLE IF NOT EXISTS removed_friends (
 CREATE VIEW IF NOT EXISTS friend_chats AS
   SELECT c.id,c.first_user,c.second_user FROM chats c
   WHERE c.type='direct' AND NOT EXISTS (SELECT 1 FROM removed_friends r WHERE r.chat=c.id);
+CREATE TABLE IF NOT EXISTS friend_contact_groups (
+  account TEXT NOT NULL REFERENCES users(number),
+  id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  PRIMARY KEY(account,id),
+  UNIQUE(account,name)
+);
+CREATE TABLE IF NOT EXISTS friend_contact_group_members (
+  account TEXT NOT NULL,
+  friend TEXT NOT NULL REFERENCES users(number),
+  group_id TEXT NOT NULL,
+  PRIMARY KEY(account,friend),
+  FOREIGN KEY(account,group_id) REFERENCES friend_contact_groups(account,id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS ai_web_search_settings (
   chat TEXT PRIMARY KEY REFERENCES chats ON DELETE CASCADE,
   enabled INTEGER NOT NULL CHECK (enabled IN (0,1)), revision INTEGER NOT NULL
