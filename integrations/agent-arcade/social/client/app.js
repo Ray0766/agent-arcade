@@ -1354,10 +1354,37 @@ const remarkControl=button('好友备注',()=>{
   });
 });
 remarkControl.hidden=true;chatSettings.append(remarkControl);
+const directStartGroup=$('#direct-start-group');
+directStartGroup.addEventListener('click',async()=>{
+  const account=user?.number,id=chat,visit=chatVisit,scope=dialogGeneration;
+  const peer=conversation?.type==='direct'&&!conversation.friendRemoved&&
+    conversation.members.find(member=>member.kind==='human'&&member.number!==account);
+  if(!account||!id||!peer)return;
+  const current=()=>user?.number===account&&chat===id&&chatVisit===visit&&dialogGeneration===scope;
+  const feedback=$('#send-error');
+  directStartGroup.disabled=true;
+  feedback.textContent='';
+  try{
+    const {conversation:latest}=await api(thread(id),undefined,{expectedAccount:account});
+    if(!current())return;
+    if(latest.type!=='direct'||latest.friendRemoved||
+       !latest.members.some(member=>member.kind==='human'&&member.number===peer.number)){
+      feedback.textContent='好友关系已变更，请重新打开私聊。';
+      void sync();
+      return;
+    }
+    showMemberPicker(undefined,{preselectedNumbers:[peer.number]});
+  }catch(error){
+    if(current())feedback.textContent=textError(error);
+  }finally{
+    directStartGroup.disabled=false;
+  }
+});
 function showChatHeader() {
   showReplyTarget();
   renderReconnectAction();
   const available=!!conversation, meta=conversation;
+  directStartGroup.hidden=true;
   $('#no-chat').hidden=!!chat;
   $('#chat-head').hidden=!available;
   historyView.hidden=!chat;
@@ -1371,6 +1398,7 @@ function showChatHeader() {
   }
   const peer=meta.members.find(person=>person.number!==user.number);
   const canRemark=meta.type==='direct'&&peer?.kind==='human'&&!meta.friendRemoved;
+  directStartGroup.hidden=!canRemark;
   const privateRemark=canRemark&&friends.find(person=>person.number===peer.number)?.remark;
   remarkControl.hidden=!canRemark;
   $('#chat-title').textContent=privateRemark||meta.title;
