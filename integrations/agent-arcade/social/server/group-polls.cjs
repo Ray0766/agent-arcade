@@ -8,6 +8,7 @@ function checkWriter(store,account,chatId,{expectedAccount,membershipRevision,cl
   if(chat.membershipRevision!==membershipRevision)fail(409,'poll_session','群成员身份已变化，请重新打开群聊');
   if(store.user(account).kind!=='human')fail(403,'poll_human_only','只有真人群成员可以参与投票');
   if(typeof clientId!=='string'||!/^[a-zA-Z0-9_-]{8,100}$/u.test(clientId))fail(400,'client_id','重试编号无效');
+  return chat;
 }
 
 function pollText(value,limit){
@@ -46,6 +47,7 @@ function vote(store,account,chatId,message,body){
     if(previous.message!==message||previous.option_id!==optionId)fail(409,'message_conflict','此编号已用于另一次选择');
     return {poll};
   }
+  if(poll.closed)fail(409,'poll_closed','投票已结束，可查看最终票数');
   store.run('INSERT INTO group_poll_vote_receipts(account,nonce,message,option_id) VALUES(?,?,?,?)',account,clientId,message,optionId);
   if(poll.myOptionId===optionId)return {poll};
   store.run(`INSERT INTO group_poll_votes(message,account,option_id) VALUES(?,?,?)
@@ -54,4 +56,15 @@ function vote(store,account,chatId,message,body){
   return {poll:store.pollSummaries(account,chatId,[message])[message]};
 }
 
-module.exports={createPoll,vote};
+function closePoll(store,account,chatId,message,body){
+  const chat=checkWriter(store,account,chatId,body);
+  const source=store.one(`SELECT m.sender FROM messages m JOIN group_message_polls p ON p.message=m.id
+    WHERE m.chat=? AND m.id=? AND m.id>? AND m.removed=0`,chatId,message,chat.since);
+  if(!source)fail(404,'unknown_poll','这项投票已不可查看');
+  if(source.sender!==account)fail(403,'poll_creator_only','只有这项投票的发起者可以结束投票');
+  const inserted=store.run('INSERT INTO group_poll_closures(message) VALUES(?) ON CONFLICT(message) DO NOTHING',message);
+  if(inserted.changes)store.run('UPDATE group_message_polls SET version=version+1 WHERE message=?',message);
+  return {poll:store.pollSummaries(account,chatId,[message])[message]};
+}
+
+module.exports={createPoll,vote,closePoll};
