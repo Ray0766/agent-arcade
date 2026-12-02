@@ -202,6 +202,15 @@ BEGIN
 END;
 INSERT OR IGNORE INTO conversation_pins(chat,account,pinned)
   SELECT m.chat,m.account,0 FROM members m JOIN removed_friends f ON f.chat=m.chat;
+CREATE TABLE IF NOT EXISTS conversation_manual_unread (
+  chat TEXT NOT NULL, account TEXT NOT NULL, marker TEXT NOT NULL,
+  PRIMARY KEY(chat,account),
+  FOREIGN KEY(chat,account) REFERENCES members(chat,account) ON DELETE CASCADE
+);
+CREATE TRIGGER IF NOT EXISTS revoke_friend_manual_unread AFTER INSERT ON removed_friends
+BEGIN
+  DELETE FROM conversation_manual_unread WHERE chat=NEW.chat;
+END;
 CREATE TABLE IF NOT EXISTS conversation_reads (
   chat TEXT NOT NULL, account TEXT NOT NULL, through INTEGER NOT NULL CHECK(through>=0),
   PRIMARY KEY(chat,account),

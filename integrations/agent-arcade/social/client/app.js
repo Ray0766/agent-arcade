@@ -9,7 +9,7 @@ if(startupUrl.searchParams.has('friends-reload')){
 }
 const $ = selector => document.querySelector(selector);
 const root = $('#workspace'), auth = $('#auth'), dialog = $('#dialog'), directory = $('#directory-body');
-const conversationList = mountConversationList(directory,renderDirectory,saveConversationPin,hasUnread);
+const conversationList = mountConversationList(directory,renderDirectory,saveConversationPin,isUnreadConversation,markConversationUnread);
 const feed = $('#friend-feed'), feedPosts = $('#feed-posts'), feedStatus = $('#feed-status');
 const historyView = $('#history'), messageBox = $('#message'), composer = $('#composer');
 const chatSettings=$('#chat-settings'), messageActions=$('#message-actions');
@@ -477,19 +477,20 @@ $('#auth-form').addEventListener('submit', async event => {
   }
 });
 function row(name, description, seed, action, extra = '', identity = '', unread = false, person) {
+  const unreadLabel=unread===true?'未读':unread;
   const content = el('span');
   const title = el('strong',name);
   if(identity||unread) {
     const heading = el('span',null,'row-heading');
     heading.append(title);
-    if(unread)heading.append(el('span','未读','row-unread'));
+    if(unreadLabel)heading.append(el('span',unreadLabel,unread===true?'row-unread':'row-unread row-manual-unread'));
     if(identity)heading.append(el('span',identity,'row-identity'));
     content.append(heading);
   } else content.append(title);
   content.append(el('small',description));
   const node = button('',action,'row');
   node.append(person?personAvatar(person):avatar(name,seed),content);
-  if(identity||unread)node.setAttribute('aria-label',[name,identity,description,extra,unread?'未读':''].filter(Boolean).join('，'));
+  if(identity||unread)node.setAttribute('aria-label',[name,identity,description,extra,unreadLabel].filter(Boolean).join('，'));
   if(extra) node.append(el('time',extra));
   return node;
 }
@@ -507,6 +508,7 @@ function policyLink(name,href) {
 function hasUnread(item) {
   return item.unreadThrough>(readThrough.get(item.id)??0);
 }
+function isUnreadConversation(item){return Boolean(item.manualUnread)||hasUnread(item);}
 function setUnreadBadge(badge,label,count,description) {
   if(!badge)return; // The page may have loaded before the service update.
   badge.hidden=!count;
@@ -619,7 +621,7 @@ function renderDirectory() {
       const peer=item.type==='direct'?item.members.find(person=>person.number!==user.number):null;
       const identity=peer?.kind==='ai'?'AI 联系人':
         peer&&(directNames.get(item.title.normalize('NFC'))>1)?peer.number:'';
-      const unread=hasUnread(item);
+      const unread=hasUnread(item)||(item.manualUnread?'手动未读':false);
       const node=row(item.title,summary,peer?.kind==='ai'?peer.number:item.id,event=>goChat(item.id,event.detail===0),listTime(latest?.createdAt),identity,unread,peer);
       // OpenIM ConversationItem's two-line grid: name/time above, preview across the second line.
       const content=node.children[1], stamp=node.querySelector('time');
@@ -667,7 +669,7 @@ async function goChat(id,focusEditor=false,expectedAccount) {
   tab='messages';
   const route='#chat/'+encodeURIComponent(id);
   if(location.hash!==route) window.history.pushState(null,'',route);
-  await openChat(id,expectedAccount);
+  await openChatAndClearMarker(id,expectedAccount);
   const active=document.activeElement;
   if(focusEditor&&chat===id&&conversation&&!dialog.open&&
      (active===document.body||active.id==='back'||active.dataset.chatId===id)){
@@ -714,7 +716,19 @@ async function openFromUrl() {
   const id=routeId();
   if(tab==='feed')closeDialog();
   if(id||tab==='feed')tab='messages';
-  await openChat(id);
+  await openChatAndClearMarker(id);
+}
+async function openChatAndClearMarker(id,expectedAccount){
+  const epoch=generation,account=user?.number;
+  const alreadyOpen=id===chat&&Boolean(conversation);
+  const existing=conversations.find(item=>item.id===id);
+  const opening=openChat(id,expectedAccount),visit=chatVisit;
+  await opening;
+  if(!account||generation!==epoch||chatVisit!==visit||chat!==id||!conversation)return;
+  const marker=alreadyOpen&&existing?existing.manualUnread:conversation.manualUnread;
+  if(marker)void saveConversationManualUnread(account,id,{marker}).catch(error=>{
+    if(generation===epoch&&chatVisit===visit)$('#send-error').textContent=textError(error);
+  });
 }
 function goFeed(scope) {
   const route=scope==='mine'?'#feed/mine':'#feed';
@@ -2228,15 +2242,27 @@ async function syncHistory(loadOlder=false) {
     if(historyFlight===lock)historyFlight=undefined;
   }
 }
-let pinRevision=0;
+let conversationPreferenceRevision=0;
 async function saveConversationPin(account,id,pinned){
   const epoch=generation;
   const receipt=await api(thread(id)+'/pin',{expectedAccount:account,pinned});
   if(epoch!==generation||account!==user?.number)return;
-  ++pinRevision;
+  ++conversationPreferenceRevision;
   conversations=conversations.map(item=>item.id===id?{...item,pinned:receipt.pinned}:item);
   if(tab==='messages')renderDirectory();
 }
+
+async function saveConversationManualUnread(account,id,change){
+  const epoch=generation;
+  const {manualUnread}=await api(thread(id)+'/manual-unread',{expectedAccount:account,...change});
+  if(epoch!==generation||account!==user?.number)return;
+  ++conversationPreferenceRevision;
+  conversations=conversations.map(item=>item.id===id?{...item,manualUnread:manualUnread??undefined}:item);
+  if(conversation?.id===id)conversation={...conversation,manualUnread:manualUnread??undefined};
+  if(tab==='messages')renderDirectory();
+  return manualUnread;
+}
+function markConversationUnread(account,id){return saveConversationManualUnread(account,id,{mark:true});}
 
 async function sync() {
   if(!user||syncFlight) return;
@@ -2246,9 +2272,9 @@ async function sync() {
     const account=user.number;
     if(socialVisible&&!document.hidden)await importConversationPins(account,api).catch(()=>{});
     if(generation!==epoch||syncFlight!==lock)return;
-    const pinSnapshot=pinRevision;
+    const preferenceSnapshot=conversationPreferenceRevision;
     const [people,requests,threads]=await Promise.all([api('/friends'),api('/friend-requests'),api('/conversations',undefined,{expectedAccount:account})]);
-    if(generation!==epoch||syncFlight!==lock||pinSnapshot!==pinRevision) return;
+    if(generation!==epoch||syncFlight!==lock||preferenceSnapshot!==conversationPreferenceRevision) return;
     if(people.account!==undefined&&people.account!==user.number){leaveSession();return;}
     const changed=JSON.stringify([friends,incoming,outgoing,conversations])!==JSON.stringify([people.friends,requests.incoming,requests.outgoing,threads.conversations]);
     const removedFriend=tab==='feed'&&friends.some(friend=>friend.kind==='human'&&!people.friends.some(next=>next.number===friend.number));

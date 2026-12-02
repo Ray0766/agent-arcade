@@ -195,6 +195,7 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     if(parts.length===3&&action==='pin'&&method==='POST')return store.setConversationPin(a,id,body);
     if (parts.length===3&&method==='POST'&&action==='friend-remark')return store.saveFriendRemark(a,id,body);
     if (parts.length === 3 && action === 'read' && method === 'POST') return store.markConversationRead(a,id,body);
+    if (parts.length === 3 && action === 'manual-unread' && method === 'POST') return store.setConversationManualUnread(a,id,body);
     if (parts.length === 3 && action === 'history-search' && method === 'GET') {
       const page=store.historySearch(a,id,params);
       return page.messages?{...page,messages:store.withMessageReactions(a,id,store.withReplyPreviews(a,id,page.messages))}:page;
