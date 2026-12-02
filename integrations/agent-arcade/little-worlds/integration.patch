@@ -1537,7 +1537,7 @@ index 7a870819b29ebed6159a71a69de0600400265e76..bf706cd6fa139b03cabbd15bbdea1995
 +  language = saved === 'en' || saved === 'zh' ? saved : fallback;
    document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'en';
 diff --git a/src/client/main.ts b/src/client/main.ts
-index 0639a7b2e636be2963ca2599618308f12632025a..a0ecacbf1f107e696f7cca0a560f72fd0a2d1e6f 100644
+index 0639a7b2e636be2963ca2599618308f12632025a..1b3509686199b9302bf471b04954afbd52085b25 100644
 --- a/src/client/main.ts
 +++ b/src/client/main.ts
 @@ -26,14 +26,25 @@ import { mountOnboarding } from './onboarding.ts';
@@ -1567,11 +1567,13 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a0ecacbf1f107e696f7cca0a560f72fd
  import { arrivalRetryDelay } from './arrival-retry.ts';
  import type { PresenceSnapshot } from '../shared/presence.ts';
  import { SpaceFlight } from './flight.ts';
-@@ -68,13 +79,16 @@ import { HomeControls } from './home-controls.ts';
+@@ -68,13 +79,18 @@ import { HomeControls } from './home-controls.ts';
  import { createHomeDoor, placeHomeDoor } from './home-door.ts';
  import { createStateLoader } from './state-loader.ts';
  import { worldVisualSignature } from './world-visual-signature.ts';
-+import { createWorkshopPhotoCheck, hasWorkshopPhotoTarget } from './workshop-photo.ts';
++import { createWorkshopPhotoCheck, getWorkshopPhotoTargetId } from './workshop-photo.ts';
++import { workshopPhotoCommission } from './workshop-photo-commission.ts';
++import { WorkshopResidentTask } from './workshop-resident-task.ts';
  import { PhotoMode } from './photo-mode.ts';
 +import {frameGroupPhoto} from './group-photo-framing.ts';
  import {TownResidents} from './town-residents.ts';
@@ -1584,7 +1586,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a0ecacbf1f107e696f7cca0a560f72fd
  import { HomeSetup } from './home-setup.ts';
  import { TeleportStations } from './teleport-station.ts';
  import { SaveProgress } from './save-progress.ts';
-@@ -144,6 +158,27 @@ let residentConversationKey='';
+@@ -144,6 +160,27 @@ let residentConversationKey='';
  let queue: Promise<unknown> = Promise.resolve();
  const helpDialog = $<HTMLDialogElement>('help-dialog');
  const action = $<HTMLButtonElement>('interact');
@@ -1612,7 +1614,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a0ecacbf1f107e696f7cca0a560f72fd
  function status(message: string, error = false) { setText($('save-status'), message); $('save-status').classList.toggle('error', error); }
  function renderSaveProgress(){
    if(!state||physicsMismatch)return;
-@@ -268,16 +303,20 @@ function accept(next: PlayerState) {
+@@ -268,16 +305,20 @@ function accept(next: PlayerState) {
    const design=(state.ship??defaultShip()).design;world.parked.setDesign(design);flight?.setDesign(design);renderer.domElement.dataset.shipDesign=world.parked.document;
    flight?.receive(state.flight,reconnecting);
    if(previousMode==='ground'&&state.flight.mode==='space'&&activePlanet==='hub'&&!reduced&&flight){departure={time:0,base:world.parked.root.position.clone(),start:camera.position.clone(),rotation:camera.quaternion.clone()};flight.presentation=true;document.body.classList.add('departing');notice('Departure clearance granted · Sunseed Harbour',4200);}
@@ -1638,7 +1640,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a0ecacbf1f107e696f7cca0a560f72fd
    notice(error instanceof Error ? error.message : 'Could not save. Reconnecting…');
  }
  function renderTask() {
-@@ -317,6 +356,7 @@ renderer.domElement.addEventListener('webglcontextlost',event=>{
+@@ -317,6 +358,7 @@ renderer.domElement.addEventListener('webglcontextlost',event=>{
  setAttribute(renderer.domElement, 'aria-label', 'Little Worlds planet. Use WASD or arrows to walk, hold Shift to run; board your ship to fly between worlds.');
  worldMaterials().attachRenderer(renderer,textureFormat());
  const scene = new T.Scene();
@@ -1646,7 +1648,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a0ecacbf1f107e696f7cca0a560f72fd
  const exteriorHomeDoor=createHomeDoor();scene.add(exteriorHomeDoor.root);exteriorHomeDoor.root.visible=false;
  const practical=createWorldPracticalLights();scene.add(practical.group);
  const camera = new T.PerspectiveCamera(52, innerWidth / innerHeight, .08, 2400);
-@@ -341,7 +381,56 @@ const tutorialRoute=createTutorialRoute(scene,{surfacePoint:(normal,offset=0)=>{
+@@ -341,7 +383,56 @@ const tutorialRoute=createTutorialRoute(scene,{surfacePoint:(normal,offset=0)=>{
    return point;
  }});
  const villagePolish=createVillagePolish(scene,{surfacePoint});
@@ -1704,7 +1706,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a0ecacbf1f107e696f7cca0a560f72fd
  function tutorialContext(){
    const u=colony?.universe;if(!u||!state||u.currentPlanet.id!==state.planetId)return null;
    return {universe:u.player===state?u:{...u,player:state},online:online&&colony!.syncing,
-@@ -349,11 +438,15 @@ function tutorialContext(){
+@@ -349,11 +440,15 @@ function tutorialContext(){
      paused:photoPaused||!!colony?.paused||!!document.querySelector('dialog[open]'),touch:matchMedia('(pointer: coarse)').matches||navigator.maxTouchPoints>0,route:guideRouteFeedback,fixedIndoor:!!indoorRoomView.room||!!homeInterior?.active};
  }
  function frameVillageGuide(){
@@ -1724,7 +1726,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a0ecacbf1f107e696f7cca0a560f72fd
    tutorialRoute.frame({position:walker?walker.up.toArray() as Vec3:SPAWN,target:guideTarget,planetId:activePlanet,radius:activeRadius,
      visible:visible&&!!context?.ready&&!worldGuide.active,paused:photoPaused||!!context?.paused,reducedMotion:reduced,time:elapsed,
      homeRoutes:planet?.homeManifest?.routes,routeRevision:planet?.revision,stationApproaches:guideStationApproaches,
-@@ -362,12 +455,17 @@ function frameVillageGuide(){
+@@ -362,12 +457,17 @@ function frameVillageGuide(){
    if(context&&planet&&groundWorld&&walker){
      const room=homeInterior?.guideContext(),indoor=!!room||!!indoorRoomView.room,feet=room?.feet??walker.up.clone().multiplyScalar(standing?.radius??groundRadius());
      const guideState=worldGuide.frame({universe:context.universe,position:walker.up.toArray() as Vec3,world:groundWorld,
@@ -1743,7 +1745,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a0ecacbf1f107e696f7cca0a560f72fd
    renderer.domElement.dataset.tutorialStep=tutorial?.step?.kind??'';
    renderer.domElement.dataset.tutorialRoute=JSON.stringify(tutorialRoute.diagnostics);
    renderer.domElement.dataset.villagePolish=JSON.stringify(villagePolish.diagnostics);
-@@ -470,6 +568,20 @@ function prepareSurface(planet:PlanetView){
+@@ -470,6 +570,20 @@ function prepareSurface(planet:PlanetView){
  }
  configureGround();
  const player = courier('clay');scene.add(player.root);
@@ -1764,7 +1766,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a0ecacbf1f107e696f7cca0a560f72fd
  // The same head/coat/shoulder/satchel/parcel set as the independent upper-body
  // framing contract. Bounds follow the actual current animation, including yaw.
  const cameraUpperMeshes:T.Mesh[]=[];
-@@ -538,12 +650,21 @@ function resize() { if(photoMode?.capturing)return;qualityApplyPending=false;ren
+@@ -538,12 +652,21 @@ function resize() { if(photoMode?.capturing)return;qualityApplyPending=false;ren
  window.addEventListener('resize',resize);resize();
  function clearInput() { keys.clear();joy.set(0,0);$('stick').style.transform='';target=null;pointerStart=null;mouseLook?.release(); }
  window.addEventListener('blur',clearInput);
@@ -1787,7 +1789,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a0ecacbf1f107e696f7cca0a560f72fd
      event.preventDefault();keys.add(key);target=null;
      if(key==='e' && !event.repeat){if(homeControls?.canEnter)void homeControls.enter();else if(nearDock)flight?.openLaunch();else if(teleportStations?.canUse){clearInput();void teleportStations.use();}else void interact();}
    }
-@@ -575,7 +696,7 @@ const lookButton=$<HTMLButtonElement>('mouse-look');let lookMode='ready',lookHin
+@@ -575,7 +698,7 @@ const lookButton=$<HTMLButtonElement>('mouse-look');let lookMode='ready',lookHin
  function paintLookHint(){const hint=lookMode==='locked'?'Mouse to look · Esc for cursor':lookMode==='pending'?'Starting mouse look…':lookMode==='drag'?'Drag to look · click here to retry mouse look':'Click to look · WASD to walk';if(hint!==lookHint){lookHint=hint;setText(lookButton,hint);}}
  function canSceneInput(){return !state?.appearanceRequired&&!worldGuide.talking&&!!walker&&online&&!sceneLoadingActive()&&!worldPending&&!homeInterior?.active&&!homeTransition&&!photoPaused&&!flight?.active&&!speakingResident&&!document.querySelector('dialog[open]')&&!colony?.paused&&!document.activeElement?.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"])');}
  function canLook(){return canSceneInput()&&!indoorRoomView.room;}
@@ -1796,7 +1798,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a0ecacbf1f107e696f7cca0a560f72fd
  const mouseLook=createMouseLook({element:renderer.domElement,canLook:()=>canLook()&&!overview,move:turnLook,released:()=>{clearInput();flight?.clear();},changed:mode=>{
    renderer.domElement.dataset.mouseLook=mode;
    lookMode=mode;paintLookHint();
-@@ -584,7 +705,7 @@ lookButton.onclick=()=>{clearInput();mouseLook?.request();lookButton.blur();};
+@@ -584,7 +707,7 @@ lookButton.onclick=()=>{clearInput();mouseLook?.request();lookButton.blur();};
  renderer.domElement.addEventListener('pointerdown',e=> {
    if(!canSceneInput()||e.button!==0)return;
    if(mouseLook.locked())return;
@@ -1805,7 +1807,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a0ecacbf1f107e696f7cca0a560f72fd
    pointerStart={x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY,dragged:false};renderer.domElement.setPointerCapture(e.pointerId);
  });
  renderer.domElement.addEventListener('pointermove',e=>{
-@@ -597,7 +718,12 @@ renderer.domElement.addEventListener('pointercancel',()=>pointerStart=null);
+@@ -597,7 +720,12 @@ renderer.domElement.addEventListener('pointercancel',()=>pointerStart=null);
  renderer.domElement.addEventListener('lostpointercapture',()=>pointerStart=null);
  renderer.domElement.addEventListener('pointerup',e=> {
    const released=pointerStart;pointerStart=null;
@@ -1819,7 +1821,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a0ecacbf1f107e696f7cca0a560f72fd
    raycaster.setFromCamera(new T.Vector2(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1),renderCamera());
    const hit=raycaster.intersectObject(world.globe)[0];
    if(hit) {target=logicalNormal(hit.point.normalize());destinationRing.position.copy(surfacePoint(target,.05));destinationRing.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),surfaceNormal(target));}
-@@ -698,15 +824,225 @@ async function interact() {
+@@ -698,15 +826,231 @@ async function interact() {
      player.greet(elapsed);
    }catch(error){failed(error);}finally{busy=false;action.disabled=false;}
  }
@@ -1951,6 +1953,12 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a0ecacbf1f107e696f7cca0a560f72fd
 +  const candidate = bothouseResidents.hideSeekInvitation(site.world, site.epoch, walker.up, renderCamera());
 +  return !worldGuide.active || worldGuide.activeResidentId === candidate?.id ? candidate : null;
 +}
++function workshopResidentNearby(keeper?: string) {
++  if (!groundWorld || seedTripActive() || hideSeekActive() || benchRest || watering.picking ||
++      visitorHandsBusy() || !canGreetVisitor(worldGuide.activeResidentId !== null)) return null;
++  const actor = bothouseResidents.workshopClueResident(groundWorld, state.location?.visitEpoch ?? 0, walker.up, renderCamera(), keeper);
++  return !worldGuide.active || worldGuide.activeResidentId === actor?.id ? actor : null;
++}
 +const hideSeekControls = new ResidentHideSeekControls(interaction, {
 +  invite: id => {
 +    const site = hideSeekSurface();
@@ -2049,7 +2057,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a0ecacbf1f107e696f7cca0a560f72fd
  },PRESENCE_INTERVAL);
  // A first visit the server could not prepare yet is retried a few times, then left to the player.
  const arrival={failures:0,next:0,stopped:false};
-@@ -721,18 +1057,88 @@ setInterval(async()=>{
+@@ -721,18 +1065,93 @@ setInterval(async()=>{
    if(online || busy || physicsMismatch || stateLoader.pending) return;
    if(!state&&(arrival.stopped||Date.now()<arrival.next))return;
    try {
@@ -2121,7 +2129,12 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a0ecacbf1f107e696f7cca0a560f72fd
 +
 +  visitPhotoButton.hidden=!canTakeVisitPhoto();
 +  const workshopPlanet=colony?.universe?.currentPlanet;
-+  workshopPhotoButton.hidden=visitPhotoButton.hidden||!menu.open||!workshopPlanet||!hasWorkshopPhotoTarget(workshopPlanet);
++  const workshopTarget=!visitPhotoButton.hidden&&workshopPlanet&&(menu.open||workshopPhotoCommission.inProgress||workshopResidentTask.showingReceipt)
++    ? getWorkshopPhotoTargetId(workshopPlanet) : null;
++  const workshopScope=!visitPhotoButton.hidden&&workshopPlanet ? workshopPlanet.id+'/'+visitEpoch : null;
++  workshopPhotoCommission.sync(workshopScope,workshopTarget);
++  workshopResidentTask.frame(workshopScope,workshopTarget,canSceneInput());
++  workshopPhotoButton.hidden=!menu.open||!workshopTarget;
 +  const workshopPhotoLabel=document.documentElement.lang.startsWith('zh')?'拍工坊木栏杆':'Photograph the workshop railing';
 +  if(workshopPhotoButton.textContent!==workshopPhotoLabel)workshopPhotoButton.textContent=workshopPhotoLabel;
 +  if(visitPhotoButton.hidden)groupPhotoButton.hidden=true;
@@ -2142,7 +2155,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a0ecacbf1f107e696f7cca0a560f72fd
    if(qualityApplyPending&&!photoMode?.capturing)resize();
    observeQualityFrame(now-previous,{ready:!!walker&&!worldPending&&!homeInterior?.preparing,foreground:!document.hidden,paused:photoPaused||homeTransition||!!document.querySelector('dialog[open]')||document.body.matches('.workshop-open,.shipyard-open,.history-open,.terrain-workshop-open')});
    const dt=Math.min((now-previous)/1000,.05);previous=now;elapsed+=dt;
-@@ -767,7 +1173,8 @@ function animate(now:number) {
+@@ -767,7 +1186,8 @@ function animate(now:number) {
      if(t>=1){ship.position.copy(departure.base);world.parked.animate(0,false);departure=null;flight.presentation=false;void flight.startTravel();document.body.classList.remove('departing');delete renderer.domElement.dataset.departure;}return;
    }
    if(flight?.active){$('boarding-prompt').hidden=true;flight.frame(dt,now,renderer);readyWelcome();if(now>noticeUntil)$('notice').hidden=true;return;}
@@ -2152,7 +2165,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a0ecacbf1f107e696f7cca0a560f72fd
    const paused=scenePaused||!!document.activeElement?.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"])');
    homeControls?.frame(walker.up.toArray() as Vec3,groundRadius(),!paused);
    let x=joy.x+Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'));
-@@ -779,7 +1186,7 @@ function animate(now:number) {
+@@ -779,7 +1199,7 @@ function animate(now:number) {
    // A rejected isolated pose must not let unrendered motion reach the save
    // timer. Only this synchronous frame's new movement can be rolled back.
    if(groundWorld&&standing){
@@ -2161,7 +2174,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a0ecacbf1f107e696f7cca0a560f72fd
        physicsClock=Math.min(.05,physicsClock+dt);
        while(physicsClock>=FIXED_STEP&&motionPending.length<MAX_PATH_STEPS){
          physicsClock-=FIXED_STEP;const before=standing;
-@@ -798,8 +1205,47 @@ function animate(now:number) {
+@@ -798,8 +1218,47 @@ function animate(now:number) {
    }
    destinationRing.visible=!!target;
    const feet=walker.up.clone().multiplyScalar(standing?.radius??groundPose(walker.up.toArray() as Vec3,groundField()).radius);
@@ -2211,7 +2224,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a0ecacbf1f107e696f7cca0a560f72fd
    const renderUp=surfaceNormal(walker.up);
    const hub=activePlanet==='hub',phone=innerWidth<600;
    const headPoint=feet.clone().addScaledVector(renderUp,1.35);
-@@ -854,6 +1300,7 @@ function animate(now:number) {
+@@ -854,6 +1313,7 @@ function animate(now:number) {
    const frameCollision:CameraFrameCertificate['diagnostics']|null=null,rawEyeClear:boolean|null=null,exceptionsExplicit=false;
    const frameRenderEvidence:CameraRenderFrame|null=null;
    if(overview){
@@ -2219,7 +2232,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a0ecacbf1f107e696f7cca0a560f72fd
      avatarOcclusion.restore();
      const buildFrame=colony?.building?buildCameraFrame(renderUp,walker.north,groundRadius(),camera.fov,innerWidth,innerHeight,$('builder').getBoundingClientRect()):null;
      const pose=buildFrame??cameraPose(walker,phone,true,groundRadius());
-@@ -866,12 +1313,13 @@ function animate(now:number) {
+@@ -866,12 +1326,13 @@ function animate(now:number) {
      const room=indoorRoomView.room;
      renderer.domElement.dataset.cameraRoom=room?.id??'outdoors';
      if(room){
@@ -2234,7 +2247,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a0ecacbf1f107e696f7cca0a560f72fd
        // Retain the baseline hub/craft geometry checks alongside static proxies.
        const shortenAgainst=(root:T.Object3D)=>{
          const offset=pose.position.clone().sub(headPoint),length=offset.length();
-@@ -882,8 +1330,24 @@ function animate(now:number) {
+@@ -882,8 +1343,24 @@ function animate(now:number) {
          raycaster.far=Infinity;
        };
        if(hub)shortenAgainst(world.scenery);shortenAgainst(world.parked.root);
@@ -2260,7 +2273,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a0ecacbf1f107e696f7cca0a560f72fd
        camera.up.copy(renderUp);camera.position.lerp(pose.position,reduced?1:1-Math.exp(-7*dt));camera.quaternion.slerp(poseCamera.quaternion,reduced?1:1-Math.exp(-8*dt));
        // Recheck the interpolated eye as in 4f0d596, preserving its view quaternion.
        camera.position.copy(clipLegacyCameraBoom(headPoint,camera.position,probe));
-@@ -908,11 +1372,21 @@ function animate(now:number) {
+@@ -908,11 +1385,21 @@ function animate(now:number) {
    fitGroundSunShadowDepth(sun);
    if('setSunDirection' in world)world.setSunDirection(sun.position.clone().sub(sun.target.position).normalize().toArray() as Vec3);
    const cutawayFrame=cameraLocalExceptionB&&!overview?committedCutawayFrame:activeTownCutaway&&groundWorld?activeTownCutaway.update({world:groundWorld,camera,feet,up:renderUp,dt,enabled:cameraCutawayB&&!overview,diagnostics:measureCamera}):null;
@@ -2283,7 +2296,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a0ecacbf1f107e696f7cca0a560f72fd
    // Opt-in, atomic evidence from this rendered frame. Reading this snapshot can
    // never move the player, steer the camera, or write a saved position.
    if(measureCamera)renderer.domElement.dataset.cameraFrame=JSON.stringify({
-@@ -921,6 +1395,7 @@ function animate(now:number) {
+@@ -921,6 +1408,7 @@ function animate(now:number) {
      head:headPoint.toArray(),eye:camera.position.toArray(),heading:walker.north.toArray(),pitch:cameraPitch,
      up:camera.up.toArray(),forward:camera.getWorldDirection(new T.Vector3()).toArray(),quaternion:camera.quaternion.toArray(),
      facing:walker.facing.toArray(),smoothedHeading,smoothedPitch,arm:resolvedCameraArm,playerVisible:player.root.visible,avatarOpacity,
@@ -2291,7 +2304,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a0ecacbf1f107e696f7cca0a560f72fd
      cameraStrategy:renderer.domElement.dataset.cameraRoom==='outdoors'?'4f0d596-wall-fix':'indoor-2.5d',cutaway:cutawayFrame,
      collision:frameCollision,renderGeometry:frameRenderEvidence,collisionAccepted:frameCollision?true:null,rawEyeClear,exceptionsExplicit,
      avatarBounds:cameraAvatar?.bounds??null,avatarMeshes:cameraAvatar?.meshes??null,
-@@ -928,6 +1403,9 @@ function animate(now:number) {
+@@ -928,6 +1416,9 @@ function animate(now:number) {
    });
    uiTick+=dt;
    if(uiTick>.1) {
@@ -2301,7 +2314,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a0ecacbf1f107e696f7cca0a560f72fd
      renderer.domElement.dataset.publicCounts=JSON.stringify(world.scenery.userData.publicCounts??null);renderer.domElement.dataset.townStats=JSON.stringify(world.scenery.userData.townStats??null);renderer.domElement.dataset.practical=JSON.stringify(practical.stats());if(renderer.domElement.dataset.renderCpuMs!==undefined)renderer.domElement.dataset.lightLevels=JSON.stringify(practical.group.children.filter((o):o is T.Light=>o instanceof T.Light).map(o=>o.userData.fullIntensity?o.intensity/o.userData.fullIntensity:0));renderer.domElement.dataset.textureFormat=worldMaterials().textureFormat;renderer.domElement.dataset.scanFormats=JSON.stringify(worldMaterials().scanStats().map(s=>s.format));
      safeGround.hidden=state?.flight.mode!=='ground'||state?.location?.kind==='interior';safeGround.disabled=!online||sceneLoadingActive();
      renderer.domElement.dataset.appearanceRequired=String(!!state.appearanceRequired);renderer.domElement.dataset.characterVariant=String(player.root.userData.characterVariant);renderer.domElement.dataset.appearance=JSON.stringify(player.root.userData.appearance);
-@@ -964,7 +1442,25 @@ function animate(now:number) {
+@@ -964,7 +1455,25 @@ function animate(now:number) {
      nearResident=!scenePaused&&standing?.grounded&&!near&&!nearDock&&!homeControls?.canEnter&&!teleportStations?.canUse?residents?.nearest(walker.up.toArray() as Vec3,standing.radius)??null:null;
      renderer.domElement.dataset.nearResident=nearResident?.id??'';
      if(speakingResident){if(scenePaused||nearResident?.id!==speakingResident.id)closeResidentConversation();else renderResidentConversation();}
@@ -2328,7 +2341,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a0ecacbf1f107e696f7cca0a560f72fd
      if(near){delete action.dataset.residentPrompt;setHTML(action, (state.quest==='available'&&near==='mica'?'Collect the parcel':state.quest==='carrying'&&near==='sol'?'Deliver to Sol':`Talk to ${NPCS[near].name}`)+' <kbd>E</kbd>');setText($('nearby'), near==='mica'?'A little sunshine, ready to go.':'Something’s waiting to grow.');}
      else if(nearResident){
        const language=document.documentElement.lang.startsWith('zh')?'zh':'en';
-@@ -976,6 +1472,26 @@ function animate(now:number) {
+@@ -976,6 +1485,26 @@ function animate(now:number) {
          setText($('nearby'),`${language==='zh'?'小镇居民':'Village resident'} · ${nearResident.role[language]} · ${nearResident.place[language]}`,true);
        }
      }
@@ -2355,7 +2368,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a0ecacbf1f107e696f7cca0a560f72fd
      else{delete action.dataset.residentPrompt;setText($('nearby'), '');}
      if(state.quest!=='delivered') {
        const destination=new T.Vector3(...NPCS[state.quest==='available'?'mica':'sol'].position);
-@@ -1030,20 +1546,28 @@ function ensureColony() {
+@@ -1030,20 +1559,28 @@ function ensureColony() {
      confirm:body=>serial(()=>request<Universe>('teleport/station/confirm',body)),
      ghost:addition=>{colony?.previewHome(addition);if(addition){overview=true;setAttribute($('view-mode'),'aria-label','Walking view');setHTML($('view-mode'),'↗ <span>Walking view</span>');}},
      apply:next=>{if(colony?.universe!==next)colony?.accept(next);},notice});
@@ -2386,7 +2399,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a0ecacbf1f107e696f7cca0a560f72fd
  photoMode=new PhotoMode({renderer,
    ready:()=>!sceneLoadingActive()&&!!walker&&online&&!homeTransition&&!departure&&!colony?.paused,
    flush:async()=>{if(homeInterior?.active){await homeInterior.flush();await homeInterior.flush();}else if(flight?.active)await flight.flush();else await savePosition(true);await queue;},
-@@ -1059,12 +1583,94 @@ photoMode=new PhotoMode({renderer,
+@@ -1059,12 +1596,112 @@ photoMode=new PhotoMode({renderer,
        const bearing=camera.position.clone().normalize();view.position.copy(bearing.multiplyScalar(distance));view.up.copy(walker.north);view.lookAt(target);
      }
      view.updateProjectionMatrix();view.updateMatrixWorld(true);
@@ -2406,6 +2419,22 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a0ecacbf1f107e696f7cca0a560f72fd
 +workshopPhotoButton.hidden=true;
 +workshopPhotoButton.dataset.i18nVerbatim='';
 +photoButton.after(visitPhotoButton,workshopPhotoButton);
++const workshopResidentTask = new WorkshopResidentTask(interaction, workshopPhotoButton, {
++  visit: () => {
++    const planet = colony?.universe?.currentPlanet;
++    const targetId = planet && canTakeVisitPhoto() ? getWorkshopPhotoTargetId(planet) : null;
++    return targetId && planet ? { scope: planet.id+'/'+(state.location?.visitEpoch ?? 0), targetId } : null;
++  },
++  nearby: workshopResidentNearby,
++  keepsClue: id => bothouseResidents.keepsWorkshopClue(id),
++  thank: id => {
++    if (!groundWorld || workshopResidentNearby(id)?.id !== id ||
++        !bothouseResidents.thankWorkshopVisitor(id, groundWorld, state.location?.visitEpoch ?? 0, walker.up, renderCamera())) return false;
++    releaseVisitorView();
++    return true;
++  },
++  notice,
++});
 +const groupPhotoButton=document.createElement('button');groupPhotoButton.id='open-group-photo';groupPhotoButton.hidden=true;
 +setText(groupPhotoButton,'Take a photo together');
 +visitPhotoButton.after(groupPhotoButton);
@@ -2473,19 +2502,21 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a0ecacbf1f107e696f7cca0a560f72fd
 +  if(workshopPhotoButton.hidden||!planet||!world||!feet?.grounded||!canTakeVisitPhoto())return;
 +  const epoch=state.location?.visitEpoch??0;
 +  const allowed=()=>groundWorld===world&&(state.location?.visitEpoch??0)===epoch&&canTakeVisitPhoto();
-+  const check=createWorkshopPhotoCheck(planet,world,feet,id=>colony?.savedObjectModel(id));
++  const targetId=getWorkshopPhotoTargetId(planet);
++  const check=targetId&&createWorkshopPhotoCheck(planet,world,feet,id=>colony?.savedObjectModel(id));
 +  if(!check){
 +    notice(document.documentElement.lang.startsWith('zh')?'走到石板岔口，再拍工坊的木栏杆。':'Walk to the stone fork to photograph the workshop railing.');
 +    return;
 +  }
-+  void photoMode?.open('follow',allowed,undefined,check);
++  const delivery=targetId?workshopPhotoCommission.captureFor(planet.id+'/'+epoch,targetId):undefined;
++  void photoMode?.open('follow',allowed,undefined,check,delivery);
 +};
 +window.addEventListener('open-photo-mode',()=>openWorldPhoto('overview'));
  requestAnimationFrame(animate);
  async function startInitialVisit(){
    initialStateReady=false;welcomeCommitted=false;welcome.stage('connecting');
 diff --git a/src/client/messages.ts b/src/client/messages.ts
-index d70699bd82d9f5a8977872996503a0f5100d8343..664bf1dc7a640086aa9892a83e096f458cde99e0 100644
+index d70699bd82d9f5a8977872996503a0f5100d8343..400521c047f45ed8149ad55acbc21cddcf51e987 100644
 --- a/src/client/messages.ts
 +++ b/src/client/messages.ts
 @@ -1,6 +1,17 @@
@@ -2506,10 +2537,15 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..664bf1dc7a640086aa9892a83e096f45
    'Show kit': '展开建造工具',
    'Hide kit': '收起建造工具',
    "Your traveller": "我的旅人",
-@@ -218,7 +229,19 @@ export const messages: Record<string, string> = {
+@@ -218,7 +229,24 @@ export const messages: Record<string, string> = {
    "Choose another option": "选择其他方案",
    "Your home is ready. Walk to its door to enter.": "家已经准备好了，走到门口即可进入。",
    "Could not set up this home.": "暂时无法设置家园。",
++  "Take workshop photo": "拍下工坊",
++  "Preparing the workshop photo…": "正在生成工坊照片…",
++  "Workshop photo ready. Show it to the resident who gave you the clue.": "工坊照片拍好了，可以拿给出题的居民看。",
++  "This workshop clue has ended. Return to exploring.": "这条工坊线索已结束，请返回探索。",
++  "Could not take the workshop photo. Try again.": "没能拍下工坊，请重试。",
 +  "Try workshop shot": "试拍工坊",
 +  "Workshop railing captured.": "拍到了二层工坊的木栏杆。",
 +  "The railing is out of frame or too small. Turn toward the two-storey workshop.": "栏杆不在画面里，或拍得太小。请转向二层工坊。",
@@ -2526,7 +2562,7 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..664bf1dc7a640086aa9892a83e096f45
    "Back to exploring": "返回探索",
    "Current view": "当前视角",
    "Whole scene": "全景",
-@@ -232,6 +255,13 @@ export const messages: Record<string, string> = {
+@@ -232,6 +260,13 @@ export const messages: Record<string, string> = {
    "Drag to orbit. Your world stays as you left it.": "拖动环绕取景，世界保持原样。",
    "Rendering your photo\u2026": "正在生成照片…",
    "Photo saved. Keep exploring or try another view.": "照片已保存，可以继续探索或换个角度。",
@@ -2540,7 +2576,7 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..664bf1dc7a640086aa9892a83e096f45
    "Could not open photo mode.": "暂时无法进入照片模式。",
    "Photo export is unavailable.": "当前无法导出照片。",
    "Photo export failed.": "照片导出失败。",
-@@ -1031,6 +1061,36 @@ export const messages: Record<string, string> = {
+@@ -1031,6 +1066,36 @@ export const messages: Record<string, string> = {
    "A little world awaits": "一颗小星球在等你",
    "Find a blank planet, make it yours, and invite the world in.": "找一颗空白星球，安个家，欢迎大家来做客。",
    "Make this my planet": "认领这颗星球",
@@ -2577,7 +2613,7 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..664bf1dc7a640086aa9892a83e096f45
    "Build on my planet": "在我的星球建造",
    "Mark my planet ↗": "标记我的星球 ↗",
    "Try a delivery": "体验投递任务",
-@@ -1172,6 +1232,27 @@ export const messages: Record<string, string> = {
+@@ -1172,6 +1237,27 @@ export const messages: Record<string, string> = {
    "Saving your change…": "正在保存改动…",
    "Connection lost. Building is paused.": "连接已断开，建造已暂停。",
    "Tap an open spot on the planet, then save.": "点击星球上的空地，然后保存。",
@@ -2605,7 +2641,7 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..664bf1dc7a640086aa9892a83e096f45
    "Object selected. Move, rotate or remove it.": "已选中物件，可以移动、旋转或移除。",
    "Saving…": "正在保存…",
    "Save changes": "保存改动",
-@@ -1233,6 +1314,7 @@ export const messages: Record<string, string> = {
+@@ -1233,6 +1319,7 @@ export const messages: Record<string, string> = {
  
  // Third tuple item lists system-term slots. Other slots, including user names, stay verbatim.
  export const patterns: readonly (readonly [string, string, (readonly number[])?])[] = [
@@ -2613,7 +2649,7 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..664bf1dc7a640086aa9892a83e096f45
    ["Fly to {0}? Your current trip stays unchanged until you confirm.","飞往 {0}？确认前不会改变当前旅程。"],
    ["Main planet · {0}","主星球 · {0}"], ["My planet · {0}","我的星球 · {0}"], ["Neighbour · {0}","邻居星球 · {0}"], ["Unclaimed · {0}","未认领 · {0}"],
    ["{0} · Your saved home","{0} · 你保存的家园"], ["{0} · Public starport","{0} · 公共星港"], ["{0} · Visit only · building belongs to its owner","{0} · 可参观，建筑由主人管理"], ["{0} · An unclaimed world to explore","{0} · 可探索的未认领星球"],
-@@ -1293,6 +1375,15 @@ export const patterns: readonly (readonly [string, string, (readonly number[])?]
+@@ -1293,6 +1380,15 @@ export const patterns: readonly (readonly [string, string, (readonly number[])?]
      "Turn: {0}°",
      "朝向：{0}°"
    ],
@@ -2629,7 +2665,7 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..664bf1dc7a640086aa9892a83e096f45
    [
      "{0} / {1} objects",
      "{0} / {1} 个物件"
-@@ -1479,6 +1570,9 @@ export const patterns: readonly (readonly [string, string, (readonly number[])?]
+@@ -1479,6 +1575,9 @@ export const patterns: readonly (readonly [string, string, (readonly number[])?]
      "Custom structure {0}",
      "自定义建筑 {0}"
    ],
@@ -4394,13 +4430,14 @@ index 2397a4bbd91144e845c1c8a6d9112c5559508622..7728b7642d53855c5e9a1326bb550c29
   };
  }
 diff --git a/src/client/photo-mode.ts b/src/client/photo-mode.ts
-index 9fd97606d63b4700b2f17dbc8175a41cac00f1aa..5ad93e90a6fedde0bf1151e437b1614da7605684 100644
+index 9fd97606d63b4700b2f17dbc8175a41cac00f1aa..9c29b36524236c324a0a6fe9792b1eb2ee2f8fea 100644
 --- a/src/client/photo-mode.ts
 +++ b/src/client/photo-mode.ts
-@@ -1,15 +1,35 @@
+@@ -1,15 +1,36 @@
  import * as T from 'three';
  import {setHTML,setText,setAttribute} from './i18n.ts';
 +import type { WorkshopPhotoCheck, WorkshopPhotoResult } from './workshop-photo.ts';
++import type { WorkshopPhotoDelivery } from './workshop-photo-commission.ts';
  import './photo-mode.css';
  import {createVillageDrawing} from './village-drawing.ts';
  
@@ -4435,7 +4472,7 @@ index 9fd97606d63b4700b2f17dbc8175a41cac00f1aa..5ad93e90a6fedde0bf1151e437b1614d
    pause(active:boolean):void;
    notice(message:string):void;
  }
-@@ -31,19 +51,52 @@ export class PhotoMode {
+@@ -31,19 +52,50 @@ export class PhotoMode {
    private drawing:ReturnType<typeof createVillageDrawing>|null=null;
    private original:{scene:T.Scene;fog:T.Fog|T.FogExp2|null;background:T.Scene['background']}|null=null;
    private priorFocus:HTMLElement|null=null;
@@ -4452,6 +4489,7 @@ index 9fd97606d63b4700b2f17dbc8175a41cac00f1aa..5ad93e90a6fedde0bf1151e437b1614d
    get active(){return this.current!==null;}
    get capturing(){return this.saving;}
 +  private workshopCheck?: WorkshopPhotoCheck;
++  private workshopDelivery?: WorkshopPhotoDelivery;
    constructor(private bridge:PhotoBridge){
      this.root.id='photo-mode';this.root.hidden=true;this.root.setAttribute('role','dialog');this.root.setAttribute('aria-modal','true');this.root.setAttribute('aria-label','Photo mode');
      setHTML(this.root,`<div class="photo-drag" aria-label="Drag to frame your photo"></div><header><div><span class="eyebrow">LITTLE WORLDS</span><h2>Photo mode</h2></div><button id="photo-close">Back to exploring</button></header><div class="photo-tools"><div class="photo-views"><button id="photo-follow">Current view</button><button id="photo-overview">Whole scene</button><button id="photo-reset">Reset framing</button></div><label>Zoom<input id="photo-zoom" type="range" min="0.65" max="1.7" step="0.01" value="1"></label><div class="photo-export"><select id="photo-size" aria-label="Photo size"><option value="2048">2K photo</option><option value="3840">4K photo</option></select><button id="photo-save" class="primary">Save PNG</button></div><p id="photo-status" role="status">Drag to orbit. Your world stays as you left it.</p></div>`);
@@ -4473,10 +4511,7 @@ index 9fd97606d63b4700b2f17dbc8175a41cac00f1aa..5ad93e90a6fedde0bf1151e437b1614d
 +    workshopResult.setAttribute('role', 'status');
 +    workshopResult.hidden = true;
 +    this.get('status').before(workshopTrial, workshopResult);
-+    workshopTrial.onclick = () => {
-+      if (!this.workshopCheck || !this.current || this.saving || this.visitAllowed?.() === false) return;
-+      this.paintWorkshopTrial(this.workshopCheck(this.current.camera));
-+    };
++    workshopTrial.onclick = () => void this.tryWorkshopShot();
 +    const bringBack=document.createElement('button');
 +    bringBack.id='photo-bring-back';bringBack.hidden=true;
 +    setText(bringBack,'Bring back to chat');
@@ -4489,13 +4524,13 @@ index 9fd97606d63b4700b2f17dbc8175a41cac00f1aa..5ad93e90a6fedde0bf1151e437b1614d
      this.get('follow').onclick=()=>this.reframe('follow');this.get('overview').onclick=()=>this.reframe('overview');this.get('reset').onclick=()=>this.reframe(this.mode);
      this.get<HTMLInputElement>('zoom').oninput=e=>{this.zoom=Number((e.target as HTMLInputElement).value);this.applyZoom();};
      const drag=this.root.querySelector<HTMLElement>('.photo-drag')!;
-@@ -61,29 +114,57 @@ export class PhotoMode {
+@@ -61,29 +113,97 @@ export class PhotoMode {
      window.addEventListener('resize',()=>{if(this.active&&!this.saving)this.reframe(this.mode);});
    }
    private get<E extends HTMLElement=HTMLButtonElement>(id:string){return this.root.querySelector<E>('#photo-'+id)!;}
 -  async open(){
 -    if(this.active||this.opening||!this.bridge.ready())return;
-+  async open(initial:Framing='overview',visitAllowed?:()=>boolean,groupView?:PhotoMode['groupView'],workshopCheck?:WorkshopPhotoCheck){
++  async open(initial:Framing='overview',visitAllowed?:()=>boolean,groupView?:PhotoMode['groupView'],workshopCheck?:WorkshopPhotoCheck,workshopDelivery?:WorkshopPhotoDelivery){
 +    if(this.active||this.opening||this.saving||!this.bridge.ready()||visitAllowed?.()===false)return;
      this.opening=true;this.priorFocus=document.activeElement as HTMLElement;
      try{
@@ -4508,27 +4543,67 @@ index 9fd97606d63b4700b2f17dbc8175a41cac00f1aa..5ad93e90a6fedde0bf1151e437b1614d
 +      this.visitAllowed=visitAllowed;
 +      this.groupView=groupView;
 +      this.workshopCheck=workshopCheck;
++      this.workshopDelivery=workshopDelivery;
 +      this.returnAccepted=false;
 +      this.get<HTMLInputElement>('resident-names').checked=false;
 +      this.reframe(initial,current??undefined);this.frame();this.root.hidden=false;document.body.classList.add('photo-mode');this.get('close').focus();
-+    }catch(error){this.workshopCheck=undefined;this.bridge.pause(false);this.bridge.notice(error instanceof Error?error.message:'Could not open photo mode.');}
++    }catch(error){this.workshopCheck=undefined;this.workshopDelivery=undefined;this.bridge.pause(false);this.bridge.notice(error instanceof Error?error.message:'Could not open photo mode.');}
      finally{this.opening=false;}
    }
    close(){
 -    if(!this.active||this.saving)return;
 -    this.restoreScene();this.current=null;this.drag=null;this.root.hidden=true;document.body.classList.remove('photo-mode');this.bridge.pause(false);this.priorFocus?.focus();
 +    if(!this.active||(this.saving&&this.visitAllowed?.()!==false))return;
-+    this.restoreScene();this.current=null;this.workshopCheck=undefined;this.paintWorkshopTrial();this.visitAllowed=undefined;this.groupView=undefined;this.drag=null;this.root.hidden=true;document.body.classList.remove('photo-mode');this.bridge.pause(false);this.priorFocus?.focus();
++    this.restoreScene();this.current=null;this.workshopCheck=undefined;this.workshopDelivery=undefined;this.paintWorkshopTrial();this.visitAllowed=undefined;this.groupView=undefined;this.drag=null;this.root.hidden=true;document.body.classList.remove('photo-mode');this.bridge.pause(false);this.priorFocus?.focus();
 +  }
-+  private paintWorkshopTrial(result?: WorkshopPhotoResult) {
++  private async tryWorkshopShot() {
++    const check = this.workshopCheck, view = this.current, delivery = this.workshopDelivery;
++    if (!check || !view || this.saving || this.visitAllowed?.() === false) return;
++    if (delivery && !delivery.active()) {
++      this.paintWorkshopTrial('clue-ended');
++      return;
++    }
++    const result = check(view.camera);
++    if (!delivery || result !== 'correct') {
++      this.paintWorkshopTrial(result);
++      return;
++    }
++    this.saving = true;
++    const controls = this.root.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>('button,input,select');
++    for (const control of controls) control.disabled = true;
++    this.paintWorkshopTrial('preparing');
++    try {
++      const { blob } = await this.encodePng(view, 1024);
++      if (view !== this.current || this.visitAllowed?.() === false) return;
++      if (!delivery.active() || check(view.camera) !== 'correct') {
++        this.paintWorkshopTrial('clue-ended');
++        return;
++      }
++      this.paintWorkshopTrial(delivery.accept(blob) ? 'ready-to-show' : 'clue-ended');
++    } catch {
++      if (view === this.current) this.paintWorkshopTrial('capture-failed');
++    } finally {
++      this.saving = false;
++      for (const control of controls) control.disabled = false;
++      this.frame();
++    }
++  }
++
++  private paintWorkshopTrial(result?: WorkshopPhotoResult | 'preparing' | 'ready-to-show' | 'clue-ended' | 'capture-failed') {
 +    const status = this.get<HTMLParagraphElement>('workshop-result');
-+    this.get('workshop-trial').hidden = status.hidden = !this.workshopCheck;
++    const trial = this.get('workshop-trial');
++    trial.hidden = status.hidden = !this.workshopCheck;
++    setText(trial, this.workshopDelivery ? 'Take workshop photo' : 'Try workshop shot');
 +    status.dataset.result = result ?? '';
 +    const copy = {
 +      correct: 'Workshop railing captured.',
 +      'off-frame': 'The railing is out of frame or too small. Turn toward the two-storey workshop.',
 +      obscured: 'The railing is hidden. Return to exploring and try the other side of the path.',
 +      unavailable: 'The workshop changed. Return to exploring and start again.',
++      preparing: 'Preparing the workshop photo…',
++      'ready-to-show': 'Workshop photo ready. Show it to the resident who gave you the clue.',
++      'clue-ended': 'This workshop clue has ended. Return to exploring.',
++      'capture-failed': 'Could not take the workshop photo. Try again.',
 +    };
 +    setText(status, result ? copy[result] : 'Frame the upper railing of the workshop with the outside stairs.');
    }
@@ -4557,7 +4632,7 @@ index 9fd97606d63b4700b2f17dbc8175a41cac00f1aa..5ad93e90a6fedde0bf1151e437b1614d
    }
    private orbit(yaw:number,pitch:number){
      const view=this.current;if(!view||view.fixedAngle)return;
-@@ -96,36 +177,91 @@ export class PhotoMode {
+@@ -96,36 +216,94 @@ export class PhotoMode {
    private applyZoom(){
      const view=this.current;if(!view)return;
      view.camera.position.copy(this.basePosition).sub(view.target).multiplyScalar(view.camera instanceof T.PerspectiveCamera?1/this.zoom:1).add(view.target);
@@ -4643,9 +4718,12 @@ index 9fd97606d63b4700b2f17dbc8175a41cac00f1aa..5ad93e90a6fedde0bf1151e437b1614d
 +      setText(this.get('status'),reason&&Object.hasOwn(chatPhotoErrors,reason)?chatPhotoErrors[reason]:chatPhotoErrors.unavailable);
 +    }
 +  }
-+  private async encodePng(view:PhotoView){
++  private async encodePng(view:PhotoView,previewEdge?:number){
 +    const renderer=this.bridge.renderer,size=renderer.getSize(new T.Vector2()),ratio=renderer.getPixelRatio(),pixelLimit=Math.min(renderer.capabilities.maxTextureSize,4096);
-+    const dimensions=photoDimensions(innerWidth/innerHeight,Number(this.get<HTMLSelectElement>('size').value),pixelLimit);
++    const dimensions=photoDimensions(
++      innerWidth/innerHeight,previewEdge?2048:Number(this.get<HTMLSelectElement>('size').value),
++      previewEdge?Math.min(pixelLimit,previewEdge):pixelLimit,
++    );
 +    const factor=Math.min(2,Math.floor(pixelLimit/Math.max(dimensions.width,dimensions.height)));
 +    const photoCamera=view.camera.clone() as PhotoCamera;resizeCamera(photoCamera,dimensions.width/dimensions.height);
 +    const showResidentNames=this.get<HTMLInputElement>('resident-names').checked;

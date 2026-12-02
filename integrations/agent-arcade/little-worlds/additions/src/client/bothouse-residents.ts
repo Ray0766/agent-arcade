@@ -705,6 +705,29 @@ export class BothouseResidents {
         !greeting.figure.motion.valid || performance.now() >= greeting.until) return null;
     return greeting.figure.motion.pose.position;
   }
+  keepsWorkshopClue(id: string) {
+    const figure = this.figures.get(id);
+    return !!figure?.motion.valid && figure.role.activity === 'idle';
+  }
+  workshopClueResident(world: GroundWorld, epoch: number, viewer: T.Vector3, camera: T.Camera, keeper?: string) {
+    if (!this.hasCurrentFriendVisit(world, epoch)) return null;
+    let closest: ResidentFigure | undefined, range = Infinity;
+    for (const figure of this.figures.values()) {
+      const id = figure.role.id;
+      if (id === this.hideSeek.activeId ||
+          !figure.motion.pose.grounded || figure.benchPose !== 'standing' ||
+          figure === this.courtyardWalk?.figure || figure === this.cooperativeRound?.figure) continue;
+      const distance = this.greetingDistance(figure, viewer, camera);
+      if (distance < range) { closest = figure; range = distance; }
+    }
+    return closest && (!keeper || closest.role.id === keeper)
+      ? { id: closest.role.id, name: closest.role.displayName } : null;
+  }
+  thankWorkshopVisitor(id: string, world: GroundWorld, epoch: number, viewer: T.Vector3, camera: T.Camera) {
+    if (this.workshopClueResident(world, epoch, viewer, camera, id)?.id !== id) return false;
+    if (!this.reduced) this.figures.get(id)?.greet(performance.now());
+    return true;
+  }
   private seedPerson(id:string):SeedResident|undefined {
     const figure=this.figures.get(id);
     if(!figure?.motion.valid||!figure.motion.pose.grounded||figure.role.activity!=='idle'||

@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "9d4d814d9907706ac3a513fa10070ab79f0a5433",
-  "worldTree": "087b8fc36c0563a3a69fefabb6392f50cca3e58b",
-  "patchSHA256": "08b8fadeee9fde37092e998fa39ea01fa492a6d418108aee140c052411733bd5",
+  "worldRevision": "5a737c927f417dd778cfb4e65f6340a24854720a",
+  "worldTree": "8d940a1c94a9e25003d98214fe8d7e8c9a2d5db1",
+  "patchSHA256": "b20a093db1bc59e6bca63ac6c5ac6dfd1ca82d44fc3fa1a0a815efcaba7bf38c",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -559,8 +559,8 @@
     {
       "action": "A",
       "path": "src/client/bothouse-residents.ts",
-      "blob": "ab410363eef34367aa75753bd3aab71c5300a13a",
-      "sha256": "4093b0a4c1b46ce1258e91e3e7f3611be21120a23ba1df533ab108d293afa1d7"
+      "blob": "a44fdb58e231e9d39ea9fbde29de56c9db23b584",
+      "sha256": "435beb0858dbf1150a1579e095b79576c8caee9b02c00cafc6ce8ae0f8b8f7db"
     },
     {
       "action": "A",
@@ -715,14 +715,14 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "a0ecacbf1f107e696f7cca0a560f72fd0a2d1e6f",
-      "sha256": "6abd9845f62bcc96b93a88f84d93fea305e8f8b544166a7f974c8875aef75d0e"
+      "blob": "1b3509686199b9302bf471b04954afbd52085b25",
+      "sha256": "42f7a89dd359c313753468dd156030edae48b715281745446a37fade9595f0d8"
     },
     {
       "action": "M",
       "path": "src/client/messages.ts",
-      "blob": "664bf1dc7a640086aa9892a83e096f458cde99e0",
-      "sha256": "cc3be7ccfe53bf9cccb03d2fd42f700c10dec7cc67c44f0732f245d1c193da30"
+      "blob": "400521c047f45ed8149ad55acbc21cddcf51e987",
+      "sha256": "7dd73bb4eb5c2b2eac138d705dba421517e237df26b4ecb87c538a180c5ce616"
     },
     {
       "action": "A",
@@ -739,8 +739,8 @@
     {
       "action": "M",
       "path": "src/client/photo-mode.ts",
-      "blob": "5ad93e90a6fedde0bf1151e437b1614da7605684",
-      "sha256": "3246209257cd6da848902c41419a31830a2049c84203489884f67d47049f57bb"
+      "blob": "9c29b36524236c324a0a6fe9792b1eb2ee2f8fea",
+      "sha256": "f70b1a0d0f9471e4ffd66466402476886edca906bdfd686a09148113c43f0514"
     },
     {
       "action": "A",
@@ -959,10 +959,28 @@
       "sha256": "678a5f413e603d901792ee882d5aaa04de2e0da8ae21362476340e7edce6d926"
     },
     {
+      "path": "src/client/workshop-photo-commission.ts",
+      "action": "A",
+      "blob": "127ac6016a3ed1ebac16f375c4472b813c0d1837",
+      "sha256": "0c4a2eb7b4e6a8eefa7636ded7851ca916955a13ae04a079b314c85642a9db2c"
+    },
+    {
       "path": "src/client/workshop-photo.ts",
       "action": "A",
-      "blob": "4e74dd80ae34e13fdadf1b5411818a7751377428",
-      "sha256": "6921085042fd5c317ee506b0920c165baba2a06c8568824a8ee23eacd075da07"
+      "blob": "3869bc9f2301931c06c53b1f5bf76fca3330e2be",
+      "sha256": "7b14f287896932fc93c4e84cb90f4a16a3814edb7685e44c5667a8b63b09ecb8"
+    },
+    {
+      "path": "src/client/workshop-resident-task.css",
+      "action": "A",
+      "blob": "582bc73b4a477cd4001e8286d57093e2fd9836c8",
+      "sha256": "20ef6711c88b3956c87bd2a4276488c587e9da85fd9d761496c901a9fdefc70c"
+    },
+    {
+      "path": "src/client/workshop-resident-task.ts",
+      "action": "A",
+      "blob": "b5cdf42b215c78904ca7588117a8737ee4ec76f2",
+      "sha256": "e31ab2382609f15dfd274673c8379935b7c2e959c8213fb81a52c123092039ba"
     },
     {
       "action": "M",

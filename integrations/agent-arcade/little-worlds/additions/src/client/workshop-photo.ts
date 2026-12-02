@@ -32,8 +32,12 @@ function findWorkshop(planet: PlanetView) {
   return null;
 }
 
+export function getWorkshopPhotoTargetId(planet: PlanetView) {
+  return findWorkshop(planet)?.object.id ?? null;
+}
+
 export function hasWorkshopPhotoTarget(planet: PlanetView) {
-  return !!findWorkshop(planet);
+  return getWorkshopPhotoTargetId(planet) !== null;
 }
 
 export function createWorkshopPhotoCheck(
