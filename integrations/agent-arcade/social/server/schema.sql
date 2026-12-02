@@ -119,6 +119,10 @@ CREATE TABLE IF NOT EXISTS ai_feed_turns (
   state TEXT NOT NULL CHECK(state IN ('pending','published','quiet','failed')),
   PRIMARY KEY(role,day)
 );
+CREATE TABLE IF NOT EXISTS human_profile_intros (
+  account TEXT PRIMARY KEY REFERENCES users(number) ON DELETE CASCADE,
+  intro TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS chats (
   id TEXT PRIMARY KEY, type TEXT NOT NULL, title TEXT, owner TEXT REFERENCES users,
   first_user TEXT REFERENCES users, second_user TEXT REFERENCES users, created TEXT NOT NULL,
