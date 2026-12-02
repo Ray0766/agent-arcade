@@ -3734,7 +3734,13 @@ function showOriginalImage(message,album) {
   image.addEventListener('error',()=>{loaded=false;image.hidden=save.hidden=ask.hidden=resend.hidden=true;status.textContent='原图目前不可查看。';});
   const albumActions=album?[button('返回'+album.title,()=>void album.back(),'text-button'),
     button('查看原消息',()=>void album.locate(),'outline')]:[];
-  const scope=openDialog('原图',[...albumActions,image,save,ask,resend,note,status],chat);
+  const caption=album&&message.attachment.caption?el('p',message.attachment.caption,'chat-original-caption'):null;
+  if(caption){
+    caption.hidden=true;
+    image.addEventListener('load',()=>{caption.hidden=false;},{once:true});
+    image.addEventListener('error',()=>{caption.hidden=true;},{once:true});
+  }
+  const scope=openDialog('原图',[...albumActions,image,...(caption?[caption]:[]),save,ask,resend,note,status],chat);
   albumActions[0]?.focus();
   const current=()=>scope===dialogGeneration&&generation===epoch&&chat===group&&membershipRevision===revision&&
     (!direct||conversation?.cloudChat?.revision===aiConsentRevision);
@@ -3747,7 +3753,7 @@ function showOriginalImage(message,album) {
     }).catch(()=>{});
   }
   dialogMessage={chatId:chat,messageId:message.id};
-  image.src=imageUrl(message);
+  image.src=imageUrl(message)+'?account='+encodeURIComponent(account);
   if(message.attachment.drawing){
     image.alt='AI 绘制的原图';
     note.textContent='由 Cloudflare Workers AI 生成。';
@@ -3775,10 +3781,10 @@ let photoAlbumScope;
 directPhotoAlbumButton?.addEventListener('click',()=>showPhotoAlbum(false));
 groupPhotoAlbumButton?.addEventListener('click',()=>showPhotoAlbum(true));
 
-function showPhotoAlbum(group){
+function showPhotoAlbum(group,eventId){
   if(!user||!chat||conversation?.type!==(group?'group':'direct')||!membershipRevision)return;
   if(!group&&(conversation.friendRemoved||conversation.members.some(member=>member.kind!=='human')))return;
-  const title=group?'群相册':'共享照片';
+  const title=eventId?'活动照片':group?'群相册':'共享照片';
   const unavailable=group?'这段群聊的照片已不可查看。':'这段私聊的共享照片已不可查看。';
   const id=chat,account=user.number,epoch=generation,visit=chatVisit,revision=membershipRevision;
   const list=el('div',null,'direct-photo-album');
@@ -3787,15 +3793,33 @@ function showPhotoAlbum(group){
   const more=button('加载更多',()=>void load(),'outline');
   more.hidden=true;
   const sections=new Map();
-  let scope,before=null,loading=false,opening=false;
+  let scope,before=null,loading=false,opening=false,event;
+  const eventName=el('strong');
+  const select=button('选一张合照',()=>{
+    if(current()&&event&&!event.cancelledAt&&user.kind==='human'&&canAttach(conversation))
+      photoDialog(false,undefined,undefined,{id:eventId,title:event.title});
+  },'outline');
+  select.hidden=true;
+  function showEvent(details){
+    event=details;
+    eventName.textContent=event.title;
+    select.hidden=Boolean(event.cancelledAt)||user.kind!=='human'||!canAttach(conversation);
+  }
   const sameConversation=()=>generation===epoch&&chatVisit===visit&&chat===id&&user?.number===account&&
     membershipRevision===revision&&!conversation?.friendRemoved;
   const current=()=>scope===dialogGeneration&&sameConversation();
   function openAlbum(){
-    scope=photoAlbumScope=openDialog(title,[list,status,more],id);
+    scope=photoAlbumScope=openDialog(title,[...(eventId?[eventName,select]:[]),list,status,more],id);
   }
   async function verifyAccess(active,messageId){
     try{
+      if(eventId){
+        const params=new URLSearchParams({expectedAccount:account,event:eventId});
+        const page=await api(thread(id)+'/shared-media/photos?'+params,undefined,{expectedAccount:account});
+        if(!active())return false;
+        if(page.membershipRevision!==revision)throw Error('membership_changed');
+        showEvent(page.event);
+      }
       if(group){
         const params=new URLSearchParams({account,around:messageId});
         const page=await api(thread(id)+'/history-search?'+params,undefined,{expectedAccount:account});
@@ -3864,18 +3888,21 @@ function showPhotoAlbum(group){
     try{
       const params=new URLSearchParams({expectedAccount:account});
       if(before!==null)params.set('before',before);
+      if(eventId)params.set('event',eventId);
       const page=await api(thread(id)+'/shared-media/'+(group?'photos':'direct-photos')+'?'+params,undefined,{expectedAccount:account});
       if(!current())return;
       if(page.membershipRevision!==revision)throw Error('membership_changed');
+      if(eventId)showEvent(page.event);
       for(const message of page.items)appendPhoto(message);
       before=page.nextBefore;
       more.hidden=before===null;
-      status.textContent=list.childElementCount?'':group?'群里还没有可查看的照片。':'暂无双方共享的照片。';
+      status.textContent=list.childElementCount?'':eventId?'这场活动还没有可查看的合照。':group?'群里还没有可查看的照片。':'暂无双方共享的照片。';
     }catch(error){
       if(!current())return;
       if([403,404,409].includes(error.status)||error.message==='membership_changed'){
         list.replaceChildren();
         sections.clear();
+        event=undefined;eventName.textContent='';select.hidden=true;
         more.hidden=true;
         status.textContent=unavailable;
       }else{
@@ -3936,11 +3963,11 @@ screenshotControl?.addEventListener('click',event=>{
   delete screenshotControl.dataset.arcadeSnipRequest;
   photoDialog(true,undefined,request);
 });
-function photoDialog(screenshot,droppedFile,snipRequest){
+function photoDialog(screenshot,droppedFile,snipRequest,eventPhoto){
   if(!canSendPhoto(conversation))return;
   const id=chat, visit=chatVisit, epoch=generation, account=user.number;
   const revision=membershipRevision;
-  const boundToMembership=screenshot||Boolean(droppedFile);
+  const boundToMembership=screenshot||Boolean(droppedFile)||Boolean(eventPhoto);
   const form=el('form'), label=el('label','选择一张图片'), input=el('input'), preview=el('img',null,'attachment-preview');
   input.type='file';input.accept='image/png,image/jpeg';input.required=!screenshot&&!droppedFile;
   input.hidden=Boolean(droppedFile);
@@ -3959,7 +3986,7 @@ function photoDialog(screenshot,droppedFile,snipRequest){
   const disclose=el('p',null,'minor');
   const notice=el('p',(direct?
     '留空问题即可只发图片。也可以之后打开图片并选「问 AI」。':
-    '会话成员可以查看和另存。')+(screenshot?'':' 原图可能保留拍摄时间或位置。'),'minor');
+    eventPhoto?'发到「'+conversation.title+'」，并关联「'+eventPhoto.title+'」。':'会话成员可以查看和另存。')+(screenshot?'':' 原图可能保留拍摄时间或位置。'),'minor');
   if(droppedFile)form.append(el('p','发送到「'+conversation.title+'」','minor'),name,input);
   else form.append(label);
   form.append(notice,preview);
@@ -3974,7 +4001,7 @@ function photoDialog(screenshot,droppedFile,snipRequest){
   form.append(submit);
   const updateSendLabel=()=>{
     const asks=direct&&question.value.trim();
-    submit.textContent=asks?'发送图片和问题':screenshot?'发送截图':'发送图片';
+    submit.textContent=eventPhoto?'确认发到原群':asks?'发送图片和问题':screenshot?'发送截图':'发送图片';
     disclose.textContent=asks?'本次会把所选照片的画面和问题发给'+role.displayName+'使用的 '+aiService(provider)+'。拍摄信息会移除，JPEG 仅保留显示方向。':'';
   };
   question.addEventListener('input',updateSendLabel);
@@ -3987,7 +4014,8 @@ function photoDialog(screenshot,droppedFile,snipRequest){
     captureStatus.setAttribute('role','status');
     form.prepend(captureStatus);
   }
-  const scope=openDialog(screenshot?'发送截图':'发送图片',[form],id);
+  const scope=openDialog(eventPhoto?'发送活动合照':screenshot?'发送截图':'发送图片',[form],id);
+  if(eventPhoto)dialogDismiss=()=>{if(current())showPhotoAlbum(true,eventPhoto.id);};
   const current=()=>scope===dialogGeneration&&visit===chatVisit&&epoch===generation&&routeId()===id;
   let selected,latestFile;
   input.addEventListener('change',()=>void selectPhoto(input.files[0]));
@@ -4056,7 +4084,7 @@ function photoDialog(screenshot,droppedFile,snipRequest){
         if(boundToMembership&&(!revision||membershipRevision!==revision))throw Error('file_session');
         const text=allowCaption?caption.value.trim():'';
         caption.readOnly=true;
-        const endpoint=text?'/captioned-images':'/images';
+        const endpoint=eventPhoto?'/messages/'+eventPhoto.id+'/event-photo':text?'/captioned-images':'/images';
         const {message}=await api(thread(id)+endpoint,file,{expectedAccount:account,image:{clientId,mime,caption:text,
           ...((text||boundToMembership)&&{revision})}});
         if(!current())return;
@@ -4081,7 +4109,8 @@ function photoDialog(screenshot,droppedFile,snipRequest){
           }
           if(response.visionError){$('#dialog-error').textContent=response.visionError;return;}
         }
-        closeDialog();
+        if(eventPhoto)showPhotoAlbum(true,eventPhoto.id);
+        else closeDialog();
         void sync();
       } catch(error) {
         if(current()&&error.message==='unknown_chat')forgetConversation(id);
@@ -5317,6 +5346,8 @@ function groupEventCard(message){
   response.append(el('span',event.cancelledAt?(event.myArrived?'你曾确认到场':event.myAttending?'你曾报名':''):
     event.myArrived?'你已到场':event.myAttending?'你已参加':'你未参加',
     event.myAttending?'minor group-event-joined':'minor'));
+  if(groupMessageContext()&&!messageSelection)
+    response.append(button('活动照片',()=>showPhotoAlbum(true,message.id),'text-button'));
   if(!event.cancelledAt&&groupMessageContext()){
     if(event.myRegistration){
       const arrival=button(event.myArrived?'撤销到场':'我到了',
