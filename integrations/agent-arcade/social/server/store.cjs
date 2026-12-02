@@ -268,11 +268,35 @@ class SocialStore {
     if(c.type!=='direct'||c.friendRemoved||peer!==(c.first_user===a?c.second_user:c.first_user)||
        this.user(a).kind!=='human'||this.user(peer).kind!=='human')
       fail(403,'human_friend_only','请从这位真人好友的私聊设置备注');
+    return this.writePrivateRemark(a,peer,remark);
+  }
+  writePrivateRemark(a,peer,remark) {
     const value=optionalShortName(remark,'invalid_remark','备注');
     if(value)this.run(`INSERT INTO friend_remarks(account,friend,remark) VALUES(?,?,?)
       ON CONFLICT(account,friend) DO UPDATE SET remark=excluded.remark`,a,peer,value);
     else this.run('DELETE FROM friend_remarks WHERE account=? AND friend=?',a,peer);
     return {account:a,number:peer,remark:value};
+  }
+  roleWithRemark(account,role) {
+    if(role.kind!=='ai'||!/^bh_[a-f0-9]{21}$/.test(role.number))return role;
+    const {stableNumber,remark}=this.one(`SELECT coalesce(ids.native,$number) AS stableNumber,
+        coalesce(canonical.remark,previous.remark) AS remark
+      FROM (SELECT 1) LEFT JOIN bothouse_native_numbers ids ON ids.legacy=$number OR ids.native=$number
+      LEFT JOIN friend_remarks canonical ON canonical.account=$account AND canonical.friend=coalesce(ids.native,$number)
+      LEFT JOIN friend_remarks previous ON previous.account=$account AND previous.friend=ids.legacy`,
+    {$account:account,$number:role.number});
+    return {...role,stableNumber,...(remark&&{remark})};
+  }
+  saveRoleRemark(account,authorizedRole,remark) {
+    const {stableNumber}=this.roleWithRemark(account,authorizedRole);
+    if(!stableNumber||this.user(account).kind!=='human')fail(404,'unknown_role','找不到这个角色');
+    // The note references a role identity even before this viewer opens a chat with it.
+    if(!this.one('SELECT 1 FROM users WHERE number=?',stableNumber))
+      this.register(stableNumber,authorizedRole.displayName,'ai',null);
+    const saved=this.writePrivateRemark(account,stableNumber,remark);
+    this.run(`DELETE FROM friend_remarks WHERE account=? AND friend IN
+      (SELECT legacy FROM bothouse_native_numbers WHERE native=? AND legacy<>native)`,account,stableNumber);
+    return saved;
   }
   friends(a) {
     return this.all(`SELECT u.number,u.name AS displayName,u.kind,p.revision AS avatarRevision,r.remark FROM friend_chats c
@@ -731,6 +755,7 @@ class SocialStore {
     const personal=number&&this.one(`SELECT p.owner,p.role,coalesce(s.guest_cloud,0) AS guestCloud
       FROM personal_ai p LEFT JOIN personal_ai_friend_settings s ON s.ai=p.ai WHERE p.ai=?`,number);
     const aiProvider=providerForRole.get(personal?.role??number);
+    const sharedRole=c.type==='direct'&&members.find(member=>member.number!==a&&member.kind==='ai'&&/^bh_[a-f0-9]{21}$/.test(member.number));
     const hasAi=!personal&&Boolean(cloudChat)||c.type==='group'&&members.some(member=>member.kind==='ai');
     const search=hasAi&&this.webSearchSetting(id);
     const webSearch=hasAi&&{enabled:!!search?.enabled,revision:search?.revision??0,canManage:c.type==='direct'||c.owner===a};
@@ -741,6 +766,7 @@ class SocialStore {
       ...(includeDraftAnchor&&!c.friendRemoved&&picture?.type==='image'&&!picture.sticker&&!picture.drawing&&{lastPhotoId:lastMessage.id}),
       ...(includeDraftAnchor&&{draftAnchor:{floor:c.since,revision:c.membershipRevision}}),
       ...(c.friendRemoved&&{friendRemoved:true}),
+      ...(sharedRole&&{sharedRole:sharedRole.number}),
       ...(aiProvider&&{aiProvider}),...(requiresAiCloudConsent&&{requiresAiCloudConsent}),...(webSearch&&{webSearch}),
       ...(personal&&{personalAi:true,personalAiOwner:personal.owner===a,
         personalCloudAllowed:personal.owner===a||Boolean(personal.guestCloud)})};

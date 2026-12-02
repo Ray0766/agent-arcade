@@ -10,6 +10,7 @@ const {SocialStore} = require('./store.cjs');
 const {moderate} = require('./moderate.cjs');
 const {provisionAi,bindAi} = require('./ai-adapter.cjs');
 const {createServer} = require('./http.cjs');
+const {bothouseDirectory}=require('./bothouse/directory.cjs');
 const {createHash} = require('node:crypto');
 const {DatabaseSync} = require('node:sqlite');
 
@@ -76,6 +77,88 @@ test('human group card applies only to the current membership and preserves ment
   await b(route,set('旧成员身份写入'),409);
   await b(route,{...set('当前成员身份'),revision:await revision(b,first.id)});
   assert.equal((await profile(a,first.id)).groupNickname,'当前成员身份');
+});
+
+test('private AI remarks follow the viewer and native role across the directory, chat and task target',async t=>{
+  const store=new SocialStore(':memory:');
+  const [first,second,legacy]=['a','b','c'].map(c=>'bh_'+c.repeat(21));
+  const owner='note_linzhi',viewer='note_zhouning';
+  let native=false,withdrawn=false;
+  const makeRole=(number,id)=>({id,number,displayName:'小满',configured:true,kind:'ai',source:'bothouse'});
+  const bothouse=bothouseDirectory(store,async({action,account,number})=>{
+    if(action!=='list')return {};
+    const roles=[{...makeRole(native?first:legacy,'one'),...(native&&{legacyNumber:legacy})},makeRole(second,'two')];
+    return {directoryStatus:'ready',contacts:roles.filter(r=>(account!==owner||!withdrawn||r.id!=='one')&&(!number||r.number===number||r.legacyNumber===number))};
+  });
+  const server=createServer(store,{bothouse}).listen(0,'127.0.0.1');
+  t.after(async()=>{await new Promise(resolve=>server.close(resolve));store.db.close();});
+  await once(server,'listening');
+  const base=()=> 'http://127.0.0.1:'+server.address().port;
+  const a=client(base),b=client(base);
+  for(const [session,number] of [[a,owner],[b,viewer]])
+    await session('/register',{number,password:'synthetic role remarks',displayName:number});
+  const save=(session,expectedAccount,number,remark,status=200)=>session('/ai-contacts/remark',{expectedAccount,number,remark},status);
+  const open=async(session,expectedAccount,number)=>(await session('/ai-contacts/start',{expectedAccount,number})).conversation.id;
+  const contacts=async session=>(await session('/ai-contacts')).contacts;
+  const opened=await open(a,owner,legacy);
+  await save(a,owner,legacy,'行程小满');
+  native=true;
+  const named=(await contacts(a)).find(r=>r.number===first);
+  assert.equal(named.remark,'行程小满');
+  assert.equal(named.displayName,'小满');
+  assert.equal((await contacts(b))[0].remark,undefined);
+  await save(b,viewer,first,'资料搭档');
+  await save(a,owner,second,'文案小满');
+  assert.equal(store.direct(owner,second),undefined);
+  assert.equal(await open(a,owner,first),opened);
+  const peer=async(session,id)=>(await session('/conversations/'+id)).conversation.members.find(m=>m.kind==='ai');
+  const firstPeer=await peer(a,opened);
+  assert.equal(firstPeer.number,legacy);
+  assert.equal(firstPeer.stableNumber,first);
+  assert.equal(firstPeer.remark,'行程小满');
+  const otherChat=await open(a,owner,second);
+  const otherPeer=await peer(a,otherChat);
+  assert.equal(otherPeer.displayName,'小满');
+  assert.equal(otherPeer.remark,'文案小满');
+  const bChat=await open(b,viewer,first);
+  assert.equal((await peer(b,bChat)).remark,'资料搭档');
+  await save(a,viewer,first,'串号',409);
+  await save(a,owner,first,'字'.repeat(41),400);
+  await save(a,owner,first,'两行\n备注',400);
+  await save(a,owner,first,'字'.repeat(40));
+  await save(a,owner,first,'');
+  assert.equal((await contacts(a))[0].remark,undefined);
+  assert.equal((await peer(a,opened)).remark,undefined);
+  await save(a,owner,first,'行程小满');
+  await a('/logout',{});
+  await a('/login',{number:owner,password:'synthetic role remarks'});
+  assert.equal((await peer(a,opened)).remark,'行程小满');
+  const message=(await a('/conversations/'+opened+'/messages',{text:'给你一个任务：整理周末行程',clientId:'private_note_task'})).message;
+  assert.equal(store.one('SELECT ai FROM bothouse_work_orders WHERE prompt=?',message.id).ai,legacy);
+  const {request}=await a('/friend-requests',{number:viewer});
+  await b('/friend-requests/'+request.id+'/accept',{});
+  const {conversation:group}=await a('/groups',{title:'读书会',memberNumbers:[viewer]});
+  for(const number of [first,second])await a('/groups/'+group.id+'/ai',{number,enabled:true,expectedAccount:owner});
+  const groupRoles=async session=>(await session('/conversations/'+group.id)).conversation.members.filter(m=>m.kind==='ai');
+  assert.deepEqual((await groupRoles(a)).map(r=>r.remark),['行程小满','文案小满']);
+  assert.deepEqual((await groupRoles(b)).map(r=>r.remark),['资料搭档',undefined]);
+  const secondTask=(await a('/conversations/'+group.id+'/messages',{
+    text:'给你一个任务：校对读书会通知',mentionAccount:second,clientId:'private_group_task',
+  })).message;
+  assert.equal(store.one('SELECT ai FROM bothouse_work_orders WHERE prompt=?',secondTask.id).ai,second);
+  assert(!JSON.stringify((await b('/conversations/'+group.id+'/messages')).messages).includes('文案小满'));
+  assert.equal((await contacts(b)).find(r=>r.number===first).remark,'资料搭档');
+  assert.equal(store.user(first).displayName,'小满');
+  withdrawn=true;
+  assert.deepEqual((await contacts(a)).map(r=>r.number),[second]);
+  await save(a,owner,first,'失效目录',404);
+  await a('/users?number='+first,undefined,404);
+  await a('/ai-contacts/start',{expectedAccount:owner,number:first},409);
+  await a('/conversations/'+opened+'/messages',{text:'给你一个任务：重排行程',clientId:'private_note_revoked'},503);
+  assert.equal((await peer(a,opened)).remark,'行程小满');
+  assert((await a('/conversations/'+opened+'/messages')).messages.some(r=>r.id===message.id));
+  assert.equal((await peer(b,bChat)).remark,'资料搭档');
+  assert(!JSON.stringify(await contacts(b)).includes('行程小满'));
 });
 
 test('authorized AI direct messages are isolated, durable and idempotent across two accounts',async t=>{
