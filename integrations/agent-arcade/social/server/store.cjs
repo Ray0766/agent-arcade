@@ -733,6 +733,25 @@ class SocialStore {
   history(a,id,params) {
     return this.historyPage(a,id,params).messages;
   }
+  receivedMentions(account,params) {
+    if(params.get('account')!==account)fail(409,'mention_session','账号已切换，请重新打开消息页');
+    const raw=params.get('before');
+    const before=raw===null?Number.MAX_SAFE_INTEGER:Number(raw);
+    if(raw!==null&&(!/^[1-9]\d*$/u.test(raw)||!Number.isSafeInteger(before)))
+      fail(400,'cursor','消息位置无效');
+    const limit=20;
+    const rows=this.all(`SELECT m.id,m.chat AS chatId,c.title AS groupTitle,m.body AS text,
+        m.created AS createdAt,u.name AS sender,u.number AS senderNumber
+      FROM message_mentions mention
+      JOIN messages m ON m.id=mention.message
+      JOIN chats c ON c.id=m.chat AND c.type='group'
+      JOIN members viewer ON viewer.chat=m.chat AND viewer.account=mention.account
+      JOIN users u ON u.number=m.sender
+      WHERE mention.account=? AND mention.message<? AND m.id>viewer.since AND m.removed=0 AND m.sender<>mention.account
+      ORDER BY mention.message DESC LIMIT ?`,account,before,limit+1);
+    const results=rows.slice(0,limit);
+    return {results,next:rows.length>limit?results.at(-1).id:null};
+  }
   historySearch(a,id,params) {
     if(params.get('account')!==a)fail(409,'history_session','账号已切换，请重新打开会话');
     const chat=this.access(a,id);

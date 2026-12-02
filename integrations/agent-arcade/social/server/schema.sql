@@ -203,6 +203,7 @@ CREATE TABLE IF NOT EXISTS message_mentions (
   message INTEGER PRIMARY KEY REFERENCES messages,
   account TEXT NOT NULL REFERENCES users
 );
+CREATE INDEX IF NOT EXISTS message_mentions_by_account ON message_mentions(account,message);
 CREATE TABLE IF NOT EXISTS message_images (
   message INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
   mime TEXT NOT NULL CHECK(mime IN ('image/png','image/jpeg')),
