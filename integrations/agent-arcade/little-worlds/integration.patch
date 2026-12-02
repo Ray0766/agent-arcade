@@ -749,7 +749,7 @@ index 5e243b9ac17c704ab24ecf75238869f6006af5f8..353faeb78c3b1508899eece2aebc32ed
 +   addTownExterior(model.object,parts,worldMaterials());
     if(village){
 diff --git a/src/client/home-interior.ts b/src/client/home-interior.ts
-index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..a310745b05283439179df10580ace95ca6052eb0 100644
+index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..4be28f25b46114f8aed1aa0a7fdd21e6c52b38cb 100644
 --- a/src/client/home-interior.ts
 +++ b/src/client/home-interior.ts
 @@ -11,7 +11,7 @@ import { PartBuilder } from '../assets/claude-geometry/style/geometry.ts';
@@ -757,7 +757,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..a310745b05283439179df10580ace95c
  import { emitPart } from '../shared/blueprint-parts.ts';
  import type { PartId } from '../shared/blueprint-parts.ts';
 -import { HOME_ROOM, HOME_BODY_RADIUS, homeExit, homeNearDoor, homeItemBounds, homeDoorFurnitureAllowed, homePathAllowed, homePositionAllowed } from '../shared/home.ts';
-+import { HOME_ROOM, HOME_BODY_RADIUS, HOME_FURNITURE_KINDS, HOME_SHELF_STYLES, homeExit, homeNearDoor, homeItemBounds, homeFurnitureIssue, homePathAllowed, homePositionAllowed } from '../shared/home.ts';
++import { HOME_ROOM, HOME_BODY_RADIUS, HOME_FURNITURE_KINDS, HOME_MAX_ITEMS, HOME_SHELF_STYLES, homeExit, homeNearDoor, homeItemBounds, homeFurnitureIssue, homePathAllowed, homePositionAllowed } from '../shared/home.ts';
  import type { HomeDescriptor, HomeInterior as InteriorData, HomeItem, HomeRoom } from '../shared/home.ts';
  import type { PlayerState, Vec3 } from '../shared/world.ts';
  import type { Universe } from '../shared/planets.ts';
@@ -770,7 +770,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..a310745b05283439179df10580ace95c
  import {beginSceneLoading,yieldSceneFrame} from './loading-state.ts';
  import './home-interior.css';
  
-@@ -36,35 +38,69 @@ export interface HomeInteriorOptions {
+@@ -36,35 +38,73 @@ export interface HomeInteriorOptions {
  export {fitHomeCamera} from './room-camera.ts';
  import {fitHomeCamera} from './room-camera.ts';
  
@@ -839,6 +839,10 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..a310745b05283439179df10580ace95c
    table: ['Low table', '矮桌'], chair: ['Stool', '木凳'], shelf: ['Shelf', '书架'], plant: ['Plant', '盆栽'],
 +  floorMove: ['Move on floor', '点地移动'],
 +  floorConfirm: ['Confirm move', '确认移动'],
++  furnitureCatalogue: ['Catalogue', '目录'], addFurniture: ['Add furniture', '添置家具'], removeFurniture: ['Remove selected', '撤下所选家具'],
++  furnitureLimit: ['The room holds up to 12 furniture pieces, plus one rug.', '家具已满。最多 12 件家具，另可铺一张地毯。'],
++  addChoose: ['Choose a floor spot for the new piece', '点地板预览新家具的位置'],
++  addConfirm: ['Confirm addition', '确认添置'], addCancel: ['Cancel addition', '取消添置'],
 +  floorCancel: ['Cancel move', '取消移动'],
 +  floorChoose: ['Click or tap the floor to preview a move', '点一块地板预览位置'],
 +  floorReady: ['Position preview · confirm to apply it', '位置预览 · 确认后加入布置草稿'],
@@ -849,7 +853,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..a310745b05283439179df10580ace95c
    edited: ['Preview · save to keep your changes', '布置预览 · 保存后保留修改'],
    blocked: ['Leave the doorway and a walking route clear.', '请给门口和行走路线留出空间。'],
    readonly: ['You can explore; the owner arranges this room.', '可以自由参观，房间由主人布置。'],
-@@ -84,6 +120,7 @@ export class HomeInterior {
+@@ -84,6 +124,7 @@ export class HomeInterior {
    private readonly fill = new T.HemisphereLight();
    private readonly sun = new T.DirectionalLight();
    private furniture = new T.Group();
@@ -857,7 +861,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..a310745b05283439179df10580ace95c
    private avatar = courier('clay');
    private selection = new T.Mesh(new T.RingGeometry(.45, .49, 4, 1, Math.PI / 4), new T.MeshBasicMaterial({ color: '#dcad5c', transparent: true, opacity: .85, depthWrite: false, side: T.DoubleSide }));
    private guests = new Map<string, ReturnType<typeof courier>>();
-@@ -100,9 +137,13 @@ export class HomeInterior {
+@@ -100,9 +141,13 @@ export class HomeInterior {
    private pendingAction = false;
    private online = true;
    private editing = false;
@@ -865,14 +869,14 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..a310745b05283439179df10580ace95c
 +  private readonly undoHistory: InteriorData[] = [];
    private draftVersion = 0;
    private selected = '';
-+  private floorMove: { preview: HomeItem | null } | null = null;
++  private floorMove: { preview: HomeItem | null; adding: HomeItem | null; ghost?: T.Group } | null = null;
 +  private editorDetails = false;
 +  private furniturePress: { pointerId: number; x: number; y: number; group: T.Group; moving: boolean } | null = null;
 +  private readonly furnitureRay = new T.Raycaster();
    private lastSend = 0;
    private lastViewport = '';
    private locale = '';
-@@ -128,7 +169,17 @@ export class HomeInterior {
+@@ -128,7 +173,23 @@ export class HomeInterior {
      this.ui.dataset.i18nVerbatim = ''; this.ui.setAttribute('aria-label', 'Home interior');
      this.ui.innerHTML = `<header class="home-room-header"><div><span class="home-room-eyebrow">HOME / 小屋</span><h2 data-home-text="title"></h2><p id="home-room-status" role="status" aria-live="polite"></p></div><nav class="home-door-actions"><button id="home-toggle-door"></button><button id="home-exit" data-home-text="leave"></button></nav></header>
        <div class="home-room-tools"><button id="home-photo" data-home-text="photo"></button><button id="home-arrange" data-home-text="arrange"></button><button id="home-retry" data-home-text="retry" hidden></button><p id="home-room-hint"></p></div>
@@ -885,18 +889,26 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..a310745b05283439179df10580ace95c
 +          <div class="home-save-row"><button id="home-room-undo" data-home-text="undo"></button><button id="home-cancel" data-home-text="cancel"></button><button id="home-save" data-home-text="save"></button></div>
 +        </div>
 +        <div id="home-editor-details" class="home-editor-details" hidden>
-+          <div class="home-material-row"><span data-home-text="material"></span><button id="home-material-warm" data-material="warm" data-home-text="warm"></button><button id="home-material-sage" data-material="sage" data-home-text="sage"></button><button id="home-material-blue" data-material="blue" data-home-text="blue"></button></div><label><span data-home-text="furniture"></span> <select id="home-item-select"></select></label><button id="home-rug" type="button"></button><label id="home-item-replace-row"><span data-home-text="replace"></span> <select id="home-item-replace"></select></label><label id="home-shelf-style-row" hidden><span data-home-text="shelfStyle"></span> <select id="home-shelf-style"></select></label><div class="home-item-moves"><button id="home-item-left">←</button><button id="home-item-forward">↑</button><button id="home-item-back">↓</button><button id="home-item-right">→</button><button id="home-item-rotate" data-home-text="rotate"></button></div>
++          <div class="home-editor-catalogue">
++            <label for="home-add-kind" data-home-text="furnitureCatalogue"></label>
++            <select id="home-add-kind" aria-describedby="home-furniture-count"></select>
++            <button id="home-add-item" type="button" data-home-text="addFurniture"></button>
++          </div>
++          <p id="home-furniture-count" class="home-furniture-count"></p>
++          <div class="home-material-row"><span data-home-text="material"></span><button id="home-material-warm" data-material="warm" data-home-text="warm"></button><button id="home-material-sage" data-material="sage" data-home-text="sage"></button><button id="home-material-blue" data-material="blue" data-home-text="blue"></button></div><label><span data-home-text="furniture"></span> <select id="home-item-select"></select></label><button id="home-remove-item" type="button" data-home-text="removeFurniture"></button><button id="home-rug" type="button"></button><label id="home-item-replace-row"><span data-home-text="replace"></span> <select id="home-item-replace"></select></label><label id="home-shelf-style-row" hidden><span data-home-text="shelfStyle"></span> <select id="home-shelf-style"></select></label><div class="home-item-moves"><button id="home-item-left">←</button><button id="home-item-forward">↑</button><button id="home-item-back">↓</button><button id="home-item-right">→</button><button id="home-item-rotate" data-home-text="rotate"></button></div>
 +        </div>
 +      </section>
        <div id="home-joystick" class="home-joystick" role="group" aria-label="Move around the room"><span id="home-stick"></span><small data-home-text="move"></small></div>`;
      document.body.append(this.ui);
      const on = (id: string, fn: () => void) => this.get(id).addEventListener('click', fn, { signal: this.abort.signal });
-@@ -136,21 +187,81 @@ export class HomeInterior {
+@@ -136,21 +197,83 @@ export class HomeInterior {
      on('home-toggle-door', () => void this.toggleDoor());
      on('home-photo',()=>{if(!this.pendingAction&&!this.preparing)window.dispatchEvent(new Event('open-photo-mode'));});
      on('home-arrange', () => this.beginEditing());
 +    on('home-room-undo', () => this.undoDraft());
 +    on('home-rug', () => this.changeRug());
++    on('home-add-item', () => this.beginFurnitureAdd());
++    on('home-remove-item', () => this.removeFurniture());
 +    on('home-editor-options', () => {
 +      if (!this.canChange() || this.floorMove) return;
 +      this.editorDetails = !this.editorDetails;
@@ -979,11 +991,15 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..a310745b05283439179df10580ace95c
      document.addEventListener('visibilitychange', () => { if (document.hidden) { this.clearInput(); if(!this.photoMode)void this.flush(); } }, { signal: this.abort.signal });
      const joystick = this.get('home-joystick');
      const drag = (e: PointerEvent) => { const rect = joystick.getBoundingClientRect(); this.stick.set((e.clientX - rect.left - rect.width / 2) / 34, (e.clientY - rect.top - rect.height / 2) / 34).clampLength(0, 1); this.get('home-stick').style.transform = `translate(${this.stick.x * 25}px,${this.stick.y * 25}px)`; };
-@@ -166,10 +277,16 @@ export class HomeInterior {
+@@ -166,10 +289,24 @@ export class HomeInterior {
      this.locale = document.documentElement.lang;
      this.ui.querySelectorAll<HTMLElement>('[data-home-text]').forEach(el => { el.textContent = this.text(el.dataset.homeText!); });
      for (const direction of ['left', 'right', 'forward', 'back']) this.get(`home-item-${direction}`).setAttribute('aria-label', this.text(direction));
-+    this.get<HTMLSelectElement>('home-item-replace').replaceChildren(...HOME_FURNITURE_KINDS.map(kind => new Option(this.text(kind), kind)));
++    for (const id of ['home-item-replace', 'home-add-kind']) {
++      const select = this.get<HTMLSelectElement>(id), kind = select.value;
++      select.replaceChildren(...HOME_FURNITURE_KINDS.map(item => new Option(this.text(item), item)));
++      if (kind) select.value = kind;
++    }
 +    this.get<HTMLSelectElement>('home-shelf-style').replaceChildren(
 +      new Option(this.text('shelfDefault'), 'default'),
 +      new Option(this.text('shelfReading'), 'reading'),
@@ -991,13 +1007,17 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..a310745b05283439179df10580ace95c
 +    );
      this.populateItems(); this.setStatus(this.statusKey); this.updateControls();
    }
++  private setControlText(control: HTMLElement, key: string) {
++    const label = this.text(key);
++    if (control.textContent !== label) control.textContent = label;
++  }
    private setStatus(key: string) { this.statusKey = key; this.get('home-room-status').textContent = this.text(key); }
 -  private clearInput() { this.keys.clear(); this.stick.set(0, 0); this.moving = 0; this.get('home-stick').style.transform = ''; }
 +  private clearInput() { this.furniturePress = null; this.keys.clear(); this.stick.set(0, 0); this.moving = 0; this.get('home-stick').style.transform = ''; }
    private keyDown = (event: KeyboardEvent) => {
      if (!this.active || this.preparing || this.photoMode || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
      if (document.body.classList.contains('world-guide-talking') || (event.target as Element)?.closest('input,select,textarea,button,a,[contenteditable]')) return;
-@@ -198,18 +315,19 @@ export class HomeInterior {
+@@ -198,18 +335,19 @@ export class HomeInterior {
      const visit = `${location.interiorId}:${location.visitEpoch}`;
      const arriving = restoring || visit !== this.currentVisit;
      this.home = player.home;
@@ -1019,7 +1039,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..a310745b05283439179df10580ace95c
        if(this.preparation?.key!==sourceKey||this.preparation.visit!==visit)void this.prepareRoom(sourceKey,visit);
        if (!homePositionAllowed(this.position, player.home.interior.items, HOME_BODY_RADIUS, player.home.interior.room, player.home.interior.doorOpen, player.home.door.partId)) this.position = [...location.position];
      }
-@@ -223,7 +341,7 @@ export class HomeInterior {
+@@ -223,7 +361,7 @@ export class HomeInterior {
      if(online&&!this.online&&this.acknowledged?.location?.kind==='interior'){
        this.position=[...this.acknowledged.location.position];this.yaw=this.acknowledged.location.yaw;this.clearInput();this.setStatus('entering');
      }
@@ -1028,7 +1048,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..a310745b05283439179df10580ace95c
    }
  
    /** Only scoped indoor visitors belong here. Position is planar, never normalized. */
-@@ -241,6 +359,7 @@ export class HomeInterior {
+@@ -241,6 +379,7 @@ export class HomeInterior {
    private async prepareRoom(key:string,visit:string) {
      this.cancelPreparation();
      const preparation={key,visit,controller:new AbortController(),task:beginSceneLoading('Preparing your room…')};
@@ -1036,11 +1056,11 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..a310745b05283439179df10580ace95c
      this.preparation=preparation;this.clearInput();this.updateControls();
      const {signal}=preparation.controller,interior=copy(this.draft??this.home!.interior);
      let room:T.Group|null=null,furniture:T.Group|null=new T.Group();
-@@ -250,9 +369,13 @@ export class HomeInterior {
+@@ -250,9 +389,13 @@ export class HomeInterior {
        await next();await next();
        preparation.task.update('Preparing the room…');
        room=this.createRoom(interior);await next();
-+      const kinds = this.home?.canEdit && interior.items.length ? HOME_FURNITURE_KINDS
++      const kinds = this.home?.canEdit ? HOME_FURNITURE_KINDS
 +        : interior.items.flatMap(item => item.kind === 'rug' ? [] : [item.kind]);
 +      const models = await loadHomeFurniture(kinds);
 +      if(!current())return;
@@ -1051,7 +1071,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..a310745b05283439179df10580ace95c
        }
        this.applyTheme(interior.material,room,furniture);
        preparation.task.update('Finishing the view…');await next();
-@@ -263,6 +386,7 @@ export class HomeInterior {
+@@ -263,6 +406,7 @@ export class HomeInterior {
        try{await this.options.renderer.compileAsync(staging,this.camera);}finally{sun.shadow.dispose();}
        await next();
        disposeGeometry(this.room);disposeGeometry(this.furniture);
@@ -1059,7 +1079,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..a310745b05283439179df10580ace95c
        this.room=room;this.furniture=furniture;room=null;furniture=null;this.scene.add(this.room,this.furniture);
        const {width,depth,height}=interior.room;configureHomeLighting(this.scene,this.fill,this.sun,width,depth,height);
        this.doorView.root.position.fromArray(homeIndoorDoorOrigin(interior.room,this.home?.door.partId));this.lastViewport='';this.sourceKey=key;
-@@ -297,16 +421,29 @@ export class HomeInterior {
+@@ -297,16 +441,29 @@ export class HomeInterior {
      disposeGeometry(this.furniture); this.furniture = new T.Group(); this.scene.add(this.furniture);
      for (const item of (this.draft ?? this.home!.interior).items)this.furniture.add(this.createFurnitureItem(item));
    }
@@ -1099,7 +1119,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..a310745b05283439179df10580ace95c
    }
  
    private applyTheme(material: InteriorData['material'],room=this.room,furniture=this.furniture) {
-@@ -322,21 +459,177 @@ export class HomeInterior {
+@@ -322,21 +479,217 @@ export class HomeInterior {
    }
  
    private canChange() { return this.active && !this.preparing && this.online && this.home?.canEdit && this.editing && !this.pendingAction; }
@@ -1141,6 +1161,18 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..a310745b05283439179df10580ace95c
 +  private setFloorPreview(item: HomeItem | null) {
 +    if (!this.floorMove) return;
 +    this.floorMove.preview = item;
++    if (this.floorMove.adding) {
++      if (item && !this.floorMove.ghost) {
++        this.floorMove.ghost = this.createFurnitureItem(item);
++        this.scene.add(this.floorMove.ghost);
++      }
++      const ghost = this.floorMove.ghost;
++      if (ghost) {
++        ghost.visible = !!item;
++        if (item) ghost.position.fromArray(item.position);
++      }
++      return;
++    }
 +    const selected = item ?? this.selectedItem;
 +    if (selected) {
 +      this.furniture.children.find(node => node.userData.homeItem === selected.id)?.position.fromArray(selected.position);
@@ -1149,32 +1181,34 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..a310745b05283439179df10580ace95c
 +  private clearFloorMove() {
 +    if (!this.floorMove) return false;
 +    this.setFloorPreview(null);
++    if (this.floorMove.ghost) disposeGeometry(this.floorMove.ghost);
 +    this.floorMove = null;
 +    this.furniturePress = null;
 +    return true;
 +  }
-+  private beginFloorMove() {
-+    if (!this.canPickFurniture() || !this.selectedItem || this.floorMove) return;
++  private beginFloorMove(adding: HomeItem | null = null) {
++    if (!this.canPickFurniture() || (!adding && !this.selectedItem) || this.floorMove) return;
 +    this.editorDetails = false;
-+    this.floorMove = { preview: null };
++    this.floorMove = { preview: null, adding };
 +    this.furniturePress = null;
-+    this.setStatus('floorChoose');
++    this.setStatus(adding ? 'addChoose' : 'floorChoose');
 +    this.updateControls();
 +    this.get('home-floor-cancel').focus({preventScroll:true});
 +  }
 +  private previewFloorPoint(point: T.Vector3 | null) {
-+    const selected = this.selectedItem;
-+    if (!selected) return;
++    const adding = this.floorMove?.adding;
++    const selected = adding ?? this.selectedItem;
++    if (!this.floorMove || !selected) return;
 +    let preview: HomeItem | null = null;
 +    let status = 'floorBlocked';
 +    if (point) {
 +      const [x, y, z] = selected.position;
 +      const dx = Math.round((point.x - x) / FURNITURE_STEP) * FURNITURE_STEP;
 +      const dz = Math.round((point.z - z) / FURNITURE_STEP) * FURNITURE_STEP;
-+      if (!dx && !dz) status = 'floorSame';
++      if (!adding && !dx && !dz) status = 'floorSame';
 +      else {
 +        const candidate: HomeItem = { ...selected, position: [x + dx, y, z + dz] };
-+        if (this.fittedItems(candidate)) { preview = candidate; status = 'floorReady'; }
++        if (this.fittedItems(candidate, !!adding)) { preview = candidate; status = 'floorReady'; }
 +      }
 +    }
 +    this.setFloorPreview(preview);
@@ -1184,16 +1218,36 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..a310745b05283439179df10580ace95c
 +  private confirmFloorMove() {
 +    const preview = this.floorMove?.preview;
 +    if (!preview || !this.canPickFurniture()) return;
++    const adding = !!this.floorMove?.adding;
 +    this.clearFloorMove();
-+    this.previewItem(preview, 'floorBlocked');
++    this.previewItem(preview, 'floorBlocked', adding);
 +    this.updateControls();
 +    this.get('home-floor-open').focus({preventScroll:true});
 +  }
 +  private cancelFloorMove() {
++    const adding = !!this.floorMove?.adding;
 +    if (!this.clearFloorMove()) return;
 +    this.setStatus(this.undoHistory.length ? 'edited' : 'saved');
 +    this.updateControls();
-+    this.get('home-floor-open').focus({preventScroll:true});
++    this.get(adding ? 'home-editor-options' : 'home-floor-open').focus({preventScroll:true});
++  }
++
++  private get furnitureCount() { return this.draft?.items.filter(item => item.kind !== 'rug').length ?? 0; }
++
++  private beginFurnitureAdd() {
++    if (!this.canPickFurniture() || this.floorMove || !this.draft) return;
++    if (this.furnitureCount >= HOME_MAX_ITEMS) { this.setStatus('furnitureLimit'); return; }
++    const choice = this.get<HTMLSelectElement>('home-add-kind').value;
++    const kind = HOME_FURNITURE_KINDS.find(item => item === choice);
++    if (kind) this.beginFloorMove({ id: crypto.randomUUID(), kind, position: [0, 0, 0], yaw: 0 });
++  }
++
++  private removeFurniture() {
++    if (!this.canPickFurniture() || this.floorMove || !this.draft) return;
++    const item = this.selectedItem;
++    if (!item || item.kind === 'rug') return;
++    this.undoHistory.push(this.draft);
++    this.previewDraft({ ...this.draft, items: this.draft.items.filter(other => other !== item) });
 +  }
 +  private beginEditing() { if (this.preparing || !this.home?.canEdit || !this.online || this.pendingAction) return; this.clearInput(); this.editing = true; this.editorDetails = false; this.draft = copy(this.home.interior); this.draftVersion = this.draft.version; this.selected ||= this.draft.items[0]?.id ?? ''; this.populateItems(); this.updateControls(); }
 +  private cancelEditing() { if (this.preparing || this.pendingAction || !this.home) return; this.clearFloorMove(); this.clearInput(); this.editing = false; this.undoHistory.length = 0; this.draft = copy(this.home.interior); this.buildFurniture(); this.applyTheme(this.draft.material); this.populateItems(); this.setStatus('saved'); this.updateControls(); }
@@ -1255,22 +1309,28 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..a310745b05283439179df10580ace95c
 +    const [left, floor, depth] = item.position;
 +    this.previewItem({ ...item, position: [left + x, floor, depth + z], yaw: (item.yaw + yaw) % (Math.PI * 2) });
 +  }
-+  private fittedItems(item: HomeItem) {
++  private fittedItems(item: HomeItem, adding = false) {
 +    if (!this.draft || !this.home) return null;
-+    const items = this.draft.items.map(current => current.id === item.id ? item : current);
++    const items = adding ? [...this.draft.items, item] : this.draft.items.map(current => current.id === item.id ? item : current);
 +    return homeFurnitureFits(items, this.position, this.draft.room, this.home.interior.doorOpen, this.home.door.partId) ? items : null;
 +  }
-+  private previewItem(item: HomeItem, blocked = 'blocked') {
++  private previewItem(item: HomeItem, blocked = 'blocked', adding = false) {
 +    if (this.floorMove || !this.canChange() || !this.draft) return;
-+    const items = this.fittedItems(item);
++    const items = this.fittedItems(item, adding);
 +    if (!items) { this.setStatus(blocked); return; }
 +    this.undoHistory.push(this.draft);
++    if (adding) this.selected = item.id;
 +    this.previewDraft({ ...this.draft, items });
 +  }
 +  private undoDraft() {
 +    if (this.floorMove || !this.canChange()) return;
++    const draft = this.draft;
++    if (!draft) return;
 +    const previous = this.undoHistory.pop();
-+    if (previous) this.previewDraft(previous);
++    if (!previous) return;
++    const restored = previous.items.find(item => !draft.items.some(current => current.id === item.id));
++    if (restored) this.selected = restored.id;
++    this.previewDraft(previous);
 +  }
 +  private previewDraft(next: InteriorData) {
 +    const furnitureChanged = next.items !== this.draft?.items;
@@ -1285,7 +1345,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..a310745b05283439179df10580ace95c
    }
    private nearExit() { return this.active && !this.preparing && !!this.home && homeNearDoor(this.position, this.home.interior.room, this.home.door.partId); }
    private updateControls() {
-@@ -350,17 +643,51 @@ export class HomeInterior {
+@@ -350,17 +703,65 @@ export class HomeInterior {
      this.get('home-exit').title = this.text('door');
      this.get('home-arrange').hidden = !this.home?.canEdit || this.editing;
      this.get<HTMLButtonElement>('home-arrange').disabled = !enabled;
@@ -1309,18 +1369,32 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..a310745b05283439179df10580ace95c
 +    const roomHint = this.get('home-room-hint');
 +    roomHint.hidden = !!this.floorMove;
 +    roomHint.textContent = this.editing ? this.text('pickFurniture') : this.text(innerWidth < 700 ? 'phoneHint' : 'hint');
-+    const selected = this.floorMove?.preview ?? this.selectedItem;
++    const adding = this.floorMove?.adding;
++    const selected = this.floorMove?.preview ?? (adding ? undefined : this.selectedItem);
 +    const floorOpen = this.get<HTMLButtonElement>('home-floor-open');
 +    const floorConfirm = this.get<HTMLButtonElement>('home-floor-confirm');
 +    floorOpen.hidden = !!this.floorMove;
 +    floorOpen.disabled = !this.canChange() || !selected;
-+    floorConfirm.hidden = this.get('home-floor-cancel').hidden = !this.floorMove;
++    const floorCancel = this.get('home-floor-cancel');
++    floorConfirm.hidden = floorCancel.hidden = !this.floorMove;
++    this.setControlText(floorConfirm, adding ? 'addConfirm' : 'floorConfirm');
++    this.setControlText(floorCancel, adding ? 'addCancel' : 'floorCancel');
 +    floorConfirm.disabled = !this.canChange() || !this.floorMove?.preview;
 +    const itemSelect = this.get<HTMLSelectElement>('home-item-select');
 +    itemSelect.disabled = !!this.floorMove;
 +    const summary = this.get('home-editor-selection');
-+    const name = itemSelect.selectedOptions[0]?.text ?? this.text('noFurniture');
++    const name = adding ? this.text(adding.kind) : itemSelect.selectedOptions[0]?.text ?? this.text('noFurniture');
 +    if (summary.textContent !== name) summary.textContent = name;
++    const canEditFurniture = !!this.canChange() && !this.floorMove;
++    const count = this.furnitureCount;
++    this.get<HTMLSelectElement>('home-add-kind').disabled = !canEditFurniture || count >= HOME_MAX_ITEMS;
++    this.get<HTMLButtonElement>('home-add-item').disabled = !canEditFurniture || count >= HOME_MAX_ITEMS;
++    this.get<HTMLButtonElement>('home-remove-item').disabled = !canEditFurniture || !selected || selected.kind === 'rug';
++    const meter = this.get('home-furniture-count');
++    const countText = count >= HOME_MAX_ITEMS ? this.text('furnitureLimit') : this.locale.startsWith('zh')
++      ? `${count} / ${HOME_MAX_ITEMS} 件家具 · 地毯另计`
++      : `${count} / ${HOME_MAX_ITEMS} furniture pieces, rug separate`;
++    if (meter.textContent !== countText) meter.textContent = countText;
 +    const replaceSelect = this.get<HTMLSelectElement>('home-item-replace');
 +    this.get('home-item-replace-row').hidden = selected?.kind === 'rug';
 +    replaceSelect.disabled = !!this.floorMove || !this.canChange() || !selected || selected.kind === 'rug';
@@ -1342,7 +1416,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..a310745b05283439179df10580ace95c
    }
  
    frame(delta: number, nowSeconds: number, preparingFrame=false) {
-@@ -422,12 +749,12 @@ export class HomeInterior {
+@@ -422,12 +823,12 @@ export class HomeInterior {
      await this.pendingMove;
    }
    private async saveDraft() {
@@ -1357,7 +1431,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..a310745b05283439179df10580ace95c
      } catch (error) { this.get('home-room-status').textContent = error instanceof Error ? error.message : this.text('offline'); }
      finally { this.pendingAction = false; this.updateControls(); }
    }
-@@ -469,7 +796,8 @@ export class HomeInterior {
+@@ -469,7 +870,8 @@ export class HomeInterior {
    private close() {
      this.cancelPreparation();
      this.photoMode=false;
@@ -1367,7 +1441,7 @@ index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..a310745b05283439179df10580ace95c
      document.body.classList.remove('home-interior-active');
      for (const guest of this.guests.values()) disposeGeometry(guest.root); this.guests.clear();
      for (const key of ['homeInterior', 'homePosition', 'homeVersion', 'homePending', 'homeDrawCalls', 'homeDoorOpen', 'homeArea']) delete this.options.renderer.domElement.dataset[key];
-@@ -488,7 +816,13 @@ export class HomeInterior {
+@@ -488,7 +890,13 @@ export class HomeInterior {
    }
  
    /** The host flushes acknowledged movement before entering photo mode. */
@@ -2926,10 +3000,10 @@ index 2b433c5b22c99b234990f3ffbc8c32533f538d22..ecbaa0103d097bc35f7b86f77230b3c9
 +}
  export function guideTarget(universe: Universe, topic: GuideTopic): TutorialTarget | null {
 diff --git a/src/client/home-interior.css b/src/client/home-interior.css
-index fc3fb21c093796cc2f5096d32cdf0790c27d8378..cb58c611b7121738efb763fe140f8c8f21614cfb 100644
+index fc3fb21c093796cc2f5096d32cdf0790c27d8378..c57dcc85ea6ad6384fc29899bcc9746f245519d5 100644
 --- a/src/client/home-interior.css
 +++ b/src/client/home-interior.css
-@@ -14,31 +14,76 @@
+@@ -14,31 +14,85 @@
  .home-room-tools{position:absolute;bottom:max(24px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);text-align:center;max-width:calc(100% - 32px);width:560px}
  .home-room-tools>button{margin:0 4px 8px}
  #home-room-hint{margin:0;font-size:12px;letter-spacing:.025em;line-height:1.6;color:#2b4d41;background:#f2eddccf;border-radius:16px;padding:6px 12px;display:inline-block}
@@ -2979,6 +3053,15 @@ index fc3fb21c093796cc2f5096d32cdf0790c27d8378..cb58c611b7121738efb763fe140f8c8f
 +  flex-direction: column;
 +  gap: 10px;
 +}
++.home-editor-catalogue {
++  display: flex;
++  align-items: center;
++  flex-wrap: wrap;
++  gap: 6px;
++}
++.home-editor-catalogue select { flex: 1 1 76px; }
++.home-editor-catalogue button { white-space: nowrap; }
++.home-furniture-count { margin: -4px 0 0; font-size: .75rem; }
  .home-material-row{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
  .home-material-row>span{width:100%;font-size:12px}
  .home-material-row>button{font-size:12px;padding:8px 13px;min-height:40px}
