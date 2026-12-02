@@ -462,3 +462,4 @@ button.message-quote { display:block; width:100%; font:inherit; color:inherit; b
 .message-quote strong { display:block; font-size:.85em; }
 .reply-target:not([hidden]) { display:flex; align-items:center; gap:.5rem; grid-column:1/-1; }
 .reply-target span { flex:1; }
+.announcement-copy{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75;padding:1rem;background:var(--wash);border-radius:10px}
