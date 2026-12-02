@@ -296,6 +296,7 @@ function time(value, format=date) {
   return value && !Number.isNaN(Date.parse(value)) ? format.format(new Date(value)) : '';
 }
 function textError(error) {
+  if(error.message==='invite_unavailable')return '这张邀请目前无法使用，好友可能已关闭拜访。';
   if(error.message==='file_name')return '文件名含不支持的字符，请重命名后再选择。';
   if(error.message==='file_too_large')return '文件超过 16 MiB，请选择较小的文件。';
   if(error.message==='file_session')return '账号或群成员身份已变化，请重新打开目标会话。';
@@ -2003,39 +2004,129 @@ function showReplyTarget() {
   holder.querySelector('span').textContent=!id?'':removedMessages.has(id)?'原消息已移除':
     row?'回复 '+row.sender.displayName+' · '+[...row.text].slice(0,80).join(''):'已选原消息，发送时附上引用';
 }
+let visitPhotoDeparture;
+window.addEventListener('arcade-visit-photo-reset',()=>{visitPhotoDeparture=undefined;});
+window.arcadeWorldVisit?.onPhotoPreview?.(photo=>{
+  const departure=visitPhotoDeparture;
+  if(!departure||photo?.visitId!==departure.visitId)return;
+  visitPhotoDeparture=undefined;
+  if(!departure.current()||photo.id!==chat||photo.planet!==departure.planet||
+     !(photo.bytes instanceof ArrayBuffer)||!photo.bytes.byteLength||photo.bytes.byteLength>4194304)return;
+  photoDialog(false,new File([photo.bytes],'访友合影.png',{type:'image/png'}),undefined,departure);
+});
 const visitFriendPlanet=$('#visit-friend-planet');
-visitFriendPlanet?.addEventListener('click',async()=>{
+let visitLookup;
+function visitDestination(account,number){
+  return api('/friend-planet?available=1&number='+encodeURIComponent(number),undefined,{expectedAccount:account,timeoutMs:3500});
+}
+async function refreshVisitEntry(){
+  const account=user?.number,visit=chatVisit;
+  const friend=conversation?.type==='direct'&&!conversation.friendRemoved&&
+    conversation.members.find(p=>p.kind==='human'&&p.number!==account);
+  if(!account||!friend||typeof window.arcadeWorldVisit?.open!=='function'){
+    visitLookup=undefined;
+    visitFriendPlanet.hidden=true;
+    return;
+  }
+  if(visitLookup?.visit===visit)return;
+  const lookup=visitLookup={visit};
+  try{
+    const peer=await visitDestination(account,friend.number);
+    if(visitLookup===lookup&&chatVisit===visit&&user?.number===account)
+      visitFriendPlanet.hidden=!(peer.account===account&&peer.number===friend.number&&peer.available===true&&peer.planetId);
+  }catch{
+    if(visitLookup===lookup)visitFriendPlanet.hidden=true;
+  }finally{if(visitLookup===lookup)visitLookup=undefined;}
+}
+visitFriendPlanet?.addEventListener('click',()=>void openFriendPlanet());
+async function openFriendPlanet(invitation){
   const visit=chatVisit,account=user?.number;
   const friend=conversation?.type==='direct'&&conversation.members.find(p=>p.kind==='human'&&p.number!==account);
   if(!account||!friend||conversation.friendRemoved)return;
   const feedback=$('#send-error');
-  if(!window.arcadeWorldVisit?.open){
-    feedback.textContent='请在 Agent Arcade 桌面版打开这段私聊，拜访好友的星球。';
-    return;
-  }
+  if(visitFriendPlanet.disabled)return;
   visitFriendPlanet.disabled=true;
   feedback.textContent='';
   try{
-    const destination=await api('/friend-planet?number='+encodeURIComponent(friend.number),undefined,{expectedAccount:account});
+    visitLookup=undefined;
+    const destination=invitation?await api(thread(chat)+'/planet-invite/'+invitation,undefined,{expectedAccount:account}):
+      await visitDestination(account,friend.number);
     if(chatVisit!==visit||user?.number!==account)return;
     if(destination.account!==account||destination.number!==friend.number){
       feedback.textContent='好友或账号已变更，请重新打开私聊。';
       return;
     }
-    if(!destination.planetId){
+    if(destination.available!==true||!destination.planetId){
+      visitFriendPlanet.hidden=true;
       feedback.textContent='这位好友目前没有共享可拜访的星球。';
       return;
     }
-    const answer=await window.arcadeWorldVisit.open({account,number:friend.number});
+    if(typeof window.arcadeWorldVisit?.open!=='function'){
+      feedback.textContent='请在 Agent Arcade 桌面版打开这段私聊，拜访好友的星球。';
+      return;
+    }
+    const id=chat,epoch=generation,revision=membershipRevision,visitId=clientNonce();
+    visitPhotoDeparture={visitId,planet:destination.planetId,
+      current:()=>generation===epoch&&chatVisit===visit&&user?.number===account&&chat===id&&routeId()===id&&
+        membershipRevision===revision&&conversation?.type==='direct'&&!conversation.friendRemoved&&
+        conversation.members.some(member=>member.number===friend.number&&member.kind==='human'),
+      async authorized(){
+        const peer=await api('/friend-planet?number='+encodeURIComponent(friend.number),undefined,{expectedAccount:account});
+        return peer.account===account&&peer.number===friend.number&&peer.worldOrigin===destination.worldOrigin&&
+          peer.planetId===destination.planetId;
+      },
+    };
+    const answer=await window.arcadeWorldVisit.open({account,number:friend.number,visitId,...(invitation&&{invitation})});
     if(chatVisit!==visit||user?.number!==account)return;
-    if(answer?.state!=='opened')
+    if(answer?.state!=='opened'){
+      visitFriendPlanet.hidden=true;
+      visitPhotoDeparture=undefined;
       feedback.textContent=answer?.state==='unavailable'?'这位好友目前没有共享可拜访的星球。':
         answer?.state==='changed'?'好友或账号已变更，请重新打开私聊。':'小星球暂时无法连接，请稍后再试。';
+    }
   }catch(error){
     if(chatVisit!==visit||user?.number!==account)return;
-    if(error.message==='friends_only')void openChat(chat,account,true);
+    visitFriendPlanet.hidden=true;
+    if(invitation&&(error.status===403||error.status===404))feedback.textContent='这张邀请目前无法使用，好友可能已关闭拜访。';
+    else if(error.message==='friends_only')void openChat(chat,account,true);
     else feedback.textContent='小星球暂时无法连接，请稍后再试。';
   }finally{visitFriendPlanet.disabled=false;}
+}
+function planetInviteCard(name,open){
+  const card=el('div',null,'planet-invite-card');
+  const image=el('img');
+  image.src='./art/planet-visit-invite.webp';image.alt='';image.width=960;image.height=540;
+  card.append(image,el('strong','来我的星球做客'),el('p','目的地 · '+name+'的星球','minor'));
+  if(open)card.append(button('拜访星球',open,'outline'));
+  return card;
+}
+const inviteFriendPlanet=$('#invite-friend-planet');
+chatSettings.addEventListener('toggle',async()=>{
+  inviteFriendPlanet.hidden=true;
+  const id=chat,visit=chatVisit,account=user?.number;
+  if(!chatSettings.matches(':popover-open')||!account||conversation?.type!=='direct'||conversation.friendRemoved||
+    !conversation.members.some(p=>p.number!==account&&p.kind==='human'))return;
+  try{
+    const result=await api(thread(id)+'/planet-invite',undefined,{expectedAccount:account});
+    if(chatVisit===visit&&user?.number===account&&chatSettings.matches(':popover-open'))inviteFriendPlanet.hidden=!result.available;
+  }catch{}
+});
+inviteFriendPlanet.addEventListener('click',async()=>{
+  const id=chat,visit=chatVisit,account=user.number,revision=membershipRevision;
+  const current=()=>chatVisit===visit&&user?.number===account&&membershipRevision===revision;
+  chatSettings.hidePopover();
+  try{
+    const destination=await api(thread(id)+'/planet-invite',undefined,{expectedAccount:account});
+    if(!current())return;
+    const clientId=clientNonce();
+    const send=button('发送邀请',()=>void perform(async()=>{
+      const {message}=await api(thread(id)+'/planet-invite',{expectedAccount:account,revision,clientId,planet:destination.planetId,world:destination.worldOrigin},{expectedAccount:account});
+      if(current()&&dialogGeneration===scope){closeDialog();merge([message],'end');void sync();}
+    },send,scope),'primary');
+    const actions=el('div',null,'actions');actions.append(button('取消',closeDialog,'outline'),send);
+    const peer=conversation.members.find(p=>p.number!==account);
+    const scope=openDialog('邀请'+peer.displayName+'来访',[planetInviteCard(user.displayName),actions],id);
+  }catch(error){if(current())$('#send-error').textContent=textError(error);}
 });
 const removeFriendControl=$('#remove-human-friend');
 removeFriendControl?.addEventListener('click',()=>{
@@ -2146,6 +2237,8 @@ function showChatHeader() {
   composer.hidden=!available;
   const chatAvatar=$('#chat-avatar');
   if(!available) {
+    visitLookup=undefined;
+    visitFriendPlanet.hidden=true;
     chatAvatar.replaceChildren();
     showMention();
     closeMentionSuggestions();
@@ -2171,7 +2264,7 @@ function showChatHeader() {
   const avatarSeed=aiPeer?.number??meta.id;
   const builtinArt=roleArt.get(aiPeer?.number);
   const humanPeer=meta.type==='direct'&&peer?.kind==='human'?peer:null;
-  if(visitFriendPlanet)visitFriendPlanet.hidden=!humanPeer||meta.friendRemoved;
+
   if(removeFriendControl)removeFriendControl.hidden=!humanPeer||meta.friendRemoved;
   const artwork=builtinArt?'./art/'+builtinArt+'.png':
     aiPeer&&chatPortrait?.visit===chatVisit&&chatPortrait.number===aiPeer.number?chatPortrait.data:humanAvatarUrl(humanPeer);
@@ -2460,6 +2553,7 @@ async function openChat(id,expectedAccount,reload=false) {
   if(!reload&&id===chat && (conversation||!id)) {renderDirectory();showChatHeader();return;}
   stopVoicePlayback();
   if(dialogMessage||chat&&dialogGroup===chat)closeDialog();
+  visitPhotoDeparture=undefined;
   const epoch=generation, visit=++chatVisit;
   chatPortrait=undefined;
   chatSettings.hidePopover();
@@ -2504,6 +2598,7 @@ async function openChat(id,expectedAccount,reload=false) {
     readThrough.set(id,Math.max(readThrough.get(id)??0,conversation.readThrough??0));
     showChatHeader();
     renderHistory('end');
+    void refreshVisitEntry();
     void loadChatPortrait(id,visit);
     if(matchMedia('(max-width: 680px)').matches&&document.activeElement===document.body)
       $('#back').focus({preventScroll:true});
@@ -2667,7 +2762,9 @@ function renderHistory(scroll) {
       control.setAttribute('aria-expanded',String(messageActions.matches(':popover-open')&&messageAction?.id===message.id));
       meta.append(control);
     }
-    if(message.attachment?.type==='image'&&!message.removed){
+    if(message.planetInvite&&!message.removed){
+      content.append(meta,planetInviteCard(message.sender.displayName,mine?undefined:()=>void openFriendPlanet(message.id)));
+    }else if(message.attachment?.type==='image'&&!message.removed){
       let open=imageButtons.get(message.id);
       if(!open){
         const preview=el('img');preview.alt=message.attachment.sticker?.label||
@@ -3043,6 +3140,7 @@ async function sync() {
       void loadFeed(null,albumRevoked?'这位作者的动态相册已不可查看。':'');
     }
     if(chat&&conversation) {
+      if(socialVisible&&!document.hidden&&!visitFriendPlanet.disabled)void refreshVisitEntry();
       const active=conversations.find(item=>item.id===chat);
       if(active) {
         if(active.friendRemoved!==conversation.friendRemoved){
@@ -3066,7 +3164,10 @@ async function sync() {
     const received = await syncHistory();
     if(received&&generation===epoch&&syncFlight===lock) setReceiveStatus();
   } catch(error) {
-    if(generation===epoch&&syncFlight===lock) setReceiveStatus(error);
+    if(generation===epoch&&syncFlight===lock){
+      visitLookup=undefined;visitFriendPlanet.hidden=true;
+      setReceiveStatus(error);
+    }
   } finally {if(syncFlight===lock)syncFlight=undefined;}
 }
 setInterval(()=>{if(socialVisible&&!document.hidden)void sync();},2500);
@@ -3940,7 +4041,7 @@ screenshotControl?.addEventListener('click',event=>{
   delete screenshotControl.dataset.arcadeSnipRequest;
   photoDialog(true,undefined,request);
 });
-function photoDialog(screenshot,droppedFile,snipRequest){
+function photoDialog(screenshot,droppedFile,snipRequest,visitPhoto){
   if(!canSendPhoto(conversation))return;
   const id=chat, visit=chatVisit, epoch=generation, account=user.number;
   const revision=membershipRevision;
@@ -3952,7 +4053,7 @@ function photoDialog(screenshot,droppedFile,snipRequest){
   const name=el('strong',null,'chat-file-name');
   const replacePhoto=button('更换图片',()=>input.click(),'outline');
   const submit=el('button','发送图片','primary');submit.type='submit';submit.disabled=true;
-  const direct=!screenshot && conversation.type==='direct'&&conversation.cloudChat?.enabled;
+  const direct=!screenshot&&!visitPhoto&&conversation.type==='direct'&&conversation.cloudChat?.enabled;
   const role=direct&&conversation.members.find(member=>member.kind==='ai');
   const provider=conversation.aiProvider;
   const previousDraft=messageBox.value;
@@ -3967,7 +4068,7 @@ function photoDialog(screenshot,droppedFile,snipRequest){
   if(droppedFile)form.append(el('p','发送到「'+conversation.title+'」','minor'),name,input);
   else form.append(label);
   form.append(notice,preview);
-  if(droppedFile)form.append(replacePhoto);
+  if(droppedFile&&!visitPhoto)form.append(replacePhoto);
   if(direct)form.append(questionLabel,disclose);
   form.append(submit);
   const updateSendLabel=()=>{
@@ -3988,6 +4089,34 @@ function photoDialog(screenshot,droppedFile,snipRequest){
   const scope=openDialog(screenshot?'发送截图':'发送图片',[form],id);
   const current=()=>scope===dialogGeneration&&visit===chatVisit&&epoch===generation&&routeId()===id;
   let selected,latestFile;
+  async function visitStillAllowed(){
+    if(!current()||!visitPhoto.current())return false;
+    try{return await visitPhoto.authorized()&&current()&&visitPhoto.current();}
+    catch(error){if([401,403,404,409].includes(error.status))return false;throw error;}
+  }
+  function expirePhoto(){
+    if(current()){
+      closeDialog();
+      $('#send-error').textContent='这次好友拜访已结束，请重新拜访后再带回合影。';
+    }
+  }
+  if(visitPhoto){
+    let checking=false;
+    const timer=setInterval(async()=>{
+      if(checking)return;
+      checking=true;
+      try{if(!await visitStillAllowed())expirePhoto();}
+      catch{/* Confirmation retries the permission check if the service is offline. */}
+      finally{checking=false;}
+    },5000);
+    window.addEventListener('arcade-social-deactivate',expirePhoto);
+    window.addEventListener('arcade-visit-photo-reset',expirePhoto);
+    dialogCleanup=()=>{
+      clearInterval(timer);
+      window.removeEventListener('arcade-social-deactivate',expirePhoto);
+      window.removeEventListener('arcade-visit-photo-reset',expirePhoto);
+    };
+  }
   input.addEventListener('change',()=>void selectPhoto(input.files[0]));
   if(droppedFile)void selectPhoto(droppedFile);
   if(snipRequest){
@@ -4052,6 +4181,7 @@ function photoDialog(screenshot,droppedFile,snipRequest){
     void perform(async()=>{
       try {
         if(boundToMembership&&(!revision||membershipRevision!==revision))throw Error('file_session');
+        if(visitPhoto&&!await visitStillAllowed()){expirePhoto();return;}
         const {message}=await api(thread(id)+'/images',file,{expectedAccount:account,image:{clientId,mime,...(boundToMembership&&{revision})}});
         if(!current())return;
         merge([message],'end');

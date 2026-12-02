@@ -2,7 +2,8 @@
 
 const { createSocialView } = require('./social-view.cjs');
 
-function mountSocial({window, WebContentsView, session, configuration, saveImage, pickGroupCard, readSendShortcut}) {
+function mountSocial({window, WebContentsView, session, configuration, saveImage, pickGroupCard, readSendShortcut, visitPhotos}) {
+  let visitReturn;
   let guest, wanted = false, loaded = false, loading, top = 0, visibilityEpoch = 0;
 
   function fit() {
@@ -18,7 +19,13 @@ function mountSocial({window, WebContentsView, session, configuration, saveImage
     if (wasVisible && guest) guest.deactivate();
     if (guest) guest.view.setVisible(false);
   }
+  function invalidateVisitReturn(){
+    if(!visitReturn)return;
+    visitReturn=undefined;
+    if(!window.isDestroyed())window.webContents.send('arcade:storeVisitReturnInvalidated');
+  }
   function remove() {
+    invalidateVisitReturn();
     const previous = guest;
     guest = undefined;
     loaded = false;
@@ -32,9 +39,17 @@ function mountSocial({window, WebContentsView, session, configuration, saveImage
     if (mainFrame && !inPlace) hide();
   });
 
-  return async ({active, headerBottom, focus = false, imageFeedback = false, aiChatAccount} = {}) => {
+  return async ({active, headerBottom, focus = false, imageFeedback = false, aiChatAccount, photoReceipt,verifyVisitReturn} = {}) => {
+    if(verifyVisitReturn){
+      const departure=visitReturn;
+      if(wanted||!departure||!['account','number','visitId'].every(key=>departure.request[key]===verifyVisitReturn[key]))return;
+      const displayName=await departure.verify();
+      if(!wanted&&departure===visitReturn)return displayName;
+      return;
+    }
     if (!active) { hide(); return true; }
     if (!Number.isFinite(headerBottom) || headerBottom < 1 || headerBottom > 200) return false;
+    invalidateVisitReturn();
     const epoch=visibilityEpoch;
     const wasWanted=wanted;
     wanted = true;
@@ -43,7 +58,11 @@ function mountSocial({window, WebContentsView, session, configuration, saveImage
       remove();
       const view = createSocialView({ WebContentsView, session, configuration, saveImage, pickGroupCard, readSendShortcut,
         pickCrop:signal=>require('./chat-capture/picker.cjs').pickChatCrop(window,signal),
-        visitFriend:request=>window.webContents.send('arcade:storeFriendVisit',request),
+        visitPhotos,visitReturnInvalidated:invalidateVisitReturn,
+        visitFriend:(request,verify)=>{
+          visitReturn={request,verify};
+          window.webContents.send('arcade:storeFriendVisit',request);
+        },
         isActive:()=>wanted&&guest===view&&!window.isDestroyed() });
       guest=view;
       const contents = guest.view.webContents;
@@ -71,6 +90,7 @@ function mountSocial({window, WebContentsView, session, configuration, saveImage
       guest.view.setVisible(true);
       if(!wasWanted)guest.activate();
       if(focus===true)guest.view.webContents.focus();
+      if(photoReceipt&&!aiChatAccount&&!imageFeedback)visitPhotos?.receive(photoReceipt);
       if(imageFeedback===true)await guest.openImageFeedback(()=>wanted&&epoch===visibilityEpoch);
       if(aiChatAccount)await guest.openWorldAiChat(aiChatAccount,()=>wanted&&epoch===visibilityEpoch);
       return true;

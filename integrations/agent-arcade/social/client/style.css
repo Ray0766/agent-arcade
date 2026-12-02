@@ -101,6 +101,11 @@ dialog:has(.ai-role-library) #dialog-body > button {
 .profile{display:grid;gap:13px;padding:20px 8px;justify-items:start}.profile .avatar{width:62px;height:62px;font-size:1.4rem}.profile p{overflow-wrap:anywhere}.profile-number{width:100%}.profile-number input{font-family:ui-monospace,monospace}
 .chat{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-width:0}.chat>.empty{grid-row:1/-1}.chat header{display:flex;align-items:center;gap:10px;min-height:65px;padding:8px clamp(12px,2.3vw,28px);background:var(--paper);border-bottom:1px solid var(--line)}.chat-title{flex:1;min-width:0;overflow-wrap:anywhere}
 .chat-title h2{font-size:1rem}
+#visit-friend-planet{min-height:44px;background:var(--wash);color:var(--plum);border:1px solid var(--line);font-weight:600}
+@media(max-width:1000px){
+  #chat-head:has(#visit-friend-planet:not([hidden])){flex-wrap:wrap}
+  #visit-friend-planet{order:1;flex:0 0 100%;text-align:start;padding-inline:.85rem}
+}
 .chat-tool,#chat-consent-action button{white-space:nowrap}
 #chat-consent-action:not(:has(button:not([hidden]))){display:none}
 #chat-consent-action button{background:var(--select);color:var(--plum);font-weight:650;font-size:.83rem}
@@ -485,6 +490,12 @@ dialog:has(.album-original-header) .original-image{max-height:55dvh}
   body:has(#dialog[data-member-panel][open]) #workspace {margin-right:276px;}
   #dialog[data-member-panel] {width:276px;z-index:3;}
 }
+
+.planet-invite-card{width:min(320px,100%);max-width:100%;box-sizing:border-box;border-radius:12px;overflow:hidden;background:var(--paper);box-shadow:0 0 0 1px var(--line)}
+.planet-invite-card img{display:block;width:100%;height:auto;aspect-ratio:16/9}
+.planet-invite-card strong,.planet-invite-card p{display:block;margin:8px 12px;overflow-wrap:anywhere}
+.planet-invite-card button{margin:0 12px 10px}
+@media(max-width:680px){.planet-invite-card{width:min(256px,100%)}}
 
 /* Conversation controls share the Friends list's palette and touch targets. */
 .conversation-search{flex:1 0 100%;min-width:0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px;margin-top:4px}

@@ -7,7 +7,7 @@ const imageDownloadPath=/^\/api\/v1\/conversations\/([a-f0-9]{8}(?:-[a-f0-9]{4})
 const fileDownloadPath=/^\/api\/v1\/conversations\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/messages\/[1-9]\d{0,15}\/file\/download$/u;
 const chatFragment=/^#chat\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u;
 
-function createSocialView({ WebContentsView, session, configuration, saveImage, pickGroupCard, pickCrop, readSendShortcut, visitFriend, isActive=()=>false,
+function createSocialView({ WebContentsView, session, configuration, saveImage, pickGroupCard, pickCrop, readSendShortcut, visitFriend, visitReturnInvalidated, visitPhotos, isActive=()=>false,
   spawnSnip=require('node:child_process').spawn, openExternal=url=>require('electron').shell.openExternal(url) }) {
   const origin = serviceOrigin(configuration.origin, configuration.mode);
   const {desktopVersion} = configuration;
@@ -33,8 +33,8 @@ function createSocialView({ WebContentsView, session, configuration, saveImage, 
         const name=item.getFilename();
         if(name && Buffer.byteLength(name)<=240 && path.win32.basename(name)===name &&
             !/[<>:"/\\|?*\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]|[. ]$/u.test(name) &&
-            !/^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[0-9¹²³]) *(?:\.|$)/iu.test(name)){
-          item.setSaveDialogOptions({title:'保存聊天文件',defaultPath:name,properties:['dontAddToRecent']});
+            !/^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[0-9鹿虏鲁]) *(?:\.|$)/iu.test(name)){
+          item.setSaveDialogOptions({title:'淇濆瓨鑱婂ぉ鏂囦欢',defaultPath:name,properties:['dontAddToRecent']});
           return;
         }
       }
@@ -69,21 +69,70 @@ function createSocialView({ WebContentsView, session, configuration, saveImage, 
     },
   });
   const contents = view.webContents;
+  let visitEpoch=0;
+  if(visitPhotos||visitFriend){
+    const invalidate=()=>{
+      ++visitEpoch;
+      visitPhotos?.clear();
+      visitReturnInvalidated?.();
+    };
+    const cookieChanged=(_event,cookie)=>{
+      const domain=cookie.domain?.replace(/^\./u,'');
+      const host=new URL(origin).hostname;
+      if(cookie.name==='arcade_social'&&domain&&(host===domain||host.endsWith('.'+domain))){
+        invalidate();
+        if(visitPhotos&&!contents.isDestroyed()&&isTrusted(contents.mainFrame?.url))contents.mainFrame.send('arcade:visitPhotoReset');
+      }
+    };
+    contents.on('did-start-navigation',(_event,_url,_inPlace,main)=>{if(main)invalidate();});
+    browserSession.cookies?.on('changed',cookieChanged);
+    contents.once('destroyed',()=>{
+      browserSession.cookies?.removeListener('changed',cookieChanged);
+      invalidate();
+    });
+  }
   if(visitFriend)contents.ipc?.handle('arcade:visitFriend',async(event,input)=>{
-    const frame=event.senderFrame, address=frame?.url;
-    const current=()=>isActive()&&!contents.isDestroyed()&&event.sender===contents&&frame===contents.mainFrame&&frame.url===address;
+    const frame=event.senderFrame, address=frame?.url,epoch=visitEpoch;
+    const bound=()=>epoch===visitEpoch&&!contents.isDestroyed()&&event.sender===contents&&frame===contents.mainFrame&&frame.url===address;
+    const current=()=>isActive()&&bound();
     if(!address||!current()||!isTrusted(address))return {state:'changed'};
     const url=new URL(address), valid=n=>typeof n==='string'&&/^[a-z0-9_]{4,24}$/u.test(n);
     if(url.pathname!=='/'||url.search||!chatFragment.test(url.hash)||!valid(input?.account)||!valid(input?.number))return {state:'changed'};
-    try{
-      const response=await browserSession.fetch(origin+'/api/v1/conversations/'+url.hash.slice(6),{
+    const id=url.hash.slice(6),friend={account:input.account,number:input.number};
+    async function checkDeparture(){
+      const response=await browserSession.fetch(origin+'/api/v1/conversations/'+id,{
         credentials:'include',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(5000),
-        headers:{'X-Social-Account':input.account}});
+        headers:{'X-Social-Account':friend.account}});
       if(!response.ok)return {state:response.status>=500?'offline':'changed'};
       const {conversation}=await response.json();
-      if(!current()||conversation?.type!=='direct'||input.account===input.number||
-        ![input.account,input.number].every(n=>conversation.members?.some(m=>m.number===n&&m.kind==='human')))return {state:'changed'};
-      visitFriend({account:input.account,number:input.number});
+      if(!bound()||conversation?.id!==id||conversation.type!=='direct'||conversation.friendRemoved||friend.account===friend.number||
+        !conversation.members?.some(m=>m.number===friend.account&&m.kind==='human'))return {state:'changed'};
+      const peer=conversation.members.find(m=>m.number===friend.number&&m.kind==='human');
+      return peer?{state:'open',displayName:peer.displayName}:{state:'changed'};
+    }
+    try{
+      const departure=await checkDeparture();
+      if(!current())return {state:'changed'};
+      if(departure.state!=='open')return {state:departure.state};
+      if(input.invitation!==undefined){
+        if(!Number.isSafeInteger(input.invitation)||input.invitation<1)return {state:'changed'};
+        friend.invitation=input.invitation;
+        friend.chat=id;
+      }
+      if(visitPhotos&&typeof input.visitId==='string'&&/^[a-f0-9]{32}$/u.test(input.visitId)){
+        friend.visitId=input.visitId;
+        visitPhotos.depart({...friend,
+          current:()=>!contents.isDestroyed()&&contents.mainFrame===frame&&frame.url===address,
+          deliver:(bytes,planet)=>{
+            if(isActive())frame.send('arcade:visitPhotoPreview',{visitId:friend.visitId,id,bytes,planet});
+          },
+        });
+      }else visitPhotos?.clear();
+      visitFriend(friend,async()=>{
+        if(!bound())return;
+        const {displayName}=await checkDeparture();
+        if(bound()&&typeof displayName==='string')return displayName.trim()||undefined;
+      });
       return {state:'opened'};
     }catch{return {state:'offline'};}
   });
@@ -169,7 +218,7 @@ function createSocialView({ WebContentsView, session, configuration, saveImage, 
       if(personal){
         const [{user},{profile}]=await Promise.all([read('me'),read(direct?'personal-ai/private-profile':'personal-ai/profile')]);
         if(!user||profile?.owner!==user.number||profile.number!==input.roleId||profile.profileRevision!==roleRevision)return null;
-        return {account:user.number,groupId:'',groupTitle:direct?'私聊角色设定':'群聊角色设定',personal:true,direct,roleId:profile.number,
+        return {account:user.number,groupId:'',groupTitle:direct?'绉佽亰瑙掕壊璁惧畾':'缇よ亰瑙掕壊璁惧畾',personal:true,direct,roleId:profile.number,
           roleName:profile.displayName,profileRevision:profile.profileRevision,
           ...(direct&&{portraitApproved:profile.portraitApproved})};
       }

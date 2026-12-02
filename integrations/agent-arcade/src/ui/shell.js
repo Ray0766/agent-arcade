@@ -53,6 +53,7 @@
   let bothouseActive=false,bothouseEpoch=0,bothousePanel,bothouseBack,bothouseCopy,bothouseRetry,bothouseChoose;
   let worldActive=false,residentStrip,residentButton,residentRetry,residentNote,residentState,residentBusy=false;
   let worldFriend,visitsButton,visitsNote,visitSharing;
+  let returnName,returnCheck,returnTimer;
   const residentMessages={
     ready:['连接后，访客可见已授权 AI 的名称、形象和近期活动。好友来访可单独设置。','Visitors can see your connected AI and their recent activity. You can control friend visits separately.'],
     home:['请先回到自己的星球。','Land on your own planet first.'],
@@ -129,6 +130,29 @@
     bothouseRetry.hidden=state==='loading'||state==='ready';
     bothouseChoose.hidden=worldActive||bothouseRetry.hidden;
   }
+  function paintVisitReturn(){
+    const text=returnName?tr('返回与'+returnName+'的聊天','Back to chat with '+returnName):tr('返回消息','Back to messages');
+    setText(bothouseBack,text);
+    label(bothouseBack,text);
+    bothouseBack.toggleAttribute('data-visit-return',Boolean(returnName));
+  }
+  function clearVisitReturn(){
+    clearTimeout(returnTimer);
+    returnCheck=returnName=undefined;
+    paintVisitReturn();
+  }
+  function checkVisitReturn(friend){
+    const current=returnCheck={};
+    const update=async()=>{
+      let name;
+      try{name=await storeSocial({verifyVisitReturn:friend});}catch{}
+      if(returnCheck!==current)return;
+      returnName=typeof name==='string'&&name.length&&!/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(name)?name:undefined;
+      paintVisitReturn();
+      returnTimer=setTimeout(update,5000);
+    };
+    void update();
+  }
   async function showBothouse(action='open',friend){
     worldFriend=friend;
     toggleSocialMenu(false,{focus:false});
@@ -139,6 +163,8 @@
     document.documentElement.dataset.storeSocial='open';
     document.documentElement.dataset.storeBothouse='open';
     main.inert=true;
+    clearVisitReturn();
+    if(worldActive&&friend)checkVisitReturn(friend);
     bothouseBack.hidden=false;
     bothouseBack.focus({preventScroll:true});
     paintBothouse('loading');
@@ -156,15 +182,16 @@
       }
     }
   }
-  function leaveBothouse(){
+  function leaveBothouse(photoReceipt){
     if(!bothouseActive)return;
     bothouseActive=false;++bothouseEpoch;
+    clearVisitReturn();
     residentStrip.hidden=true;residentBusy=false;delete bar.dataset.worldResidents;
     delete document.documentElement.dataset.storeBothouse;
     delete document.documentElement.dataset.storeSocial;
     main.inert=false;
     bothouseBack.hidden=true;bothousePanel.hidden=true;
-    void window.arcade.storeBothouse({action:'close'}).catch(()=>{});
+    void window.arcade.storeBothouse({action:'close',photoReceipt}).catch(()=>{});
   }
   function paintSocialButtons(){
     for(const [name,button] of Object.entries(wsButtons))
@@ -257,8 +284,10 @@
       bothousePanel.append(bothouseCopy,bothouseRetry,bothouseChoose);document.body.append(bothousePanel);
       window.arcade.onStoreBothouseUnavailable?.(()=>{if(bothouseActive){residentStrip.hidden=true;delete bar.dataset.worldResidents;paintBothouse('offline');}});
       window.arcade.onStoreFriendVisit?.(friend=>{if(socialActive&&!imageFeedbackReturn)void showBothouse('world',friend);});
+      window.arcade.onStoreVisitReturnInvalidated?.(clearVisitReturn);
       window.arcade.onStoreBothouseReturn?.(intent=>{
-        if(bothouseActive)void showSocial(true,worldActive?intent?.aiChatAccount:undefined);
+        if(!bothouseActive||intent?.photoReceipt&&intent.visitId!==worldFriend?.visitId)return;
+        void showSocial(true,worldActive?intent?.aiChatAccount:undefined,worldActive?intent?.photoReceipt:undefined);
       });
     }
     add(['设备','Devices'],'store-devices','devices');
@@ -323,8 +352,8 @@
     resize.observe(bar);
     resize.observe(socialMenu);
   }
-  async function showSocial(focus=false,aiChatAccount){
-    leaveBothouse();
+  async function showSocial(focus=false,aiChatAccount,photoReceipt){
+    leaveBothouse(photoReceipt);
     toggleSocialMenu(false,{focus:false});
     const epoch=++socialEpoch;
     socialActive=true;
@@ -335,7 +364,7 @@
     paintSocialButtons();
     socialState('loading');
     let loaded=false;
-    try{loaded=await storeSocial({active:true,headerBottom:socialHeaderBottom(),focus,aiChatAccount,...(imageFeedbackReturn&&{imageFeedback:true})});}catch{}
+    try{loaded=await storeSocial({active:true,headerBottom:socialHeaderBottom(),focus,aiChatAccount,photoReceipt,...(imageFeedbackReturn&&{imageFeedback:true})});}catch{}
     if(epoch===socialEpoch){
       socialState(loaded?'ready':'error');
       if(focus&&!loaded)socialRetry.focus({preventScroll:true});
@@ -521,7 +550,7 @@
       setText(socialButton,tr('返回消息','Back to messages'));setText(socialMore,tr('更多','More'));
       if(bothouseBack){
         drawResidents();
-        setText(bothouseBack,tr('返回消息','Back to messages'));
+        paintVisitReturn();
         setText(bothouseRetry,tr('重试','Retry'));
         setText(bothouseChoose,tr('选择 Bothouse 配置…','Choose Bothouse configuration…'));
         bothouseBack.setAttribute('aria-keyshortcuts','Alt+ArrowLeft');

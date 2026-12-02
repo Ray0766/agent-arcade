@@ -132,6 +132,21 @@ function planetPublishers({store,bothouse,socialOrigin,env=process.env}){
     const row=homeRow(number);
     return {account,number,worldOrigin:origin,planetId:row&&row.visits!=='closed'?row.planet:null};
   }
+  let healthFlight;
+  async function availableFriendPlanet(account,number){
+    const destination=friendPlanet(account,number);
+    if(!validPlanet(destination.planetId))return {...destination,planetId:null};
+    // Share only the in-flight world health check. Each caller re-reads its own grant.
+    healthFlight??=fetch(origin+'/healthz',{redirect:'error',signal:AbortSignal.timeout(2000)})
+      .then(async response=>{
+        if(!response.ok){await response.body?.cancel();return false;}
+        return (await response.json())?.ok===true;
+      }).catch(()=>false).finally(()=>{healthFlight=undefined;});
+    const online=await healthFlight;
+    const latest=friendPlanet(account,number);
+    if(!online)fail(503,'planet_offline','小星球暂时无法连接。');
+    return latest.planetId===destination.planetId?{...latest,available:true}:{...latest,planetId:null};
+  }
   function visitStatus(access,{worldOrigin,planetId}){
     if(!origin||worldOrigin!==origin||!validPlanet(planetId)||!/^[a-f0-9]{64}$/u.test(access))problem('binding');
     const session=store.one(`SELECT s.account FROM world_visit_checks v JOIN sessions s ON s.digest=v.session
@@ -337,7 +352,7 @@ function planetPublishers({store,bothouse,socialOrigin,env=process.env}){
     store.run(`UPDATE friend_world_homes SET visits='closed',revision=revision+1
       WHERE account=? AND issuer=? AND world=? AND visits='residents'`,account,socialOrigin(),origin);
   }
-  return {start,view,change,friendPlanet,issueTicket,redeemTicket,visits,shareVisits,visitStatus,unpair,
+  return {start,view,change,friendPlanet,availableFriendPlanet,issueTicket,redeemTicket,visits,shareVisits,visitStatus,unpair,
     endSession:d=>{if(d)cancel(j=>j.session===d);},
     close:()=>{
       closed=true;tickets.clear();pending.clear();
