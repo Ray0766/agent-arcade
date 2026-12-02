@@ -66,6 +66,9 @@
    <button id="members" class="chat-tool" type="button" hidden>群成员</button>
    <div id="chat-consent-action"></div>
    <button id="chat-settings-toggle" class="chat-tool" type="button" popovertarget="chat-settings" hidden>会话设置</button>
+   <button id="group-announcement-banner" type="button" hidden>
+    <strong>群公告</strong><span></span><span class="announcement-open">查看</span>
+   </button>
   </header>
   <div id="history" class="history" aria-label="聊天记录" tabindex="-1" hidden></div>
   <form id="composer" class="composer" hidden>
@@ -119,6 +122,7 @@
  </section>
 </main>
 <div id="chat-settings" class="action-popover" popover aria-label="会话设置">
+ <button id="group-announcement-settings" type="button" hidden>群公告</button>
  <button type="button" id="visit-friend-planet" hidden>拜访好友星球</button>
  <button id="group-poll-create" type="button" hidden>发起投票</button>
  <button id="history-search" type="button" hidden>搜索消息</button>
