@@ -913,33 +913,84 @@ $('#back-from-author').addEventListener('click',()=>{
 });
 const authorAlbumAction=$('#author-page-album');
 const authorMessageAction=$('#author-page-message');
+const authorVisitAction=$('#author-page-visit');
+let authorVisitLookup;
 function canMessageFeedAuthor(author) {
   return tab==='feed'&&author?.kind==='human'&&author.number===feedAuthor&&author.number!==user?.number&&
     friends.some(friend=>friend.kind==='human'&&friend.number===author.number);
 }
 function renderAuthorMessageAction() {
   authorMessageAction.hidden=!canMessageFeedAuthor(authorAlbumProfile);
+  if(authorMessageAction.hidden){
+    authorVisitLookup=undefined;
+    authorVisitAction.hidden=true;
+    return;
+  }
+  const author=authorAlbumProfile,account=user.number,epoch=generation;
+  if(authorVisitLookup?.author===author&&authorVisitLookup.epoch===epoch)return;
+  const lookup=authorVisitLookup={author,epoch};
+  const current=()=>authorVisitLookup===lookup&&generation===epoch&&canMessageFeedAuthor(author);
+  // The author header only needs the sharing grant. Check world health at departure.
+  void isFriendPlanetShared(account,author.number).then(shared=>{
+    if(current())authorVisitAction.hidden=!shared;
+  }).catch(()=>{if(current())authorVisitAction.hidden=true;})
+    .finally(()=>{if(authorVisitLookup===lookup)authorVisitLookup=undefined;});
 }
-authorMessageAction.addEventListener('click',async()=>{
+async function isFriendPlanetShared(account,number){
+  const peer=await api('/friend-planet?number='+encodeURIComponent(number),undefined,{expectedAccount:account});
+  return peer.account===account&&peer.number===number&&Boolean(peer.planetId);
+}
+async function visitSharedFriendPlanet({account,number,current,feedback}){
+  const active=()=>account===user?.number&&current();
+  if(!active())return;
+  if(!await isFriendPlanetShared(account,number)){
+    if(active())feedback('这位好友目前没有共享可拜访的星球。');
+    return;
+  }
+  if(!active())return;
+  if(typeof window.arcadeWorldVisit?.open!=='function'){
+    feedback('请在 Agent Arcade 桌面版拜访这位好友的星球。');
+    return;
+  }
+  const {conversation:direct}=await api('/direct',{number},{expectedAccount:account});
+  if(!active())return;
+  const epoch=generation,opening=goChat(direct.id,false,account),visit=chatVisit;
+  await opening;
+  if(generation===epoch&&user?.number===account&&chatVisit===visit&&chat===direct.id&&routeId()===direct.id&&
+     tab==='messages'&&conversation?.type==='direct'&&!conversation.friendRemoved&&
+     conversation.members.some(member=>member.kind==='human'&&member.number===number))
+    await openFriendPlanet();
+}
+authorMessageAction.addEventListener('click',()=>void openAuthorDirect(false));
+authorVisitAction.addEventListener('click',()=>void openAuthorDirect(true));
+async function openAuthorDirect(visiting){
   const author=authorAlbumProfile,account=user?.number,epoch=generation;
-  const current=()=>generation===epoch&&user?.number===account&&canMessageFeedAuthor(author);
+  const current=()=>generation===epoch&&user?.number===account&&authorAlbumProfile===author&&canMessageFeedAuthor(author);
   if(!account||!current()||authorMessageAction.disabled)return;
-  authorMessageAction.disabled=true;
+  authorMessageAction.disabled=authorVisitAction.disabled=true;
   try {
-    const {conversation}=await api('/direct',{number:author.number},{expectedAccount:account});
-    if(current())await goChat(conversation.id,false,account);
+    if(visiting){
+      await visitSharedFriendPlanet({account,number:author.number,current,feedback:notice=>{
+        feedStatus.textContent=notice;
+        renderAuthorMessageAction();
+      }});
+      return;
+    }
+    const {conversation:direct}=await api('/direct',{number:author.number},{expectedAccount:account});
+    if(current())await goChat(direct.id,false,account);
   } catch(error) {
     if(current()) {
       if(error.status===403){
         authorMessageAction.hidden=true;
+        authorVisitAction.hidden=true;
         feedStatus.textContent='当前无法向这位作者发消息，请确认好友关系。';
         void sync();
       }else feedStatus.textContent=textError(error);
     }
   } finally {
-    authorMessageAction.disabled=false;
+    authorMessageAction.disabled=authorVisitAction.disabled=false;
   }
-});
+}
 authorAlbumAction.addEventListener('click',()=>{
   if(tab==='feed'&&authorAlbumProfile?.number===feedAuthor)showAuthorAlbum(authorAlbumProfile);
 });
