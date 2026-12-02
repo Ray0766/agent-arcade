@@ -74,7 +74,7 @@ export class VisitorWatering {
   private readonly wetMaterial = new T.MeshStandardMaterial({ color: '#392b26', roughness: .32 });
 
   constructor(private readonly scene: T.Scene, private readonly panel: HTMLElement, leaveMouseLook: () => void,
-    private readonly onWatered?: (scope: string) => void) {
+    private readonly onWatered?: (scope: string, potId: string, startedAt: number) => void) {
     this.button.type = 'button';
     this.button.id = 'visitor-watering';
     this.button.className = 'primary';
@@ -205,7 +205,7 @@ export class VisitorWatering {
             this.scene.add(mesh);
             this.wet.set(flower.key, { flower, mesh });
           }
-          if (!bed) this.onWatered?.(this.scope);
+          if (!bed) this.onWatered?.(this.scope, flower.object.id, this.started);
           this.cancel();
         } else {
           const aim = end.clone().sub(player.root.position).projectOnPlane(up).normalize();

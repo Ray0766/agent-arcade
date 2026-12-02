@@ -1,0 +1,22 @@
+#cooperative-watering-hud {
+  pointer-events: none;
+  max-width: min(280px, calc(100vw - 32px));
+  padding: 9px 12px;
+  border: 1px solid #a5b49a;
+  border-radius: 12px;
+  color: #294338;
+  background: #f5eed8;
+  font: 13px/1.4 system-ui;
+}
+#cooperative-watering-hud[hidden], #cooperative-watering-hud [hidden] { display: none !important; }
+#cooperative-watering-hud p { margin: 0; }
+#cooperative-watering-hud div { display: flex; flex-wrap: wrap; gap: 7px; }
+#cooperative-watering-hud button {
+  pointer-events: auto;
+  min-height: 44px;
+  margin-top: 6px;
+  padding: 5px 10px;
+  border: 1px solid #91a98f;
+  border-radius: 8px;
+  cursor: pointer;
+}
