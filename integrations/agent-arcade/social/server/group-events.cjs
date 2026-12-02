@@ -8,6 +8,7 @@ function checkWriter(store,account,chatId,body){
   if(body.membershipRevision!==chat.membershipRevision)fail(409,'event_session','成员身份已变化，请重新打开群聊');
   if(store.user(account).kind!=='human')fail(403,'event_human_only','请用真人群成员账号操作');
   if(typeof body.clientId!=='string'||!/^[A-Za-z0-9_-]{8,100}$/u.test(body.clientId))fail(400,'client_id','重试编号无效');
+  return chat;
 }
 
 function singleLine(input,limit){
@@ -56,4 +57,4 @@ function setAttendance(store,account,chatId,message,body){
   return {event:store.eventSummaries(account,chatId,[message])[message]};
 }
 
-module.exports={createEvent,setAttendance};
+module.exports={checkWriter,createEvent,setAttendance};

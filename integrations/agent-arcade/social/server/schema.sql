@@ -622,3 +622,28 @@ CREATE TABLE IF NOT EXISTS group_event_attendance_receipts (
   message INTEGER NOT NULL REFERENCES group_message_events(message) ON DELETE CASCADE,
   attending INTEGER NOT NULL CHECK(attending IN (0,1)), PRIMARY KEY(account,nonce)
 );
+CREATE TABLE IF NOT EXISTS group_member_nicknames (
+  chat TEXT NOT NULL, account TEXT NOT NULL, nickname TEXT NOT NULL,
+  PRIMARY KEY(chat,account),
+  FOREIGN KEY(chat,account) REFERENCES members(chat,account) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS group_preparations (
+  message INTEGER PRIMARY KEY REFERENCES messages ON DELETE CASCADE,
+  chat TEXT NOT NULL REFERENCES chats, title TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 0,
+  UNIQUE(message,chat)
+);
+CREATE TABLE IF NOT EXISTS group_preparation_claims (
+  position INTEGER PRIMARY KEY, message INTEGER NOT NULL, chat TEXT NOT NULL,
+  account TEXT NOT NULL, item TEXT NOT NULL, ready INTEGER NOT NULL CHECK(ready IN (0,1)),
+  UNIQUE(message,account),
+  FOREIGN KEY(message,chat) REFERENCES group_preparations(message,chat) ON DELETE CASCADE,
+  FOREIGN KEY(chat,account) REFERENCES members(chat,account) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS group_preparation_claim_member ON group_preparation_claims(chat,account);
+CREATE TRIGGER IF NOT EXISTS preparation_claim_removed AFTER DELETE ON group_preparation_claims BEGIN
+  UPDATE group_preparations SET version=version+1 WHERE message=OLD.message;
+END;
+CREATE TABLE IF NOT EXISTS group_preparation_receipts (
+  account TEXT NOT NULL REFERENCES users, nonce TEXT NOT NULL, message INTEGER NOT NULL REFERENCES group_preparations ON DELETE CASCADE,
+  digest TEXT NOT NULL, PRIMARY KEY(account,nonce)
+);
