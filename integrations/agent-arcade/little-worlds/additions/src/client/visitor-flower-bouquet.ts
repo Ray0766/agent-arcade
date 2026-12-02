@@ -3,8 +3,8 @@ import { disposeObject3D } from '../assets/claude-geometry/core/dispose.ts';
 import { COURTYARD_PLANTINGS, courtyardBedFlowers } from '../shared/courtyard-plantings.ts';
 import type { GroundPose, GroundWorld } from '../shared/physics/world.ts';
 import type { PlanetView, PlacedObject } from '../shared/planets.ts';
-import { courtyardPetalMaterial } from './courtyard-petal-material.ts';
-import { flowerFoliage } from './nature-art.ts';
+import { makeBouquet } from './bouquet-model.ts';
+import type { HeldBouquet } from '../shared/bouquet-handoff.ts';
 import { alignVisitorHandProp } from './visitor-hand-slot.ts';
 import { type HomePottery } from '../shared/home.ts';
 import { buildHomePottery } from './home-furniture-models.ts';
@@ -53,35 +53,6 @@ function nearbyBed({ world, pose, objects, getModel, bedPalettes }: Site): Bed |
   return bed;
 }
 
-function makeBouquet({ main, accent }: Arrangement, wrapped = true) {
-  const root = new T.Group();
-  if (wrapped) {
-    const paper = new T.Mesh(new T.CylinderGeometry(.19, .034, .30, 8, 1, true),
-      new T.MeshStandardMaterial({ color: '#f1d9a9', side: T.DoubleSide, roughness: .93 }));
-    paper.position.y = -.045;
-    root.add(paper);
-    const tie = new T.Mesh(new T.CylinderGeometry(.087, .081, .027, 8),
-      new T.MeshStandardMaterial({ color: '#718164', roughness: .8 }));
-    tie.position.y = -.091;
-    root.add(tie);
-  }
-  const tuck = (flower: Flower, x: number, y: number, z: number, width: number, height: number, tilt: number) => {
-    const spray = new T.Group();
-    for (const { geometry, material, texture } of flowerFoliage())
-      spray.add(new T.Mesh(geometry, texture === 'flowers' ? courtyardPetalMaterial(flower, material) : material));
-    spray.position.set(x, y, z);
-    spray.scale.set(width, height, width);
-    spray.rotation.set(.15, x < 0 ? .28 : -.24, tilt);
-    root.add(spray);
-  };
-  tuck(main, 0, .055, .005, .34, .44, -.04);
-  tuck(main, -.072, .065, -.028, .25, .36, .12);
-  tuck(accent, .144, .040, .034, .26, .31, -.32);
-  tuck(accent, -.144, .031, .09, .25, .30, .32);
-  if (wrapped) root.rotation.z = -.10;
-  return root;
-}
-
 function vaseFlowers(vessel: T.Object3D, arrangement: Arrangement) {
   // The clay model's own bounding box gives the lip height for both shapes.
   vessel.updateWorldMatrix(true, false);
@@ -120,6 +91,8 @@ export class VisitorFlowerBouquet {
   private scope: string | null = null;
   private offer: Bed | null = null;
   private source: Bed | null = null;
+  private shared?: HeldBouquet;
+  get flowers() { return this.tryingVase ? undefined : this.shared; }
   private committed = false;
   private inspecting = false;
   private model: T.Group | null = null;
@@ -192,6 +165,7 @@ export class VisitorFlowerBouquet {
     get('confirm').onclick = () => {
       if (!this.scope || !this.source || !this.model) return;
       this.committed = true;
+      this.shared = { id: crypto.randomUUID(), ...this.arrangement() };
       this.source = null;
       this.dialog.close();
     };
@@ -295,6 +269,7 @@ export class VisitorFlowerBouquet {
     this.model = null;
     this.mount.visible = false;
     this.source = null;
+    this.shared = undefined;
     this.committed = this.inspecting = false;
     if (this.dialog.open) this.dialog.close();
   }

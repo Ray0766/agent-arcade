@@ -1,4 +1,8 @@
 body:not(.in-space,.building,.home-interior-active) .interaction[data-visitor-bouquet] { display: block !important; }
+body:not(.in-space,.building,.home-interior-active) .interaction[data-bouquet-handoff] { display: block !important; }
+#bouquet-handoff { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:6px; margin-top:6px; }
+#bouquet-handoff span:not(:empty) { padding:5px 9px; border-radius:4px; background:var(--ui-panel); color:var(--ink); font-size:13px; }
+#bouquet-handoff button { min-height:44px; }
 #visitor-flower-bouquet, #visitor-bouquet-inspect { min-height: 44px; margin-inline-start: 6px; }
 #visitor-bouquet-dialog {
   box-sizing: border-box;
