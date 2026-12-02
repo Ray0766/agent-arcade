@@ -1,0 +1,56 @@
+
+#home-pottery-editor {
+  box-sizing: border-box;
+  width: min(680px, calc(100vw - 28px));
+  max-height: calc(100dvh - 28px);
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--ui-dialog-border);
+  border-radius: 16px;
+  background: var(--ui-dialog-surface);
+  color: var(--ui-dialog-text);
+  box-shadow: 0 16px 50px #263b3755;
+  font: inherit;
+}
+#home-pottery-editor::backdrop { background: #29373388; }
+#home-pottery-editor [hidden] { display: none !important; }
+#home-pottery-editor header, .home-pottery-actions { padding: 14px 20px; }
+#home-pottery-editor h2 { margin: 0; font-size: 1.2rem; }
+.home-pottery-workbench {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 20px;
+  padding: 0 20px;
+}
+.home-pottery-stage {
+  display: grid;
+  place-items: center;
+  min-height: 250px;
+  overflow: hidden;
+  border-radius: 9px;
+  background: #d9cbb2;
+}
+.home-pottery-stage canvas { display: block; width: 100%; height: 250px; }
+.home-pottery-stage p { margin: 16px; }
+.home-pottery-controls { display: grid; gap: 7px; }
+.home-pottery-controls label { display: grid; gap: 4px; font-size: .9rem; }
+.home-pottery-controls input { width: 100%; min-height: 30px; margin: 0; accent-color: var(--ui-teal); }
+#home-pottery-editor :is(select, button) {
+  min-height: 44px;
+  padding: 7px 12px;
+  border: 1px solid var(--ui-dialog-border);
+  border-radius: 9px;
+  background: var(--ui-ground-paper);
+  color: var(--ui-ground-ink);
+  font: inherit;
+}
+#home-pottery-editor :focus-visible { outline: 2px solid var(--ui-preview-focus); outline-offset: 2px; }
+.home-pottery-actions { display: flex; justify-content: flex-end; gap: 8px; }
+#home-pottery-editor #home-pottery-confirm { background: var(--ui-teal); color: var(--ui-secondary-ink); }
+#home-pottery-editor button:disabled { opacity: .55; }
+@media (max-width: 540px) {
+  .home-pottery-workbench { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .home-pottery-stage { min-height: 156px; }
+  .home-pottery-stage canvas { height: 156px; }
+}

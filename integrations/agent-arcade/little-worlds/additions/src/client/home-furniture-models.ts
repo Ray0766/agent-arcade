@@ -1,3 +1,4 @@
+import type { HomePottery } from '../shared/home.ts';
 import * as T from 'three';
 import type { HomeItemKind, HomeShelfStyle } from '../shared/home.ts';
 import table from '../assets/kenney-furniture/tableRound.glb?url';
@@ -44,6 +45,58 @@ async function fitModel(model: FurnitureModel) {
 type ShelfContents = Record<'default' | HomeShelfStyle, T.Group>;
 type FurnitureTemplate = { root: T.Group; shelf: ShelfContents | null };
 
+const greeneryJar = 'greenery-pottery';
+const originalJarColor = '#6e9c88';
+const glazeColors = { original: originalJarColor, celadon: '#a8bea4', terracotta: '#ba7052' } as const;
+
+export function buildHomePottery(pottery?: HomePottery): T.Object3D {
+  if (!pottery) {
+    const profile = [[.07, 0], [.095, .08], [.09, .17], [.06, .215], [.065, .24], [0, .24]];
+    return new T.Mesh(new T.LatheGeometry(profile.map(([radius, y]) => new T.Vector2(radius, y)), 12),
+      new T.MeshStandardMaterial({ color: originalJarColor, roughness: .85 }));
+  }
+
+  const slider = (value: number) => Number.isFinite(value) ? T.MathUtils.clamp(value, 0, 1) : .5;
+  const belly = slider(pottery.belly), mouth = slider(pottery.mouth);
+  const radius = T.MathUtils.lerp(.073, .132, belly);
+  const height = T.MathUtils.lerp(.36, .21, belly);
+  const lip = T.MathUtils.lerp(.024, .076, mouth);
+  const neck = lip * .83;
+  const profile = [
+    [0, 0], [radius * .58, 0], [radius * .68, .012],
+    [radius * .94, height * .20], [radius, height * .36], [radius * .94, height * .53],
+    [radius * .72 + neck * .20, height * .68], [neck, height * .83],
+    [neck, height - .018], [lip, height - .012], [lip, height - .004],
+    [lip - .004, height], [lip - .011, height - .003],
+    [neck - .008, height - .020], [neck - .008, height * .81],
+    [radius * .65, height * .60], [radius * .82, height * .36],
+    [radius * .52, .023], [0, .023],
+  ];
+  const material = new T.MeshStandardMaterial({ color: glazeColors[pottery.glaze] ?? originalJarColor, roughness: .85 });
+  material.userData.ownedResource = true;
+  const jar = new T.Mesh(new T.LatheGeometry(profile.map(([r, y]) => new T.Vector2(r, y)), 24), material);
+  jar.castShadow = jar.receiveShadow = true;
+  return jar;
+}
+
+export function buildHomeGreeneryShelf(template: T.Group, pottery?: HomePottery): T.Group {
+  const contents = template.clone(true);
+  const oldJar = contents.getObjectByName(greeneryJar);
+  if (pottery && oldJar?.parent) {
+    const jar = buildHomePottery(pottery);
+    jar.name = oldJar.name;
+    jar.position.copy(oldJar.position);
+    // Leave the mouth visible beside the front upright in the regular room view.
+    jar.position.x += .072;
+    jar.position.z -= .016;
+    jar.quaternion.copy(oldJar.quaternion);
+    jar.scale.copy(oldJar.scale);
+    oldJar.parent.add(jar);
+    oldJar.removeFromParent();
+  }
+  return contents;
+}
+
 async function makeShelfContents(): Promise<ShelfContents> {
   // The original GLB's three shelf surfaces are at y=.13, .37 and .61 of .88.
   const [lower, middle, upper] = [.13, .37, .61].map(y => y * models.shelf.size[1] / .88);
@@ -54,10 +107,8 @@ async function makeShelfContents(): Promise<ShelfContents> {
     fitModel({ url: radio, size: [.23, .17, .12], turn: Math.PI }),
     fitModel({ url: plant, size: [.28, .37, .2] }).catch(() => null),
   ]);
-  // Keep the stoneware jar silhouette from the original room's open shelf.
-  const jarProfile = [[.07, 0], [.095, .08], [.09, .17], [.06, .215], [.065, .24], [0, .24]];
-  const jar = new T.Mesh(new T.LatheGeometry(jarProfile.map(([radius, y]) => new T.Vector2(radius, y)), 12),
-    new T.MeshStandardMaterial({color: '#6e9c88', roughness: .85}));
+  const jar = buildHomePottery();
+  jar.name = greeneryJar;
   const lowerBooks = bookStack.clone(true);
   storageBox.position.set(-.13, lower, -.035);
   lowerBooks.position.set(.10, lower, -.042);
