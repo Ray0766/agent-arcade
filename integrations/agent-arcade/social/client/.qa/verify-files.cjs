@@ -43,7 +43,7 @@ async function main(){
     for(const page of [a,b])page.on('pageerror',err=>errorLog.push(err.message));
     const bytes=Buffer.from([0,1,13,10,255,33,128,42,0,190,3]);
     const sample={name:'合成 测量结果.bin',mimeType:'application/octet-stream',buffer:bytes};
-    async function select(){await btn(a,'文件').click();await a.locator('#dialog input[type=file]').setInputFiles(sample);}
+    async function select(){await btn(a,'工具').click();await btn(a,'文件').click();await a.locator('#dialog input[type=file]').setInputFiles(sample);}
     await select();await btn(a,'关闭').click();
     assert.equal(store.one('SELECT count(*) n FROM message_files').n,0);
     await select();
@@ -78,6 +78,7 @@ async function main(){
     assert.equal((await raw('empty.txt',bytes)).status(),409);
     const picture=await a.evaluate(()=>{const c=document.createElement('canvas');c.width=19;c.height=13;const ctx=c.getContext('2d');ctx.fillStyle='#0c98db';ctx.fillRect(0,0,19,13);return c.toDataURL().split(',')[1];});
     async function paste(){
+      await btn(a,'工具').click();
       await btn(a,'截图').click();
       await a.locator('#dialog form').evaluate((form,encoded)=>{
         const dt=new DataTransfer();

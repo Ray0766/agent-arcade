@@ -5,7 +5,7 @@ const root=path.resolve(__dirname,'../../..'), files=path.join(root,'social/wind
 const {SocialStore}=require(path.join(root,'social/server/store.cjs')),{createServer}=require(path.join(root,'social/server/http.cjs'));
 const out=process.argv[2]?path.resolve(process.argv[2]):fs.mkdtempSync(path.join(os.tmpdir(),'friends-crop-proof-'));
 fs.mkdirSync(out,{recursive:true});
-const store=new SocialStore(path.join(fs.mkdtempSync(path.join(os.tmpdir(),'crop-')),'test.sqlite'));
+const store=new SocialStore(':memory:');
 const server=createServer(store,{}).listen(0,'127.0.0.1');
 let browser,origin;
 const report={kind:'headless Edge; synthetic source stream and IPC; real picker crop, chat, storage, recipient',cases:{}};
@@ -28,9 +28,9 @@ async function main(){
    if(channel==='arcade:pickChatCrop')return await new Promise(r=>finish=r);
    if(channel==='arcade:cancelChatCrop'){report.sawCancel=true;}
  });
- await sender.addInitScript({content:"{const process={isMainFrame:true,argv:['--arcade-chat-crop']};const require=()=>({ipcRenderer:{invoke:async ch=>{const b=await desktopIPC(ch);return Array.isArray(b)?new Uint8Array(b):b;},send:desktopIPC}});"+fs.readFileSync(path.join(root,'social/windows/privacy-preload.cjs'),'utf8')+"}"});
+ await sender.addInitScript({content:"{const process={isMainFrame:true,argv:['--arcade-chat-crop']};const require=()=>({contextBridge:{exposeInMainWorld:(name,value)=>{window[name]=value;}},ipcRenderer:{invoke:async ch=>{const b=await desktopIPC(ch);return Array.isArray(b)?new Uint8Array(b):b;},send:desktopIPC}});"+fs.readFileSync(path.join(root,'social/windows/privacy-preload.cjs'),'utf8')+"}"});
  const p=await sender.newPage();await p.goto(origin+'/#chat/'+direct.id);
- const fallback=async()=>{await p.locator('#chat-screenshot').click();await p.getByRole('button',{name:'应用内截图'}).click();await expect.poll(()=>typeof finish).toBe('function');};
+ const fallback=async()=>{await p.getByRole('button',{name:'工具',exact:true}).click();await p.locator('#chat-screenshot').click();await p.getByRole('button',{name:'应用内截图'}).click();await expect.poll(()=>typeof finish).toBe('function');};
  const messages=async id=>(await api(other,'/conversations/'+id+'/messages')).messages;
  await fallback();
  const local=await browser.newContext();

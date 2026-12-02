@@ -127,19 +127,15 @@ dialog:has(.ai-role-library) #dialog-body > button {
 .message-action-trigger{min-width:36px;min-height:30px;padding:0 .28rem;line-height:1;color:var(--muted);font-size:1.12rem;font-weight:700}
 .message-action-trigger:hover,.message-action-trigger[aria-expanded=true]{color:var(--plum);background:var(--select)}
 .bubble .body{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.57;background:var(--paper);padding:.58rem .8rem;border-radius:4px 14px 14px 14px}.bubble.mine .body{background:var(--tint);border-radius:14px 4px 14px 14px}
-.composer{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:end;gap:8px;background:var(--paper);border-top:1px solid var(--line);padding:11px clamp(11px,3vw,38px) max(11px,env(safe-area-inset-bottom))}.composer:has(#composer-media[hidden]){grid-template-columns:minmax(0,1fr) auto}.composer textarea{resize:vertical;max-height:135px;background:var(--wash);border-color:var(--line)}.composer .feedback{grid-column:1/-1}
-.composer-media{display:flex;gap:2px}.composer-media button{border-color:transparent;padding-inline:.55rem}.composer-media button:hover{background:var(--select)}
-.composer-media .sticker-trigger{min-width:35px;font-size:1.3rem;line-height:1}
+.composer {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:6px 8px;background:var(--paper);border-top:1px solid var(--line);padding:9px clamp(12px,2.25vw,32px) max(8px,env(safe-area-inset-bottom))}
+.workspace.in-chat > .chat {min-height:0}
+.composer .feedback {grid-column:1/-1}
 .sticker-picker{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .sticker-picker button{display:grid;justify-items:center;gap:5px;padding:8px 4px;font-size:.8rem}
 .sticker-picker img{width:64px;height:64px;max-width:100%;object-fit:contain}
 .saved-sticker{display:grid;align-content:start;gap:4px}
 .avatar.human-avatar img{width:100%;height:100%;object-fit:cover}
 .avatar-preview{width:96px;height:96px;object-fit:cover;border-radius:20px}
-@media(max-width:420px){
-  .composer{grid-template-columns:minmax(0,1fr) auto}
-  .composer-media{grid-column:1/-1}
-}
 .voice-player{display:block;width:min(100%,360px)}
 .bubble .ai-markdown{white-space:normal}
 .ai-markdown>*{margin:0}.ai-markdown>*+*{margin-top:.48em}
@@ -269,10 +265,6 @@ dialog{border:1px solid var(--line);border-radius:20px;padding:16px;color:var(--
 
 .chat-file-name{display:block;overflow-wrap:anywhere}
 .save-chat-file{display:inline-block;margin-inline-start:.75rem}
-@media(max-width:680px){
-  .composer:has(#composer-media:not([hidden])){grid-template-columns:minmax(0,1fr) auto}
-  .composer-media{grid-column:1/-1;flex-wrap:wrap}
-}
 /* Friends messenger. Row, message and composer layout adapted from OpenIM Electron.
    The sender run styles follow Tinode. Exact sources and licenses: THIRD_PARTY_NOTICES.md. */
 .auth {
@@ -384,22 +376,18 @@ dialog{border:1px solid var(--line);border-radius:20px;padding:16px;color:var(--
   .bubble .message-action-trigger {opacity:0;}
   .bubble:hover .message-action-trigger,.bubble:focus-within .message-action-trigger,.bubble .message-action-trigger[aria-expanded=true] {opacity:1;}
 }
-.composer:has(.compose-tools),.composer:has(.compose-tools #composer-media[hidden]) {
-  grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:5px 12px;
-  padding:9px clamp(12px,2.25vw,32px) max(12px,env(safe-area-inset-bottom));
-}
-.compose-tools {grid-column:1/-1; display:flex;align-items:center;gap:5px; min-width:0;}
-.compose-tools:has(#composer-media[hidden]):has(#work-menu[hidden]),.composer .feedback:empty {display:none;}
-.compose-tools button,.compose-tools summary {border-radius:6px; min-height:32px; font-size:13px; color:#675661;}
-#composer-media {gap:8px;}
-#composer-media button {display:inline-flex; align-items:center; gap:5px; padding:0 5px;}
-#composer-media svg {width:16px;height:16px; fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;}
-#work-menu {position:relative;}
-#work-menu summary {cursor:pointer; list-style:none; display:grid;place-items:center; width:34px; font-size:21px;}
-#work-menu summary:hover,#work-menu[open] summary {background:var(--select);}
-#compose-task {position:absolute; bottom:calc(100% + 4px); left:0; z-index:2; width:max-content; padding:6px 14px; background:var(--paper); border:1px solid var(--line);box-shadow:0 4px 16px #4825371c;}
-.composer:has(.compose-tools) textarea {height:60px; min-height:44px; padding:6px 5px; background:var(--paper); border-color:transparent; border-radius:5px; resize:none; line-height:1.5;}
-.composer:has(.compose-tools) button[type=submit] {align-self:end; min-height:35px; padding:0 18px; border-radius:7px;}
+.compose-tools {grid-column:1/-1;display:flex;align-items:center;gap:8px;min-width:0}
+.compose-tools:has(#composer-media[hidden]):has(#composer-tools-toggle[hidden]),.composer .feedback:empty {display:none}
+#composer-media {display:flex;gap:4px;min-width:0;flex-wrap:wrap}
+#composer-media button,#composer-tools-toggle {display:inline-flex;align-items:center;gap:5px;min-height:36px;font-size:13px;padding:0 7px;border-color:transparent;color:var(--muted);white-space:nowrap}
+#composer-tools-toggle {margin-inline-start:auto}
+#composer-media button:hover,#composer-tools-toggle:is(:hover,[aria-expanded=true]) {background:var(--select);color:var(--plum)}
+.compose-tools svg {width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+.composer-tool-menu {width:min(190px,calc(100vw - 16px));overflow:auto}
+.composer-tool-menu button {display:flex;align-items:center;gap:9px;min-height:44px}
+.composer-tool-icon {width:16px;text-align:center;flex:none;font-size:16px;line-height:1}
+.composer #message {min-width:0;height:62px;min-height:48px;padding:8px 10px;background:var(--wash);border-color:var(--line);border-radius:9px;resize:none;line-height:1.45}
+.composer button[type=submit] {min-height:44px;padding:0 17px;border-radius:8px;white-space:nowrap}
 @media(max-width:680px) {
   .auth {padding:18px;}
   .auth-card:has(.auth-cover) {grid-template-columns:1fr; min-height:0; max-width:410px; border-radius:17px;}
@@ -413,8 +401,8 @@ dialog{border:1px solid var(--line);border-radius:20px;padding:16px;color:var(--
   .chat header h2 {font-size:16px;}
   .history {padding-inline:12px;}
   .bubble>.avatar {width:30px;height:30px;}
-  .composer:has(.compose-tools) textarea {height:44px;}
-  .compose-tools button,.compose-tools summary {min-height:36px;}
+  .composer #message {height:62px;padding-block:6px;}
+  #composer-media button,#composer-tools-toggle {min-height:40px;}
 }
 @media(max-width:355px) {
   .auth-art {opacity:.55; transform:scale(.43);}

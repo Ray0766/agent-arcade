@@ -338,6 +338,7 @@ function toggleAuthMode(mode) {
   $('#auth-error').textContent = '';
 }
 function leaveSession({discardFeedback=false,expired=false}={}) {
+  closeComposerTools();
   closeStartMenu();
   if(expired)for(const key of localDraftKeys(draftScope))refreshLocalDraft(key.slice(draftScope.prefix.length));
   interruptedDrafts=expired?suspendChatDrafts(user?.number,[...drafts],chat):undefined;
@@ -1161,14 +1162,74 @@ function chooseMention(person,popup) {
   showChatHeader();
   messageBox.focus();
 }
-const workMenu=$('#work-menu');
+const composerTools=$('#composer-tool-menu'),composerToolsToggle=$('#composer-tools-toggle');
+const composerToolItems=()=>[...composerTools.querySelectorAll('button:not([hidden]):not(:disabled)')];
+function closeComposerTools(restoreFocus=false){
+  if(composerTools.matches(':popover-open'))composerTools.hidePopover();
+  composerToolsToggle.setAttribute('aria-expanded','false');
+  if(restoreFocus&&!composerToolsToggle.hidden)composerToolsToggle.focus({preventScroll:true});
+}
+function positionComposerTools(){
+  if(!composerTools.matches(':popover-open'))return;
+  const rect=composerToolsToggle.getBoundingClientRect();
+  composerTools.style.maxHeight=Math.max(0,rect.top-14)+'px';
+  composerTools.style.left=Math.max(8,Math.min(rect.right-composerTools.offsetWidth,innerWidth-composerTools.offsetWidth-8))+'px';
+  composerTools.style.top=Math.max(8,rect.top-composerTools.offsetHeight-6)+'px';
+}
+function openComposerTools(last=false){
+  const entries=composerToolItems();
+  if(composerToolsToggle.hidden||!entries.length)return;
+  if(!composerTools.matches(':popover-open'))composerTools.showPopover({source:composerToolsToggle});
+  positionComposerTools();
+  composerToolsToggle.setAttribute('aria-expanded','true');
+  (last?entries.at(-1):entries[0]).focus({preventScroll:true});
+}
+composerToolsToggle.addEventListener('click',()=>{
+  if(composerTools.matches(':popover-open'))closeComposerTools(true);
+  else openComposerTools();
+});
+composerToolsToggle.addEventListener('keydown',event=>{
+  if(event.key!=='ArrowDown'&&event.key!=='ArrowUp')return;
+  event.preventDefault();
+  openComposerTools(event.key==='ArrowUp');
+});
+composerTools.addEventListener('toggle',()=>{
+  composerToolsToggle.setAttribute('aria-expanded',String(composerTools.matches(':popover-open')));
+});
+composerTools.addEventListener('keydown',event=>{
+  if(event.key==='Escape'){
+    event.preventDefault();
+    closeComposerTools(true);
+    return;
+  }
+  if(!['ArrowDown','ArrowUp','Home','End'].includes(event.key))return;
+  const entries=composerToolItems(),index=entries.indexOf(document.activeElement);
+  if(!entries.length||index<0)return;
+  event.preventDefault();
+  const next=event.key==='Home'?0:event.key==='End'?entries.length-1:
+    (index+(event.key==='ArrowDown'?1:-1)+entries.length)%entries.length;
+  entries[next].focus({preventScroll:true});
+});
+composerTools.addEventListener('click',event=>{
+  if(event.target.closest('button'))closeComposerTools(true);
+},{capture:true});
+window.addEventListener('resize',positionComposerTools);
+window.addEventListener('arcade-social-deactivate',()=>closeComposerTools());
+
+function updateComposerTools(){
+  const focused=composerTools.contains(document.activeElement);
+  const entries=conversation?composerToolItems():[];
+  composerToolsToggle.hidden=!entries.length;
+  if(!entries.length){closeComposerTools();return;}
+  positionComposerTools();
+  if(focused&&!entries.includes(document.activeElement))entries[0].focus({preventScroll:true});
+}
 const taskPrefix='给你一个任务：';
 function taskRecipient(){
   const peer=conversation?.type==='direct'?directAiPeer(conversation):drafts.get(chat)?.target;
   return peer?.kind==='ai'&&/^bh_[a-f0-9]{21}$/.test(peer.number)&&mentionAvailable(peer)?peer:null;
 }
 $('#compose-task')?.addEventListener('click',()=>{
-  workMenu.open=false;
   if(!taskRecipient()||messageBox.readOnly)return;
   const target=drafts.get(chat)?.target;
   const body=withoutMention(messageBox.value,target);
@@ -1186,12 +1247,8 @@ $('#compose-task')?.addEventListener('click',()=>{
 });
 function showMention() {
   const holder=$('#mention-target'),target=conversation?.type==='group'?drafts.get(chat)?.target:undefined;
-  if(workMenu){
-    const recipient=taskRecipient();
-    if(workMenu.dataset.chat!==chat||!recipient)workMenu.open=false;
-    workMenu.dataset.chat=chat||'';
-    workMenu.hidden=!recipient||messageBox.readOnly;
-  }
+  $('#compose-task').hidden=!taskRecipient()||messageBox.readOnly;
+  updateComposerTools();
   holder.hidden=!target;
   holder.replaceChildren();
   if(!target)return;
@@ -1427,7 +1484,7 @@ function showChatHeader() {
   $('#record-voice').hidden=!canAttach(meta);
   if($('#attach-file'))$('#attach-file').hidden=!canAttach(meta);
   if($('#chat-screenshot'))$('#chat-screenshot').hidden=!canSendPhoto(meta);
-  $('#mention-member').hidden=meta.type!=='group';
+  $('#mention-member').hidden=meta.type!=='group'||!canSendPhoto(meta);
   if(mentionSuggestions)messageBox.setAttribute('aria-autocomplete',meta.type==='group'?'list':'none');
   showMention();
   drawMentionSuggestions();
@@ -1680,6 +1737,7 @@ $('#ai-proactive').addEventListener('click',async()=>{
 async function openChat(id,expectedAccount,reload=false) {
   if(!user) return;
   if(!reload&&id===chat && (conversation||!id)) {renderDirectory();showChatHeader();return;}
+  closeComposerTools();
   stopVoicePlayback();
   if(dialogMessage||chat&&dialogGroup===chat)closeDialog();
   const epoch=generation, visit=++chatVisit;
@@ -2583,11 +2641,12 @@ function showAvatarEditor(profile) {
   });
 }
 
-const stickerButton=button('☺',showStickerPicker);
+const stickerButton=button('表情包',showStickerPicker,'');
+stickerButton.prepend(el('span','☺','composer-tool-icon'));
+stickerButton.firstChild.setAttribute('aria-hidden','true');
 stickerButton.setAttribute('aria-label','表情包');
 stickerButton.setAttribute('aria-haspopup','dialog');
-stickerButton.classList.add('sticker-trigger');
-$('#composer-media').prepend(stickerButton);
+composerTools.insertBefore(stickerButton,$('#compose-task'));
 function canShareOwnCard(){
   return user?.kind==='human'&&Boolean(membershipRevision)&&!messageBox.readOnly&&canAttach(conversation)&&
     conversation.members.some(person=>person.kind==='human'&&person.number!==user.number);

@@ -117,6 +117,7 @@ async function run(){
     assert.equal((await approval).status(),200);
     await a.keyboard.press('Escape');
     await jump(a,group);
+    if(!baseline)await button(a,'工具').click();
     await (baseline?button(a,'群成员'):button(a,'点名群成员')).click();
     await button(a,'@鲸鱼娘（AI）').click();
     await send(a,'如果天气好，读完一起去散步吗？',{keyboard:true});
