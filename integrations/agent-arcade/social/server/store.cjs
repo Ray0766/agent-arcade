@@ -682,12 +682,13 @@ class SocialStore {
     const personal=number&&this.one(`SELECT p.owner,p.role,coalesce(s.guest_cloud,0) AS guestCloud
       FROM personal_ai p LEFT JOIN personal_ai_friend_settings s ON s.ai=p.ai WHERE p.ai=?`,number);
     const aiProvider=providerForRole.get(personal?.role??number);
-    const hasAi=!personal&&Boolean(cloudChat)||c.type==='group'&&members.some(member=>member.kind==='ai');
+    const sharedRole=c.type==='direct'&&members.find(member=>member.number!==a&&member.kind==='ai'&&/^bh_[a-f0-9]{21}$/.test(member.number));
+    const hasAi=sharedRole||!personal&&Boolean(cloudChat)||c.type==='group'&&members.some(member=>member.kind==='ai');
     const search=hasAi&&this.webSearchSetting(id);
     const webSearch=hasAi&&{enabled:!!search?.enabled,revision:search?.revision??0,canManage:c.type==='direct'||c.owner===a};
     return {id, type:c.type, title:c.type === 'direct' ? members.find(m => m.number !== a).displayName : c.title,
       ownerNumber:c.owner, members, lastMessage:last ? this.message(last) : null, readThrough, unreadThrough, ...(cloudChat&&{cloudChat}),
-      ...(c.friendRemoved&&{friendRemoved:true}),
+      ...(c.friendRemoved&&{friendRemoved:true}),...(sharedRole&&{sharedRole:sharedRole.number}),
       ...(aiProvider&&{aiProvider}),...(requiresAiCloudConsent&&{requiresAiCloudConsent}),...(webSearch&&{webSearch}),
       ...(personal&&{personalAi:true,personalAiOwner:personal.owner===a,
         personalCloudAllowed:personal.owner===a||Boolean(personal.guestCloud)})};
