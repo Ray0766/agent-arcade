@@ -1816,7 +1816,62 @@ function textBubble(message,text) {
       // Only this bubble falls back to plain text.
     }
   }
-  return el('p',text,'body');
+  const incomingHumanChat=message.sender.kind==='human'&&!message.removed&&conversation?.type==='direct'&&
+    conversation.members.every(member=>member.kind==='human')&&message.conversationId===chat&&message.sender.number!==user?.number;
+  if(!incomingHumanChat)return el('p',text,'body');
+  const body=el('p',null,'body');
+  let offset=0;
+  // A URL is a single token even if its path contains a full role number.
+  for(const match of text.matchAll(/https?:\/\/[^\s<>"，。；！？、]+|(?<![a-z0-9_@])(bh_[a-f0-9]{21})(?![a-z0-9_@])/gi)){
+    if(!match[1])continue;
+    body.append(text.slice(offset,match.index),sharedRoleNumberButton(match[1],message));
+    offset=match.index+match[1].length;
+  }
+  body.append(text.slice(offset));
+  return body;
+}
+function sharedRoleNumberButton(text,message){
+  const number=text.toLowerCase(),account=user.number,epoch=generation,visit=chatVisit,source=chat;
+  const current=()=>user?.number===account&&generation===epoch&&chatVisit===visit&&chat===source&&
+    !removedMessages.has(message.id);
+  const entry=button(text,async()=>{
+    if(!entry.isConnected||!current())return;
+    const status=el('p','正在核对角色账号…','minor');
+    status.setAttribute('role','status');
+    const identity=el('div',null,'shared-role-identity');
+    const scope=openDialog('AI 角色账号',[identity,status],source);
+    dialogMessage={chatId:source,messageId:message.id};
+    const active=()=>current()&&scope===dialogGeneration&&dialog.open;
+    const unavailable=()=>{
+      identity.replaceChildren();
+      status.textContent='当前账号无法联系这个 AI 角色。';
+    };
+    try{
+      const {contact}=await api('/ai-contacts?'+new URLSearchParams({number}),undefined,{expectedAccount:account});
+      if(!active())return;
+      if(contact?.number!==number){unavailable();return;}
+      const open=button('打开私聊',async()=>{
+        if(!active()||open.disabled)return;
+        open.disabled=true;
+        try{
+          const {conversation:target}=await api('/ai-contacts/start',{number,expectedAccount:account},{expectedAccount:account});
+          if(!active())return;
+          closeDialog();
+          await goChat(target.id,false,account);
+          void sync();
+        }catch{
+          if(active())unavailable();
+        }
+      },'primary');
+      status.textContent='';
+      identity.append(el('strong',contact.displayName),el('div',number,'row-identity'),open);
+      open.focus();
+    }catch{
+      if(active())unavailable();
+    }
+  },'chat-role-number');
+  entry.setAttribute('aria-label','查看 AI 角色账号 '+number);
+  return entry;
 }
 const latestHistoryButton=button('回到最新消息',()=>{
   if(!historyContext)return;
