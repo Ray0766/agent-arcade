@@ -29,6 +29,7 @@ let socialVisible=true;
 const readThrough=new Map(), readFlights=new Map();
 let inlineVoice, messageAction;
 let feedScope='friends', feedCursor=null, feedRead=0, pendingPost;
+let postDraftFallback, postPublishFlight;
 let feedRoles=[], feedFollowFlight=false;
 const postDraftKey='arcade.friendPost.pending';
 const removedMessages=new Set();
@@ -79,6 +80,7 @@ function clearLocalDrafts() {
     // Invalidate still-open tabs before deleting the old account's drafts.
     localStorage.setItem(draftScope.root,clientNonce());
     for(const key of localDraftKeys(draftScope))localStorage.removeItem(key);
+    localStorage.removeItem(postDraftStorageKey(user.number));
   } catch {}
 }
 function restoreChatDrafts(account) {
@@ -186,6 +188,40 @@ function postAttemptFor(account) {
   try { saved??=JSON.parse(sessionStorage.getItem(postDraftKey)); } catch {}
   return saved?.expectedAccount===account?saved:null;
 }
+const postAudience='friends';
+function postDraftStorageKey(account){
+  return 'arcade.feed.local.v1:'+account+':'+(draftScope?.epoch??'');
+}
+function readPostDraft(account){
+  if(!account||account!==user?.number)return null;
+  if(postDraftFallback!==undefined)return postDraftFallback;
+  const draft=readLocalDraft(postDraftStorageKey(account));
+  return typeof draft?.text==='string'&&draft.text.length<=2000&&
+    typeof draft.id==='string'&&/^[a-f0-9]{32}$/u.test(draft.id)&&draft.audience===postAudience?draft:null;
+}
+function writePostDraft(account,draft){
+  if(account!==user?.number)return;
+  try{
+    if(!draftScope)throw Error('draft_storage');
+    if((localStorage.getItem(draftScope.root)??'')!==draftScope.epoch)return;
+    const key=postDraftStorageKey(account);
+    if(draft)localStorage.setItem(key,JSON.stringify(draft));
+    else localStorage.removeItem(key);
+    postDraftFallback=undefined;
+  }catch{
+    postDraftFallback=draft;
+  }
+  renderPostDraftEntry();
+}
+function renderPostDraftEntry(){
+  const control=$('#compose-post');
+  control.textContent=readPostDraft(user?.number)||postAttemptFor(user?.number)?.text?'继续草稿':'发动态';
+  control.disabled=Boolean(postPublishFlight);
+}
+window.addEventListener('storage',event=>{
+  if(user&&event.storageArea===localStorage&&event.key===postDraftStorageKey(user.number))
+    renderPostDraftEntry();
+});
 const clientNonce=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
 const el = (tag, text, className) => {
   const node = document.createElement(tag);
@@ -368,6 +404,8 @@ function leaveSession({discardFeedback=false,expired=false}={}) {
   sending.clear();
   feedbackDraft=undefined;
   savePostAttempt(null);
+  postDraftFallback=postPublishFlight=undefined;
+  renderPostDraftEntry();
   feedPosts.replaceChildren();
   feedStatus.textContent='';
   feedCursor=null;
@@ -664,6 +702,7 @@ function routeId() {
   try { return decodeURIComponent(location.hash.slice(6)) || undefined; } catch {return undefined;}
 }
 async function goChat(id,focusEditor=false,expectedAccount) {
+  if(tab==='feed'&&$('#post-content'))closeDialog();
   tab='messages';
   const route='#chat/'+encodeURIComponent(id);
   if(location.hash!==route) window.history.pushState(null,'',route);
@@ -679,6 +718,7 @@ function goTab(next) {
     goFeed('friends');
     return;
   }
+  if(tab==='feed'&&$('#post-content'))closeDialog();
   tab=next;
   if(location.hash) window.history.pushState(null,'',location.pathname+location.search);
   void openChat(undefined);
@@ -725,6 +765,7 @@ async function openFeed(scope) {
   if(dialog.open)closeDialog();
   tab='feed';
   feedScope=scope;
+  renderPostDraftEntry();
   $('#feed-role').open=false;
   feedPosts.replaceChildren();
   renderFeedRoles();
@@ -887,11 +928,15 @@ async function loadFeed(before=null,notice='',preserveScroll=false) {
 }
 
 function showPostComposer() {
+  if(!user||postPublishFlight)return;
   const account=user.number, epoch=generation;
   const form=el('form'), label=el('label','动态正文'), input=el('textarea');
   const author=el('p','发布账号 '+user.displayName+'（'+account+'）','feed-composer-author');
-  const note=el('p','文字和图片可以单独发。最多 1000 字、3 张静态 PNG 或 JPEG，每张不超过 4 MB。'+
-    '你和当前好友可见。以后互加的好友也能查看仍保留的动态原图；原图可能含拍摄时间或位置。','minor');
+  const audience=el('p','你与当前好友可见','post-composer-audience');
+  const note=el('p','最多 1000 字、3 张静态 PNG 或 JPEG，每张不超过 4 MB。'+
+    '草稿保留正文，收起后需重新添加图片。以后互加的好友也能查看已发布的原图，原图可能含拍摄时间或位置。','minor');
+  const draftNotice=el('p',null,'post-draft-notice');
+  draftNotice.setAttribute('role','status');
   const files=el('input');files.type='file';files.multiple=true;files.accept='image/png,image/jpeg';
   files.hidden=true;
   const picker=button('添加图片',()=>files.click());
@@ -901,19 +946,60 @@ function showPostComposer() {
   selectionControls.append(picker,selectionStatus);
   const gallery=el('div',null,'feed-images');
   const submit=el('button','发布动态','primary');submit.type='submit';
-  const cancel=button('取消',closeDialog);
-  const actions=el('div',null,'actions');actions.append(cancel,submit);
+  const cancel=button('收起',closeDialog);
+  const discard=button('丢弃草稿',()=>{
+    discardCheck.hidden=false;
+    keepEditing.focus();
+  },'text-button');
+  const discardCheck=el('div',null,'post-discard-check');
+  discardCheck.hidden=true;
+  const keepEditing=button('继续编辑',()=>{
+    discardCheck.hidden=true;
+    input.focus();
+  });
+  const discardConfirmed=button('确认丢弃',()=>{
+    if(!current()||postPublishFlight)return;
+    if(record&&readPostDraft(account)?.id===record.id)writePostDraft(account,null);
+    if(postAttemptFor(account))savePostAttempt(null);
+    renderPostDraftEntry();
+    closeDialog();
+  });
+  const discardActions=el('div',null,'actions');discardActions.append(keepEditing,discardConfirmed);
+  discardCheck.append(el('p','丢弃后将清除这份未发布的草稿。','minor'),discardActions);
+  const actions=el('div',null,'actions post-composer-actions');actions.append(discard,cancel,submit);
   input.id='post-content';input.maxLength=2000;
   note.id='post-visibility';
-  input.setAttribute('aria-describedby',note.id);
-  input.value=postAttemptFor(account)?.text||'';
+  audience.id='post-audience';
+  input.setAttribute('aria-describedby',audience.id+' '+note.id);
+  let record=readPostDraft(account);
+  const retry=postAttemptFor(account);
+  if(!record&&retry?.text){
+    record={text:retry.text,id:retry.clientId,audience:postAudience};
+    writePostDraft(account,record);
+  }
+  input.value=record?.text??'';
+  discard.hidden=!record;
+  draftNotice.hidden=!record;
+  draftNotice.textContent='已恢复文字草稿。';
   label.htmlFor=input.id;
-  form.append(author,label,input,files,selectionControls,note,gallery,actions);
+  form.append(author,audience,draftNotice,label,input,files,selectionControls,note,gallery,actions,discardCheck);
   const scope=openDialog('发动态',[form]);
   const current=()=>scope===dialogGeneration&&epoch===generation;
   const status=$('#dialog-error');
   let selected=[], imageAttempt, reading=false;
+  dialogCleanup=()=>{selected=[];imageAttempt=undefined;};
   input.focus();
+  input.setSelectionRange(input.value.length,input.value.length);
+
+  function saveDraft(){
+    input.setCustomValidity(Array.from(input.value.trim()).length>1000?'动态最多 1000 字。':'');
+    if(!current()||input.value===(record?.text??''))return;
+    record={text:input.value,id:clientNonce(),audience:postAudience};
+    writePostDraft(account,record);
+    discard.hidden=false;
+    draftNotice.hidden=false;
+    draftNotice.textContent=postDraftFallback===undefined?'正文已保存为草稿。':'正文暂存在此页面。';
+  }
 
   function renderPreviews(){
     selectionStatus.textContent=selected.length?'已选 '+selected.length+' 张图片':'未添加图片';
@@ -933,7 +1019,9 @@ function showPostComposer() {
     });
   }
 
-  input.addEventListener('input',()=>input.setCustomValidity(Array.from(input.value.trim()).length>1000?'动态最多 1000 字。':''));
+  input.addEventListener('input',event=>{if(!event.isComposing)saveDraft();});
+  input.addEventListener('compositionend',saveDraft);
+  saveDraft();
   files.addEventListener('change',async()=>{
     const picked=[...files.files];files.value='';
     if(!picked.length)return;
@@ -968,20 +1056,24 @@ function showPostComposer() {
 
   form.addEventListener('submit',event=>{
     event.preventDefault();
-    if(!current()||submit.disabled)return;
+    if(!current()||submit.disabled||postPublishFlight)return;
     const text=input.value.trim();
     if(!text&&!selected.length){
       status.textContent='请填写正文或添加图片。';
       return;
     }
     const draft=postAttemptFor(account);
+    const submittedRecord=record;
     const attempt=selected.length?
       imageAttempt?.selection===selected&&imageAttempt.text===text?imageAttempt:
         {text,selection:selected,expectedAccount:account,clientId:clientNonce()}:
-      draft?.text===text?draft:{text,expectedAccount:account,clientId:clientNonce()};
+      draft?.text===text?draft:{text,expectedAccount:account,clientId:record?.id??clientNonce()};
     if(selected.length)imageAttempt=attempt;
     else savePostAttempt(attempt);
-    input.readOnly=files.disabled=picker.disabled=cancel.disabled=true;
+    postPublishFlight=attempt;
+    renderPostDraftEntry();
+    discardCheck.hidden=true;
+    input.readOnly=files.disabled=picker.disabled=discard.disabled=cancel.disabled=true;
     const removals=gallery.querySelectorAll('button');
     removals.forEach(control=>control.disabled=true);
     void perform(async()=>{
@@ -999,15 +1091,25 @@ function showPostComposer() {
         if(epoch===generation&&['feed_removed','feed_conflict'].includes(error.message)){
           if(pendingPost===attempt)savePostAttempt(null);
           if(imageAttempt===attempt)imageAttempt=undefined;
+          if(!attempt.selection&&record?.id===attempt.clientId&&readPostDraft(account)?.id===record.id){
+            record={...record,id:clientNonce()};
+            writePostDraft(account,record);
+          }
         }
         throw error;
       }finally{
-        input.readOnly=files.disabled=picker.disabled=cancel.disabled=false;
+        input.readOnly=files.disabled=picker.disabled=discard.disabled=cancel.disabled=false;
         removals.forEach(control=>control.disabled=false);
+        if(postPublishFlight===attempt){
+          postPublishFlight=undefined;
+          renderPostDraftEntry();
+        }
       }
       if(epoch!==generation)return;
       if(pendingPost===attempt||attempt.selection&&draft&&postAttemptFor(account)?.clientId===draft.clientId)
         savePostAttempt(null);
+      if(submittedRecord&&readPostDraft(account)?.id===submittedRecord.id)writePostDraft(account,null);
+      renderPostDraftEntry();
       if(current())closeDialog();
       if(tab==='feed')await loadFeed(null,'动态已发布。');
     },submit,scope);
