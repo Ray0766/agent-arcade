@@ -13,6 +13,16 @@ function ownerSource(store,account,chat,message){
     LEFT JOIN group_highlight_reasons r ON r.highlight=h.id WHERE h.chat=? AND h.message=?`,chat.id,message);
 }
 
+function highlightItem(row,message){
+  const {id,sender,text,createdAt,attachment}=message;
+  const excerpt=Array.from(text);
+  const snippet=excerpt.length>180?excerpt.slice(0,180).join('')+'…':text;
+  const kind=attachment?.type??'text';
+  const title=row.fileName??(kind==='image'?(attachment.caption||text):snippet);
+  return {id,sender:sender.displayName,text:snippet,createdAt,image:kind==='image',kind,title,
+    highlightId:row.highlightId,reason:row.reason};
+}
+
 function groupHighlights(store,account,chatId,params,body){
   if((body?body.expectedAccount:params.get('account'))!==account)
     fail(409,'highlight_session','账号已切换，请重新打开群聊');
@@ -50,19 +60,21 @@ function groupHighlights(store,account,chatId,params,body){
   const cursor=params.get('before');
   const before=cursor===null?Number.MAX_SAFE_INTEGER:Number(cursor);
   if(cursor!==null&&(!/^[1-9]\d*$/u.test(cursor)||!validId(before)))fail(400,'cursor','精华位置无效');
-  const rows=store.all(`SELECT m.*,h.id AS highlightId,coalesce(r.reason,'') AS reason FROM group_highlights h
+  const query=(params.get('q')??'').trim();
+  if(Array.from(query).length>100)fail(400,'highlight_query','关键词最多 100 个字');
+  const matches=query?` AND (instr(lower(m.body),lower(?))>0 OR instr(lower(f.name),lower(?))>0
+    OR instr(lower(c.caption),lower(?))>0 OR instr(lower(r.reason),lower(?))>0)`:'';
+  const rows=store.all(`SELECT m.*,h.id AS highlightId,coalesce(r.reason,'') AS reason,f.name AS fileName FROM group_highlights h
     JOIN messages m ON m.id=h.message AND m.chat=h.chat
     JOIN members viewer ON viewer.chat=h.chat AND viewer.account=?
     LEFT JOIN group_highlight_reasons r ON r.highlight=h.id
-    WHERE h.chat=? AND h.id<? AND m.id>viewer.since AND m.removed=0
-    ORDER BY h.id DESC LIMIT ?`,account,chatId,before,pageSize+1);
-  const items=rows.slice(0,pageSize).map(row=>{
-    const {id,sender,text,createdAt,attachment}=store.message(row);
-    const excerpt=Array.from(text);
-    return {id,sender:sender.displayName,text:excerpt.length>180?excerpt.slice(0,180).join('')+'…':text,
-      createdAt,highlightId:row.highlightId,reason:row.reason,image:attachment?.type==='image'};
-  });
-  return {...scope,items,nextBefore:rows.length>pageSize?rows[pageSize-1].highlightId:null};
+    LEFT JOIN message_files f ON f.message=m.id
+    LEFT JOIN message_image_captions c ON c.message=m.id
+    WHERE h.chat=? AND h.id<? AND m.id>viewer.since AND m.removed=0${matches}
+    ORDER BY h.id DESC LIMIT ?`,account,chatId,before,...(query?[query,query,query,query]:[]),pageSize+1);
+  const page=rows.slice(0,pageSize);
+  return {...scope,items:page.map(row=>highlightItem(row,store.message(row))),
+    nextBefore:rows.length>pageSize?page[pageSize-1].highlightId:null};
 }
 
 module.exports={groupHighlights};
