@@ -89,6 +89,15 @@
    <textarea id="message" rows="1" maxlength="4000" placeholder="写消息…" aria-controls="mention-suggestions" required></textarea>
    <button type="submit" class="primary">发送</button>
   </form>
+  <div id="message-selection" class="message-selection" role="group" aria-label="多选消息" hidden>
+   <div class="message-selection-feedback">
+    <p id="message-selection-count" role="status"></p>
+    <p id="message-selection-status" class="minor" role="status"></p>
+   </div>
+   <button id="message-selection-exit" type="button" class="outline">退出多选</button>
+   <button id="message-selection-copy" type="button" class="outline" disabled>复制所选</button>
+   <button id="message-selection-forward" type="button" class="primary" disabled>转发所选</button>
+  </div>
  </section>
  <section id="friend-feed" class="friend-feed" aria-labelledby="feed-title" hidden>
   <div class="feed-column">
@@ -119,6 +128,7 @@
  </section>
 </main>
 <div id="chat-settings" class="action-popover" popover aria-label="会话设置">
+ <button id="group-highlights" type="button" hidden>群精华</button>
  <button type="button" id="visit-friend-planet" hidden>拜访好友星球</button>
  <button id="group-event-create" type="button" hidden>发起群活动</button>
  <button id="group-poll-create" type="button" hidden>发起投票</button>
@@ -137,6 +147,10 @@
  <button id="copy-message" type="button">复制文字</button>
  <button id="save-message-bookmark" type="button" hidden>加入收藏</button>
  <button id="message-pending-toggle" type="button" hidden>稍后处理</button>
+ <button id="message-highlight" type="button" hidden>设为群精华</button>
+ <button id="edit-highlight-reason" type="button" hidden>编辑入选理由</button>
+ <button id="select-messages" type="button" hidden>多选</button>
+ <button id="forward-own-photo" type="button" hidden>转发照片</button>
  <button id="save-message-sticker" type="button" hidden>收藏为表情</button>
  <button id="report-message" type="button">举报消息</button>
  <p id="message-action-status" role="status"></p>
