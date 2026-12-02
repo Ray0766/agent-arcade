@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "d5a8f70517f60a0723bf8cd3d3686b229ef44807",
-  "worldTree": "2f35f1f6e95ad08d50bdf91ac0b9755012fd9577",
-  "patchSHA256": "1092a45b954693f4cd17d6294200f40ed4c5427f6cb1ecc9b8ae425122b4f411",
+  "worldRevision": "b52ae83fe07093282060531df4614741f1c5ad33",
+  "worldTree": "609daf6b7e0201e793fd45441b5a3240ba41b18f",
+  "patchSHA256": "325840d9b8561e26c8ff3d520b4a9bd2722ca06dff6a8abb08654fd91d70f6e6",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -649,8 +649,8 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "1e165a01d360aa3c56fe3e3720b843da54aefd2f",
-      "sha256": "207c89462fe18138913ea950967f67e151de3369899054ac7eedbb38fa911197"
+      "blob": "77d7b1f20b548d440037c30c79a0ec9a3e514848",
+      "sha256": "2b43f47e915d73947d9d427d5b4ec30bf8f061b74fcf6f928ec842c533d1b9cd"
     },
     {
       "action": "M",
@@ -781,8 +781,8 @@
     {
       "path": "src/client/visitor-courtyard-radio.ts",
       "action": "A",
-      "blob": "18c487b897a1cbfc8479c9bc5abe3744cb1f3852",
-      "sha256": "c6ebdda522899d1643cc472d490c97dea2ba68821fdfa0038195da3f1f77230d"
+      "blob": "7b759916977088c44c7c5c3eff134adda82819e9",
+      "sha256": "67496457b97da853857651f5039b0e2ac17d675f6ca16d28989f0496b9d23f34"
     },
     {
       "path": "src/client/visitor-watering.ts",
