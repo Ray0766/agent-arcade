@@ -70,6 +70,7 @@
    <div id="chat-consent-action"></div>
    <button id="chat-settings-toggle" class="chat-tool" type="button" popovertarget="chat-settings" hidden>会话设置</button>
   </header>
+  <div id="call-compact-dock" hidden></div>
   <div id="history" class="history" aria-label="聊天记录" tabindex="-1" hidden></div>
   <form id="composer" class="composer" hidden>
    <p id="send-error" class="feedback" role="alert"></p>
@@ -146,16 +147,34 @@
 </dialog>
 <section id="live-call" aria-label="好友通话" hidden>
  <p id="call-status" role="status"></p>
- <video id="call-remote" autoplay playsinline hidden></video>
- <video id="call-local" aria-label="我的画面" muted autoplay playsinline hidden></video>
+ <div id="call-video-stage" hidden>
+  <video id="call-remote" aria-label="对方画面" aria-hidden="true" autoplay playsinline></video>
+  <div id="call-peer-card" aria-hidden="true">
+   <div id="call-peer-avatar"></div>
+   <strong id="call-peer-name"></strong>
+   <span id="call-peer-camera"></span>
+  </div>
+  <video id="call-local" aria-label="我的画面" muted autoplay playsinline hidden></video>
+ </div>
+ <p id="call-video-status" class="sr-only" role="status"></p>
  <p id="call-media-error" role="status"></p>
  <div class="actions call-actions">
-  <button id="call-mic" class="outline call-toggle" hidden><strong></strong><span></span></button>
-  <button id="call-camera" class="outline call-toggle" hidden><strong></strong><span></span></button>
+  <button id="call-mic" aria-label="麦克风静音" aria-pressed="false" class="outline call-toggle" hidden><strong>麦克风</strong><span></span></button>
+  <button id="call-camera" aria-label="摄像头开启" aria-pressed="false" class="outline call-toggle" hidden><strong>摄像头</strong><span></span></button>
   <button id="call-play" hidden>播放对方声音</button>
   <button id="call-accept" class="primary">接听</button>
+  <button id="call-collapse" class="outline" type="button" hidden>收起</button>
   <button id="call-end" class="outline">挂断</button>
  </div>
+</section>
+<section id="call-compact" aria-label="已收起的好友通话" hidden>
+ <div id="call-compact-avatar"></div>
+ <div class="call-compact-person">
+  <strong id="call-compact-name"></strong>
+  <p id="call-compact-status" role="status"></p>
+ </div>
+ <button id="call-restore" type="button" class="outline" aria-controls="live-call">恢复</button>
+ <button id="call-compact-end" type="button" class="outline">挂断</button>
 </section>
 <noscript>请启用 JavaScript 后打开 Agent Arcade 好友。</noscript>
 </body>

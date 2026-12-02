@@ -27,7 +27,8 @@ let friends = [], incoming = [], outgoing = [], conversations = [], syncFlight, 
 let chatVisit=0, moderationCursor=0, historyFloor=0, historyAfter=0, dialogMessage, dialogGroup, dialogCleanup;
 let membershipRevision, historyContext, historyFinder;
 let socialVisible=true;
-const calls=mountLiveCalls({api,account:()=>user?.number,chat:()=>chat,goChat});
+const calls=mountLiveCalls({api,account:()=>user?.number,chat:()=>chat,goChat,
+  peerAvatar:({peer,displayName,avatarRevision})=>personAvatar({number:peer,displayName,avatarRevision,kind:'human'})});
 const readThrough=new Map(), readFlights=new Map();
 let inlineVoice, messageAction;
 let feedScope='friends', feedCursor=null, feedRead=0, pendingPost;
