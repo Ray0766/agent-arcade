@@ -2694,7 +2694,7 @@ if(historySearchButton)historySearchButton.hidden=false;
 historySearchButton?.addEventListener('click',()=>{
   if(!user||!chat||!conversation)return;
   const id=chat,account=user.number,visit=chatVisit,epoch=generation;
-  const form=el('form',null,'history-search-form'), label=el('label','关键词');
+  const form=el('form',null,'history-search-form chat-history-search-form'), label=el('label','关键词');
   const input=el('input');input.type='search';input.id='history-keyword';input.maxLength=100;
   label.htmlFor=input.id;
   const submit=el('button','搜索','primary');submit.type='submit';
@@ -2703,11 +2703,17 @@ historySearchButton?.addEventListener('click',()=>{
   day.type='date';
   const typeLabel=el('label','消息类型'),messageType=el('select');
   messageType.append(new Option('全部类型',''),new Option('链接','link'),new Option('表情','sticker'));
+  if(conversation.type==='group'||conversation.members.some(person=>person.kind==='ai'))
+    messageType.append(new Option('AI 交办','task'));
+  const taskStatusLabel=el('label','交办状态'),taskStatus=el('select');
+  taskStatus.append(new Option('全部状态',''),new Option('进行中','active'),new Option('已结束','finished'));
+  taskStatusLabel.append(taskStatus);
+  taskStatusLabel.hidden=true;
   typeLabel.append(messageType);
   sender.append(new Option('全部发送人',''));
   senderLabel.append(sender);
   dateLabel.append(day);
-  form.append(label,input,senderLabel,dateLabel,typeLabel,submit);
+  form.append(label,input,senderLabel,dateLabel,typeLabel,taskStatusLabel,submit);
   const status=el('p',null,'minor');status.setAttribute('role','status');
   const results=el('ul',null,'history-search-results');
   const more=button('更多结果',()=>void search(true),'outline');more.hidden=true;
@@ -2760,6 +2766,7 @@ historySearchButton?.addEventListener('click',()=>{
       if(query)filters.q=query;
       if(sender.value)filters.sender=sender.value;
       if(messageType.value)filters.type=messageType.value;
+      if(filters.type==='task'&&taskStatus.value)filters.taskStatus=taskStatus.value;
       if(day.value){
         if(!/^\d{4}-\d{2}-\d{2}$/u.test(day.value)){
           status.textContent='请选择有效日期。';return;
@@ -2790,7 +2797,9 @@ historySearchButton?.addEventListener('click',()=>{
         const snippet=el('span',null,'history-search-snippet');
         highlightHistoryHit(snippet,hit.text,filters.q);
         const open=button('',()=>void jumpTo(hit.id),'history-search-hit');
-        open.append(el('span',hit.sender+'　'+time(hit.createdAt),'minor'),...(hit.category?[el('span',{link:'链接',sticker:'表情'}[hit.category],'history-search-category')]:[]),snippet);
+        const category=hit.category==='task'?workOrderStates[hit.taskState]??'状态待核实':
+          {link:'链接',sticker:'表情'}[hit.category];
+        open.append(el('span',hit.sender+'　'+time(hit.createdAt),'minor'),...(category?[el('span',category,'history-search-category')]:[]),snippet);
         const entry=el('li');
         entry.dataset.historyHit=hit.id;
         entry.append(open);results.append(entry);
@@ -2807,6 +2816,7 @@ historySearchButton?.addEventListener('click',()=>{
   }
   form.addEventListener('submit',event=>{event.preventDefault();void search(false);});
   form.addEventListener('input',()=>{
+    taskStatusLabel.hidden=messageType.value!=='task';
     ++searchSeq;locateFlight=undefined;next=null;results.replaceChildren();more.hidden=true;status.textContent='';
   });
 });

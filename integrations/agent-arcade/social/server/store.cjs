@@ -731,7 +731,7 @@ class SocialStore {
       if(!/^[1-9]\d*$/u.test(raw)||!Number.isSafeInteger(value))fail(400,'cursor','消息位置无效');
       return value;
     };
-    const filters=['q','sender','from','until','before','type'];
+    const filters=['q','sender','from','until','before','type','taskStatus'];
     if(params.has('senders')){
       if(params.has('around')||filters.some(key=>params.has(key)))fail(400,'cursor','请选择一种查询方式');
       const senders=this.all(`SELECT u.number,u.name AS displayName FROM users u JOIN (
@@ -754,7 +754,10 @@ class SocialStore {
     const query=params.has('q')?string(params.get('q'),100,'搜索关键词'):null;
     const sender=params.has('sender')?number(params.get('sender')):null;
     const from=params.get('from'),until=params.get('until'),type=params.get('type');
-    if(type!==null&&!['link','sticker'].includes(type))fail(400,'history_type','消息类型无效');
+    const taskStatus=params.get('taskStatus');
+    if(type!==null&&!['link','sticker','task'].includes(type))fail(400,'history_type','消息类型无效');
+    if(taskStatus!==null&&(type!=='task'||!['active','finished'].includes(taskStatus)))
+      fail(400,'history_type','交办状态无效');
     if(from!==null||until!==null){
       const valid=value=>/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u.test(value)&&
         Number.isFinite(Date.parse(value))&&new Date(value).toISOString()===value;
@@ -764,15 +767,22 @@ class SocialStore {
     if(!query&&!sender&&!from&&!type)fail(400,'invalid_text','请选择消息类型、日期或发送人，或填写关键词');
     const before=readId('before',Number.MAX_SAFE_INTEGER), limit=20;
     const typeClause=type==='link'?' AND s.message IS NULL AND history_has_link(m.body)':
-      type==='sticker'?' AND s.message IS NOT NULL':'';
-    const matches=this.all(`SELECT m.id,m.body AS text,s.label AS stickerLabel,m.created AS createdAt,u.name AS sender,m.sender AS senderNumber
+      type==='sticker'?' AND s.message IS NOT NULL':type==='task'?' AND w.prompt IS NOT NULL':'';
+    const finishedStates="('returned','failed','cancelled')";
+    const taskClause=taskStatus==='finished'?' AND w.state IN '+finishedStates:
+      taskStatus==='active'?' AND w.state NOT IN '+finishedStates:'';
+    const matches=this.all(`SELECT m.id,m.body AS text,s.label AS stickerLabel,w.state AS taskState,m.created AS createdAt,u.name AS sender,m.sender AS senderNumber
       FROM messages m JOIN users u ON u.number=m.sender LEFT JOIN message_stickers s ON s.message=m.id
+      LEFT JOIN bothouse_work_orders w ON w.prompt=m.id AND w.chat=m.chat
       WHERE m.chat=? AND m.id>? AND m.id<? AND m.removed=0
         AND (? IS NULL OR m.sender=?) AND (? IS NULL OR (m.created>=? AND m.created<?))
-        AND (? IS NULL OR instr(lower(coalesce(s.label,m.body)),lower(?))>0)${typeClause}
+        AND (? IS NULL OR instr(lower(coalesce(s.label,m.body)),lower(?))>0)${typeClause}${taskClause}
       ORDER BY m.id DESC LIMIT ?`,id,chat.since,before,sender,sender,from,from,until,query,query,limit+1);
-    const results=matches.slice(0,limit).map(({stickerLabel,...row})=>stickerLabel!==null?
-      {...row,text:stickerLabel,category:'sticker'}:{...row,...(historyHasLink(row.text)&&{category:'link'})});
+    const results=matches.slice(0,limit).map(({stickerLabel,taskState,...row})=>{
+      if(type==='task')return {...row,category:'task',taskState};
+      return stickerLabel!==null?
+        {...row,text:stickerLabel,category:'sticker'}:{...row,...(historyHasLink(row.text)&&{category:'link'})};
+    });
     return {...scope,results,next:matches.length>limit?results.at(-1).id:null};
   }
   historyPage(a,id,params) {
