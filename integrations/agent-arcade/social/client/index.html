@@ -158,6 +158,11 @@
  </div>
  <p id="call-video-status" class="sr-only" role="status"></p>
  <p id="call-media-error" role="status"></p>
+ <div id="call-mic-field" hidden>
+  <label for="call-mic-device">麦克风输入</label>
+  <select id="call-mic-device" aria-describedby="call-mic-status" disabled></select>
+  <p id="call-mic-status" role="status"></p>
+ </div>
  <div class="actions call-actions">
   <button id="call-mic" aria-label="麦克风静音" aria-pressed="false" class="outline call-toggle" hidden><strong>麦克风</strong><span></span></button>
   <button id="call-camera" aria-label="摄像头开启" aria-pressed="false" class="outline call-toggle" hidden><strong>摄像头</strong><span></span></button>

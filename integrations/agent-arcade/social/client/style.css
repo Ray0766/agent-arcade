@@ -476,6 +476,11 @@ button.message-quote { display:block; width:100%; font:inherit; color:inherit; b
 #call-local { position: absolute; inset: auto .4rem .4rem auto; width: 21%; max-width: 4.25rem; aspect-ratio: 4 / 3; object-fit: cover; border: 1px solid var(--paper); border-radius: .4rem; background: var(--ink); }
 #call-media-error { margin: 0 0 .65rem; color: var(--ink); font-size: .85rem; }
 #call-media-error:empty { display: none; }
+#call-mic-field { display: grid; gap: .3rem; margin-block-end: .65rem; }
+#call-mic-field label, #call-mic-status { color: var(--muted); font-size: .82rem; }
+#call-mic-device { width: 100%; min-width: 0; min-height: 38px; padding: .25rem .45rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--paper); color: var(--ink); font: inherit; }
+#call-mic-status { margin: 0; }
+#call-mic-status:empty { display: none; }
 .call-actions { align-items: stretch; }
 .call-toggle { display: grid; gap: .06rem; justify-items: center; padding: .3rem .65rem; }
 .call-toggle[aria-disabled="true"] { cursor: wait; }
