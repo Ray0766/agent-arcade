@@ -426,6 +426,18 @@ class SocialStore {
     if (chat.type !== 'group') fail(400, 'group_required', '此操作仅用于群聊');
     return chat;
   }
+  groupMemberContact(account,id,target,sendRequest) {
+    this.group(account,id);
+    const person=this.one(`SELECT u.number,u.name AS displayName FROM members m
+      JOIN users u ON u.number=m.account AND u.kind='human' WHERE m.chat=? AND m.account=?`,id,target);
+    if(!person||target===account)fail(404,'unknown_group_member','这位成员已不可联系');
+    const direct=this.direct(account,target);
+    if(direct)return {person,chat:direct.id};
+    const pending=this.one(`SELECT * FROM requests WHERE state='pending'
+      AND min(sender,recipient)=? AND max(sender,recipient)=?`,...[account,target].sort());
+    if(pending)return {person,[pending.sender===account?'outgoing':'incoming']:this.requestView(pending)};
+    return sendRequest?{person,outgoing:this.request(account,target)}:{person};
+  }
   saveGroupNickname(a,id,{expectedAccount,revision,groupNickname}) {
     if(expectedAccount!==a)fail(409,'group_nickname_session','账号或群成员身份已变化，请重新打开群聊');
     const group=this.group(a,id);

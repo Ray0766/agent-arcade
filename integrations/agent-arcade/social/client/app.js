@@ -4480,6 +4480,39 @@ function editMyGroupNickname(group,member){
   });
 }
 
+async function contactGroupMember(group,member,control,memberScope) {
+  const account=user.number,visit=chatVisit;
+  const active=()=>user?.number===account&&chatVisit===visit&&chat===group.id;
+  const path='/groups/'+encodeURIComponent(group.id)+'/member-contact/'+encodeURIComponent(member.number);
+  await perform(async()=>{
+    const state=await api(path+'?account='+encodeURIComponent(account),undefined,{expectedAccount:account});
+    if(!active()||memberScope!==dialogGeneration)return;
+    const openDirect=id=>{closeDialog();void goChat(id,false,account);};
+    if(state.chat){openDirect(state.chat);return;}
+    const identity=el('div',null,'request'),actions=el('div');
+    identity.append(el('strong',state.person.displayName),el('p',state.person.number,'minor'));
+    const back=button('返回群成员',()=>showGroupMembers(conversation));
+    const scope=openDialog('好友申请',[identity,actions,back],group.id);
+    const render=({chat:direct,incoming:received,outgoing:sent})=>{
+      if(direct){openDirect(direct);return;}
+      if(received){
+        actions.replaceChildren(el('p','对方已向你发来好友请求。','minor'),
+          friendRequestActions(received,scope,node=>node.replaceWith(el('p','已拒绝这条好友请求。','minor'))));
+      }else if(sent){
+        actions.replaceChildren(el('p','已发送好友请求，等待对方接受。','minor'));
+      }else{
+        const send=button('发送好友请求',()=>void perform(async()=>{
+          const next=await api(path,{expectedAccount:account},{expectedAccount:account});
+          if(active()&&scope===dialogGeneration)render(next);
+          void sync();
+        },send,scope),'primary');
+        actions.replaceChildren(send);
+      }
+    };
+    render(state);
+  },control,memberScope);
+}
+
 function showGroupMembers(group,{mentionOnly=false}={}) {
   if(!group||group.type!=='group')return;
   const list=el('div'), actions=el('div',null,'actions');
@@ -4489,6 +4522,11 @@ function showGroupMembers(group,{mentionOnly=false}={}) {
     card.append(el('strong',groupMemberName(member)+(member.kind==='ai'?' · AI':'')),
       el('p',member.number+(member.number===group.ownerNumber?'　群主':''),'minor'),
       button(mentionLabel(member),()=>pickMention(member,group.id,scope)));
+    if(!mentionOnly&&member.kind==='human'&&member.number!==user.number){
+      const contact=button('联系',()=>void contactGroupMember(group,member,contact,scope));
+      contact.setAttribute('aria-label','联系 '+groupMemberName(member)+'（'+member.number+'）');
+      card.append(contact);
+    }
     if(!mentionOnly&&member.number===user.number&&member.kind==='human'){
       const edit=button('我的群名片',()=>editMyGroupNickname(group,member));
       edit.dataset.myGroupNickname='';
