@@ -2126,12 +2126,15 @@ messageActions.addEventListener('keydown',event=>{
 $('#reply-message')?.addEventListener('click',()=>{
   const row=resolveMessageAction();
   if(!row||messageBox.readOnly||sending.has(chat))return;
+  messageActions.hidePopover();
+  selectChatReply(row);
+});
+function selectChatReply(row){
   if(drafts.get(chat)?.replyTo!==row.id)
     updateChatDraft(chat,{replyTo:row.id,floor:historyFloor,attempt:undefined});
-  messageActions.hidePopover();
   showReplyTarget();
   messageBox.focus();
-});
+}
 $('#cancel-reply')?.addEventListener('click',()=>{
   if(!chat||sending.has(chat))return;
   updateChatDraft(chat,{replyTo:undefined,attempt:undefined});
@@ -4915,6 +4918,7 @@ function groupEventCard(message){
         ()=>void changeGroupEventResponse(message.id,'arrival',!event.myArrived),event.myArrived?'outline':'primary');
       if(state?.busy)arrival.setAttribute('aria-disabled','true');
       response.append(arrival);
+      if(event.myArrived)response.append(button('发集合消息',()=>startEventMeetingReply(message.id),'outline'));
     }
     const change=button(event.myAttending?'取消参加':'参加',
       ()=>void changeGroupEventResponse(message.id,'attendance',!event.myAttending),event.myAttending?'text-button':'primary');
@@ -4935,6 +4939,45 @@ function groupEventCard(message){
   }
   card.append(roster,response,feedback);
   return card;
+}
+function startEventMeetingReply(id){
+  const context=groupMessageContext();
+  const target=()=>visibleHistory().find(row=>row.id===id&&!row.removed&&row.event?.myArrived&&!row.event.cancelledAt);
+  const current=()=>context?.current()&&!messageBox.readOnly&&!sending.has(chat)&&target();
+  if(!current())return;
+  refreshLocalDraft(context.id);
+  const previous=drafts.get(context.id)?.replyTo;
+  if(!previous||previous===id){
+    selectChatReply(target());
+    return;
+  }
+  const quoted=visibleHistory().find(row=>row.id===previous&&!row.removed);
+  const keep=button('保留原引用',closeDialog);
+  const replace=button('改用活动引用',()=>{
+    if(scope!==dialogGeneration)return;
+    if(!current()){
+      $('#dialog-error').textContent='当前无法从这张活动卡添加引用。';
+      replace.disabled=true;
+      return;
+    }
+    refreshLocalDraft(context.id);
+    if(drafts.get(context.id)?.replyTo!==previous){
+      $('#dialog-error').textContent='草稿引用已变化。请返回后重新选择。';
+      replace.disabled=true;
+      return;
+    }
+    closeDialog();
+    selectChatReply(target());
+  },'primary');
+  const actions=el('div',null,'actions');
+  actions.append(keep,replace);
+  const scope=openDialog('改用活动引用？',[
+    el('p',quoted?'当前引用 '+quoted.sender.displayName+' · '+[...quoted.text].slice(0,80).join(''):'草稿中已引用另一条消息。','report-excerpt'),
+    el('p','改用「'+target().event.title+'」？输入框里的文字会保留。'),
+    actions
+  ],context.id);
+  dialogMessage={chatId:context.id,messageId:id};
+  keep.focus();
 }
 function confirmGroupEventCancel(message){
   const context=groupMessageContext(),event=message.event;
