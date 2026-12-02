@@ -584,6 +584,7 @@ button.message-quote { display:block; width:100%; font:inherit; color:inherit; b
   font-size: .8rem;
   font-weight: 600;
 }
+.group-highlight-state { color: var(--muted); font-weight: 500; }
 .group-highlight-kind {
   display: flex;
   flex-wrap: wrap;

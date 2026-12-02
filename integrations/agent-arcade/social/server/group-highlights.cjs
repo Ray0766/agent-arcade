@@ -14,12 +14,15 @@ function ownerSource(store,account,chat,message){
 }
 
 function highlightItem(row,message){
-  const {id,sender,text,createdAt,attachment}=message;
+  const {id,sender,text,createdAt,attachment,poll,event}=message;
   const excerpt=Array.from(text);
   const snippet=excerpt.length>180?excerpt.slice(0,180).join('')+'…':text;
-  const kind=attachment?.type??'text';
-  const title=row.fileName??(kind==='image'?(attachment.caption||text):snippet);
-  return {id,sender:sender.displayName,text:snippet,createdAt,image:kind==='image',kind,title,
+  const kind=poll?'poll':event?'event':attachment?.type??'text';
+  const title=poll?.question??event?.title??row.fileName??(kind==='image'?(attachment.caption||text):snippet);
+  let status='';
+  if(poll)status=poll.closed?'已结束':'投票中';
+  if(event)status=event.cancelledAt?'已取消':Date.parse(event.startsAt)<=Date.now()?'已开始':'未开始';
+  return {id,sender:sender.displayName,text:snippet,createdAt,image:kind==='image',kind,title,status,
     highlightId:row.highlightId,reason:row.reason};
 }
 
@@ -73,7 +76,8 @@ function groupHighlights(store,account,chatId,params,body){
     WHERE h.chat=? AND h.id<? AND m.id>viewer.since AND m.removed=0${matches}
     ORDER BY h.id DESC LIMIT ?`,account,chatId,before,...(query?[query,query,query,query]:[]),pageSize+1);
   const page=rows.slice(0,pageSize);
-  return {...scope,items:page.map(row=>highlightItem(row,store.message(row))),
+  const messages=store.withGroupCards(account,chatId,page.map(row=>store.message(row)));
+  return {...scope,items:messages.map((message,i)=>highlightItem(page[i],message)),
     nextBefore:rows.length>pageSize?page[pageSize-1].highlightId:null};
 }
 
