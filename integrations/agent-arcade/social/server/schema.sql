@@ -219,6 +219,12 @@ CREATE TABLE IF NOT EXISTS message_images (
   width INTEGER NOT NULL CHECK(width>0), height INTEGER NOT NULL CHECK(height>0),
   digest TEXT NOT NULL, bytes BLOB NOT NULL CHECK(length(bytes) BETWEEN 1 AND 4194304)
 );
+CREATE TABLE IF NOT EXISTS group_event_photos (
+  message INTEGER PRIMARY KEY REFERENCES message_images(message) ON DELETE CASCADE,
+  event INTEGER NOT NULL, chat TEXT NOT NULL,
+  FOREIGN KEY(event,chat) REFERENCES group_message_events(message,chat) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS group_event_photo_history ON group_event_photos(event,message);
 CREATE TABLE IF NOT EXISTS message_image_captions (
   message INTEGER PRIMARY KEY REFERENCES message_images(message) ON DELETE CASCADE,
   caption TEXT NOT NULL CHECK(length(caption) BETWEEN 1 AND 500)

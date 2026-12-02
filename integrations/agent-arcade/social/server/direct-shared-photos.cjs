@@ -2,6 +2,7 @@
 
 const {fail}=require('./store.cjs');
 const {ordinaryDirectPhoto,requireDirectPhotoAlbum}=require('./photo-thumbnail.cjs');
+const {visibleGroupEvent}=require('./group-event-photos.cjs');
 const pageSize=24;
 
 function directSharedPhotos(store,account,chatId,params){
@@ -11,7 +12,13 @@ function directSharedPhotos(store,account,chatId,params){
 }
 
 function groupSharedPhotos(store,account,chatId,params){
-  return photoPage(store,store.group(account,chatId),params);
+  const chat=store.group(account,chatId);
+  const id=params.get('event');
+  if(id===null)return photoPage(store,chat,params);
+  const event=visibleGroupEvent(store,chat,id);
+  const filter=` AND EXISTS (SELECT 1 FROM group_event_photos p
+      WHERE p.message=m.id AND p.chat=m.chat AND p.event=?)`;
+  return {...photoPage(store,chat,params,filter,[id]),event};
 }
 
 function photoPage(store,chat,params,filter='',bindings=[]){

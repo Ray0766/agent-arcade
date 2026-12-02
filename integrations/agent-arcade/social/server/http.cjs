@@ -16,6 +16,7 @@ const {createHash} = require('node:crypto');
 const {friendShareLookup}=require('./bothouse/friend-share-lookup.cjs');
 const {fail,number} = require('./store.cjs');
 const {createPhotoThumbnails}=require('./photo-thumbnail.cjs');
+const {requireEventPhotoUpload,sendEventPhoto}=require('./group-event-photos.cjs');
 const {directSharedPhotos,groupSharedPhotos}=require('./direct-shared-photos.cjs');
 const {current,makeAuth,sessionDigest} = require('./auth.cjs');
 const {planetPublishers}=require('./bothouse/planet-residents.cjs');
@@ -559,21 +560,24 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
         res.setHeader('Cross-Origin-Resource-Policy','same-origin');
         return res.end(file.bytes);
       }
-      if(collection==='conversations'&&parts.length===3&&['images','captioned-images'].includes(action)&&req.method==='POST') {
+      const eventPhoto=collection==='conversations'&&action==='messages'&&parts.length===5&&asset==='event-photo';
+      if(collection==='conversations'&&req.method==='POST'&&
+          (parts.length===3&&['images','captioned-images'].includes(action)||eventPhoto)) {
         const account=current(store,req);
         if(req.headers['x-social-account']!==account)fail(409,'image_session','账号已切换，请重新打开会话');
         const captureRevision=req.headers['x-social-member-revision'];
-        const scope=store.imageUploadAccess(account,chat);
+        const scope=eventPhoto?requireEventPhotoUpload(store,account,chat,message,captureRevision):store.imageUploadAccess(account,chat);
         if(captureRevision!==undefined && captureRevision!==scope.membershipRevision)fail(409,'file_session','请重新打开会话');
         let caption='';
-        if(action==='captioned-images'){
+        if(action==='captioned-images'||eventPhoto){
           try{caption=decodeURIComponent(req.headers['x-social-image-caption']??'').trim();}
           catch{fail(400,'image_caption','图片配文格式无效');}
-          if(!caption||caption.length>500||caption.includes('\0'))fail(400,'image_caption','图片配文须为 1–500 字');
+          if((!eventPhoto&&!caption)||caption.length>500||caption.includes('\0'))fail(400,'image_caption','图片配文须为 1–500 字');
         }
         const image=await readImageUpload(req);
         if(current(store,req)!==account)fail(409,'image_session','账号已切换，请重新打开会话');
         const sent=store.transaction(()=>{
+          if(eventPhoto)return sendEventPhoto(store,account,chat,message,captureRevision,image,caption);
           if((scope.type==='direct'||captureRevision!==undefined)&&store.access(account,chat).membershipRevision!==scope.membershipRevision)
             fail(409,'file_session','会话权限已变更，请重新选择图片');
           return store.sendImage(account,chat,image.clientId,image,caption);
