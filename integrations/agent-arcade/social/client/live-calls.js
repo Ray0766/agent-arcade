@@ -8,6 +8,7 @@ export function mountLiveCalls({api,account,goChat,chat,peerAvatar}){
   const micField=get('call-mic-field'),micSelect=get('call-mic-device'),micStatus=get('call-mic-status');
   const stage=get('call-video-stage'), peerCard=get('call-peer-card');
   const peerCamera=get('call-peer-camera'), videoStatus=get('call-video-status');
+  const peerMuted=get('call-peer-muted'), compactPeerMuted=get('call-compact-peer-muted');
   const compact=get('call-compact'), dock=get('call-compact-dock');
   const collapseButton=get('call-collapse'), restoreButton=get('call-restore');
   const compactEnd=get('call-compact-end'), compactStatus=get('call-compact-status');
@@ -164,6 +165,16 @@ export function mountLiveCalls({api,account,goChat,chat,peerAvatar}){
   function updateCompactStatus(message){
     if(compactStatus.textContent!==message)compactStatus.textContent=message;
   }
+  function renderPeerMicrophone(c){
+    const message=c?.pc?.connectionState==='connected'&&c.remoteMicrophone?.muted
+      ?c.displayName+'已静音':'';
+    for(const [status,visible] of [[peerMuted,!c?.collapsed],[compactPeerMuted,c?.collapsed]]){
+      if(!status)continue;
+      const text=visible?message:'';
+      if(status.textContent!==text)status.textContent=text;
+      status.hidden=!text;
+    }
+  }
   function placeCompact(){
     const inChat=!compact.hidden&&location.hash==='#chat/'+compactChat;
     const parent=inChat?dock:document.body;
@@ -190,6 +201,7 @@ export function mountLiveCalls({api,account,goChat,chat,peerAvatar}){
       else updateCompactStatus(c.pc.connectionState==='connected'?'语音通话中':'正在重连…');
     }
     placeCompact();
+    renderPeerMicrophone(c);
     if(collapsed)restoreButton.focus({preventScroll:true});
     else{
       if(c.kind==='video'){
@@ -241,6 +253,7 @@ export function mountLiveCalls({api,account,goChat,chat,peerAvatar}){
     const compactHadFocus=compact.contains(document.activeElement);
     if(old)dismissed=old.id;
     active=null;
+    renderPeerMicrophone();
     if(old)invalidateRemoteFrame(old);
     clearTimeout(old?.deadline);
     old?.pc?.close();
@@ -277,6 +290,26 @@ export function mountLiveCalls({api,account,goChat,chat,peerAvatar}){
   }
   function send(body,who=account()){
     return api(route,body,{expectedAccount:who});
+  }
+  async function flushMicrophoneMute(c){
+    const update=c.microphoneUpdate;
+    if(active!==c||!update||c.microphoneSending)return;
+    c.microphoneSending=true;
+    try{
+      await send({action:'microphone',id:c.id,...update},c.account);
+      if(c.microphoneUpdate===update)c.microphoneUpdate=null;
+    }catch{
+      // Retry the latest state after the next successful call poll.
+    }finally{
+      c.microphoneSending=false;
+      if(c.microphoneUpdate&&c.microphoneUpdate!==update)void flushMicrophoneMute(c);
+    }
+  }
+  function publishMicrophoneMute(c,muted){
+    if(active!==c||!c.connected)return;
+    c.microphoneVersion=(c.microphoneVersion??0)+1;
+    c.microphoneUpdate={muted,version:c.microphoneVersion};
+    void flushMicrophoneMute(c);
   }
   async function flushCamera(c){
     const update=c.cameraUpdate;
@@ -423,6 +456,7 @@ export function mountLiveCalls({api,account,goChat,chat,peerAvatar}){
           invalidateRemoteFrame(c);
         }
         refreshRemoteVideo(c);
+        renderPeerMicrophone(c);
         if(c.collapsed&&c.kind==='audio')
           updateCompactStatus(pc.connectionState==='connected'?'语音通话中':'正在重连…');
         watchRemoteFrame(c);
@@ -456,6 +490,9 @@ export function mountLiveCalls({api,account,goChat,chat,peerAvatar}){
       get('call-play').hidden=true;
     }
     const c=active;
+    if(data.remoteMicrophone?.version>(c.remoteMicrophone?.version??0))
+      c.remoteMicrophone=data.remoteMicrophone;
+    renderPeerMicrophone(c);
     updateRemoteCamera(c,data.remoteCamera);
     if(!data.accepted)return;
     if(!c.deadline&&!c.started){
@@ -482,6 +519,7 @@ export function mountLiveCalls({api,account,goChat,chat,peerAvatar}){
         if(active){
           active.lastSeen=Date.now();
           void flushCamera(active);
+          void flushMicrophoneMute(active);
         }
       }
     }catch{

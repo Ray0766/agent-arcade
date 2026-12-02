@@ -73,3 +73,55 @@ test('private calls bind signaling to the current friend, session and accepted w
   assert.equal((await caller()).call,null);
   assert.equal(store.one('SELECT count(*) n FROM messages').n,0);
 });
+const {createLiveCalls}=require('./live-calls.cjs');
+
+test('only the other active call window receives the latest explicit microphone state', t=>{
+  const store=new SocialStore(':memory:');
+  const calls=createLiveCalls(store);
+  t.after(()=>{calls.close();store.db.close();});
+  for(const number of ['lin_xiao','zhou_ning','chen_yu'])
+    store.register(number,number,'human','fixture');
+  const chat=store.decide('zhou_ning',store.request('lin_xiao','zhou_ning').id,true).conversation.id;
+  const windowFor=number=>{
+    const session=randomUUID(),device=randomUUID();
+    return body=>calls.handle(number,session,device,body).call;
+  };
+  const lin=windowFor('lin_xiao'),zhou=windowFor('zhou_ning');
+  const otherZhou=windowFor('zhou_ning'),chen=windowFor('chen_yu');
+  const dial=()=>lin({action:'dial',kind:'audio',chat}).id;
+  const microphone=(id,muted,version)=>({action:'microphone',id,muted,version});
+  const id=dial();
+  assert.throws(()=>lin(microphone(id,true,1)),{code:'call_microphone'});
+  assert.throws(()=>zhou(microphone(id,true,1)),{code:'call_microphone'});
+  zhou({action:'accept',id});
+  assert.equal(lin().remoteMicrophone,undefined);
+  assert.equal(zhou().remoteMicrophone,undefined);
+
+  assert.throws(()=>zhou(microphone(id,'true',1)),{code:'call_microphone'});
+  assert.throws(()=>zhou(microphone(id,true,0)),{code:'call_microphone'});
+  zhou(microphone(id,true,1));
+  assert.deepEqual(lin().remoteMicrophone,{muted:true,version:1});
+  assert.equal(zhou().remoteMicrophone,undefined);
+  assert.equal(otherZhou(),null);
+  assert.equal(chen(),null);
+  assert.throws(()=>otherZhou(microphone(id,false,2)),{code:'call_device'});
+  assert.throws(()=>chen(microphone(id,false,2)),{code:'call_ended'});
+
+  lin(microphone(id,true,1));
+  assert.deepEqual(zhou().remoteMicrophone,{muted:true,version:1});
+  zhou(microphone(id,false,3));
+  zhou(microphone(id,true,2));
+  zhou(microphone(id,true,3));
+  assert.deepEqual(lin().remoteMicrophone,{muted:false,version:3});
+  assert.deepEqual(zhou().remoteMicrophone,{muted:true,version:1});
+
+  lin({action:'end',id});
+  const next=dial();
+  assert.notEqual(next,id);
+  zhou({action:'accept',id:next});
+  assert.throws(()=>zhou(microphone(id,true,4)),{code:'call_ended'});
+  assert.equal(lin().remoteMicrophone,undefined);
+  assert.equal(zhou().remoteMicrophone,undefined);
+  zhou(microphone(next,true,1));
+  assert.deepEqual(lin().remoteMicrophone,{muted:true,version:1});
+});
