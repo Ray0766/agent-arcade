@@ -25,7 +25,7 @@ function build(tag, className, text = '') {
   return element;
 }
 
-export function mountConversationList(directory, render, savePin, hasUnread) {
+export function mountConversationList(directory, render, savePin, hasUnread, markUnread) {
   const search = build('div','conversation-search');
   search.hidden = true;
   const input = build('input','');
@@ -55,10 +55,11 @@ export function mountConversationList(directory, render, savePin, hasUnread) {
   menu.setAttribute('role','group');
   menu.setAttribute('aria-label','会话操作');
   const pin = build('button','');
-  menu.append(pin);
+  const mark = build('button','','标为未读');
+  menu.append(pin,mark);
   document.body.append(menu);
 
-  let account, visible = false, query = '', unreadOnly = false, pinned = new Set(), target, saving;
+  let account, visible = false, query = '', unreadOnly = false, pinned = new Set(), target, saving, marking;
   const opened = () => menu.matches(':popover-open');
   const findRow = id => [...directory.querySelectorAll('.conversation-row')].find(row => row.dataset.id === id);
   const triggerOf = row => row?.querySelector('.conversation-row-actions');
@@ -84,6 +85,7 @@ export function mountConversationList(directory, render, savePin, hasUnread) {
     close();
     target = id;
     pin.textContent = pinned.has(id) ? '取消置顶' : '置顶会话';
+    mark.hidden = row.dataset.unread!==undefined;
     menu.showPopover({source:triggerOf(row)});
     setExpanded(id,true);
     place(row);
@@ -132,6 +134,27 @@ export function mountConversationList(directory, render, savePin, hasUnread) {
       if(saving===lock){saving=undefined;pin.disabled=false;}
     }
   };
+  mark.onclick = async()=>{
+    const id=target,owner=account;
+    if(!owner||!visible||mark.hidden||marking)return;
+    const lock={};
+    marking=lock;
+    close();
+    triggerOf(findRow(id))?.focus({preventScroll:true});
+    problem.hidden=true;
+    mark.disabled=true;
+    try{
+      const saved=await markUnread(owner,id);
+      if(marking===lock)status.textContent=saved?'已标为未读。':'会话已有新消息。';
+    }catch{
+      if(marking===lock){
+        problem.textContent='未能标为未读，请重试。';
+        problem.hidden=false;
+      }
+    }finally{
+      if(marking===lock){marking=undefined;mark.disabled=false;}
+    }
+  };
   function updateQuery() {
     query = normalName(input.value);
     clear.hidden = !input.value;
@@ -169,8 +192,8 @@ export function mountConversationList(directory, render, savePin, hasUnread) {
       if(next!==account){
         close();
         account=next;
-        saving=undefined;
-        pin.disabled=false;
+        saving=marking=undefined;
+        pin.disabled=mark.disabled=false;
         pinned.clear();
         input.value = query = status.textContent = '';
         unreadOnly = false;
@@ -196,6 +219,7 @@ export function mountConversationList(directory, render, savePin, hasUnread) {
         const name = row.querySelector('strong');
         const wrapper = build('div','conversation-row');
         wrapper.dataset.id = item.id;
+        if(hasUnread(item))wrapper.dataset.unread='';
         if(item.friendRemoved)wrapper.dataset.pinUnavailable='';
         if (pinned.has(item.id)) {
           wrapper.dataset.pinned = '';
@@ -228,6 +252,7 @@ export function mountConversationList(directory, render, savePin, hasUnread) {
         const current = findRow(target);
         if (current&&triggerOf(current)) {
           pin.textContent = pinned.has(target) ? '取消置顶' : '置顶会话';
+          mark.hidden = current.dataset.unread!==undefined;
           place(current);
         } else close();
       }

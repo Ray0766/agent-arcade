@@ -98,6 +98,7 @@ dialog:has(.ai-role-library) #dialog-body > button {
   .ai-role-library .ai-role-card {border: 1px solid CanvasText}
 }
 .row-unread{display:inline-block;flex:none;width:max-content;margin-block:2px;padding:0 .44rem;border-radius:999px;background:var(--plum);color:white;font-size:.72rem;font-weight:650;line-height:1.5}
+.row-manual-unread{background:var(--select);color:var(--plum);}
 .profile{display:grid;gap:13px;padding:20px 8px;justify-items:start}.profile .avatar{width:62px;height:62px;font-size:1.4rem}.profile p{overflow-wrap:anywhere}.profile-number{width:100%}.profile-number input{font-family:ui-monospace,monospace}
 .chat{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-width:0}.chat>.empty{grid-row:1/-1}.chat header{display:flex;align-items:center;gap:10px;min-height:65px;padding:8px clamp(12px,2.3vw,28px);background:var(--paper);border-bottom:1px solid var(--line)}.chat-title{flex:1;min-width:0;overflow-wrap:anywhere}
 .chat-title h2{font-size:1rem}

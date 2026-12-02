@@ -694,6 +694,7 @@ class SocialStore {
     const unreadThrough=last?.id>readThrough?this.one(`SELECT id FROM messages
       WHERE chat=? AND id>? AND id<=? AND sender<>? AND removed=0 ORDER BY id DESC LIMIT 1`,id,readThrough,last.id,a)?.id??null:null;
     const pinned=!c.friendRemoved&&this.one('SELECT pinned FROM conversation_pins WHERE chat=? AND account=?',id,a)?.pinned===1;
+    const manualUnread=!c.friendRemoved&&this.manualUnreadMarker(a,id);
     const permission=c.type==='direct'&&this.directAiConsent(a,id);
     const cloudChat=permission&&{enabled:!!permission.enabled,revision:permission.revision};
     const peer=c.type==='direct'&&!permission?this.connectedAi(a,id):undefined;
@@ -706,11 +707,25 @@ class SocialStore {
     const search=hasAi&&this.webSearchSetting(id);
     const webSearch=hasAi&&{enabled:!!search?.enabled,revision:search?.revision??0,canManage:c.type==='direct'||c.owner===a};
     return {id, type:c.type, title:c.type === 'direct' ? members.find(m => m.number !== a).displayName : c.title,
-      ownerNumber:c.owner, members, lastMessage:last ? this.message(last) : null, readThrough, unreadThrough, pinned, ...(cloudChat&&{cloudChat}),
+      ownerNumber:c.owner, members, lastMessage:last ? this.message(last) : null, readThrough, unreadThrough, pinned, ...(manualUnread&&{manualUnread}), ...(cloudChat&&{cloudChat}),
       ...(c.friendRemoved&&{friendRemoved:true}),
       ...(aiProvider&&{aiProvider}),...(requiresAiCloudConsent&&{requiresAiCloudConsent}),...(webSearch&&{webSearch}),
       ...(personal&&{personalAi:true,personalAiOwner:personal.owner===a,
         personalCloudAllowed:personal.owner===a||Boolean(personal.guestCloud)})};
+  }
+  manualUnreadMarker(a,id) {
+    return this.one('SELECT marker FROM conversation_manual_unread WHERE chat=? AND account=?',id,a)?.marker??null;
+  }
+  setConversationManualUnread(a,id,{expectedAccount,mark,marker}){
+    if(expectedAccount!==a)fail(409,'read_session','账号已切换，请重新打开会话');
+    this.writableChat(a,id);
+    if(mark===true){
+      if(!this.conversation(a,id).unreadThrough)
+        this.run('INSERT OR IGNORE INTO conversation_manual_unread(chat,account,marker) VALUES(?,?,?)',id,a,randomUUID());
+    }else if(typeof marker==='string'){
+      this.run('DELETE FROM conversation_manual_unread WHERE chat=? AND account=? AND marker=?',id,a,marker);
+    }else fail(400,'read_marker','无效的手动未读操作');
+    return {manualUnread:this.manualUnreadMarker(a,id)};
   }
   markConversationRead(a,id,{expectedAccount,through}) {
     if(expectedAccount!==a)fail(409,'read_session','账号已切换，请重新打开会话');
