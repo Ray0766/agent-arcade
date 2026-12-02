@@ -100,6 +100,11 @@ function createSocialView({ WebContentsView, session, configuration, saveImage, 
       if(!current()||conversation?.id!==url.hash.slice(6)||conversation.type!=='direct'||conversation.friendRemoved||input.account===input.number||
         ![input.account,input.number].every(n=>conversation.members?.some(m=>m.number===n&&m.kind==='human')))return {state:'changed'};
       const friend={account:input.account,number:input.number};
+      if(input.invitation!==undefined){
+        if(!Number.isSafeInteger(input.invitation)||input.invitation<1)return {state:'changed'};
+        friend.invitation=input.invitation;
+        friend.chat=conversation.id;
+      }
       if(visitPhotos&&typeof input.visitId==='string'&&/^[a-f0-9]{32}$/u.test(input.visitId)){
         friend.visitId=input.visitId;
         const id=conversation.id;

@@ -252,6 +252,7 @@ function time(value, format=date) {
   return value && !Number.isNaN(Date.parse(value)) ? format.format(new Date(value)) : '';
 }
 function textError(error) {
+  if(error.message==='invite_unavailable')return '这张邀请目前无法使用，好友可能已关闭拜访。';
   if(error.message==='file_name')return '文件名含不支持的字符，请重命名后再选择。';
   if(error.message==='file_too_large')return '文件超过 16 MiB，请选择较小的文件。';
   if(error.message==='file_session')return '账号或群成员身份已变化，请重新打开目标会话。';
@@ -1255,20 +1256,19 @@ async function refreshVisitEntry(){
     if(visitLookup===lookup)visitFriendPlanet.hidden=true;
   }finally{if(visitLookup===lookup)visitLookup=undefined;}
 }
-visitFriendPlanet?.addEventListener('click',async()=>{
+visitFriendPlanet?.addEventListener('click',()=>void openFriendPlanet());
+async function openFriendPlanet(invitation){
   const visit=chatVisit,account=user?.number;
   const friend=conversation?.type==='direct'&&conversation.members.find(p=>p.kind==='human'&&p.number!==account);
   if(!account||!friend||conversation.friendRemoved)return;
   const feedback=$('#send-error');
-  if(!window.arcadeWorldVisit?.open){
-    feedback.textContent='请在 Agent Arcade 桌面版打开这段私聊，拜访好友的星球。';
-    return;
-  }
+  if(visitFriendPlanet.disabled)return;
   visitFriendPlanet.disabled=true;
   feedback.textContent='';
   try{
     visitLookup=undefined;
-    const destination=await visitDestination(account,friend.number);
+    const destination=invitation?await api(thread(chat)+'/planet-invite/'+invitation,undefined,{expectedAccount:account}):
+      await visitDestination(account,friend.number);
     if(chatVisit!==visit||user?.number!==account)return;
     if(destination.account!==account||destination.number!==friend.number){
       feedback.textContent='好友或账号已变更，请重新打开私聊。';
@@ -1277,6 +1277,10 @@ visitFriendPlanet?.addEventListener('click',async()=>{
     if(destination.available!==true||!destination.planetId){
       visitFriendPlanet.hidden=true;
       feedback.textContent='这位好友目前没有共享可拜访的星球。';
+      return;
+    }
+    if(typeof window.arcadeWorldVisit?.open!=='function'){
+      feedback.textContent='请在 Agent Arcade 桌面版打开这段私聊，拜访好友的星球。';
       return;
     }
     const id=chat,epoch=generation,revision=membershipRevision,visitId=clientNonce();
@@ -1290,7 +1294,7 @@ visitFriendPlanet?.addEventListener('click',async()=>{
           peer.planetId===destination.planetId;
       },
     };
-    const answer=await window.arcadeWorldVisit.open({account,number:friend.number,visitId});
+    const answer=await window.arcadeWorldVisit.open({account,number:friend.number,visitId,...(invitation&&{invitation})});
     if(chatVisit!==visit||user?.number!==account)return;
     if(answer?.state!=='opened'){
       visitFriendPlanet.hidden=true;
@@ -1301,9 +1305,46 @@ visitFriendPlanet?.addEventListener('click',async()=>{
   }catch(error){
     if(chatVisit!==visit||user?.number!==account)return;
     visitFriendPlanet.hidden=true;
-    if(error.message==='friends_only')void openChat(chat,account,true);
+    if(invitation&&(error.status===403||error.status===404))feedback.textContent='这张邀请目前无法使用，好友可能已关闭拜访。';
+    else if(error.message==='friends_only')void openChat(chat,account,true);
     else feedback.textContent='小星球暂时无法连接，请稍后再试。';
   }finally{visitFriendPlanet.disabled=false;}
+}
+function planetInviteCard(name,open){
+  const card=el('div',null,'planet-invite-card');
+  const image=el('img');
+  image.src='./art/planet-visit-invite.webp';image.alt='';image.width=960;image.height=540;
+  card.append(image,el('strong','来我的星球做客'),el('p','目的地 · '+name+'的星球','minor'));
+  if(open)card.append(button('拜访星球',open,'outline'));
+  return card;
+}
+const inviteFriendPlanet=$('#invite-friend-planet');
+chatSettings.addEventListener('toggle',async()=>{
+  inviteFriendPlanet.hidden=true;
+  const id=chat,visit=chatVisit,account=user?.number;
+  if(!chatSettings.matches(':popover-open')||!account||conversation?.type!=='direct'||conversation.friendRemoved||
+    !conversation.members.some(p=>p.number!==account&&p.kind==='human'))return;
+  try{
+    const result=await api(thread(id)+'/planet-invite',undefined,{expectedAccount:account});
+    if(chatVisit===visit&&user?.number===account&&chatSettings.matches(':popover-open'))inviteFriendPlanet.hidden=!result.available;
+  }catch{}
+});
+inviteFriendPlanet.addEventListener('click',async()=>{
+  const id=chat,visit=chatVisit,account=user.number,revision=membershipRevision;
+  const current=()=>chatVisit===visit&&user?.number===account&&membershipRevision===revision;
+  chatSettings.hidePopover();
+  try{
+    const destination=await api(thread(id)+'/planet-invite',undefined,{expectedAccount:account});
+    if(!current())return;
+    const clientId=clientNonce();
+    const send=button('发送邀请',()=>void perform(async()=>{
+      const {message}=await api(thread(id)+'/planet-invite',{expectedAccount:account,revision,clientId,planet:destination.planetId,world:destination.worldOrigin},{expectedAccount:account});
+      if(current()&&dialogGeneration===scope){closeDialog();merge([message],'end');void sync();}
+    },send,scope),'primary');
+    const actions=el('div',null,'actions');actions.append(button('取消',closeDialog,'outline'),send);
+    const peer=conversation.members.find(p=>p.number!==account);
+    const scope=openDialog('邀请'+peer.displayName+'来访',[planetInviteCard(user.displayName),actions],id);
+  }catch(error){if(current())$('#send-error').textContent=textError(error);}
 });
 const removeFriendControl=$('#remove-human-friend');
 removeFriendControl?.addEventListener('click',()=>{
@@ -1939,7 +1980,9 @@ function renderHistory(scroll) {
       control.setAttribute('aria-expanded',String(messageActions.matches(':popover-open')&&messageAction?.id===message.id));
       meta.append(control);
     }
-    if(message.attachment?.type==='image'&&!message.removed){
+    if(message.planetInvite&&!message.removed){
+      content.append(meta,planetInviteCard(message.sender.displayName,mine?undefined:()=>void openFriendPlanet(message.id)));
+    }else if(message.attachment?.type==='image'&&!message.removed){
       let open=imageButtons.get(message.id);
       if(!open){
         const preview=el('img');preview.alt=message.attachment.sticker?.label||
