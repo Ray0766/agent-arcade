@@ -27,6 +27,7 @@ const feedbackWithReplies = `SELECT ${feedbackColumns},reply_text AS replyText,r
   FROM feedback LEFT JOIN feedback_replies ON feedback_replies.feedback_id=feedback.id`;
 const groupPollPrefix='[群投票] ';
 const feedPageSize = 30;
+const chatBackgroundPresets=new Set(['default','courtyard']);
 const isPostId=id=>/^[1-9]\d*$/u.test(id)&&Number.isSafeInteger(Number(id));
 // Both the timeline and the report endpoint use the same audience.
 const feedAuthors=`WITH authors(number,kind) AS (
@@ -234,6 +235,22 @@ class SocialStore {
       this.updateDirectMembership(id);
     }
     return {conversation:this.conversation(a,id)};
+  }
+  setConversationBackground(a,id,{expectedAccount,revision,background}) {
+    if(expectedAccount!==a)fail(409,'chat_background_session','账号已切换，请重新打开会话');
+    const chat=this.writableChat(a,id);
+    if(revision!==chat.membershipRevision)
+      fail(409,'chat_background_session','成员身份已变化，请重新打开会话');
+    if(this.user(a).kind!=='human'||(chat.type==='direct'&&this.one(`SELECT 1 FROM members m JOIN users u ON u.number=m.account
+      WHERE m.chat=? AND u.kind<>'human'`,id)))
+      fail(403,'chat_background_chat','此会话不支持更换背景');
+    if(!chatBackgroundPresets.has(background))
+      fail(400,'chat_background_preset','请选择可用的聊天背景');
+    if(background==='default')
+      this.run('DELETE FROM conversation_chat_backgrounds WHERE chat=? AND account=?',id,a);
+    else this.run(`INSERT INTO conversation_chat_backgrounds(chat,account,preset) VALUES(?,?,?)
+      ON CONFLICT(chat,account) DO UPDATE SET preset=excluded.preset`,id,a,background);
+    return {chatBackground:background};
   }
   saveFriendRemark(a,id,{expectedAccount,number:peer,remark}) {
     if(expectedAccount!==a)fail(409,'friend_session','账号已变更，请重新打开会话');
@@ -671,6 +688,9 @@ class SocialStore {
       JOIN members m ON m.account=u.number LEFT JOIN human_avatars a ON a.account=u.number AND u.kind='human'
       WHERE m.chat=? ORDER BY u.number`,id)
       .map(({avatarRevision,...member})=>avatarRevision?{...member,avatarRevision}:member);
+    const canSetChatBackground=!c.friendRemoved&&(c.type==='group'?
+      members.some(member=>member.number===a&&member.kind==='human'):members.every(member=>member.kind==='human'));
+    const chatBackground=canSetChatBackground&&this.one('SELECT preset FROM conversation_chat_backgrounds WHERE chat=? AND account=?',id,a)?.preset;
     const last = this.one('SELECT * FROM messages WHERE chat=? AND id>? ORDER BY id DESC LIMIT 1',id,c.since);
     const readThrough=Math.max(c.since,this.one('SELECT through FROM conversation_reads WHERE chat=? AND account=?',id,a)?.through??0);
     const unreadThrough=last?.id>readThrough?this.one(`SELECT id FROM messages
@@ -688,6 +708,7 @@ class SocialStore {
     const webSearch=hasAi&&{enabled:!!search?.enabled,revision:search?.revision??0,canManage:c.type==='direct'||c.owner===a};
     return {id, type:c.type, title:c.type === 'direct' ? members.find(m => m.number !== a).displayName : c.title,
       ownerNumber:c.owner, members, lastMessage:last ? this.withGroupPolls(a,id,[this.message(last)])[0] : null, readThrough, unreadThrough, ...(cloudChat&&{cloudChat}),
+      ...(canSetChatBackground&&{chatBackground:chatBackgroundPresets.has(chatBackground)?chatBackground:'default'}),
       ...(c.friendRemoved&&{friendRemoved:true}),
       ...(aiProvider&&{aiProvider}),...(requiresAiCloudConsent&&{requiresAiCloudConsent}),...(webSearch&&{webSearch}),
       ...(personal&&{personalAi:true,personalAiOwner:personal.owner===a,

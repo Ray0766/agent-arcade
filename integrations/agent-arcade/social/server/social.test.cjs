@@ -402,6 +402,52 @@ test('a quiet group rejoin changes the draft membership revision even at the sam
   } finally {store.db.close();}
 });
 
+test('chat backgrounds belong to the current human member and conversation', async () => {
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'arcade-chat-background-'));
+  const filename=path.join(dir,'social.sqlite');
+  let store;
+  try {
+    store=new SocialStore(filename);
+    for(const account of ['owner','guest','other'])store.register(account,account,'human','fixture');
+    provisionAi(store,'test_bot','实验 AI');
+    for(const peer of ['guest','test_bot'])store.decide(peer,store.request('owner',peer).id,true);
+    const group=store.createGroup('owner','散步小队',['guest','test_bot']).id;
+    const direct=store.direct('owner','guest').id,ai=store.direct('owner','test_bot').id;
+    const get=(a,id)=>store.conversation(a,id).chatBackground;
+    const set=(a,id,background,overrides={})=>store.setConversationBackground(a,id,{
+      expectedAccount:a,revision:store.access(a,id).membershipRevision,background,...overrides});
+    assert.equal(get('guest',group),'default');
+    assert.equal(get('owner',ai),undefined);
+    assert.equal(get('test_bot',group),undefined);
+    assert.equal(store.one('SELECT count(*) AS n FROM conversation_chat_backgrounds').n,0);
+    set('guest',group,'courtyard');
+    set('owner',direct,'courtyard');
+    assert.equal(get('owner',group),'default');
+    assert.equal(get('guest',direct),'default');
+    assert.throws(()=>set('guest',group,'bad'),e=>e.status===400);
+    assert.throws(()=>set('guest',group,'default',{expectedAccount:'owner'}),e=>e.status===409);
+    assert.throws(()=>set('owner',ai,'courtyard'),e=>e.status===403);
+    assert.throws(()=>set('test_bot',group,'courtyard'),e=>e.status===403);
+    assert.throws(()=>get('other',group),e=>e.status===404);
+    store.db.close();
+    store=undefined;
+    store=new SocialStore(filename);
+    assert.equal(get('guest',group),'courtyard');
+    set('owner',direct,'default');
+    assert.equal(get('owner',direct),'default');
+    const old=store.access('guest',group).membershipRevision;
+    store.remove('owner',group,'guest',false);
+    assert.throws(()=>set('guest',group,'courtyard'),e=>e.status===404);
+    store.addMembers('owner',group,['guest']);
+    assert.equal(get('guest',group),'default');
+    assert.throws(()=>set('guest',group,'courtyard',{revision:old}),e=>e.status===409);
+    assert.equal(store.one('SELECT count(*) AS n FROM conversation_chat_backgrounds').n,0);
+  } finally {
+    store?.db.close();
+    await fs.rm(dir,{recursive:true,force:true});
+  }
+});
+
 test('AI adapter binds a distinct non-login identity and rechecks membership without a provider',() => {
   const s = new SocialStore(':memory:');
   try {
