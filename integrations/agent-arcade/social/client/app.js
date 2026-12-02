@@ -611,6 +611,9 @@ function renderDirectory() {
     const search=button('搜索消息',showConversationSearch,'');
     search.setAttribute('aria-haspopup','dialog');
     actions.append(search);
+    const mentions=button('谁 @ 我',showMentionsInbox,'');
+    mentions.setAttribute('aria-haspopup','dialog');
+    actions.append(mentions);
     const directNames=new Map();
     for(const item of conversations) {
       if(item.type!=='direct')continue;
@@ -2601,6 +2604,7 @@ function showStickerPicker() {
 // Based on bothouse role-household/rh/static/rh-history.js at 8ec73a8f (Apache-2.0).
 // Cursor search and latest-response wins are kept; the local service supplies a bounded context page.
 function highlightHistoryHit(element,text,query){
+  if(!query){element.textContent=text?text.slice(0,200).toWellFormed()+(text.length>200?'…':''):'附件或语音消息';return;}
   const fold=value=>value.replace(/[A-Z]/g,c=>c.toLowerCase()); // Match SQLite's case folding without changing offsets.
   const needle=fold(query),lower=fold(text);
   const first=lower.indexOf(needle), start=Math.max(0,first-40);
@@ -2714,6 +2718,59 @@ function showConversationSearch(){
   form.addEventListener('input',()=>{
     ++seq;next=null;results.replaceChildren();more.hidden=true;status.textContent='';
   });
+}
+function showMentionsInbox(){
+  if(!user)return;
+  const account=user.number,epoch=generation;
+  const status=el('p','正在加载…','history-search-status');
+  status.setAttribute('role','status');
+  const results=el('ul',null,'history-search-results mentions-inbox');
+  const more=button('加载更多',()=>void load(),'outline');
+  more.hidden=true;
+  const scope=openDialog('谁 @ 我',[status,results,more]);
+  const current=()=>dialog.open&&dialogGeneration===scope&&generation===epoch;
+  let next=null,loading=false;
+  async function load(){
+    if(loading||!current())return;
+    loading=true;
+    more.disabled=true;
+    const params=new URLSearchParams({account,...(next&&{before:next})});
+    try{
+      const page=await api('/received-mentions?'+params,undefined,{expectedAccount:account});
+      if(!current())return;
+      const first=results.childElementCount;
+      for(const hit of page.results){
+        const entry=el('li');
+        const open=button('',()=>{
+          if(current())void jumpToConversationMessage(hit,account,epoch);
+        },'history-search-hit');
+        const header=el('span',null,'history-search-meta');
+        const sender=el('span',null,'history-search-author');
+        sender.append(el('strong',hit.sender),el('span',hit.senderNumber,'history-search-account'));
+        const stamp=el('time',time(hit.createdAt));stamp.dateTime=hit.createdAt;
+        header.append(sender,stamp);
+        const excerpt=el('span',null,'history-search-snippet');
+        highlightHistoryHit(excerpt,hit.text);
+        open.append(el('span',hit.groupTitle,'mentions-inbox-group'),header,excerpt);
+        entry.append(open);
+        results.append(entry);
+      }
+      next=page.next;
+      more.textContent='加载更多';
+      more.hidden=!next;
+      status.textContent=results.childElementCount?'已显示 '+results.childElementCount+' 条点名。':'暂无群聊成员 @ 你。';
+      if(first)results.children[first]?.querySelector('button').focus();
+    }catch(error){
+      if(!current())return;
+      status.textContent=textError(error);
+      more.textContent='重试';
+      more.hidden=false;
+    }finally{
+      more.disabled=false;
+      loading=false;
+    }
+  }
+  void load();
 }
 const historySearchButton=$('#history-search');
 // A cached page can load this script before it has the search control.
