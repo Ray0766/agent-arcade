@@ -428,8 +428,10 @@ class SocialStore {
   }
   groupMemberContact(account,id,target,sendRequest) {
     this.group(account,id);
-    const person=this.one(`SELECT u.number,u.name AS displayName FROM members m
-      JOIN users u ON u.number=m.account AND u.kind='human' WHERE m.chat=? AND m.account=?`,id,target);
+    const person=this.one(`SELECT u.number,u.name AS displayName,n.nickname AS groupNickname FROM members m
+      JOIN users u ON u.number=m.account AND u.kind='human'
+      LEFT JOIN group_member_nicknames n ON n.chat=m.chat AND n.account=m.account
+      WHERE m.chat=? AND m.account=?`,id,target);
     if(!person||target===account)fail(404,'unknown_group_member','这位成员已不可联系');
     const direct=this.direct(account,target);
     if(direct)return {person,chat:direct.id};
