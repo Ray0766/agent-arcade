@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "bebedb07b83b64963b61cc9a50bd4c06a9f30605",
-  "worldTree": "e8a9500090ed56b57a4e02edc386c4ee771dd982",
-  "patchSHA256": "a0fb142328adda8f9ebe978a4e82a8432ea716f8606b615165fc1adc63a0a09b",
+  "worldRevision": "895ea59fec0ea99320ce467226e86a22aee4fe54",
+  "worldTree": "31997aa2147af378aa3032fbf6efb4fb4fd72e03",
+  "patchSHA256": "135bd36936545576085d28c3fc245a96dfb3b106a5e39d6d72186f5eaf3e7874",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -636,6 +636,12 @@
     },
     {
       "action": "A",
+      "path": "src/client/home-chair-seat.ts",
+      "blob": "a0413122c466e377406b952aea643ad6ff463b5a",
+      "sha256": "efb5b1c1c464cd7c1417885edb56a953631e01330da12452c9c0455e7d644d07"
+    },
+    {
+      "action": "A",
       "path": "src/client/home-furniture-models.ts",
       "blob": "744112358c9bde70352b60d9b71e13cf59549567",
       "sha256": "eed9af0b95de72dc698b3e273967fe91603c31bd7fc5baf3e866bbebc088c12b"
@@ -649,8 +655,8 @@
     {
       "action": "M",
       "path": "src/client/home-interior.ts",
-      "blob": "5595a5d79506c7a29ded4d0a54aae0c57a38351b",
-      "sha256": "02efdec8d6b6ad7ebf8cccc4818596f90cdc7cd2a6310da18358066b9b38556a"
+      "blob": "1133e6ac6ea0e63d5095c16afb7c5e1475435ca2",
+      "sha256": "0329ec7cc5e520e9c6ba0cb4cc9b83dbcd272291fca45315a18d4b495c6b9116"
     },
     {
       "action": "A",
