@@ -4,6 +4,7 @@ import { canBoard } from '../shared/ports.ts';
 import { canWalkTutorialConnector } from '../shared/tutorial-navigation.ts';
 import type { Vec3 } from '../shared/world.ts';
 import type { PlacedObject } from '../shared/planets.ts';
+import { GoldenLeafRubbing } from './golden-leaf-rubbing.ts';
 import { goldenTreeLeaf } from './nature-art.ts';
 import { setText } from './i18n.ts';
 import type { VisitorLeafPickup, VisitorLeafPickupFrame, VisitorLeafPickupOptions } from './visitor-leaf-pickup-contract.ts';
@@ -29,14 +30,14 @@ type LeafState = {
   phase: 'falling' | 'ground' | 'held';
 };
 
-function nearbyTree(site: VisitorLeafPickupFrame): Tree | null {
+function nearbyTree(site: VisitorLeafPickupFrame, treeId?: string): Tree | null {
   const { world, pose, objects, getModel } = site;
   if (!pose.grounded || world.blocked(pose)) return null;
   const viewer = new T.Vector3(...pose.position);
   const eye = viewer.clone().multiplyScalar(pose.radius + 1);
   let nearest: Tree | null = null;
   for (const object of objects) {
-    if (object.kind !== 'structure' || object.blueprintHash !== COURTYARD_PLANTINGS['golden-tree'].hash) continue;
+    if ((treeId && object.id !== treeId) || object.kind !== 'structure' || object.blueprintHash !== COURTYARD_PLANTINGS['golden-tree'].hash) continue;
     const model = getModel(object.id), crown = model?.getObjectByName('golden-tree-crown');
     if (!model?.parent || !model.visible || !crown?.visible) continue;
     const point = crown.getWorldPosition(new T.Vector3());
@@ -78,11 +79,18 @@ export function createVisitorLeafPickup({ host, scene, releaseView, hands }: Vis
   const status = document.createElement('p');
   status.setAttribute('role', 'status');
   const action = document.createElement('button'), cancel = document.createElement('button');
+  const rub = document.createElement('button');
+  const rubbing = new GoldenLeafRubbing();
+  rub.id = 'visitor-leaf-rub';
+  rub.type = 'button';
+  rub.className = 'primary';
+  rub.dataset.i18nVerbatim = '';
+  rub.hidden = true;
   action.id = 'visitor-leaf-action';
   cancel.id = 'visitor-leaf-cancel';
   action.type = cancel.type = 'button';
   action.className = 'primary';
-  controls.append(status, action, cancel);
+  controls.append(status, action, rub, cancel);
   host.append(controls);
 
   let current: VisitorLeafPickupFrame | null = null;
@@ -95,6 +103,7 @@ export function createVisitorLeafPickup({ host, scene, releaseView, hands }: Vis
 
   function clear() {
     if (!state) return;
+    rubbing.stop();
     state.tree.crown.quaternion.copy(state.rotation);
     if (state.phase === 'held') hands.releaseLeaf(state.asset.leaf);
     state.asset.dispose();
@@ -139,6 +148,9 @@ export function createVisitorLeafPickup({ host, scene, releaseView, hands }: Vis
     const pickable = current && state?.phase === 'ground' && mayPick(current, state);
     action.hidden = state !== null && !pickable;
     cancel.hidden = !state;
+    rub.hidden = !mayRub();
+    const label = document.documentElement.lang.startsWith('zh') ? '拓一张金叶印' : 'Make a leaf rubbing';
+    if (rub.textContent !== label) rub.textContent = label;
     const note = phase === 'falling' ? 'A leaf is falling.'
       : phase === 'ground' && !hands.canHoldLeaf() ? 'Free your hands to pick up the leaf.'
       : phase === 'ground' ? 'Walk to the fallen leaf.'
@@ -152,6 +164,22 @@ export function createVisitorLeafPickup({ host, scene, releaseView, hands }: Vis
     setText(action, phase === 'ground' ? 'Pick up the golden leaf' : 'Gently shake the tree');
     setText(cancel, phase === 'held' ? 'Put away the golden leaf' : 'Stop looking for the leaf');
   }
+
+  function mayRub() {
+    return !!current?.ready && state?.phase === 'held' && hands.holdsLeaf(state.asset.leaf) &&
+      nearbyTree(current,state.tree.object.id)?.model === state.tree.model;
+  }
+
+  rub.onclick = () => {
+    if (!mayRub() || !state) return;
+    const leaf = state.asset.leaf;
+    releaseView();
+    if (rubbing.start(() => {
+      if (!hands.holdsLeaf(leaf)) return;
+      leaf.visible = true;
+      requestAnimationFrame(() => { if (mayRub() && !rub.hidden && !rubbing.open) rub.focus({preventScroll:true}); });
+    })) leaf.visible = false;
+  };
 
   action.onclick = () => {
     const site = current;
@@ -197,6 +225,8 @@ export function createVisitorLeafPickup({ host, scene, releaseView, hands }: Vis
               : new T.Vector3(...site.pose.position).angleTo(state.to) * site.world.baseRadius > DROP_TETHER)) clear();
         else if (phase === 'falling') animate(state, site);
       }
+      if (rubbing.open && (!site || !state || !site.pose.grounded ||
+          nearbyTree(site,state.tree.object.id)?.model !== state.tree.model)) rubbing.stop();
       const former = offer?.object.id;
       offer = site?.ready && !state ? nearbyTree(site) : null;
       if (former !== offer?.object.id) blockedDrop = false;
@@ -204,6 +234,8 @@ export function createVisitorLeafPickup({ host, scene, releaseView, hands }: Vis
     },
     snapshot() {
       return { phase: state?.phase ?? 'idle', tree: state?.tree.object.id ?? offer?.object.id ?? null,
+        rubbing: rubbing.open,
+        heldLeafId: state?.phase === 'held' ? state.asset.leaf.uuid : null,
         drop: state && state.phase !== 'held' ? state.to.toArray() : null,
         leaf: state?.asset.leaf.getWorldPosition(new T.Vector3()).toArray() ?? null };
     },

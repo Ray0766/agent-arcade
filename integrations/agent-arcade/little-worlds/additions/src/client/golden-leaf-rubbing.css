@@ -1,0 +1,50 @@
+#golden-leaf-rubbing {
+  box-sizing:border-box;
+  width:min(30rem, calc(100vw - 24px));
+  margin:auto auto auto clamp(12px, 5vw, 74px);
+  padding:14px 17px;
+  max-height:calc(100dvh - 26px);
+  overflow:auto;
+  border:1px solid #a49270;
+  border-radius:8px;
+  background:#f5edd7;
+  color:#293b30;
+  box-shadow:0 7px 0 #5d49355c;
+}
+#golden-leaf-rubbing::backdrop { background:#29382b25; backdrop-filter:none; }
+#golden-leaf-rubbing h2 { margin:0 0 10px; font:600 23px/1.2 Georgia, "Songti SC", SimSun, serif; }
+.leaf-rubbing-options, .leaf-rubbing-actions { display:flex; gap:8px; align-items:center; }
+.leaf-rubbing-options { flex-wrap:wrap; margin-bottom:8px; }
+.leaf-rubbing-options label { display:flex; gap:5px; align-items:center; color:#3c4a3c; font-size:13px; }
+.leaf-rubbing-options label select, .leaf-rubbing-actions button {
+  min-height:44px;
+  padding:4px 9px;
+  border:1px solid #9e906d;
+  border-radius:4px;
+}
+.leaf-rubbing-options select, .leaf-rubbing-actions button:not(.primary) { background:#fbf4e2; color:#293b30; }
+.leaf-rubbing-paper {
+  box-sizing:border-box;
+  padding:5px;
+  border:1px solid #b9a17b;
+  border-radius:4px;
+  background:#b59268;
+}
+.leaf-rubbing-paper canvas {
+  display:block;
+  width:min(100%, 61dvh);
+  height:auto;
+  margin-inline:auto;
+  border:1px solid #e1cba4;
+  background:#fff6de;
+  box-sizing:border-box;
+  touch-action:none;
+  cursor:crosshair;
+}
+.leaf-rubbing-actions { justify-content:space-between; }
+#golden-leaf-rubbing progress { width:100%; height:8px; accent-color:#4c7056; }
+#golden-leaf-rubbing [role=status] { margin:7px 0 10px; font-size:13px; line-height:1.4; }
+#golden-leaf-rubbing :focus-visible { outline:2px solid #275e53; outline-offset:2px; }
+@media(max-width:600px) {
+  #golden-leaf-rubbing { margin:auto; padding:11px 12px; }
+}
