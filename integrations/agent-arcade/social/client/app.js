@@ -1355,6 +1355,15 @@ const remarkControl=button('好友备注',()=>{
   });
 });
 remarkControl.hidden=true;chatSettings.append(remarkControl);
+function paintGroupMessageNotices(meta){
+  const notice=$('#group-announcement-banner'),pin=$('#group-pinned-message');
+  notice.hidden=!meta?.announcement;
+  notice.querySelector('strong + span').textContent=meta?.announcement?.preview??'';
+  const message=meta?.pinnedMessage;
+  pin.hidden=!message||message.id<=historyFloor||removedMessages.has(message.id);
+  pin.querySelector('span').textContent=pin.hidden?'':message.preview;
+  pin.parentElement.hidden=notice.hidden&&pin.hidden;
+}
 function showChatHeader() {
   showReplyTarget();
   renderReconnectAction();
@@ -1364,9 +1373,7 @@ function showChatHeader() {
   historyView.hidden=!chat;
   composer.hidden=!available;
   const chatAvatar=$('#chat-avatar');
-  const notice=$('#group-announcement-banner');
-  notice.hidden=!meta?.announcement;
-  notice.querySelector('strong + span').textContent=meta?.announcement?.preview??'';
+  paintGroupMessageNotices(meta);
   if(!available) {
     chatAvatar.replaceChildren();
     showMention();
@@ -2088,9 +2095,50 @@ function showMessageActions(id,control){
   favorite.hidden=row.attachment?.type!=='image';
   favorite.disabled=false;favorite.textContent='收藏为表情';
   $('#message-action-status').textContent='';
+  prepareGroupPinnedMessage(row);
   messageActions.showPopover({source:control});
   positionMessageActions();
   messageActions.querySelector('button:not([hidden])').focus();
+}
+function groupMessageContext(){
+  if(user?.kind!=='human'||conversation?.type!=='group'||!membershipRevision)return;
+  const id=chat,account=user.number,epoch=generation,visit=chatVisit,revision=membershipRevision;
+  return {id,account,revision,current:()=>generation===epoch&&chatVisit===visit&&chat===id&&membershipRevision===revision};
+}
+function prepareGroupPinnedMessage(row){
+  const control=$('#set-group-pinned-message'),context=groupMessageContext();
+  control.hidden=!context||conversation.ownerNumber!==context.account||row.id<=historyFloor;
+  if(control.hidden)return;
+  const pinned=conversation.pinnedMessage;
+  const expectedRevision=conversation.groupPinRevision??null;
+  const message=pinned?.id===row.id?null:row.id;
+  const action=messageAction;
+  control.disabled=false;
+  control.textContent=message===null?'撤销群置顶':pinned?'替换群置顶':'设为群置顶';
+  control.onclick=async()=>{
+    if(control.disabled||!context.current()||messageAction!==action||removedMessages.has(row.id))return;
+    control.disabled=true;
+    try{
+      const result=await api('/groups/'+encodeURIComponent(context.id)+'/pinned-message',{
+        expectedAccount:context.account,membershipRevision:context.revision,expectedRevision,message
+      },{expectedAccount:context.account});
+      if(!context.current())return;
+      if((conversation.groupPinRevision??null)===expectedRevision){
+        conversation={...conversation,pinnedMessage:result.pinnedMessage,groupPinRevision:result.revision};
+        paintGroupMessageNotices(conversation);
+      }
+      if(messageAction===action)messageActions.hidePopover();
+      void sync();
+    }catch(error){
+      if(context.current()&&messageAction===action){
+        $('#message-action-status').textContent=error.message==='group_pin_changed'?'群置顶已变化，请重新打开消息操作。':
+          error.message==='group_pin_session'?'会话权限已变化，请重新打开群聊。':
+          error.status===404?'原消息已移除或不可查看。':textError(error);
+        positionMessageActions();
+        void sync();
+      }
+    }finally{if(context.current()&&messageAction===action)control.disabled=false;}
+  };
 }
 function canUseMessageRecall(){
   return user?.kind==='human'&&Boolean(membershipRevision)&&canAttach(conversation);
@@ -2263,6 +2311,7 @@ function merge(rows,scroll,removedIds=[],intoContext=false,recalledIds=[]){
     if(row.removed)removedMessages.add(row.id);
     if(row.recalled)recalledMessages.add(row.id);
   }
+  if(removedMessages.has(conversation?.pinnedMessage?.id))paintGroupMessageNotices(conversation);
   if(removedIds.length)showReplyTarget();
   historyFinder?.removeResults();
   if(dialogMessage?.chatId===chat&&removedMessages.has(dialogMessage.messageId))closeDialog();
@@ -2361,6 +2410,8 @@ async function sync() {
             active.webSearch?.revision!==conversation.webSearch?.revision)applyCloudConversation(active);
         }
         else if(active.title!==conversation.title||active.webSearch?.revision!==conversation.webSearch?.revision||
+            active.groupPinRevision!==conversation.groupPinRevision||
+            active.pinnedMessage?.revision!==conversation.pinnedMessage?.revision||
             active.announcement?.revision!==conversation.announcement?.revision||
             active.type==='direct'&&changed||
             JSON.stringify(active.members)!==JSON.stringify(conversation.members)) {
@@ -4605,6 +4656,10 @@ async function showGroupAnnouncement(){
 }
 $('#group-announcement-settings').addEventListener('click',()=>void showGroupAnnouncement());
 $('#group-announcement-banner').addEventListener('click',()=>void showGroupAnnouncement());
+$('#group-pinned-message').addEventListener('click',()=>{
+  const message=conversation?.pinnedMessage;
+  if(message&&!removedMessages.has(message.id))void locateQuotedMessage(message.id);
+});
 
 function showGroupMembers(group,{mentionOnly=false}={}) {
   if(!group||group.type!=='group')return;
