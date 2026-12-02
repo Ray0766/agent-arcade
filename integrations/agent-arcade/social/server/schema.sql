@@ -104,6 +104,13 @@ CREATE TABLE IF NOT EXISTS friend_post_images (
   bytes BLOB NOT NULL CHECK(length(bytes) BETWEEN 1 AND 4194304),
   PRIMARY KEY(post,position)
 );
+CREATE TABLE IF NOT EXISTS friend_post_image_captions (
+  post INTEGER NOT NULL,
+  position INTEGER NOT NULL,
+  caption TEXT NOT NULL CHECK(length(caption) BETWEEN 1 AND 500),
+  PRIMARY KEY(post,position),
+  FOREIGN KEY(post,position) REFERENCES friend_post_images(post,position) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS friend_post_comments (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   post INTEGER NOT NULL REFERENCES friend_posts(id) ON DELETE CASCADE,
