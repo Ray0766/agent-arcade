@@ -4,3 +4,40 @@ body:not(.in-space,.building,.home-interior-active) .interaction:has(#courtyard-
 #courtyard-pair button { min-height:42px; }
 #courtyard-pair [data-pair-action="gold"] { border-bottom:4px solid #e4b63c; }
 #courtyard-pair [data-pair-action="coral"] { border-bottom:4px solid #ef8378; }
+
+/* This panel is viewport-pinned while the shared bottom interaction bar is centred. */
+.interaction:has(> #courtyard-pair[data-close-view]) { transform: none; }
+.interaction:has(> #courtyard-pair[data-close-view]) > :not(#courtyard-pair),
+body:has(#courtyard-pair[data-close-view]) #courtyard-stamps { display: none !important; }
+#courtyard-pair[data-close-view]:not([hidden]) {
+  position: fixed;
+  left: max(16px, env(safe-area-inset-left));
+  bottom: max(80px, env(safe-area-inset-bottom));
+  width: min(245px, calc(100vw - 32px));
+  box-sizing: border-box;
+  padding: 12px;
+  margin: 0;
+  gap: 6px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border: 1px solid #b1bca9;
+  border-radius: 12px;
+  background: #f7f4e9;
+  box-shadow: 0 6px 18px #173b2828;
+}
+#courtyard-pair[data-close-view] strong {
+  grid-column: 1 / -1;
+  padding: 1px 0;
+  background: none;
+}
+#courtyard-pair[data-close-view] button {
+  min-height: 44px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  font: 600 13px/1.3 system-ui;
+}
+#courtyard-pair[data-close-view] button:focus-visible { outline: 2px solid #356955; outline-offset: 2px; }
+#courtyard-pair[data-close-view] [data-pair-action=peek] { grid-column: 1 / -1; grid-row: 3; }
+@media (max-width: 680px) {
+  #courtyard-pair[data-close-view]:not([hidden]) { bottom: 55px; padding: 8px; }
+}
