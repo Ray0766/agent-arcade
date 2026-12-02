@@ -347,6 +347,24 @@ class SocialStore {
       nextBefore:rows.length>feedPageSize?rows[feedPageSize-1].id:null,
     };
   }
+  saveFeedBookmark(account,post){
+    if(!this.visibleFriendPost(account,post))fail(404,'unknown_post','这条动态已删除或不再可见');
+    this.run('INSERT INTO feed_bookmarks(account,post) VALUES(?,?) ON CONFLICT(account,post) DO NOTHING',account,post);
+    return {account};
+  }
+  removeFeedBookmark(account,id){
+    this.run('DELETE FROM feed_bookmarks WHERE account=? AND id=?',account,id);
+    return {account};
+  }
+  feedBookmarks(account,before){
+    if(before!==null&&!isPostId(before))fail(400,'feed_filter','无效的收藏分页');
+    const rows=this.all(`${feedAuthors} SELECT b.id AS bookmarkId,p.id,substr(p.body,1,120) AS excerpt,u.name AS author,
+      (SELECT COUNT(*) FROM friend_post_images i WHERE i.post=p.id) AS imageCount
+      ${feedAuthorPosts} JOIN feed_bookmarks b ON b.account=$viewer AND b.post=p.id
+      WHERE ${feedPostVisible} AND ($before IS NULL OR b.id<$before)
+      ORDER BY b.id DESC LIMIT $limit`,{$viewer:account,$includeOthers:1,$before:before,$limit:feedPageSize+1});
+    return {account,bookmarks:rows.slice(0,feedPageSize),nextBefore:rows.length>feedPageSize?rows[feedPageSize-1].bookmarkId:null};
+  }
   visibleFriendPost(viewer,id) {
     const row=this.readFriendPostRow(viewer,id);
     return row&&{id:row.id,author:{number:row.number,kind:row.kind},audience:feedPostAudience(row.removed_at)};

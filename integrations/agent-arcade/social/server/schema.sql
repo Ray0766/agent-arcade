@@ -264,6 +264,13 @@ CREATE TABLE IF NOT EXISTS saved_stickers (
   UNIQUE(account,message)
 );
 CREATE INDEX IF NOT EXISTS saved_stickers_account ON saved_stickers(account);
+CREATE TABLE IF NOT EXISTS feed_bookmarks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  account TEXT NOT NULL REFERENCES users(number) ON DELETE CASCADE,
+  post INTEGER NOT NULL REFERENCES friend_posts(id) ON DELETE CASCADE,
+  UNIQUE(account,post)
+);
+CREATE INDEX IF NOT EXISTS feed_bookmarks_page ON feed_bookmarks(account,id);
 CREATE TABLE IF NOT EXISTS message_bookmarks (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   account TEXT NOT NULL REFERENCES users(number) ON DELETE CASCADE,

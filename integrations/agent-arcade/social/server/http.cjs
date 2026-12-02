@@ -84,6 +84,17 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     case 'GET personal-ai/private-profile': return {profile:personal.publicProfile(a,true)};
     case 'POST personal-ai/private-profile': return {profile:personal.saveProfile(a,body,true)};
     case 'GET me': return {user:store.profile(a)};
+    case 'GET feed-bookmarks':
+      if(params.get('account')!==a)fail(409,'bookmark_session','账号已切换，请重新打开收藏夹');
+      return store.feedBookmarks(a,params.get('before'));
+    case 'POST feed-bookmarks/save':
+      if(body.expectedAccount!==a)fail(409,'bookmark_session','账号已切换，请重新打开收藏夹');
+      if(!Number.isSafeInteger(body.post)||body.post<1)fail(400,'bookmark_type','请选择一条动态');
+      return store.saveFeedBookmark(a,body.post);
+    case 'POST feed-bookmarks/remove':
+      if(body.expectedAccount!==a)fail(409,'bookmark_session','账号已切换，请重新打开收藏夹');
+      if(!Number.isSafeInteger(body.id)||body.id<1)fail(400,'bookmark_type','请选择一条收藏');
+      return store.removeFeedBookmark(a,body.id);
     case 'GET message-bookmarks':
       if(params.get('account')!==a)fail(409,'bookmark_session','账号已切换，请重新打开收藏夹');
       return store.messageBookmarkPage(a,params.get('before'),params.get('q'),params.get('id'),params.get('type'),params.get('chat'));
@@ -528,6 +539,8 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
       if(collection==='friend-feed'&&parts.length===4&&action==='images'&&req.method==='GET'){
         const account=current(store,req);
         if(req.headers['x-social-account']!==undefined&&req.headers['x-social-account']!==account)
+          fail(409,'feed_session','账号已切换，请重新打开好友动态');
+        if(url.searchParams.has('account')&&url.searchParams.get('account')!==account)
           fail(409,'feed_session','账号已切换，请重新打开好友动态');
         const file=store.friendPostImage(account,chat,message);
         if(file.caption)res.setHeader('X-Social-Image-Caption',encodeURIComponent(file.caption));

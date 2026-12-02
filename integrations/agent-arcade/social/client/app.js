@@ -1239,6 +1239,20 @@ function feedLikeControl(post){
   return control;
 }
 
+function feedPostGallery(post,openImage,account){
+  const gallery=el('div',null,'feed-images');
+  for(const {position} of post.images){
+    const view=button('',()=>openImage(position),'feed-image-button');
+    view.dataset.feedPhoto=position;
+    view.setAttribute('aria-label','查看第 '+position+' 张原图');
+    const thumbnail=el('img');
+    thumbnail.alt='';thumbnail.loading='lazy';
+    thumbnail.src=feedImageUrl(post,position)+(account?'?'+new URLSearchParams({account}):'');
+    view.append(thumbnail);gallery.append(view);
+  }
+  return gallery;
+}
+
 function feedPost(post) {
   const entry=el('article',null,'feed-post');
   entry.dataset.feedPost=post.id;
@@ -1266,6 +1280,16 @@ function feedPost(post) {
   }
   const body=el('p',post.text,'feed-post__body');
   body.hidden=!post.text;
+  const account=user.number,epoch=generation;
+  async function saveBookmark(){
+    if(!entry.isConnected||user?.number!==account||generation!==epoch)return;
+    try{
+      await api('/feed-bookmarks/save',{expectedAccount:account,post:post.id},{expectedAccount:account});
+      if(entry.isConnected&&generation===epoch)feedStatus.textContent='已收藏动态，可在「我 → 收藏夹 → 动态收藏」查看。';
+    }catch(error){
+      if(entry.isConnected&&generation===epoch)feedStatus.textContent=error.message==='unknown_post'?'这条动态已不可查看。':textError(error);
+    }
+  }
   if(post.author.kind==='human'&&post.author.number===user.number){
     const controls=el('div',null,'feed-post-owner-actions');
     const edit=button('编辑',()=>showPostEditor(post,updated=>{
@@ -1279,27 +1303,18 @@ function feedPost(post) {
       if(edit.isConnected)edit.focus({preventScroll:true});
       else if(tab==='feed')void loadFeed(null,'已保存修改。',true);
     }),'report-action');
-    controls.append(edit,button('删除',()=>confirmDeletePost(post),'report-action'));
+    controls.append(edit,button('删除',()=>confirmDeletePost(post),'report-action'),button('收藏动态',saveBookmark,'report-action'));
     head.append(controls);
   }
   else head.append(createFeedReportMenu(()=>showContentReport({
     kind:'动态',text:post.text||'含 '+(post.images?.length??0)+' 张图片',author:post.author,path:'/friend-feed/'+post.id+'/report',
     available:()=>tab==='feed'&&entry.isConnected,
     ...(post.images?.length&&{guidance:'举报会保存这条动态的正文和你填写的原因。请在原因里注明涉及的图片编号。'}),
-  })));
+  }),saveBookmark));
   entry.append(head,body);
   if(post.images?.length){
     if(!feedAuthor)meta.append(button('作者相册',()=>showAuthorAlbum(post.author),'text-button feed-author-album'));
-    const gallery=el('div',null,'feed-images');
-    for(const {position} of post.images){
-      const view=button('',()=>openFeedImage(post,position),'feed-image-button');
-      view.dataset.feedPhoto=position;
-      view.setAttribute('aria-label','查看第 '+position+' 张原图');
-      const thumbnail=el('img');
-      thumbnail.alt='';thumbnail.loading='lazy';thumbnail.src=feedImageUrl(post,position);
-      view.append(thumbnail);gallery.append(view);
-    }
-    entry.append(gallery);
+    entry.append(feedPostGallery(post,position=>openFeedImage(post,position)));
   }
   const actions=el('div',null,'feed-post-actions');
   if(post.likes)actions.append(feedLikeControl(post));
@@ -3400,6 +3415,62 @@ function bookmarkText(text) {
   body.append(text.slice(offset));
   return body;
 }
+function showFeedBookmarks(){
+  const account=user.number,epoch=generation;
+  const active=()=>user?.number===account&&generation===epoch&&tab==='profile';
+  const list=el('ul',null,'message-bookmarks'),status=el('p','正在读取…','minor');
+  status.setAttribute('role','status');
+  const more=button('加载更多',()=>void perform(load,more,scope),'outline');
+  more.hidden=true;
+  const scope=openDialog('动态收藏',[button('返回收藏夹',showMessageBookmarks,'text-button'),status,list,more]);
+  const current=()=>active()&&scope===dialogGeneration;
+  let next=null;
+  function paint(){
+    status.textContent=list.childElementCount?'':'暂无可查看的动态收藏。';
+    more.hidden=!next;
+  }
+  async function load(){
+    const params=new URLSearchParams({account});
+    if(next)params.set('before',next);
+    const page=await api('/feed-bookmarks?'+params,undefined,{expectedAccount:account});
+    if(!current())return;
+    for(const row of page.bookmarks){
+      const item=el('li');
+      item.append(el('strong',row.author),el('p',row.excerpt,'bookmark-text'));
+      if(row.imageCount)item.append(el('p',row.imageCount+' 张图片','minor'));
+      const actions=el('div',null,'bookmark-actions');
+      const open=button('查看动态',()=>void perform(async()=>{
+        try{
+          const result=await api('/friend-feed/'+row.id,undefined,{expectedAccount:account});
+          if(result.account!==account)throw Error('feed_session');
+          if(current())showPost(result.post);
+        }catch(error){
+          if(error.message!=='unknown_post')throw error;
+          if(current()){item.remove();paint();status.textContent='这条动态已不可查看。';}
+        }
+      },open,scope),'outline');
+      const remove=button('取消收藏',()=>void perform(async()=>{
+        await api('/feed-bookmarks/remove',{expectedAccount:account,id:row.bookmarkId},{expectedAccount:account});
+        if(current()){item.remove();paint();status.textContent='已取消收藏。';}
+      },remove,scope),'text-button');
+      actions.append(open,remove);item.append(actions);list.append(item);
+    }
+    next=page.nextBefore;
+    paint();
+  }
+  function showPost(post){
+    const entry=el('article',null,'feed-post');
+    entry.append(el('strong',post.author.displayName),el('p',post.text,'bookmark-text'));
+    if(post.images?.length)entry.append(feedPostGallery(post,position=>{
+      const photos=post.images.map(image=>({id:post.id,createdAt:post.createdAt,position:image.position}));
+      openFeedPhotoViewer(post.author,{index:0,photos,nextBefore:null},photos.findIndex(photo=>photo.position===position),
+        {account,active,restoreFocus:showFeedBookmarks});
+    },account));
+    openDialog('收藏的动态',[button('返回动态收藏',showFeedBookmarks,'text-button'),entry]);
+  }
+  void perform(load,undefined,scope);
+}
+
 function showMessageBookmarks() {
   if(user?.kind!=='human')return;
   const account=user.number,epoch=generation;
@@ -3441,7 +3512,7 @@ function showMessageBookmarks() {
     choice.setAttribute('aria-controls',list.id);
     filters.append(choice);
   }
-  const scope=openDialog('收藏夹',[form,sourceLabel,filters,status,list,more]);
+  const scope=openDialog('收藏夹',[button('动态收藏',showFeedBookmarks,'outline'),form,sourceLabel,filters,status,list,more]);
   const current=()=>dialog.open&&dialogGeneration===scope&&generation===epoch&&user?.number===account;
   const removed=new Set();
   void api('/message-bookmarks/sources?'+new URLSearchParams({account}),undefined,options).then(({sources})=>{

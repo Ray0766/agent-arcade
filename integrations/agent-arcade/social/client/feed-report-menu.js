@@ -1,6 +1,6 @@
 let nextMenuId = 0;
 
-export function createFeedReportMenu(openReport) {
+export function createFeedReportMenu(openReport,saveBookmark) {
   const root = document.createElement('div');
   root.className = 'feed-report-menu';
 
@@ -25,7 +25,17 @@ export function createFeedReportMenu(openReport) {
   report.textContent = '举报动态';
   report.setAttribute('role', 'menuitem');
   report.tabIndex = -1;
-  menu.append(report);
+  const items=[report];
+  if(saveBookmark){
+    const save=document.createElement('button');
+    save.type='button';
+    save.textContent='收藏动态';
+    save.setAttribute('role','menuitem');
+    save.tabIndex=-1;
+    save.addEventListener('click',()=>{closeAndFocus();saveBookmark();});
+    items.unshift(save);
+  }
+  menu.append(...items);
   root.append(trigger, menu);
 
   const isOpen = () => menu.matches(':popover-open');
@@ -34,7 +44,7 @@ export function createFeedReportMenu(openReport) {
     trigger.focus({ preventScroll: true });
   }
 
-  function open() {
+  function open(last=false) {
     if (isOpen()) return;
     menu.showPopover({ source: trigger });
     const anchor = trigger.getBoundingClientRect();
@@ -46,7 +56,7 @@ export function createFeedReportMenu(openReport) {
     const top = below + bounds.height <= clientHeight - margin ? below : anchor.top - bounds.height - 4;
     menu.style.left = left + 'px';
     menu.style.top = Math.max(margin, top) + 'px';
-    report.focus({ preventScroll: true });
+    items[last?items.length-1:0].focus({ preventScroll: true });
   }
 
   trigger.addEventListener('click', () => {
@@ -56,7 +66,7 @@ export function createFeedReportMenu(openReport) {
   trigger.addEventListener('keydown', event => {
     if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
     event.preventDefault();
-    open();
+    open(event.key==='ArrowUp');
   });
   menu.addEventListener('keydown', event => {
     if (event.key === 'Escape') {
@@ -64,7 +74,10 @@ export function createFeedReportMenu(openReport) {
       closeAndFocus();
     } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
       event.preventDefault();
-      report.focus({ preventScroll: true });
+      const index=items.indexOf(document.activeElement);
+      const target=event.key==='Home'?0:event.key==='End'?items.length-1:
+        (index+(event.key==='ArrowDown'?1:-1)+items.length)%items.length;
+      items[target].focus({ preventScroll: true });
     }
   });
   root.addEventListener('focusout', event => {
