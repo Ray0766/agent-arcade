@@ -462,3 +462,5 @@ button.message-quote { display:block; width:100%; font:inherit; color:inherit; b
 .message-quote strong { display:block; font-size:.85em; }
 .reply-target:not([hidden]) { display:flex; align-items:center; gap:.5rem; grid-column:1/-1; }
 .reply-target span { flex:1; }
+
+.history-search-category{font-size:.75rem;color:var(--ink);background:var(--tint);border-radius:5px;padding:1px 5px}
