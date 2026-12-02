@@ -110,6 +110,18 @@ dialog:has(.ai-role-library) #dialog-body > button {
 #group-announcement-banner strong,.announcement-open{color:var(--plum)}
 #group-announcement-banner strong + span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #chat-head #group-announcement-banner:hover{background:var(--select)}
+#chat-head:has(>.group-message-notices:not([hidden])){flex-wrap:wrap}
+.group-message-notices{flex:0 0 100%;display:grid;grid-template-columns:minmax(0,1fr);gap:.4rem;min-width:0}
+.group-message-notices:has(#group-announcement-banner:not([hidden])):has(#group-pinned-message:not([hidden])){grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.group-message-notices #group-pinned-message{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.55rem;align-items:center;min-width:0;padding:.35rem .65rem;text-align:start;background:var(--wash);border-color:var(--line);border-radius:8px;font-size:.84rem}
+.group-message-notices #group-pinned-message:hover{background:var(--select)}
+.group-message-notices #group-pinned-message strong{color:var(--plum)}
+.group-message-notices #group-pinned-message span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+@media(max-width:500px){
+  .group-message-notices:has(#group-announcement-banner:not([hidden])):has(#group-pinned-message:not([hidden])){grid-template-columns:max-content minmax(0,1fr)}
+  #chat-head .group-message-notices:has(#group-pinned-message:not([hidden])) #group-announcement-banner{grid-template-columns:auto auto;gap:.45rem}
+  #chat-head .group-message-notices:has(#group-pinned-message:not([hidden])) #group-announcement-banner strong + span{display:none}
+}
 .announcement-reader{display:grid;gap:.45rem}
 .announcement-copy{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75;padding:1rem;background:var(--wash);border-radius:10px}
 .announcement-editor textarea{min-height:9rem;resize:vertical;font-weight:400;line-height:1.6}

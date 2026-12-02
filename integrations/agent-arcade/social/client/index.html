@@ -66,9 +66,14 @@
    <button id="members" class="chat-tool" type="button" hidden>群成员</button>
    <div id="chat-consent-action"></div>
    <button id="chat-settings-toggle" class="chat-tool" type="button" popovertarget="chat-settings" hidden>会话设置</button>
-   <button id="group-announcement-banner" type="button" hidden>
-    <strong>群公告</strong><span></span><span class="announcement-open">查看</span>
-   </button>
+   <div class="group-message-notices" hidden>
+    <button id="group-announcement-banner" type="button" hidden>
+     <strong>群公告</strong><span></span><span class="announcement-open">查看</span>
+    </button>
+    <button id="group-pinned-message" type="button" hidden>
+     <strong>置顶消息</strong><span></span>
+    </button>
+   </div>
   </header>
   <div id="history" class="history" aria-label="聊天记录" tabindex="-1" hidden></div>
   <form id="composer" class="composer" hidden>
@@ -138,6 +143,7 @@
  <button id="reply-message" type="button" hidden>回复</button>
  <button id="copy-message" type="button">复制文字</button>
  <button id="save-message-sticker" type="button" hidden>收藏为表情</button>
+ <button id="set-group-pinned-message" type="button" hidden>设为群置顶</button>
  <button id="recall-message" type="button" hidden>撤回消息</button>
  <button id="report-message" type="button">举报消息</button>
  <p id="message-action-status" role="status"></p>

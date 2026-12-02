@@ -687,11 +687,14 @@ class SocialStore {
     const hasAi=!personal&&Boolean(cloudChat)||c.type==='group'&&members.some(member=>member.kind==='ai');
     const search=hasAi&&this.webSearchSetting(id);
     const webSearch=hasAi&&{enabled:!!search?.enabled,revision:search?.revision??0,canManage:c.type==='direct'||c.owner===a};
+    const groupPin=c.type==='group'&&this.groupPinState(c);
     const announcement=c.type==='group'&&this.one(`SELECT revision,substr(body,1,120) AS preview
       FROM group_announcements WHERE chat=?`,id);
     return {id, type:c.type, title:c.type === 'direct' ? members.find(m => m.number !== a).displayName : c.title,
       ownerNumber:c.owner, members, lastMessage:last ? this.message(last) : null, readThrough, unreadThrough, ...(cloudChat&&{cloudChat}),
       ...(announcement&&{announcement}),
+      ...(groupPin?.pinnedMessage&&{pinnedMessage:groupPin.pinnedMessage}),
+      ...(groupPin?.revision&&c.owner===a&&{groupPinRevision:groupPin.revision}),
       ...(c.friendRemoved&&{friendRemoved:true}),
       ...(aiProvider&&{aiProvider}),...(requiresAiCloudConsent&&{requiresAiCloudConsent}),...(webSearch&&{webSearch}),
       ...(personal&&{personalAi:true,personalAiOwner:personal.owner===a,
@@ -711,6 +714,36 @@ class SocialStore {
     return this.all(`SELECT c.id FROM members m JOIN chats c ON c.id=m.chat WHERE m.account=?
       ORDER BY coalesce((SELECT created FROM messages WHERE chat=c.id AND id>m.since ORDER BY id DESC LIMIT 1), c.created) DESC,c.id`,a)
       .map(row => this.conversation(a,row.id));
+  }
+  groupPinState(group) {
+    const row=this.one(`SELECT m.*,p.revision AS pinRevision FROM group_pinned_messages p
+      LEFT JOIN messages m ON m.id=p.message AND m.chat=p.chat AND m.id>? AND m.removed=0
+      WHERE p.chat=?`,group.since,group.id);
+    const revision=row?.pinRevision??null;
+    if(!row?.id)return {revision,pinnedMessage:null};
+    const {text,attachment}=this.message(row);
+    const label=text||({image:'图片',voice:'语音消息',file:'文件'}[attachment?.type])||'群消息';
+    const excerpt=Array.from(label.replace(/\s+/gu,' ').trim());
+    const pinnedMessage={id:row.id,revision,preview:excerpt.slice(0,100).join('')+(excerpt.length>100?'…':'')};
+    return {revision,pinnedMessage};
+  }
+  saveGroupPinnedMessage(account,chat,{expectedAccount,membershipRevision,expectedRevision,message}) {
+    if(expectedAccount!==account)fail(409,'group_pin_session','账号已切换，请重新打开群聊');
+    const group=this.group(account,chat);
+    if(group.owner!==account)fail(403,'group_owner','只有群主可以管理群置顶');
+    if(membershipRevision!==group.membershipRevision)
+      fail(409,'group_pin_session','群成员身份已变化，请重新打开群聊');
+    if(message!==null&&(!Number.isSafeInteger(message)||message<1))
+      fail(400,'group_pin_message','请选择一条群消息');
+    if(message!==null&&!this.one('SELECT 1 FROM messages WHERE id=? AND chat=? AND id>? AND removed=0',message,chat,group.since))
+      fail(404,'unknown_message','这条消息已移除或不可查看');
+    const current=this.groupPinState(group);
+    if((current.pinnedMessage?.id??null)===message)return current;
+    if(current.revision!==expectedRevision)
+      fail(409,'group_pin_changed','群置顶已变化，请重新打开消息操作');
+    this.run(`INSERT INTO group_pinned_messages(chat,message,revision) VALUES(?,?,?)
+      ON CONFLICT(chat) DO UPDATE SET message=excluded.message,revision=excluded.revision`,chat,message,randomUUID());
+    return this.groupPinState(group);
   }
   history(a,id,params) {
     return this.historyPage(a,id,params).messages;

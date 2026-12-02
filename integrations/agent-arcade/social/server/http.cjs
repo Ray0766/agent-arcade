@@ -167,6 +167,8 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     return {report:store.reportFriendPost(a,id,body.reason)};
   if (root === 'friend-requests' && parts.length === 3 && method === 'POST' && ['accept','decline'].includes(action))
     return store.decide(a,id,action === 'accept');
+  if(root==='groups'&&parts.length===3&&action==='pinned-message'&&method==='POST')
+    return store.saveGroupPinnedMessage(a,id,body);
   if(root==='groups'&&parts.length===3&&action==='personal-ai'){
     if(method==='GET')return personal.room(a,id);
     if(method==='POST')return personal.edit(a,id,body);
