@@ -22,13 +22,14 @@ export function quoteControl(quote, locate, thumbnail) {
   control.type='button';
   control.className='message-quote';
   const author=document.createElement('strong');
-  author.textContent=quote.name;
+  const search=quote.kind==='searchQuestion';
+  author.textContent=search?'原提问 · '+quote.name:quote.name;
   const copy=document.createElement('span');
   copy.className='message-quote-copy';
   copy.append(author,document.createTextNode(quote.file?'文件 · '+quote.text:quote.text));
   if(thumbnail)control.append(quoteThumbnail(thumbnail));
   control.append(copy);
-  control.title='定位原消息';
+  control.title=search?'定位原提问':'定位原消息';
   control.addEventListener('click',()=>locate(quote.id));
   return control;
 }

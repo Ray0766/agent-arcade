@@ -682,12 +682,13 @@ class SocialStore {
     const personal=number&&this.one(`SELECT p.owner,p.role,coalesce(s.guest_cloud,0) AS guestCloud
       FROM personal_ai p LEFT JOIN personal_ai_friend_settings s ON s.ai=p.ai WHERE p.ai=?`,number);
     const aiProvider=providerForRole.get(personal?.role??number);
-    const hasAi=!personal&&Boolean(cloudChat)||c.type==='group'&&members.some(member=>member.kind==='ai');
+    const sharedRole=c.type==='direct'&&members.find(member=>member.number!==a&&member.kind==='ai'&&/^bh_[a-f0-9]{21}$/.test(member.number));
+    const hasAi=sharedRole||!personal&&Boolean(cloudChat)||c.type==='group'&&members.some(member=>member.kind==='ai');
     const search=hasAi&&this.webSearchSetting(id);
     const webSearch=hasAi&&{enabled:!!search?.enabled,revision:search?.revision??0,canManage:c.type==='direct'||c.owner===a};
     return {id, type:c.type, title:c.type === 'direct' ? members.find(m => m.number !== a).displayName : c.title,
       ownerNumber:c.owner, members, lastMessage:last ? this.message(last) : null, readThrough, unreadThrough, ...(cloudChat&&{cloudChat}),
-      ...(c.friendRemoved&&{friendRemoved:true}),
+      ...(c.friendRemoved&&{friendRemoved:true}),...(sharedRole&&{sharedRole:sharedRole.number}),
       ...(aiProvider&&{aiProvider}),...(requiresAiCloudConsent&&{requiresAiCloudConsent}),...(webSearch&&{webSearch}),
       ...(personal&&{personalAi:true,personalAiOwner:personal.owner===a,
         personalCloudAllowed:personal.owner===a||Boolean(personal.guestCloud)})};
@@ -826,6 +827,29 @@ class SocialStore {
       since,id,since,...messages.map(message=>message.id));
     const quotes=new Map(rows.map(row=>[row.message,row.id===null?{unavailable:true}:
       {id:row.id,name:row.name,text:row.text,...(row.photo&&{photo:true}),...(row.file&&{file:true})}]));
+    // Both search adapters key sourced replies by the originating human message.
+    const questions=new Map();
+    for(const message of messages){
+      if(message.conversationId!==id||message.id<=since||message.removed||
+        message.sender.kind!=='ai'||!message.webResults?.length)continue;
+      const match=/^ai-reply-(?:bh-)?([1-9]\d*)$/u.exec(message.clientId);
+      if(match&&Number.isSafeInteger(Number(match[1])))questions.set(message.id,Number(match[1]));
+    }
+    if(questions.size){
+      const ids=[...new Set(questions.values())];
+      const originals=this.all(`SELECT m.id,u.name,CASE WHEN length(m.body)>120 THEN substr(m.body,1,120)||'…'
+        ELSE m.body END AS text FROM messages m JOIN users u ON u.number=m.sender AND u.kind='human'
+        WHERE m.chat=? AND m.id>? AND m.removed=0 AND m.id IN (${ids.map(()=>'?').join(',')})`,id,since,...ids);
+      const visible=new Map(originals.map(row=>[row.id,row]));
+      const answers=[...questions.keys()];
+      const recorded=this.all(`SELECT message,query FROM message_web_queries WHERE message IN (${answers.map(()=>'?').join(',')})`,...answers);
+      const queries=new Map(recorded.map(row=>[row.message,row.query]));
+      for(const [answer,prompt] of questions){
+        const original=visible.get(prompt);
+        quotes.set(answer,{kind:'searchQuestion',...(original??{unavailable:true}),
+          ...(original&&queries.has(answer)&&{query:queries.get(answer)})});
+      }
+    }
     return messages.map(message=>quotes.has(message.id)?{...message,quote:quotes.get(message.id)}:message);
   }
   send(a,id,body,onInsert) {

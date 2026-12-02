@@ -1483,8 +1483,8 @@ $('#ai-web-search').addEventListener('click',()=>{
   const nodes=[el('p','当前会话的公开网页搜索'+(setting.enabled?'已开启。':'已关闭。')),
     el('p','开启后，明确请角色查公开资料时，好友服务只把这条消息中的公开主题词发给 Mwmbl。搜索不附带聊天历史、账号或附件，也不会打开任意网页。'),
     el('p','试试「帮我查一下 Blender 的官网」或「帮我搜一下大熊猫的栖息地」。'+
-      (type==='group'?'在群里请点名已授权的 AI。':'')+' 找到网页后，点结果旁的「复制网址」即可取用来源。')];
-  const editable=setting.canManage&&(!enabled||type==='group'||cloudChat?.enabled);
+      (type==='group'?'在群里请点名已授权的 AI。':'')+' 点结果标题可打开来源，也可复制网址。')];
+  const editable=setting.canManage&&(!enabled||type==='group'||conversation.sharedRole||cloudChat?.enabled);
   if(!editable){
     nodes.push(el('p',type==='group'?'只有群主可以更改本群的搜索设置。':'请先恢复云聊天，再开启公开网页搜索。','minor'));
     return openDialog('公开网页搜索',nodes);
@@ -1954,6 +1954,8 @@ function renderHistory(scroll) {
       content.append(meta,control);
     }else if(message.webResults?.length&&!message.removed){
       const results=el('div',null,'body web-results');
+      if(message.quote?.query)results.append(el('p','公开查询词：'+message.quote.query,'web-query'));
+      results.append(el('small','搜索索引 · Mwmbl','minor web-index'));
       const info=el('details');
       info.append(el('summary','来源说明'),el('p','搜索索引由 Mwmbl 提供，结果许可为 CC BY-NC-SA 4.0。'));
       const license='https://creativecommons.org/licenses/by-nc-sa/4.0/';
@@ -1962,7 +1964,13 @@ function renderHistory(scroll) {
         const row=el('div',null,'web-result');
         const status=el('small',null,'minor');
         status.setAttribute('role','status');
-        row.append(el('span',title),button('复制网址',async()=>{
+        const source=el('a',title);
+        source.href=url;
+        source.target='_blank';
+        source.rel='noopener noreferrer';
+        source.dataset.searchMessage=String(message.id);
+        if(source.hostname)row.append(el('small','来源网站 · '+source.hostname,'minor'));
+        row.append(source,button('复制网址',async()=>{
           try{await navigator.clipboard.writeText(url);status.textContent='已复制网址';}
           catch{status.textContent='可手动复制下方网址';}
         },'outline'),el('small',url,'minor'),status);

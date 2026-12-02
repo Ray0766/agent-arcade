@@ -4,6 +4,7 @@ const {existsSync} = require('node:fs');
 const path = require('node:path');
 const {fail} = require('../store.cjs');
 const pairing = require('./pairing.cjs');
+const {bindAi} = require('../ai-adapter.cjs');
 const {dimensions,modelPhoto} = require('../../../src/core/static-image.cjs');
 
 const portraitLimit = 2 * 1024 * 1024;
@@ -68,8 +69,9 @@ function bothouseDirectory(store, request) {
   async function resolveMember(account, number) {
     if (typeof number!=='string' || !targetNumber.test(number.toLowerCase())) return null;
     number=number.toLowerCase();
+    const revision=pairing.active(store,account)?.revision;
     const role=byNumber((await list(account,number)).contacts,number);
-    return role ? {...role,number} : null;
+    return role && pairing.active(store,account)?.revision===revision ? {...role,number} : null;
   }
   function install(role) {
     const old = store.one('SELECT kind FROM users WHERE number=?',role.number);
@@ -147,7 +149,7 @@ function bothouseDirectory(store, request) {
     if (!targetNumber.test(number) || store.user(number).kind !== 'ai') return null;
     const role=store.access(number,chat.id);
     const link=pairing.active(store,account);
-    return {account,number,direct,messageId:message.id,text:message.text,chat:chat.id,link,
+    return {account,number,direct,messageId:message.id,text:message.text,chat:chat.id,link,searchRevision:store.webSearchSetting(chat.id).revision,
       scope:[chat.id,chat.membershipRevision,role.membershipRevision,...(link ? [link.revision] : [])]};
   }
   function current(turn) {
@@ -158,9 +160,41 @@ function bothouseDirectory(store, request) {
         store.one('SELECT removed FROM messages WHERE id=?',turn.messageId)?.removed===0;
     } catch (error) {if(error.status===404)return false;throw error;}
   }
-  async function finish(turn) {
+  async function finishSearch(turn,web,intent){
+    const controller=new AbortController();
+    const allowed=()=>current(turn)&&store.webSearchSetting(turn.chat).revision===turn.searchRevision;
+    const authorize=async()=>{
+      const valid=allowed()&&(await resolveMember(turn.account,turn.number))?.configured&&allowed();
+      if(!valid)controller.abort();
+      return valid;
+    };
+    if(!await authorize())return {bothouseStatus:'cancelled'};
+    let checking=false;
+    const watch=setInterval(async()=>{
+      if(checking)return;
+      checking=true;
+      try{if(!await authorize())controller.abort();}catch{controller.abort();}
+      finally{checking=false;}
+    },750);
+    const assertCurrent=()=>{if(!allowed())controller.abort();controller.signal.throwIfAborted();};
+    try{
+      const result=await web.reply(turn.chat,intent,{signal:controller.signal,assertCurrent,authorize});
+      if(!await authorize())return {bothouseStatus:'cancelled'};
+      const reply=web.send(bindAi(store,turn.number,turn.chat),'ai-reply-bh-'+turn.messageId,result,assertCurrent);
+      const visible=reply.webResults?.length?store.withReplyPreviews(turn.account,turn.chat,[reply])[0]:reply;
+      return {reply:visible,bothouseStatus:'replied'};
+    }catch(error){
+      if(controller.signal.aborted||!allowed())return {bothouseStatus:'cancelled'};
+      throw error;
+    }finally{clearInterval(watch);}
+  }
+  async function finish(turn,web) {
     if (!current(turn)) return {};
     if (/^\s*\//u.test(turn.text)) return {bothouseStatus:'chat_text_only'};
+    if(web){
+      const intent=web.inspect({conversationId:turn.chat,id:turn.messageId},turn.text,store.user(turn.number));
+      if(intent)return finishSearch(turn,web,intent);
+    }
     const data=await request({...turn,number:nativeNumber(turn.number),action:'chat'});
     if (!data?.text) return {bothouseStatus:'unavailable'};
     // Re-read live visibility after the turn; a removed/replaced role cannot answer for its successor.
