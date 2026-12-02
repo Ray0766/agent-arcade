@@ -460,3 +460,9 @@ button.message-quote { display:block; width:100%; font:inherit; color:inherit; b
 .message-quote strong { display:block; font-size:.85em; }
 .reply-target:not([hidden]) { display:flex; align-items:center; gap:.5rem; grid-column:1/-1; }
 .reply-target span { flex:1; }
+
+.meta .group-sender-contact {
+  color:inherit;background:none;border:0;padding:0;font:inherit;text-align:start;
+  text-decoration:underline;text-underline-offset:.19em;overflow-wrap:anywhere
+}
+.meta .group-sender-contact:focus-visible {outline:2px solid var(--plum);outline-offset:3px}

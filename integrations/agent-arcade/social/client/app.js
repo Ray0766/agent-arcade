@@ -1877,7 +1877,10 @@ function renderHistory(scroll) {
     const address=message.mention?.aiOwner?'@'+message.mention.displayName+'（'+message.mention.aiOwner+' 的 AI）':message.mention&&mentionLabel(message.mention);
     const text=address&&!message.removed?address+' '+message.text:message.text;
     const meta=el('div',null,'meta');
-    const label=el('span',sender,'message-sender');
+    const group=conversation?.type==='group'?conversation:undefined;
+    const groupContact=group&&!continued&&!mine&&user.kind==='human'&&member?.kind==='human';
+    const label=groupContact?button(sender,()=>void contactGroupMember(group,member,label,dialogGeneration,true),
+      'message-sender group-sender-contact'):el('span',sender,'message-sender');
     if(nickname)label.title=message.sender.displayName+'（'+message.sender.number+'）';
     const stamp=el('time',time(message.createdAt,clockTime));
     stamp.dateTime=message.createdAt;
@@ -4480,21 +4483,37 @@ function editMyGroupNickname(group,member){
   });
 }
 
-async function contactGroupMember(group,member,control,memberScope) {
+async function contactGroupMember(group,member,control,memberScope,fromSender=false) {
   const account=user.number,visit=chatVisit;
   const active=()=>user?.number===account&&chatVisit===visit&&chat===group.id;
   const path='/groups/'+encodeURIComponent(group.id)+'/member-contact/'+encodeURIComponent(member.number);
+  const read=()=>api(path+'?account='+encodeURIComponent(account),undefined,{expectedAccount:account});
   await perform(async()=>{
-    const state=await api(path+'?account='+encodeURIComponent(account),undefined,{expectedAccount:account});
+    const state=await read();
     if(!active()||memberScope!==dialogGeneration)return;
     const openDirect=id=>{closeDialog();void goChat(id,false,account);};
-    if(state.chat){openDirect(state.chat);return;}
+    if(state.chat&&!fromSender){openDirect(state.chat);return;}
     const identity=el('div',null,'request'),actions=el('div');
-    identity.append(el('strong',state.person.displayName),el('p',state.person.number,'minor'));
+    const {displayName,number,groupNickname}=state.person;
+    if(fromSender&&groupNickname)identity.append(el('strong',groupNickname),el('p','昵称 '+displayName,'minor'));
+    else identity.append(el('strong',displayName));
+    identity.append(el('p',fromSender?'好友号 '+number:number,'minor'));
     const back=button('返回群成员',()=>showGroupMembers(conversation));
-    const scope=openDialog('好友申请',[identity,actions,back],group.id);
+    const scope=openDialog(fromSender?'群成员资料':'好友申请',[identity,actions,...(fromSender?[]:[back])],group.id);
+    const current=()=>active()&&scope===dialogGeneration;
     const render=({chat:direct,incoming:received,outgoing:sent})=>{
-      if(direct){openDirect(direct);return;}
+      if(direct){
+        if(!fromSender){openDirect(direct);return;}
+        const talk=button('发消息',()=>void perform(async()=>{
+          if(!current())return;
+          const next=await read();
+          if(!current())return;
+          if(next.chat)openDirect(next.chat);
+          else render(next);
+        },talk,scope),'primary');
+        actions.replaceChildren(talk);
+        return;
+      }
       if(received){
         actions.replaceChildren(el('p','对方已向你发来好友请求。','minor'),
           friendRequestActions(received,scope,node=>node.replaceWith(el('p','已拒绝这条好友请求。','minor'))));
@@ -4510,7 +4529,7 @@ async function contactGroupMember(group,member,control,memberScope) {
       }
     };
     render(state);
-  },control,memberScope);
+  },control,fromSender?0:memberScope);
 }
 
 function showGroupMembers(group,{mentionOnly=false}={}) {
