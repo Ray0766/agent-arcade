@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "ace61966eaf2b76bafb437ca5f72856a5d9e1ccb",
-  "worldTree": "498d78227bb26f23fac19f1ce3c653060b62a43c",
-  "patchSHA256": "1d32cdeb073c6ba35843d74957166bf8bb2ed8f109acc34ab2749cb61eeb44c4",
+  "worldRevision": "025c830f0d9c242ca7a008ec548ceb5464c36f3f",
+  "worldTree": "667fa94b4850e90ca318b723f68891d117df915a",
+  "patchSHA256": "47172903119c80c9858517d659966932e9bea3b0ebb4d42bf69d477bdf1a274f",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -19,8 +19,8 @@
     {
       "action": "M",
       "path": "ASSET-CREDITS.md",
-      "blob": "bd3a7cf533c85f9d2eb98a086e5fcffe612c1255",
-      "sha256": "b8b9523c7f97d1c7565db00821a5453b3beccd2d9df3992ea9cf86747732cf98"
+      "blob": "e176f6bf743a2dcb6104177cdc0ac62caa260a3b",
+      "sha256": "165a506584a365d58cece84e836d4c8033bea33db9a35fe53ee8353ef7943182"
     },
     {
       "action": "A",
@@ -539,6 +539,12 @@
       "sha256": "3a1e5bc5d70c31ae8b9601c0d8f7a61ec9a8b5373630eb144319d57829aa651b"
     },
     {
+      "path": "src/client/ambient-music.ts",
+      "action": "M",
+      "blob": "566a2a0101e4297e33d17d276dc9980bb77265ba",
+      "sha256": "2c48fdff3a1308d548d1bbbfdb3d6a1982e9f18664a1033ae644b0b3fd357289"
+    },
+    {
       "action": "A",
       "path": "src/client/authored-town-mesh.ts",
       "blob": "5ee1972ed73be5c8d3d7b1e07ad8c79b37a57560",
@@ -631,8 +637,8 @@
     {
       "action": "M",
       "path": "src/client/colony.ts",
-      "blob": "be4a519e1d479e9a8a972ddeb3e3952a7fcfdb04",
-      "sha256": "4652fb43314a7ac690ca1dd4a60daa240166766601a0201ab8506ea21c153165"
+      "blob": "150ca95867ac57a51a21c229adb95d3d1ca3b255",
+      "sha256": "bbb308e826384137e39d0b5544c200e03bf6e9a0459e7ad65bab34e049e5be28"
     },
     {
       "path": "src/client/courtyard-bed-palette.css",
@@ -701,6 +707,24 @@
       "sha256": "b81c5cb026393aadfb3454271601385b3c0556714ca236cb7d7c381530dea203"
     },
     {
+      "path": "src/client/courtyard-radio-art.ts",
+      "action": "A",
+      "blob": "7671f8d3f8957dcf891e3ab115f9f1b3c7dfa719",
+      "sha256": "3d9e1b314bbfada16e6e4884722f2f97061d951919c9f92c14e284ca86a28718"
+    },
+    {
+      "path": "src/client/courtyard-radio-duet-controls.ts",
+      "action": "A",
+      "blob": "67dc3e099aa01d62d0069a6cc51045d2cf1e6c36",
+      "sha256": "e061e64e23e264f9420eaa4f5e5e91bcde65891aa88138ab76b3c88e3a9bd880"
+    },
+    {
+      "path": "src/client/courtyard-radio-duet.css",
+      "action": "A",
+      "blob": "e13cbdebb6de7ff645f52fd134706c1d153dc5ec",
+      "sha256": "7bbcb3f1212590a26e614f8f22dcbf64e62b0c6dba2f2d6000cf1c541dd0da49"
+    },
+    {
       "path": "src/client/courtyard-stamp-api.ts",
       "action": "A",
       "blob": "e5d1ba31fbefeb773b7f88d152be2bd6c60fb372",
@@ -763,8 +787,8 @@
     {
       "action": "A",
       "path": "src/client/home-furniture-models.ts",
-      "blob": "b3fcc5c5c9c42737298584cda663f96f39be202d",
-      "sha256": "46a3c91e45320e355b81621a84f446288bab73a7d31caf45e320eb7bf382d477"
+      "blob": "10f96345bdbb1cf4cfa7db7893ca422aadd51fe7",
+      "sha256": "340039a727bdebb2f4ac453df4e6d1a817aa0297f9e1c8684f070bad55ec60e2"
     },
     {
       "action": "M",
@@ -817,8 +841,8 @@
     {
       "action": "M",
       "path": "src/client/immersive.css",
-      "blob": "6ac0d6292aa3429bbaa3e9cf5750c806eddc9a9d",
-      "sha256": "bd8579e01cb477d08564f8abad62ce3808dacdf1d67b6fd791b51bb8d8ab3a22"
+      "blob": "40a1efd6c5c124127ef37cbb8c7172afd5b8a4ac",
+      "sha256": "74b1489c8bc5f2854576d28fcd3b10998c66af9aaf16929312fc62d83873a4ad"
     },
     {
       "path": "src/client/keep-pair-bouquet.ts",
@@ -829,14 +853,14 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "bd6053171af020e448cb1a14e798f156d3a4c91a",
-      "sha256": "6061665910c66fa9f63f22eed8ab8643218da3e3edd809d210c1642635099c3f"
+      "blob": "f5e15ed509c008f568f35052ff4797e4a0efc8a1",
+      "sha256": "27856fbe83ee77d386e69f50b265bab798946fe2976cb8acb40ae64bcdaaa75c"
     },
     {
       "action": "M",
       "path": "src/client/messages.ts",
-      "blob": "0a98d55c6d71c41f15eee8ef72a56a5d55ee4aac",
-      "sha256": "8440fe3bdcc6d11f093ef8a59b08ca6c1ef8b40bad45b842621282b0ef1259ff"
+      "blob": "e74aa4c1e5563cf50abb1e2253c760657d55a2c2",
+      "sha256": "3af5e916720f85ef4fa8471fc25d2371d10f3895bd234107c2013b72d5c44b86"
     },
     {
       "action": "A",
@@ -925,14 +949,26 @@
     {
       "path": "src/client/presence.ts",
       "action": "M",
-      "blob": "86b51a25f5734cbc005d45d3a76e0bc34c29efc0",
-      "sha256": "2591f30c4693583069c77cd9aeb6175df35b800b632cc88777aa9921dedd10d7"
+      "blob": "75c39d44d469555c11e2b38534c5d0136ce24ed2",
+      "sha256": "50bfbd05f0e927c880b94ff37b29623fee22ddb85cf4026fd7c7eb637654944d"
     },
     {
       "action": "M",
       "path": "src/client/public-town-art.ts",
       "blob": "2c01445b7080b652b279186f4250be714ecedaf0",
       "sha256": "e9435451f5795454f4e883d7696145a770876a91b4dab6bc3a18b5d3a2db352e"
+    },
+    {
+      "path": "src/client/radio-phrase.css",
+      "action": "A",
+      "blob": "69cfa0e2f990f6b52c44d35f56af740d5358c83b",
+      "sha256": "0490627b9f23854aa7a14c8070cf909164d494c8c41b50859928135c1094a63e"
+    },
+    {
+      "path": "src/client/radio-phrase.ts",
+      "action": "A",
+      "blob": "0bffb24b6eff44519592a7b8e9299550bb53cdf4",
+      "sha256": "d343848234ab2d471df93e1a79e05321df86851c582746cffd3f32dff1ba02aa"
     },
     {
       "action": "A",
@@ -1061,6 +1097,12 @@
       "sha256": "43ae685fe54f0d878f03ae4edcd233ef5048ad25dd016bf1228ad25671532641"
     },
     {
+      "path": "src/client/visitor-courtyard-radio.ts",
+      "action": "A",
+      "blob": "527720ccd057196584e41ba33794dd7e4bcdd53d",
+      "sha256": "e82d5fc7a693e4d69f7b45f199191281a67e8d0fce5683ba54ffcc1e4ad93cae"
+    },
+    {
       "path": "src/client/visitor-flower-bouquet.css",
       "action": "A",
       "blob": "8e4d66fb06b4d0000adab6ca4892e52a83274bdd",
@@ -1099,8 +1141,8 @@
     {
       "path": "src/client/visitor-watering.ts",
       "action": "A",
-      "blob": "3c1b606eeb53158eda88d9ac41fc27f97ba14f4f",
-      "sha256": "bed1a5dc94d790f6533bf0dfec2209ea48cf067feffcb10d408ba44562a5ee25"
+      "blob": "446b6989cc15d3395de6976594b72dca1ee2a1b9",
+      "sha256": "bb0cdb0e1d8af91c50a2dfa3b4b36f271aff41e007061b3b628d5826b21e6303"
     },
     {
       "path": "src/client/watering-tool.ts",
@@ -1141,8 +1183,8 @@
     {
       "path": "src/server/blueprints.ts",
       "action": "M",
-      "blob": "9196a7583c518d674eb3399ab52b6a167e8126d1",
-      "sha256": "f582edfd8bc442e9e64e430d3e1b51b82a595534b43d388eaf46dc6ff053e903"
+      "blob": "d69777aa5cbe834f61415bf351d7c7bbafbed08b",
+      "sha256": "1fa301d0891a6bb9e0201474a37d9958e856694245071d44d9df0a58b7c6c4d6"
     },
     {
       "action": "M",
@@ -1195,8 +1237,8 @@
     {
       "action": "M",
       "path": "src/server/index.ts",
-      "blob": "8d101538bdfecc42d9b1ce7d3a924f217fc65ce2",
-      "sha256": "3b4a070554595a467ed3ce5bc4f06b05a62de7f33a8bfdf0a100da156cdfe373"
+      "blob": "b8ffa6d5f76585138af3aece9d4054925813ca30",
+      "sha256": "ef97f84d3391e04872783b7c8456f807e265671072e8e96de1fc28d717146408"
     },
     {
       "path": "src/server/pair-pottery.ts",
@@ -1229,10 +1271,16 @@
       "sha256": "3a758b3bf394f7520b1f046dd379be5b2867bb627f011a0e5af17fce5116fd9d"
     },
     {
+      "path": "src/server/presence-radio.ts",
+      "action": "A",
+      "blob": "c82eeff2c3f73a8abcec294f7612c71943f03bb9",
+      "sha256": "0c9a843324ce43bc35463e367d7554a5c7d32a56dd09ce34bc417a6f99dbbfc8"
+    },
+    {
       "path": "src/server/presence.ts",
       "action": "M",
-      "blob": "dff4a8daeefc0c946e0af93924162155340d456d",
-      "sha256": "ea56a3a80b3f5930aad028343f0aa814bda3089a22fcabccf0cdc6446405541e"
+      "blob": "dac0564c36b214cc27663ed3cf474a246ab2ca6e",
+      "sha256": "ce38898723ec0b36bb1d8e680073fbc221b5b9d2105562f577e75ed7ac1ce9a0"
     },
     {
       "action": "A",
@@ -1295,6 +1343,12 @@
       "sha256": "ec595df136dc37d1f88c9e9b5116778986e6479c7e98bf5afa0468055886ad65"
     },
     {
+      "path": "src/shared/courtyard-radio.ts",
+      "action": "A",
+      "blob": "aef4b2da42a2a0dc474f4d0af7779693915566b5",
+      "sha256": "12530575edc36472a5c4f3932f9904937b0590b9a070b0354b1b499988b5815c"
+    },
+    {
       "path": "src/shared/courtyard-stamp-collection.ts",
       "action": "A",
       "blob": "5bb50ea82376d455c6c236ce47a0e3d2cc420517",
@@ -1327,8 +1381,14 @@
     {
       "path": "src/shared/presence.ts",
       "action": "M",
-      "blob": "0bf088aa200cf50e421dc285f6eb458b7dfbaec3",
-      "sha256": "a31066ed83ac96a060bb54edfa42cf439a32bd672dd924d17256287bdd65cf03"
+      "blob": "400e03a69d75e042a7210a173e04aa1bb6bbd08c",
+      "sha256": "ed8877a82b0be2a49a9546479498e1428bdb9a1f81bfea732650a4604a97ea2a"
+    },
+    {
+      "path": "src/shared/radio-duet.ts",
+      "action": "A",
+      "blob": "b4aa9cda35ae87ecceb61d56aee39b87109b3afa",
+      "sha256": "fd6656afe62db3369658410225679a27823b3c9fa5b44534c522eb0ae83ae223"
     },
     {
       "action": "A",

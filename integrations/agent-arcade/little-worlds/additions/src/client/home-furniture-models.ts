@@ -19,7 +19,7 @@ const models: Record<HomeItemKind, FurnitureModel> = {
   plant: { url: plant, size: [.44, .66, .44] },
 };
 
-async function fitModel(model: FurnitureModel) {
+export async function fitFurnitureModel(model: FurnitureModel) {
   const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
   const response = await fetch(model.url, { signal: AbortSignal.timeout(4000) });
   if (!response.ok) throw new Error('Room model could not be loaded');
@@ -101,11 +101,11 @@ async function makeShelfContents(): Promise<ShelfContents> {
   // The original GLB's three shelf surfaces are at y=.13, .37 and .61 of .88.
   const [lower, middle, upper] = [.13, .37, .61].map(y => y * models.shelf.size[1] / .88);
   const [bookStack, storageBox, pottedHerb, tabletopRadio, leafModel] = await Promise.all([
-    fitModel({ url: books, size: [.24, .17, .15], turn: Math.PI }),
-    fitModel({ url: box, size: [.21, .17, .17] }),
-    fitModel({ url: shelfPlant, size: [.14, .26, .14] }),
-    fitModel({ url: radio, size: [.23, .17, .12], turn: Math.PI }),
-    fitModel({ url: plant, size: [.28, .37, .2] }).catch(() => null),
+    fitFurnitureModel({ url: books, size: [.24, .17, .15], turn: Math.PI }),
+    fitFurnitureModel({ url: box, size: [.21, .17, .17] }),
+    fitFurnitureModel({ url: shelfPlant, size: [.14, .26, .14] }),
+    fitFurnitureModel({ url: radio, size: [.23, .17, .12], turn: Math.PI }),
+    fitFurnitureModel({ url: plant, size: [.28, .37, .2] }).catch(() => null),
   ]);
   const jar = buildHomePottery();
   jar.name = greeneryJar;
@@ -157,7 +157,7 @@ function loadModel(kind: HomeItemKind) {
   const cached = templates.get(kind);
   if (cached) return cached;
   const loading = (async () => {
-    const root = await fitModel(models[kind]);
+    const root = await fitFurnitureModel(models[kind]);
     const shelf = kind === 'shelf' ? await makeShelfContents() : null;
     for (const group of [root, ...Object.values(shelf ?? {})]) group.traverse(node => {
       if (!(node instanceof T.Mesh)) return;
