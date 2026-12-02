@@ -9,6 +9,12 @@ CREATE TABLE IF NOT EXISTS bothouse_share_accounts (
   account TEXT PRIMARY KEY REFERENCES users(number) ON DELETE CASCADE,
   identity TEXT NOT NULL UNIQUE
 );
+CREATE TABLE IF NOT EXISTS group_avatars (
+  chat TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
+  revision TEXT NOT NULL,
+  mime TEXT NOT NULL CHECK(mime IN ('image/png','image/jpeg')),
+  bytes BLOB NOT NULL CHECK(length(bytes) BETWEEN 1 AND 1048576)
+);
 CREATE TABLE IF NOT EXISTS human_avatars (
   account TEXT PRIMARY KEY REFERENCES users(number) ON DELETE CASCADE,
   revision TEXT NOT NULL,

@@ -1433,6 +1433,8 @@ function showChatHeader() {
     chatAvatar.replaceChildren(humanPeer?personAvatar(humanPeer):avatar(meta.title,avatarSeed,artwork));
   }
   $('#members').hidden=meta.type!=='group';
+  $('#edit-group-avatar').hidden=meta.type!=='group'||meta.ownerNumber!==user.number;
+  $('#edit-group-avatar').textContent=meta.groupAvatarRevision?'更换群头像':'设置群头像';
   $('#ai-cloud').hidden=legacyPersonal?!cloud?.enabled:!cloud&&!awaitingAiConsent;
   if(personalAiProfileButton)personalAiProfileButton.hidden=meta.personalAiOwner!==true;
   const search=$('#ai-web-search');
@@ -2261,13 +2263,15 @@ async function syncHistory(loadOlder=false) {
     if(historyFlight===lock)historyFlight=undefined;
   }
 }
+let conversationPreferenceRevision=0;
 async function sync() {
   if(!user||syncFlight) return;
   const epoch=generation, lock={};
   syncFlight=lock;
   try {
+    const preferenceSnapshot=conversationPreferenceRevision;
     const [people,requests,threads]=await Promise.all([api('/friends'),api('/friend-requests'),api('/conversations')]);
-    if(generation!==epoch||syncFlight!==lock) return;
+    if(generation!==epoch||syncFlight!==lock||preferenceSnapshot!==conversationPreferenceRevision) return;
     if(people.account!==undefined&&people.account!==user.number){leaveSession();return;}
     const changed=JSON.stringify([friends,incoming,outgoing,conversations])!==JSON.stringify([people.friends,requests.incoming,requests.outgoing,threads.conversations]);
     const removedFriend=tab==='feed'&&friends.some(friend=>friend.kind==='human'&&!people.friends.some(next=>next.number===friend.number));
@@ -2295,7 +2299,8 @@ async function sync() {
           if(active.cloudChat.revision!==conversation.cloudChat?.revision||
             active.webSearch?.revision!==conversation.webSearch?.revision)applyCloudConversation(active);
         }
-        else if(active.title!==conversation.title||active.webSearch?.revision!==conversation.webSearch?.revision||
+        else if(active.title!==conversation.title||active.groupAvatarRevision!==conversation.groupAvatarRevision||
+            active.webSearch?.revision!==conversation.webSearch?.revision||
             active.type==='direct'&&changed||
             JSON.stringify(active.members)!==JSON.stringify(conversation.members)) {
           const avatarsChanged=active.members.some(member=>member.avatarRevision!==
@@ -2495,7 +2500,10 @@ function openDialog(title, nodes, groupId, memberPanel=false) {
   if(!dialog.open){if(dock)dialog.show();else dialog.showModal();}
   return dialogGeneration;
 }
-function showAvatarEditor(profile) {
+$('#edit-group-avatar').addEventListener('click',()=>{
+  if(conversation?.type==='group'&&conversation.ownerNumber===user?.number)showAvatarEditor(null,conversation);
+});
+function showAvatarEditor(profile,group) {
   const account=user.number,epoch=generation;
   const form=el('form'),label=el('label','选择图片（PNG 或 JPEG，4 MB 以内）');
   const input=el('input');input.type='file';input.accept='image/png,image/jpeg';
@@ -2503,8 +2511,27 @@ function showAvatarEditor(profile) {
   const submit=el('button','保存头像','primary');submit.type='submit';submit.disabled=true;
   label.append(input);
   form.append(label,preview,submit);
-  const scope=openDialog('更换头像',[form]);
-  const current=()=>scope===dialogGeneration&&epoch===generation&&user?.number===account;
+  const title=group?(group.groupAvatarRevision?'更换群头像':'设置群头像'):'更换头像';
+  if(group)form.prepend(el('p',group.title,'minor'));
+  const scope=openDialog(title,[form],group?.id);
+  const current=()=>scope===dialogGeneration&&epoch===generation&&user?.number===account&&(!group||chat===group.id);
+  const route=group?'/groups/'+encodeURIComponent(group.id)+'/avatar':'/me/avatar';
+  const applyGroupAvatar=revision=>{
+    conversationPreferenceRevision++;
+    const updated={groupAvatarRevision:revision??undefined};
+    conversations=conversations.map(item=>item.id===group.id?{...item,...updated}:item);
+    if(conversation?.id===group.id){conversation={...conversation,...updated};showChatHeader();}
+    if(tab==='messages')renderDirectory();
+    if(current())closeDialog();
+  };
+  if(group?.groupAvatarRevision){
+    const clear=button('恢复默认群头像',()=>void perform(async()=>{
+      const result=await api(route+'/clear',{expectedAccount:account,revision:group.groupAvatarRevision});
+      if(result.id!==group.id||result.groupAvatarRevision!==null)throw Error('avatar_unconfirmed');
+      if(current())applyGroupAvatar(null);
+    },clear,scope),'outline');
+    form.append(clear);
+  }
   const feedback=$('#dialog-error');
   let selection;
   input.addEventListener('change',async()=>{
@@ -2526,8 +2553,14 @@ function showAvatarEditor(profile) {
     input.disabled=true;
     void perform(async()=>{
       try {
-        const {user:saved}=await api('/me/avatar',selection.blob,{expectedAccount:account,
+        const result=await api(route,selection.blob,{expectedAccount:account,
           image:{mime:'image/png',clientId:selection.clientId}});
+        if(group){
+          if(result.id!==group.id||!result.groupAvatarRevision)throw Error('avatar_unconfirmed');
+          applyGroupAvatar(result.groupAvatarRevision);
+          return;
+        }
+        const saved=result.user;
         if(saved?.number!==account||!saved.avatarRevision)throw Error('avatar_unconfirmed');
         user=saved;
         if(profile.isConnected)profile.querySelector('.avatar').replaceWith(personAvatar(saved));

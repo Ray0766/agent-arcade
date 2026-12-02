@@ -150,6 +150,32 @@ class SocialStore {
     if(!image)fail(404,'unknown_avatar','没有找到头像');
     return image;
   }
+  requireGroupAvatarOwner(account,id){
+    if(this.group(account,id).owner!==account)fail(403,'group_owner','只有群主可以更换群头像');
+  }
+  saveGroupAvatar(account,id,{mime,bytes}){
+    this.requireGroupAvatarOwner(account,id);
+    const revision=randomUUID();
+    this.run(`INSERT INTO group_avatars(chat,revision,mime,bytes) VALUES(?,?,?,?)
+      ON CONFLICT(chat) DO UPDATE SET revision=excluded.revision,mime=excluded.mime,bytes=excluded.bytes`,
+      id,revision,mime,bytes);
+    return {id,groupAvatarRevision:revision};
+  }
+  clearGroupAvatar(account,id,{expectedAccount,revision}){
+    if(expectedAccount!==account)fail(409,'avatar_session','账号已切换，请重新打开会话设置');
+    this.requireGroupAvatarOwner(account,id);
+    const current=this.one('SELECT revision FROM group_avatars WHERE chat=?',id);
+    if(current&&current.revision!==revision)fail(409,'group_avatar_changed','群头像已更新，请重新打开会话设置');
+    if(current)this.run('DELETE FROM group_avatars WHERE chat=?',id);
+    return {id,groupAvatarRevision:null};
+  }
+  groupAvatar(viewer,id,revision){
+    const image=this.one(`SELECT a.mime,a.bytes FROM group_avatars a JOIN members m ON m.chat=a.chat
+      WHERE a.chat=? AND m.account=? AND a.revision=?`,id,viewer,revision);
+    if(!image)fail(404,'unknown_avatar','没有找到群头像');
+    return image;
+  }
+
   feedback(account) {
     return this.all(feedbackWithReplies+' WHERE account=? ORDER BY created DESC,id DESC LIMIT 50',account);
   }
@@ -689,8 +715,10 @@ class SocialStore {
     const hasAi=!personal&&Boolean(cloudChat)||c.type==='group'&&members.some(member=>member.kind==='ai');
     const search=hasAi&&this.webSearchSetting(id);
     const webSearch=hasAi&&{enabled:!!search?.enabled,revision:search?.revision??0,canManage:c.type==='direct'||c.owner===a};
+    const groupAvatar=c.type==='group'&&this.one('SELECT revision FROM group_avatars WHERE chat=?',id);
     return {id, type:c.type, title:c.type === 'direct' ? members.find(m => m.number !== a).displayName : c.title,
       ownerNumber:c.owner, members, lastMessage:last ? this.message(last) : null, readThrough, unreadThrough, ...(cloudChat&&{cloudChat}),
+      ...(groupAvatar&&{groupAvatarRevision:groupAvatar.revision}),
       ...(c.friendRemoved&&{friendRemoved:true}),
       ...(aiProvider&&{aiProvider}),...(requiresAiCloudConsent&&{requiresAiCloudConsent}),...(webSearch&&{webSearch}),
       ...(personal&&{personalAi:true,personalAiOwner:personal.owner===a,
