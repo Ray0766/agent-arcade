@@ -645,7 +645,7 @@ function renderDirectory() {
       const name=item.title.normalize('NFC');
       directNames.set(name,(directNames.get(name)||0)+1);
     }
-    conversationList.render(conversations,item=>{
+    conversationList.render(conversations,(item,sameGroupName)=>{
       const latest=item.lastMessage, summary=latest?latest.text:item.type==='group'?'群聊已建立':'开始发消息';
       const peer=item.type==='direct'?item.members.find(person=>person.number!==user.number):null;
       const identity=peer?.kind==='ai'?'AI 联系人':
@@ -661,10 +661,24 @@ function renderDirectory() {
         accountLabel.title=identity;
         content.insertBefore(accountLabel,content.lastElementChild);
       }
+      if(sameGroupName){
+        const owner=item.members.find(member=>member.number===item.ownerNumber);
+        const groupRef='群尾号 '+item.id.slice(-8);
+        const detail=owner?'群主 '+groupMemberName(owner)+' · '+groupRef:groupRef;
+        const label=el('span',detail,'row-identity group-search-identity');
+        label.title=detail;
+        content.insertBefore(label,content.lastElementChild);
+        node.setAttribute('aria-label',[item.title,detail,summary,listTime(latest?.createdAt),
+          unread===true?'未读':unread].filter(Boolean).join('，'));
+      }
       node.dataset.chatId=item.id;
       node.setAttribute('aria-current',String(chat===item.id));
       return node;
-    },empty,conversationDraftSummary);
+    },empty,conversationDraftSummary,item=>{
+      if(item.type==='group')
+        return [item.title,...item.members.flatMap(({displayName,groupNickname,number})=>[displayName,groupNickname,number])];
+      return [item.title];
+    });
   }
   if(tab==='contacts') {
     actions.append(button('添加朋友',showSearch),button('新的朋友'+(incoming.length?'（'+incoming.length+'）':''),showRequests),button('发起群聊',()=>showMemberPicker()));

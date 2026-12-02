@@ -363,6 +363,7 @@ dialog{border:1px solid var(--line);border-radius:20px;padding:16px;color:var(--
 .conversation-copy > small {grid-column:1/-1; font-size:13px;}
 .conversation-draft-label {color:var(--plum);font-weight:650;}
 .conversation-copy > .row-identity {grid-column:1/-1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.conversation-copy > .group-search-identity {white-space:normal;overflow-wrap:anywhere;}
 .conversation-copy strong {font-size:15px; font-weight:650;}
 .conversation-copy .row-heading {flex-wrap:nowrap; overflow:hidden;}
 .conversation-copy time {white-space:nowrap; padding:0; font-variant-numeric:tabular-nums;}
