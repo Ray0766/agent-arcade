@@ -557,3 +557,8 @@ button.message-quote { display:block; width:100%; font:inherit; color:inherit; b
 .post-photo-caption-editor {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:6px 8px;padding:8px 10px;background:var(--wash);border-inline-start:2px solid var(--plum);}
 .post-photo-caption-editor label {grid-column:1/-1;}
 .post-photo-caption-editor textarea {width:100%;min-width:0;line-height:1.45;}
+.post-photo-frame {position:relative;}
+.post-composer-gallery .post-preview-remove {position:absolute;top:4px;right:4px;width:auto;min-height:34px;margin:0;padding:0 .55rem;background:var(--paper);font-size:.8rem;}
+.post-photo-position {position:absolute;inset:auto auto 4px 4px;min-width:1.25rem;padding:0 .24rem;border-radius:5px;background:var(--plum);color:white;text-align:center;font-size:.75rem;}
+.post-photo-moves {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin-top:4px;}
+.post-composer-gallery .post-photo-moves button {min-height:44px;margin:0;padding:0 .1rem;font-size:.8rem;}
