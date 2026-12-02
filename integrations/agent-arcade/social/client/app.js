@@ -1931,13 +1931,25 @@ function renderHistory(scroll) {
         const preview=el('img');preview.alt=message.attachment.sticker?.label||
           (message.attachment.drawing?'AI 绘制的图片':'聊天图片');preview.loading='lazy';
         preview.width=message.attachment.width;preview.height=message.attachment.height;
-        preview.src=imageUrl(message);
+
         const className=message.attachment.sticker?'image-bubble sticker-bubble':'image-bubble';
-        open=button('查看原图',()=>showOriginalImage(message),className);
+        open=button('查看原图',()=>void openChatPhoto(message),className);
+        preview.addEventListener('load',()=>{
+          preview.hidden=false;
+          preview.nextElementSibling?.remove();
+        });
+        preview.addEventListener('error',()=>{
+          preview.hidden=true;
+          if(!preview.nextElementSibling)open.append(el('span','查看原图'));
+        });
         open.replaceChildren(preview);
         open.dataset.imageId=message.id;
         open.setAttribute('aria-label','查看原图');
       }
+      const preview=open.firstElementChild;
+      const params=isReplyPhoto(message)&&membershipRevision&&new URLSearchParams({account:user.number,revision:membershipRevision});
+      const src=params?'./api/v1'+thread(chat)+'/messages/'+message.id+'/photo-thumbnail?'+params:imageUrl(message);
+      if(preview.getAttribute('src')!==src)preview.src=src;
       if(message.attachment.caption){
         const figure=el('figure',null,'captioned-image');
         figure.append(open,el('figcaption',message.attachment.caption));
@@ -2442,6 +2454,7 @@ function merge(rows,scroll,removedIds=[],intoContext=false){
   }
   historyFinder?.removeResults();
   if(dialogMessage?.chatId===chat&&removedMessages.has(dialogMessage.messageId))closeDialog();
+  else if(dialogMessage?.chatId===chat&&(removedIds.length||rows.some(row=>row.removed)))dialogMessage.update?.();
   if(inlineVoice&&removedMessages.has(inlineVoice.id))stopVoicePlayback();
   const before=visibleHistory();
   messages=mergeHistoryRows(messages,intoContext?[]:rows,true);
@@ -2707,6 +2720,7 @@ composer.addEventListener('submit',async event=>{
 });
 const wideMembers=matchMedia('(min-width: 1024px)');
 function closeDialog() {
+  const restorePhotoFocus=dialogMessage?.restoreFocus;
   dialogDismiss=undefined;
   const returnToMembers=dialog.open&&dialog.dataset.memberPanel!==undefined&&dialog.contains(document.activeElement);
   delete dialog.dataset.memberPanel;
@@ -2714,6 +2728,7 @@ function closeDialog() {
   clearDialogResources();
   if(dialog.open)dialog.close();
   $('#dialog-body').replaceChildren();
+  if(restorePhotoFocus)requestAnimationFrame(restorePhotoFocus);
   if(returnToMembers&&!$('#members').hidden)$('#members').focus({preventScroll:true});
 }
 $('#dialog-close').addEventListener('click',()=>dialogDismiss?dialogDismiss():closeDialog());
@@ -3306,8 +3321,104 @@ $('#record-voice').addEventListener('click',async()=>{
       error.message==='voice_duration'?'录音太短。请取消后重新录一句。':'无法录音。请检查麦克风后重新录音。';
   }
 });
-function showOriginalImage(message,backToAlbum,locateFromAlbum,navigation) {
-  if(chat!==message.conversationId||removedMessages.has(message.id)||!backToAlbum&&!visibleHistory().some(row=>row.id===message.id&&!row.removed))return;
+function isReplyPhoto(row){
+  return !row?.removed&&row?.attachment?.type==='image'&&!row.attachment.sticker&&!row.attachment.drawing;
+}
+function photoArrowStep(event){
+  if(event.defaultPrevented||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||
+    dialog.querySelector('.original-zoom-viewport[data-zoomed]'))return 0;
+  if(event.key!=='ArrowLeft'&&event.key!=='ArrowRight')return 0;
+  event.preventDefault();
+  return event.key==='ArrowLeft'?-1:1;
+}
+let chatPhotoOpenRequest=0;
+async function openChatPhoto(message){
+  if(!isReplyPhoto(message))return showOriginalImage(message);
+  const account=user.number,id=chat,revision=membershipRevision,visit=chatVisit,epoch=generation;
+  const startDialog=dialogGeneration,request=++chatPhotoOpenRequest;
+  const sameChat=()=>user?.number===account&&chat===id&&chatVisit===visit&&generation===epoch;
+  const sameScope=()=>sameChat()&&membershipRevision===revision;
+  const initial=()=>sameScope()&&dialogGeneration===startDialog&&request===chatPhotoOpenRequest&&
+    visibleHistory().some(row=>row.id===message.id&&!row.removed);
+  if(!initial())return;
+  const params=new URLSearchParams({revision});
+  const read=async anchor=>{
+    const result=await api(thread(id)+'/messages/'+anchor+'/photo-batch?'+params,undefined,{expectedAccount:account});
+    if(result.membershipRevision!==revision)throw Error('membership_changed');
+    return result.items;
+  };
+  let items;
+  try{
+    items=await read(message.id);
+  }catch(error){
+    if(initial()&&error.status!==401&&error.status!==403&&error.status!==409&&
+      (error.status!==404||error.message==='route'))showOriginalImage(message);
+    return;
+  }
+  if(!initial())return;
+  let selected=message.id,scope,moving=false;
+  const navigation=el('div',null,'album-original-navigation');
+  const previous=button('上一张',()=>void move(-1));
+  const next=button('下一张',()=>void move(1));
+  const position=el('p',null,'minor');position.setAttribute('aria-live','polite');
+  navigation.append(previous,position,next);
+  const active=()=>sameScope()&&scope===dialogGeneration&&dialog.open;
+  const visible=()=>items.filter(item=>!removedMessages.has(item.id));
+  function paint(){
+    const rows=visible(),index=rows.findIndex(item=>item.id===selected);
+    navigation.hidden=rows.length<2;
+    previous.setAttribute('aria-disabled',String(moving||index<=0));
+    next.setAttribute('aria-disabled',String(moving||index>=rows.length-1));
+    position.textContent=(index+1)+' / '+rows.length;
+  }
+  function show(item,focus){
+    scope=showOriginalImage(item,undefined,undefined,navigation,{
+      update:paint,
+      restoreFocus(){
+        if(!sameChat()||dialog.open)return;
+        const bubble=removedMessages.has(item.id)?null:historyView.querySelector('[data-image-id="'+item.id+'"]');
+        (bubble??(!composer.hidden?messageBox:$('#back')))?.focus();
+      }
+    });
+    if(!active())return;
+    const onKey=event=>{
+      const step=photoArrowStep(event);
+      if(step)void move(step);
+    };
+    dialog.addEventListener('keydown',onKey);
+    dialogCleanup=()=>dialog.removeEventListener('keydown',onKey);
+    dialog.scrollTop=0;
+    paint();
+    if(focus&&!navigation.hidden)focus.focus({preventScroll:true});
+  }
+  async function move(step){
+    if(!active()||moving)return;
+    const rows=visible(),index=rows.findIndex(item=>item.id===selected);
+    if(index<0||!rows[index+step])return;
+    const focus=navigation.contains(document.activeElement)?document.activeElement:undefined;
+    moving=true;
+    paint();
+    try{
+      const refreshed=await read(selected);
+      if(!active())return;
+      items=refreshed;
+      const rows=visible(),index=rows.findIndex(item=>item.id===selected);
+      if(index<0){closeDialog();return;}
+      const target=rows[index+step];
+      if(target){selected=target.id;show(target,focus);}
+    }catch(error){
+      if(!active())return;
+      if([403,404,409].includes(error.status)||error.message==='membership_changed')closeDialog();
+      else $('#dialog-error').textContent=textError(error);
+    }finally{
+      moving=false;
+      if(active())paint();
+    }
+  }
+  show(message);
+}
+function showOriginalImage(message,backToAlbum,locateFromAlbum,navigation,bubbleViewer) {
+  if(chat!==message.conversationId||removedMessages.has(message.id)||!backToAlbum&&!bubbleViewer&&!visibleHistory().some(row=>row.id===message.id&&!row.removed))return;
   const image=el('img',null,'original-image');
   image.alt='聊天原图';
   const status=el('p',null,'feedback');status.setAttribute('role','status');
@@ -3369,7 +3480,7 @@ function showOriginalImage(message,backToAlbum,locateFromAlbum,navigation) {
       }
     }).catch(()=>{});
   }
-  dialogMessage={chatId:chat,messageId:message.id};
+  dialogMessage={chatId:chat,messageId:message.id,...bubbleViewer};
   image.src=imageUrl(message);
   if(message.attachment.drawing){
     image.alt='AI 绘制的原图';
@@ -3496,11 +3607,9 @@ function showPhotoAlbum(group){
       (target??list.querySelector('button')??$('#dialog-close')).focus();
     }
     function onKey(event){
-      if(!active()||event.defaultPrevented||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||
-        dialog.querySelector('.original-zoom-viewport[data-zoomed]'))return;
-      if(event.key!=='ArrowLeft'&&event.key!=='ArrowRight')return;
-      event.preventDefault();
-      void move(event.key==='ArrowLeft'?-1:1);
+      if(!active())return;
+      const step=photoArrowStep(event);
+      if(step)void move(step);
     }
     function show(focus){
       viewerScope=photoAlbumScope=showOriginalImage(selected,back,async()=>{

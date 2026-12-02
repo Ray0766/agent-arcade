@@ -4,6 +4,7 @@ const assert=require('node:assert/strict');
 const {once}=require('node:events');
 const {createServer}=require('./http.cjs');
 const {SocialStore}=require('./store.cjs');
+const writePng=require('./vendor/pngjs/packer-sync.js');
 
 test('chat photo upload validates every item and the reviewed recipients before committing one ordered batch',async t=>{
   const store=new SocialStore(':memory:');
@@ -23,7 +24,7 @@ test('chat photo upload validates every item and the reviewed recipients before 
   const direct=store.decide(peer,store.request(account,peer).id,true).conversation;
   store.decide(third,store.request(account,third).id,true);
   const group=store.createGroup(account,'周日河边小队',[peer,third]);
-  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jMZkAAAAASUVORK5CYII=','base64');
+  const png=writePng({width:1,height:1,data:Buffer.from([120,90,70,255])},{});
   const photos=[png,png],captions=['第一站，街角咖啡馆。','沿河散步时拍的合影。'];
   const clientId='a'.repeat(32);
   async function send({id=group.id,revision=group.photoBatchRevision,batchId=clientId,
@@ -64,6 +65,50 @@ test('chat photo upload validates every item and the reviewed recipients before 
   store.remove(account,group.id,third,false);
   assert.deepEqual((await send({revision})).messages.map(row=>row.id),sent.messages.map(row=>row.id));
   assert.equal(history().length,2);
+  const [first,second]=sent.messages.map(row=>row.id);
+  const readerRevision=store.access(peer,group.id).membershipRevision;
+  async function readBatch(id,revision=readerRevision,{chat=group.id,expectedAccount=peer,status=200}={}){
+    const response=await fetch(base+'/conversations/'+chat+'/messages/'+id+'/photo-batch?'+
+      new URLSearchParams({revision}),{headers:{Cookie:reader,'X-Social-Account':expectedAccount}});
+    const result=await response.json();
+    assert.equal(response.status,status,JSON.stringify(result));
+    return result;
+  }
+  const single=store.sendImage(account,group.id,'reader-standalone',{
+    mime:'image/png',width:1,height:1,bytes:png,digest:'standalone'
+  },'单发，另一次发送。');
+  const thumbnail=id=>fetch(base+'/conversations/'+group.id+'/messages/'+id+'/photo-thumbnail?'+
+    new URLSearchParams({account:peer,revision:readerRevision}),{headers:{Cookie:reader}});
+  assert.equal((await thumbnail(first)).status,200);
+  assert.equal((await thumbnail(second)).status,200);
+  const batch=await readBatch(first);
+  assert.equal(batch.membershipRevision,readerRevision);
+  assert.deepEqual(batch.items.map(row=>[row.id,row.attachment.caption]),[[first,captions[0]],[second,captions[1]]]);
+  assert.deepEqual(Object.keys(batch.items[0]).sort(),['attachment','conversationId','createdAt','id','sender']);
+  assert.deepEqual(batch.items[0].sender,{kind:'human'});
+  assert.deepEqual(Object.keys(batch.items[0].attachment).sort(),['caption','height','type','width']);
+  assert.deepEqual((await readBatch(single.id)).items.map(row=>row.id),[single.id]);
+  await readBatch(first,readerRevision,{expectedAccount:account,status:409});
+  await readBatch(first,'stale-revision',{status:409});
+  await readBatch(first,store.access(peer,direct.id).membershipRevision,{chat:direct.id,status:404});
+
+  // Exercise a stored order distinct from message-number order.
+  store.run('UPDATE chat_photo_batches SET message_ids=? WHERE account=? AND nonce=?',
+    JSON.stringify([second,first]),account,clientId);
+  assert.deepEqual((await readBatch(first)).items.map(row=>row.id),[second,first]);
+  store.run('UPDATE members SET since=? WHERE account=? AND chat=?',first,peer,group.id);
+  await readBatch(first,readerRevision,{status:404});
+  assert.deepEqual((await readBatch(second)).items.map(row=>row.id),[second]);
+  store.run('UPDATE members SET since=0 WHERE account=? AND chat=?',peer,group.id);
+  store.run('UPDATE messages SET removed=1 WHERE id=?',second);
+  assert.deepEqual((await readBatch(first)).items.map(row=>row.id),[first]);
+  await readBatch(second,readerRevision,{status:404});
+  assert.equal((await thumbnail(second)).status,404);
+  const leave=await fetch(base+'/groups/'+group.id+'/leave',{method:'POST',
+    headers:{Cookie:reader,'Content-Type':'application/json'},body:'{}'});
+  assert.equal(leave.status,200,await leave.text());
+  await readBatch(first,readerRevision,{status:404});
+  assert.equal((await thumbnail(first)).status,404);
   const trio=await send({id:direct.id,revision:store.conversation(account,direct.id).photoBatchRevision,batchId:'b'.repeat(32),
     files:[png,png,png],texts:['','','第三张']});
   assert.equal(trio.messages.length,3);

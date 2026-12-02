@@ -402,11 +402,19 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
         const list=message==='photos'?groupSharedPhotos:directSharedPhotos;
         return res.end(JSON.stringify(list(store,account,chat,url.searchParams)));
       }
-      if(req.method==='GET'&&collection==='conversations'&&action==='messages'&&asset==='album-thumbnail'&&
+      if(collection==='conversations'&&action==='messages'&&asset==='photo-batch'&&parts.length===5&&
+        req.method==='GET'&&/^[1-9]\d*$/u.test(message)&&Number.isSafeInteger(Number(message))){
+        const account=current(store,req);
+        if(req.headers['x-social-account']!==account)fail(409,'image_session','账号已切换，请重新打开会话');
+        const batch=store.chatPhotoBatch(account,chat,Number(message),url.searchParams.get('revision'));
+        res.setHeader('Content-Type','application/json; charset=utf-8');
+        return res.end(JSON.stringify(batch));
+      }
+      if(req.method==='GET'&&collection==='conversations'&&action==='messages'&&(asset==='album-thumbnail'||asset==='photo-thumbnail')&&
         parts.length===5&&/^[1-9]\d*$/u.test(message)&&Number.isSafeInteger(Number(message))){
         const account=current(store,req);
         if(url.searchParams.get('account')!==account)fail(409,'image_session','账号已切换');
-        const bytes=await readPhotoThumbnail(account,chat,Number(message),url.searchParams.get('revision'));
+        const bytes=await readPhotoThumbnail(account,chat,Number(message),url.searchParams.get('revision'),asset==='photo-thumbnail');
         if(current(store,req)!==account)fail(409,'image_session','账号已切换');
         res.setHeader('Content-Type','image/png');
         res.setHeader('Content-Length',bytes.length);
