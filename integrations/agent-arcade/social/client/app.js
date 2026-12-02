@@ -1874,7 +1874,15 @@ function sameRun(a,b){
   const first=new Date(a.createdAt),last=new Date(b.createdAt);
   return first.toDateString()===last.toDateString()&&last-first>=0&&last-first<300000;
 }
+function replyReturnControl(source) {
+  const label=source.kind==='searchQuestion'?'返回刚才的回答':'返回刚才那条回复';
+  const back=button(label,()=>void locateQuotedMessage(source.id),'outline reply-return');
+  back.dataset.replyReturn=String(source.id);
+  return back;
+}
+
 function renderHistory(scroll) {
+  const focusedReplyReturn=document.activeElement?.dataset?.replyReturn;
   const oldTop=historyView.scrollTop, oldHeight=historyView.scrollHeight;
   const imageButtons=new Map([...historyView.querySelectorAll('[data-image-id]')]
     .map(node=>[Number(node.dataset.imageId),node]));
@@ -1979,9 +1987,11 @@ function renderHistory(scroll) {
       results.append(info);
       content.append(meta,results);
     }else content.append(meta,textBubble(message,text));
+    if(historyContext?.anchor===message.id&&!message.removed&&historyContext.replySource)
+      content.append(replyReturnControl(historyContext.replySource));
     if(message.quote&&!message.removed){
       const thumbnail=message.quote.photo?replyThumbnailUrl(message.quote.id):undefined;
-      meta.after(quoteControl(message.quote,locateQuotedMessage,thumbnail));
+      meta.after(quoteControl(message.quote,id=>locateQuotedMessage(id,{id:message.id,kind:message.quote.kind}),thumbnail));
     }
     if(mine&&!message.removed&&message.personalVoiceOffer)content.append(voiceOfferControls(message));
     if(message.imageQuestion){
@@ -1996,6 +2006,7 @@ function renderHistory(scroll) {
     nodes.push(bubble);
   }
   historyView.replaceChildren(...nodes);
+  if(focusedReplyReturn)historyView.querySelector('[data-reply-return="'+focusedReplyReturn+'"]')?.focus({preventScroll:true});
   if(focusedOlder&&olderButton.isConnected)olderButton.focus({preventScroll:true});
   if(!resolveMessageAction())messageActions.hidePopover();
   if(focusedVoice?.isConnected)focusedVoice.focus({preventScroll:true});
@@ -2658,23 +2669,25 @@ function highlightHistoryHit(element,text,query){
   }
   element.append(text.slice(i,end).toWellFormed(),end<text.length?'…':'');
 }
-function displayOriginal(page,messageId){
-  historyContext={anchor:messageId,messages:mergeHistoryRows(page.messages,[],false),older:page.older};
+function displayOriginal(page,messageId,replySource){
+  historyContext={anchor:messageId,messages:mergeHistoryRows(page.messages,[],false),older:page.older,replySource};
   resetOlderPage();
   renderHistory('end');
   focusOriginal(historyView.querySelector('[data-history-message="'+messageId+'"]'));
 }
 let quoteNavigation=0;
-async function locateQuotedMessage(messageId){
-  const visit=chatVisit,epoch=generation,serial=++quoteNavigation;
-  const current=()=>visit===chatVisit&&epoch===generation&&serial===quoteNavigation;
+async function locateQuotedMessage(messageId,replySource){
+  const account=user?.number,id=chat,visit=chatVisit,epoch=generation,serial=++quoteNavigation;
+  if(!account||!id)return;
+  const current=()=>visit===chatVisit&&epoch===generation&&serial===quoteNavigation&&chat===id&&user?.number===account;
   try{
-    const params=new URLSearchParams({account:user.number,around:messageId});
-    const page=await api(thread(chat)+'/history-search?'+params);
+    const params=new URLSearchParams({account,around:messageId});
+    const page=await api(thread(id)+'/history-search?'+params,undefined,{expectedAccount:account});
     if(!current())return;
     if(page.anchor!==messageId||page.historyFloor!==historyFloor||page.membershipRevision!==membershipRevision||
       removedMessages.has(messageId))throw Error('unknown_message');
-    displayOriginal(page,messageId);
+    displayOriginal(page,messageId,replySource);
+    return page.messages.find(row=>row.id===messageId);
   }catch(error){
     if(current())$('#send-error').textContent=error.status===404||error.message==='unknown_message'?
       '原消息已移除或不可查看。':textError(error);
