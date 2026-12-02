@@ -258,8 +258,8 @@
       window.arcade.onStoreBothouseUnavailable?.(()=>{if(bothouseActive){residentStrip.hidden=true;delete bar.dataset.worldResidents;paintBothouse('offline');}});
       window.arcade.onStoreFriendVisit?.(friend=>{if(socialActive&&!imageFeedbackReturn)void showBothouse('world',friend);});
       window.arcade.onStoreBothouseReturn?.(intent=>{
-        if(!bothouseActive||intent?.photoReceipt&&intent.visitId!==worldFriend?.visitId)return;
-        void showSocial(true,worldActive?intent?.aiChatAccount:undefined,undefined,worldActive?intent?.photoReceipt:undefined);
+        if(!bothouseActive||(intent?.photoReceipt||intent?.residentTarget)&&intent.visitId!==worldFriend?.visitId)return;
+        void showSocial(true,worldActive?intent?.aiChatAccount:undefined,worldActive?intent?.residentTarget:undefined,worldActive?intent?.photoReceipt:undefined);
       });
     }
     add(['设备','Devices'],'store-devices','devices');

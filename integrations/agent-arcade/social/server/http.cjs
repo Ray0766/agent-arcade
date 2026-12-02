@@ -632,7 +632,7 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
             residents.unpair(account);
           }
           if(req.method==='GET'&&key==='ai-contacts')answer=await bothouse.list(account);
-          if(req.method==='POST'&&key==='ai-contacts/start')answer=await bothouse.start(account,body);
+          if(req.method==='POST'&&key==='ai-contacts/start')answer=await bothouse.start(account,body,()=>current(store,req)===account);
           if(req.method==='POST'&&key==='personal-ai'&&body.action!=='withdraw')
             fail(409,'bothouse_managed','请在 Bothouse 管理角色及模型');
           if(collection==='groups'&&action==='ai'&&parts.length===3){
