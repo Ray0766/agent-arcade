@@ -12,6 +12,8 @@ const net = require('node:net');
 const {createHash} = require('node:crypto');
 const {friendShareLookup}=require('./bothouse/friend-share-lookup.cjs');
 const {fail,number} = require('./store.cjs');
+const {createPhotoThumbnails}=require('./photo-thumbnail.cjs');
+const {directSharedPhotos,groupSharedPhotos}=require('./direct-shared-photos.cjs');
 const {current,makeAuth,sessionDigest} = require('./auth.cjs');
 const {planetPublishers}=require('./bothouse/planet-residents.cjs');
 const {createAiDirect} = require('./ai-direct.cjs');
@@ -23,7 +25,7 @@ const {createAiFeed} = require('./ai-feed.cjs');
 
 const {createAiProactive} = require('./ai-proactive.cjs');
 const {readFileUpload}=require('./file-upload.cjs');
-const {readImageUpload,readAvatarUpload,readFeedPostUpload} = require('./image-upload.cjs');
+const {readImageUpload,readAvatarUpload,readFeedPostUpload,readChatPhotoBatch} = require('./image-upload.cjs');
 const {bundledSticker,bundledStickerOptions}=require('./bundled-stickers.cjs');
 const {readVoiceUpload} = require('./voice-upload.cjs');
 const {createAiVoice} = require('./ai-voice.cjs');
@@ -215,6 +217,10 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     if (parts.length===3&&method==='POST'&&action==='remove-friend')return store.removeFriend(a,id,body);
     if (parts.length===3&&method==='POST'&&action==='friend-remark')return store.saveFriendRemark(a,id,body);
     if (parts.length === 3 && action === 'read' && method === 'POST') return store.markConversationRead(a,id,body);
+    if(parts.length===3&&method==='POST'){
+      if(action==='forward-preview')return store.messageForwardPreview(a,id,body);
+      if(action==='forward')return store.forwardMessages(a,id,body);
+    }
     if (parts.length === 3 && action === 'history-search' && method === 'GET') {
       const page=store.historySearch(a,id,params);
       return page.messages?{...page,messages:store.withMessageReactions(a,id,store.withReplyPreviews(a,id,page.messages))}:page;
@@ -371,6 +377,7 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
     return grant?.enabled?ai.contacts().filter(role=>role.number===grant.ai)
       .map(({number,displayName,kind})=>({number,displayName,kind})):[];
   }
+  const readPhotoThumbnail=createPhotoThumbnails(store);
   const aiFeed=createAiFeed(store,[[AI_NUMBER,aiProvider],[AI_JU_NUMBER,juAvailable?claudeProvider:undefined],
     [AI_DRAGON_NUMBER,openaiProvider]],feedClock);
   const server = http.createServer(async (req,res) => {
@@ -410,6 +417,25 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
       }
       if (!['GET','POST'].includes(req.method)) fail(405,'method','请求方法无效');
       const [collection,chat,action,message,asset,variant]=parts;
+      if(req.method==='GET'&&collection==='conversations'&&action==='shared-media'&&['direct-photos','photos'].includes(message)&&parts.length===4){
+        const account=current(store,req);
+        if(url.searchParams.get('expectedAccount')!==account)fail(409,'image_session','账号已切换');
+        res.setHeader('Content-Type','application/json; charset=utf-8');
+        const list=message==='photos'?groupSharedPhotos:directSharedPhotos;
+        return res.end(JSON.stringify(list(store,account,chat,url.searchParams)));
+      }
+      if(req.method==='GET'&&collection==='conversations'&&action==='messages'&&asset==='album-thumbnail'&&
+        parts.length===5&&/^[1-9]\d*$/u.test(message)&&Number.isSafeInteger(Number(message))){
+        const account=current(store,req);
+        if(url.searchParams.get('account')!==account)fail(409,'image_session','账号已切换');
+        const bytes=await readPhotoThumbnail(account,chat,Number(message),url.searchParams.get('revision'));
+        if(current(store,req)!==account)fail(409,'image_session','账号已切换');
+        res.setHeader('Content-Type','image/png');
+        res.setHeader('Content-Length',bytes.length);
+        res.setHeader('Cross-Origin-Resource-Policy','same-origin');
+        res.setHeader('X-Content-Type-Options','nosniff');
+        return res.end(bytes);
+      }
       if(collection==='conversations'&&parts.length===3&&action==='files'&&req.method==='POST'){
         const account=current(store,req);
         if(req.headers['x-social-account']!==account)fail(409,'file_session','账号已切换，请重新打开会话');
@@ -518,18 +544,34 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
         res.setHeader('Cross-Origin-Resource-Policy','same-origin');
         return res.end(file.bytes);
       }
-      if(collection==='conversations'&&parts.length===3&&action==='images'&&req.method==='POST') {
+      if(collection==='conversations'&&parts.length===3&&action==='image-batches'&&req.method==='POST'){
+        const account=current(store,req);
+        if(req.headers['x-social-account']!==account)fail(409,'image_session','账号已切换，请重新打开会话');
+        if(!store.conversation(account,chat).photoBatchRevision)fail(403,'image_human_only','当前会话不可发送多张照片');
+        const batch=await readChatPhotoBatch(req);
+        if(current(store,req)!==account)fail(409,'image_session','账号已切换，请重新打开会话');
+        const result=store.transaction(()=>store.sendChatPhotoBatch(account,chat,batch));
+        res.setHeader('Content-Type','application/json; charset=utf-8');
+        return res.end(JSON.stringify(result));
+      }
+      if(collection==='conversations'&&parts.length===3&&['images','captioned-images'].includes(action)&&req.method==='POST') {
         const account=current(store,req);
         if(req.headers['x-social-account']!==account)fail(409,'image_session','账号已切换，请重新打开会话');
         const captureRevision=req.headers['x-social-member-revision'];
         const scope=store.imageUploadAccess(account,chat);
         if(captureRevision!==undefined && captureRevision!==scope.membershipRevision)fail(409,'file_session','请重新打开会话');
+        let caption='';
+        if(action==='captioned-images'){
+          try{caption=decodeURIComponent(req.headers['x-social-image-caption']??'').trim();}
+          catch{fail(400,'image_caption','图片配文格式无效');}
+          if(!caption||caption.length>500||caption.includes('\0'))fail(400,'image_caption','图片配文须为 1–500 字');
+        }
         const image=await readImageUpload(req);
         if(current(store,req)!==account)fail(409,'image_session','账号已切换，请重新打开会话');
         const sent=store.transaction(()=>{
           if((scope.type==='direct'||captureRevision!==undefined)&&store.access(account,chat).membershipRevision!==scope.membershipRevision)
             fail(409,'file_session','会话权限已变更，请重新选择图片');
-          return store.sendImage(account,chat,image.clientId,image);
+          return store.sendImage(account,chat,image.clientId,image,caption);
         });
         res.setHeader('Content-Type','application/json; charset=utf-8');
         return res.end(JSON.stringify({message:sent}));

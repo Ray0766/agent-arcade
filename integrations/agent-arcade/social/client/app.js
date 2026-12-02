@@ -1,3 +1,4 @@
+import { cleanPhotoCopy } from './photo-copy.js';
 import { mountConversationList } from './conversation-list.js';
 import { quoteControl,focusOriginal } from './message-reply.js';
 import { VoiceQueuePlayer } from './voice-queue-player.js';
@@ -13,6 +14,7 @@ const root = $('#workspace'), auth = $('#auth'), dialog = $('#dialog'), director
 const conversationList = mountConversationList(directory,renderDirectory);
 const feed = $('#friend-feed'), feedPosts = $('#feed-posts'), feedStatus = $('#feed-status');
 const historyView = $('#history'), messageBox = $('#message'), composer = $('#composer');
+const messageSelectionBar=$('#message-selection');
 const chatSettings=$('#chat-settings'), messageActions=$('#message-actions');
 const personalAiProfileButton=$('#personal-ai-direct-profile');
 const tabs = [...root.querySelectorAll('[data-tab]')];
@@ -29,6 +31,9 @@ let membershipRevision, historyContext, historyFinder;
 let socialVisible=true;
 const readThrough=new Map(), readFlights=new Map();
 let inlineVoice, messageAction;
+let messageSelection;
+const pendingForwards=new Map();
+let dialogDismiss;
 let feedScope='friends', feedCursor=null, feedRead=0, pendingPost;
 let feedAuthor=null;
 let authorAlbumProfile=null;
@@ -358,6 +363,7 @@ async function api(route, body, {session = true, expectedAccount, image, voice, 
     headers:{'X-Social-Claude-UI':'1','X-Social-AI-Friend-Roles':'1',...(expectedAccount && {'X-Social-Account':expectedAccount}),
       ...(body !== undefined && !formData && {'Content-Type':attachment?.mime||'application/json',
       ...(attachment && {'X-Social-Client-Id':attachment.clientId}),
+      ...(image?.caption && {'X-Social-Image-Caption':encodeURIComponent(image.caption)}),
       ...(attachment?.revision && {'X-Social-Member-Revision':attachment.revision}),
       ...(fileUpload && {'X-Social-File-Name':encodeURIComponent(fileUpload.name)})})},
     ...(body !== undefined && {body:attachment||formData?body:JSON.stringify(body)}),
@@ -415,10 +421,12 @@ function leaveSession({discardFeedback=false,expired=false}={}) {
   contactGroupBar.hidden=true;
   chatPortrait=undefined;
   chat = conversation = historyContext = historyFinder = undefined;
+  resetMessageSelection();
   friends = incoming = outgoing = conversations = messages = [];
   readThrough.clear();
   readFlights.clear();
   removedMessages.clear();
+  pendingForwards.clear();
   drafts.clear();
   persistChatDrafts();
   sending.clear();
@@ -2323,7 +2331,7 @@ function showChatHeader() {
   $('#no-chat').hidden=!!chat;
   $('#chat-head').hidden=!available;
   historyView.hidden=!chat;
-  composer.hidden=!available;
+  composer.hidden=!available||Boolean(messageSelection);
   const chatAvatar=$('#chat-avatar');
   if(!available) {
     chatAvatar.replaceChildren();
@@ -2373,6 +2381,9 @@ function showChatHeader() {
   $('#ai-cloud').textContent=awaitingAiConsent?'开启云聊天':paused?'恢复云聊天':'关闭云聊天';
   const cloudAction=$('#ai-cloud'),cloudHolder=paused||awaitingAiConsent?$('#chat-consent-action'):chatSettings;
   if(cloudAction.parentElement!==cloudHolder)cloudHolder.prepend(cloudAction);
+  if(directPhotoAlbumButton)directPhotoAlbumButton.hidden=!humanPeer||Boolean(meta.friendRemoved);
+  if(groupPhotoAlbumButton)groupPhotoAlbumButton.hidden=meta.type!=='group';
+  if(meta.friendRemoved&&photoAlbumScope===dialogGeneration)closeDialog();
   const hasSettings=!!chatSettings.querySelector('button:not([hidden])');
   $('#chat-settings-toggle').hidden=!hasSettings;
   if(!hasSettings)chatSettings.hidePopover();
@@ -2644,6 +2655,7 @@ async function openChat(id,expectedAccount,reload=false) {
   chatPortrait=undefined;
   chatSettings.hidePopover();
   messageActions.hidePopover();
+  resetMessageSelection();
   chat=id;
   conversation=historyContext=undefined;
   messages=[];
@@ -2807,12 +2819,21 @@ function renderHistory(scroll) {
     .map(node=>[Number(node.dataset.voiceId),node]));
   const focusedVoice=document.activeElement?.dataset?.voiceId?document.activeElement:null;
   const focusedAction=document.activeElement?.dataset?.messageAction;
+  const focusedSelection=document.activeElement?.dataset?.selectMessage;
   const focusedReaction=document.activeElement?.dataset?.messageReaction;
   const focusedAnchor=document.activeElement?.classList.contains('history-anchor')?historyContext?.anchor:undefined;
   const focusedOlder=document.activeElement===olderButton;
   const nodes=[];
   const paused=conversation?.cloudChat?.enabled===false;
   const rows=visibleHistory();
+  if(messageSelection){
+    const visible=new Set(rows.filter(canSelectMessage).map(row=>row.id));
+    for(const id of messageSelection.ids)if(!visible.has(id)){
+      messageSelection.ids.delete(id);
+      $('#message-selection-status').textContent='';
+    }
+    paintMessageSelection();
+  }
   if(historyContext)nodes.push(latestHistoryButton);
   if(historyContext?.older??older) nodes.push(olderButton);
   if(!rows.length) nodes.push(empty(conversation?.requiresAiCloudConsent?'在上方开启云聊天后，就可以和她打招呼。':'还没有消息。先打个招呼。'));
@@ -2839,7 +2860,26 @@ function renderHistory(scroll) {
     stamp.dateTime=message.createdAt;
     stamp.title=time(message.createdAt,reportDate);
     meta.append(label,stamp);
-    if(!message.removed){
+    if(messageSelection&&canSelectMessage(message)){
+      const toggle=el('label',null,'message-select-toggle');
+      const check=el('input');
+      check.type='checkbox';
+      check.dataset.selectMessage=message.id;
+      check.checked=messageSelection.ids.has(message.id);
+      bubble.classList.toggle('message-selected',check.checked);
+      check.setAttribute('aria-label','选择'+sender+'的消息 '+message.text.slice(0,48).toWellFormed());
+      check.addEventListener('change',()=>{
+        if(!messageSelection)return;
+        if(check.checked)messageSelection.ids.add(message.id);
+        else messageSelection.ids.delete(message.id);
+        bubble.classList.toggle('message-selected',check.checked);
+        $('#message-selection-status').textContent='';
+        paintMessageSelection();
+      });
+      toggle.append(check);
+      bubble.prepend(toggle);
+    }
+    if(!message.removed&&!messageSelection){
       const control=button('⋯',()=>showMessageActions(message.id,control),'message-action-trigger');
       control.dataset.messageAction=message.id;
       control.setAttribute('aria-label','消息操作');
@@ -2860,7 +2900,11 @@ function renderHistory(scroll) {
         open.dataset.imageId=message.id;
         open.setAttribute('aria-label','查看原图');
       }
-      content.append(meta,open);
+      if(message.attachment.caption){
+        const figure=el('figure',null,'captioned-image');
+        figure.append(open,el('figcaption',message.attachment.caption));
+        content.append(meta,figure);
+      }else content.append(meta,open);
       const sticker=message.attachment.sticker;
       if(sticker?.source)content.append(el('p',sticker.label,'minor'));
     }else if(message.attachment?.type==='file'&&!message.removed){
@@ -2896,6 +2940,7 @@ function renderHistory(scroll) {
       results.append(info);
       content.append(meta,results);
     }else content.append(meta,textBubble(message,text));
+    if(message.forwarded&&!message.removed)meta.after(el('p','转发的消息','minor forwarded-label'));
     if(message.quote&&!message.removed)meta.after(quoteControl(message.quote,locateQuotedMessage));
     if(mine&&!message.removed&&message.personalVoiceOffer)content.append(voiceOfferControls(message));
     if(message.imageQuestion){
@@ -2914,6 +2959,8 @@ function renderHistory(scroll) {
   if(!resolveMessageAction())messageActions.hidePopover();
   if(focusedVoice?.isConnected)focusedVoice.focus({preventScroll:true});
   if(focusedAction)historyView.querySelector('[data-message-action="'+focusedAction+'"]')?.focus({preventScroll:true});
+  if(focusedSelection)(historyView.querySelector('[data-select-message="'+focusedSelection+'"]')??
+    $('#message-selection-exit')).focus({preventScroll:true});
   if(focusedReaction){
     const action=focusedReaction.split('/')[0];
     (historyView.querySelector('[data-message-reaction="'+focusedReaction+'"]')??
@@ -3032,6 +3079,9 @@ function showMessageActions(id,control){
   const reply=$('#reply-message');
   if(reply)reply.hidden=messageBox.readOnly||sending.has(chat)||!$('#reply-target');
   $('#copy-message').hidden=!!row.attachment;
+  $('#forward-own-photo').hidden=!membershipRevision||conversation?.friendRemoved||!isOwnPhoto(row,user?.number);
+  const select=$('#select-messages');
+  if(select)select.hidden=!messageSelectionBar||!canSelectMessage(row);
   const favorite=$('#save-message-sticker');
   favorite.hidden=row.attachment?.type!=='image';
   favorite.disabled=false;favorite.textContent='收藏为表情';
@@ -3074,6 +3124,225 @@ $('#copy-message').addEventListener('click',async()=>{
   try{await navigator.clipboard.writeText(row.text);messageActions.hidePopover();}
   catch{$('#message-action-status').textContent='可选中消息文字手动复制。';}
 });
+function canSelectMessage(row){
+  return Boolean(row&&!row.removed&&row.id>historyFloor&&!removedMessages.has(row.id)&&!row.attachment&&row.text.trim());
+}
+function paintMessageSelection(){
+  const count=messageSelection.ids.size;
+  $('#message-selection-count').textContent=count?'已选 '+count+' 条消息':'选择要复制或转发的消息';
+  $('#message-selection-copy').disabled=!count||messageSelection.copying;
+  const forward=$('#message-selection-forward');
+  if(forward)forward.disabled=!count||user?.kind!=='human'||!membershipRevision;
+}
+function resetMessageSelection(){
+  messageSelection=undefined;
+  if(messageSelectionBar)messageSelectionBar.hidden=true;
+}
+function exitMessageSelection(){
+  if(!messageSelection)return;
+  resetMessageSelection();
+  composer.hidden=!conversation;
+  renderHistory('keep');
+  (messageBox.readOnly?historyView:messageBox).focus({preventScroll:true});
+}
+$('#select-messages')?.addEventListener('click',()=>{
+  const row=resolveMessageAction();
+  if(!messageSelectionBar||!canSelectMessage(row))return;
+  messageActions.hidePopover();
+  messageSelection={ids:new Set([row.id]),copying:false};
+  closeMentionSuggestions();
+  composer.hidden=true;
+  messageSelectionBar.hidden=false;
+  $('#message-selection-status').textContent='';
+  renderHistory('keep');
+  historyView.querySelector('[data-select-message="'+row.id+'"]')?.focus();
+});
+$('#message-selection-exit')?.addEventListener('click',exitMessageSelection);
+$('#message-selection-copy')?.addEventListener('click',async()=>{
+  const selection=messageSelection;
+  if(!selection||selection.copying)return;
+  const rows=visibleHistory().filter(row=>selection.ids.has(row.id)&&canSelectMessage(row));
+  if(!rows.length)return;
+  const status=$('#message-selection-status');
+  status.textContent='';
+  selection.copying=true;
+  paintMessageSelection();
+  try{
+    await navigator.clipboard.writeText(rows.map(row=>row.text).join('\n'));
+    if(messageSelection===selection)status.textContent='已复制 '+rows.length+' 条消息。';
+  }catch{
+    if(messageSelection===selection)status.textContent='无法写入剪贴板，请检查权限后重试。';
+  }finally{
+    if(messageSelection===selection){
+      selection.copying=false;
+      paintMessageSelection();
+    }
+  }
+});
+$('#message-selection-forward')?.addEventListener('click',showForwardPicker);
+function isOwnPhoto(message,account){
+  return Boolean(account&&!message?.removed&&message?.sender?.number===account&&message.sender.kind==='human'&&
+    message.attachment?.type==='image'&&!message.attachment.sticker&&!message.attachment.drawing);
+}
+$('#forward-own-photo').addEventListener('click',()=>{
+  const row=resolveMessageAction();
+  if(!isOwnPhoto(row,user?.number)||conversation?.friendRemoved||!membershipRevision)return;
+  messageActions.hidePopover();
+  showForwardPicker(row);
+});
+function showForwardPicker(singlePhoto,{onCancel}={}){
+  const selection=messageSelection,source=chat,sourceRevision=membershipRevision,account=user.number,epoch=generation;
+  const photo=Boolean(singlePhoto);
+  const ids=singlePhoto?[singlePhoto.id]:Array.from(selection?.ids??[]).sort((a,b)=>a-b);
+  if(selection?.unavailable)return;
+  if(!ids.length||!sourceRevision)return;
+  if(ids.length>20){
+    $('#message-selection-status').textContent=photo?'每次最多转发 20 张照片，请减少选择。':'每次最多转发 20 条消息，请减少选择。';
+    return;
+  }
+  const panel=el('div',null,'forward-panel');
+  const scope=openDialog(photo?'转发照片':'转发消息',[panel],source);
+  const current=()=>dialog.open&&dialogGeneration===scope&&generation===epoch&&chat===source&&
+    membershipRevision===sourceRevision&&messageSelection===selection;
+  let confirming=false;
+  const cancelPicker=()=>{
+    if(scope!==dialogGeneration)return;
+    if(confirming)return;
+    if(onCancel&&current()){void onCancel(current);return;}
+    closeDialog();
+  };
+  if(photo){
+    dialogDismiss=cancelPicker;
+  }
+  function choose(selectedTarget){
+    const targets=conversations.filter(item=>{
+      if(item.friendRemoved||photo&&item.id===source)return false;
+      const allHuman=item.members.every(member=>member.kind==='human');
+      return item.type==='group'?(!photo||allHuman):item.type==='direct'&&item.members.length===2&&allHuman;
+    });
+    const form=el('form',null,'forward-panel');
+    const label=el('label','转发到'),select=el('select');
+    select.required=true;
+    const placeholder=el('option',photo?'选择真人好友或全真人群聊':'选择好友或群聊');
+    placeholder.value='';
+    select.append(placeholder);
+    label.append(select);
+    for(const target of targets){
+      const peer=target.members.find(member=>member.number!==account);
+      const detail=target.type==='group'?'群聊 · '+target.members.length+' 人':'私聊 · '+peer.number;
+      const option=el('option',target.title+'（'+detail+'）');
+      option.value=target.id;
+      option.selected=target.id===selectedTarget;
+      select.append(option);
+    }
+    const preview=el('button','预览转发','primary');
+    preview.type='submit';
+    preview.disabled=!select.value;
+    select.addEventListener('change',()=>{preview.disabled=!select.value;});
+    form.addEventListener('submit',event=>{
+      event.preventDefault();
+      const target=select.value;
+      if(!current()||!target)return;
+      const request={expectedAccount:account,sourceRevision,target,ids,...(photo&&{kind:'photo'})};
+      select.disabled=true;
+      void perform(async()=>{
+        try{
+          const result=await api(thread(source)+'/forward-preview',request);
+          if(current())showPreview(request,result);
+        }finally{select.disabled=false;}
+      },preview,scope);
+    });
+    $('#dialog-error').textContent='';
+    form.append(label,preview);
+    if(photo)form.append(button('取消',cancelPicker));
+    if(targets.length){
+      panel.replaceChildren(form);
+      select.focus();
+    }else panel.replaceChildren(el('p',photo?'暂无其他可接收照片的真人好友或全真人群聊。':'暂无可转发的真人私聊或群聊。'));
+  }
+  function showPreview(request,{recipient,entries,review}){
+    const heading=el('h3','发给 '+recipient.title);
+    heading.tabIndex=-1;
+    const audience=el('p',recipient.type==='direct'?'私聊 · '+recipient.members[0].number:
+      '群聊 · '+(recipient.members.length+1)+' 位成员','minor');
+    const multiplePhotos=photo&&entries.length>1;
+    const list=multiplePhotos?el('ol',null,'forward-photo-list'):
+      photo?el('figure',null,'forward-photo-preview'):el('ol',null,'forward-entries');
+    const confirmLabel=multiplePhotos?'确认转发 '+entries.length+' 张':photo?'确认转发照片':'确认转发 '+entries.length+' 条';
+    const confirm=button(confirmLabel,()=>void perform(async()=>{
+      if(!current())return;
+      const key='arcade.forward.pending:'+account+':'+review;
+      let clientId=pendingForwards.get(key);
+      try{clientId??=sessionStorage.getItem(key);}catch{}
+      if(!clientId||!/^[a-f0-9]{32}$/u.test(clientId))clientId=clientNonce();
+      pendingForwards.set(key,clientId);
+      try{sessionStorage.setItem(key,clientId);}catch{}
+      const clearPending=()=>{
+        pendingForwards.delete(key);
+        try{sessionStorage.removeItem(key);}catch{}
+      };
+      confirming=cancel.disabled=back.disabled=true;
+      try{
+        const {count}=await api(thread(source)+'/forward',{...request,review,clientId});
+        clearPending();
+        if(!current())return;
+        closeDialog();
+        exitMessageSelection();
+        $('#send-error').textContent='已向「'+recipient.title+'」转发 '+count+(photo?' 张照片。':' 条消息。');
+        void sync();
+      }catch(error){
+        if(error.status>=400&&error.status<500)clearPending();
+        if(photo&&recipient.type==='group'&&current()&&['forward_changed','forward_target','unknown_chat'].includes(error.message)){
+          choose(request.target);
+        }
+        throw error;
+      }finally{confirming=cancel.disabled=back.disabled=false;}
+    },confirm,scope),'primary');
+    const back=button('更换收件方',()=>choose());
+    const cancel=button('取消',cancelPicker);
+    if(photo){
+      confirm.disabled=true;
+      let remaining=entries.length;
+      for(const [index,entry] of entries.entries()){
+        const image=el('img',null,'attachment-preview');
+        image.alt='第 '+(index+1)+' 张照片';
+        image.addEventListener('load',()=>{if(--remaining===0)confirm.disabled=false;},{once:true});
+        image.addEventListener('error',()=>{
+          if(current()&&panel.contains(image))$('#dialog-error').textContent='原图暂时无法打开，请重新预览。';
+        },{once:true});
+        image.src=imageUrl({conversationId:source,id:entry.id})+'?account='+encodeURIComponent(account);
+        if(multiplePhotos){
+          const item=el('li'),detail=el('div');
+          detail.append(el('small','第 '+(index+1)+' 张','minor'),el('p',entry.caption||'无配文'));
+          item.append(image,detail);
+          list.append(item);
+        }else{
+          list.append(image);
+          if(entry.caption)list.append(el('figcaption',entry.caption));
+        }
+      }
+    }else list.append(...entries.map(entry=>el('li',entry.text)));
+    const actions=el('div',null,'actions');
+    actions.append(cancel,back,confirm);
+    panel.replaceChildren(heading,audience);
+    if(recipient.type==='group'){
+      const members=el('details');
+      members.append(el('summary','查看群成员'),el('p',recipient.members.length?
+        recipient.members.map(member=>member.displayName+'（'+member.number+'）').join('、'):'群内只有你'));
+      panel.append(members);
+    }
+    panel.append(list,actions);
+    heading.focus({preventScroll:true});
+  }
+  choose();
+}
+composer.parentElement.addEventListener('keydown',event=>{
+  if(event.key==='Escape'&&messageSelection&&!dialog.open&&!chatSettings.matches(':popover-open')){
+    event.preventDefault();
+    exitMessageSelection();
+  }
+});
+
 $('#save-message-sticker').addEventListener('click',async event=>{
   const row=resolveMessageAction(),control=event.currentTarget;
   if(row?.attachment?.type!=='image'||control.disabled)return;
@@ -3128,6 +3397,11 @@ function merge(rows,scroll,removedIds=[],intoContext=false){
   for(const id of removedIds)removedMessages.add(id);
   for(const row of rows)if(row.removed)removedMessages.add(row.id);
   if(removedIds.length)showReplyTarget();
+  if(photoAlbumScope===dialogGeneration){
+    for(const tile of dialog.querySelectorAll('[data-album-message]')){
+      if(removedMessages.has(Number(tile.dataset.albumMessage)))tile.remove();
+    }
+  }
   historyFinder?.removeResults();
   if(dialogMessage?.chatId===chat&&removedMessages.has(dialogMessage.messageId))closeDialog();
   if(inlineVoice&&removedMessages.has(inlineVoice.id))stopVoicePlayback();
@@ -3401,6 +3675,7 @@ composer.addEventListener('submit',async event=>{
 });
 const wideMembers=matchMedia('(min-width: 1024px)');
 function closeDialog() {
+  dialogDismiss=undefined;
   const returnToMembers=dialog.open&&dialog.dataset.memberPanel!==undefined&&dialog.contains(document.activeElement);
   delete dialog.dataset.memberPanel;
   ++dialogGeneration;dialogGroup=dialogMessage=undefined;
@@ -3409,14 +3684,15 @@ function closeDialog() {
   $('#dialog-body').replaceChildren();
   if(returnToMembers&&!$('#members').hidden)$('#members').focus({preventScroll:true});
 }
-$('#dialog-close').addEventListener('click',closeDialog);
+$('#dialog-close').addEventListener('click',()=>dialogDismiss?dialogDismiss():closeDialog());
 dialog.addEventListener('cancel',event=>{
   // File pickers can bubble their own cancel event through the dialog.
   if(event.target!==dialog)return;
   event.preventDefault();
-  closeDialog();
+  if(dialogDismiss)dialogDismiss();else closeDialog();
 });
 function openDialog(title, nodes, groupId, memberPanel=false) {
+  dialogDismiss=undefined;
   const dock=memberPanel&&wideMembers.matches;
   if(dialog.open&&dock===dialog.matches(':modal'))dialog.close();
   if(memberPanel)dialog.dataset.memberPanel=groupId;
@@ -3998,8 +4274,8 @@ $('#record-voice').addEventListener('click',async()=>{
       error.message==='voice_duration'?'录音太短。请取消后重新录一句。':'无法录音。请检查麦克风后重新录音。';
   }
 });
-function showOriginalImage(message) {
-  if(chat!==message.conversationId||!visibleHistory().some(row=>row.id===message.id&&!row.removed))return;
+function showOriginalImage(message,backToAlbum,locateFromAlbum,navigation) {
+  if(chat!==message.conversationId||removedMessages.has(message.id)||!backToAlbum&&!visibleHistory().some(row=>row.id===message.id&&!row.removed))return;
   const image=el('img',null,'original-image');
   image.alt='聊天原图';
   const status=el('p',null,'feedback');status.setAttribute('role','status');
@@ -4041,7 +4317,16 @@ function showOriginalImage(message) {
   resend.hidden=true;
   image.addEventListener('load',()=>{loaded=true;save.hidden=false;resend.hidden=!available;},{once:true});
   image.addEventListener('error',()=>{loaded=false;image.hidden=save.hidden=ask.hidden=resend.hidden=true;status.textContent='原图目前不可查看。';});
-  const scope=openDialog('原图',[image,save,ask,resend,note,status],chat);
+  const caption=message.attachment.caption?el('p',message.attachment.caption,'chat-original-caption'):null;
+  if(caption){
+    caption.hidden=true;
+    image.addEventListener('load',()=>{caption.hidden=false;},{once:true});
+    image.addEventListener('error',()=>{caption.hidden=true;},{once:true});
+  }
+  const albumActions=backToAlbum?[button(direct?'返回共享照片':'返回群相册',backToAlbum,'text-button'),
+    button('查看原消息',()=>void locateFromAlbum(scope),'outline')]:[];
+  const scope=openDialog('原图',[...albumActions,image,...(navigation?[navigation]:[]),...(caption?[caption]:[]),save,ask,resend,note,status],chat);
+  albumActions[0]?.focus();
   const current=()=>scope===dialogGeneration&&generation===epoch&&chat===group&&membershipRevision===revision&&
     (!direct||conversation?.cloudChat?.revision===aiConsentRevision);
   if(message.attachment.drawing&&revision&&(!direct||aiConsentRevision!==undefined)){
@@ -4074,7 +4359,206 @@ function showOriginalImage(message) {
         el('p','出处 '+source.url,'minor image-source'),el('p','许可 '+source.licenseUrl,'minor image-source'));
     }else details.append(el('p',sticker.label==='收藏表情'?'聊天中收藏的图片。':sticker.label+'。Agent Arcade 原创素材。','minor'));
   }
+  return scope;
 }
+const directPhotoAlbumButton=$('#direct-photo-album');
+const groupPhotoAlbumButton=$('#group-photo-album');
+let photoAlbumScope;
+directPhotoAlbumButton?.addEventListener('click',()=>showPhotoAlbum(false));
+groupPhotoAlbumButton?.addEventListener('click',()=>showPhotoAlbum(true));
+
+function showPhotoAlbum(group){
+  if(!user||!chat||conversation?.type!==(group?'group':'direct')||!membershipRevision)return;
+  if(!group&&(conversation.friendRemoved||conversation.members.some(member=>member.kind!=='human')))return;
+  const title=group?'群相册':'共享照片';
+  const unavailable=group?'这段群聊的照片已不可查看。':'这段私聊的共享照片已不可查看。';
+  const id=chat,account=user.number,epoch=generation,visit=chatVisit,revision=membershipRevision;
+  const list=el('div',null,'direct-photo-album');
+  const status=el('p',null,'minor');
+  status.setAttribute('role','status');
+  const more=button('加载更多',()=>void load(),'outline');
+  more.hidden=true;
+  const sections=new Map(),albumPhotos=[];
+  let scope,before=null,loading=false,opening=false;
+  const sameConversation=()=>generation===epoch&&chatVisit===visit&&chat===id&&user?.number===account&&
+    membershipRevision===revision&&!conversation?.friendRemoved;
+  const current=()=>scope===dialogGeneration&&sameConversation();
+  function openAlbum(){
+    scope=photoAlbumScope=openDialog(title,[list,status,more],id);
+  }
+  async function verifyAccess(active,messageId){
+    try{
+      if(group){
+        const params=new URLSearchParams({account,around:messageId});
+        const page=await api(thread(id)+'/history-search?'+params,undefined,{expectedAccount:account});
+        if(!active())return false;
+        if(page.anchor===messageId&&page.membershipRevision===revision&&!removedMessages.has(messageId))return true;
+      }else{
+        const {conversation:latest}=await api(thread(id),undefined,{expectedAccount:account});
+        if(!active())return false;
+        if(latest?.id===id&&!latest.friendRemoved)return true;
+      }
+    }catch{if(!active())return false;}
+    closeDialog();
+    $('#send-error').textContent=unavailable;
+    return false;
+  }
+  function appendPhoto(message){
+    albumPhotos.push(message);
+    const date=time(message.createdAt,dayStamp);
+    const day=new Date(message.createdAt).toDateString();
+    if(!sections.has(day)){
+      const section=el('section',null,'direct-photo-day'),grid=el('div',null,'direct-photo-grid');
+      section.append(el('h3',date),grid);
+      list.append(section);
+      sections.set(day,grid);
+    }
+    const photo=el('img');
+    photo.alt='';
+    photo.loading='lazy';
+    const tile=button('',async()=>{
+      if(!current()||opening||removedMessages.has(message.id))return;
+      opening=true;
+      try{
+        if(!await verifyAccess(current,message.id)||removedMessages.has(message.id))return;
+        browsePhotos(message,dialog.scrollTop);
+      }finally{opening=false;}
+    },'direct-photo-tile');
+    tile.dataset.albumMessage=message.id;
+    tile.setAttribute('aria-label','查看原图，'+message.sender.displayName+'，'+date+' '+time(message.createdAt,clockTime));
+    photo.addEventListener('error',()=>{
+      tile.replaceChildren(el('span','缩略图不可用','minor'));
+    },{once:true});
+    tile.append(photo);
+    sections.get(day).append(tile);
+    photo.src='./api/v1'+thread(id)+'/messages/'+message.id+'/album-thumbnail?'+new URLSearchParams({account,revision});
+  }
+  function browsePhotos(first,scroll){
+    let selected=first,viewerScope,moving=false;
+    const navigation=el('div',null,'album-original-navigation');
+    const previous=button('上一张',()=>void move(-1));
+    const next=button('下一张',()=>void move(1));
+    const position=el('p',null,'minor');position.setAttribute('aria-live','polite');
+    navigation.append(previous,position,next);
+    const active=()=>viewerScope===dialogGeneration&&sameConversation();
+    const visible=()=>albumPhotos.filter(photo=>!removedMessages.has(photo.id));
+    const paint=()=>{
+      const rows=visible(),index=rows.indexOf(selected);
+      previous.setAttribute('aria-disabled',String(moving||index<=0));
+      next.setAttribute('aria-disabled',String(moving||index>=rows.length-1&&before===null));
+      position.textContent=before!==null?'第 '+(index+1)+' 张':(index+1)+' / '+rows.length;
+    };
+    async function back(){
+      const closingScope=viewerScope;
+      const canReturn=()=>active()&&viewerScope===closingScope;
+      if(!canReturn()||!await verifyAccess(canReturn,selected.id))return;
+      for(const tile of list.querySelectorAll('[data-album-message]')){
+        if(removedMessages.has(Number(tile.dataset.albumMessage)))tile.remove();
+      }
+      openAlbum();
+      more.disabled=false;
+      more.hidden=before===null;
+      status.textContent=list.querySelector('button')?'':group?'群里还没有可查看的照片。':'暂无双方共享的照片。';
+      dialog.scrollTop=scroll;
+      const target=list.querySelector('[data-album-message="'+selected.id+'"]');
+      (target??list.querySelector('button')??$('#dialog-close')).focus();
+    }
+    function onKey(event){
+      if(!active()||event.defaultPrevented||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||
+        dialog.querySelector('.original-zoom-viewport[data-zoomed]'))return;
+      if(event.key!=='ArrowLeft'&&event.key!=='ArrowRight')return;
+      event.preventDefault();
+      void move(event.key==='ArrowLeft'?-1:1);
+    }
+    function show(focus){
+      viewerScope=photoAlbumScope=showOriginalImage(selected,back,async()=>{
+        const message=selected,locatingScope=viewerScope;
+        const canLocate=()=>active()&&viewerScope===locatingScope;
+        if(!canLocate()||!await verifyAccess(canLocate,message.id))return;
+        closeDialog();
+        await locateQuotedMessage(message.id);
+      },navigation);
+      if(!active())return;
+      dialogDismiss=back;
+      dialog.addEventListener('keydown',onKey);
+      dialogCleanup=()=>dialog.removeEventListener('keydown',onKey);
+      dialog.scrollTop=0;
+      focus?.focus({preventScroll:true});
+      paint();
+    }
+    async function move(step){
+      const control=step<0?previous:next;
+      if(!active()||moving||control.getAttribute('aria-disabled')==='true')return;
+      moving=true;
+      paint();
+      const focus=navigation.contains(document.activeElement)?document.activeElement:undefined;
+      const neighbor=()=>{
+        const rows=visible();
+        return rows[rows.indexOf(selected)+step];
+      };
+      try{
+        let target=neighbor();
+        while(step>0&&!target&&before!==null&&active()){
+          const page=await readPage();
+          if(!active())return;
+          appendPage(page);
+          target=neighbor();
+        }
+        if(!target||!active()||!await verifyAccess(active,target.id))return;
+        selected=target;
+        show(focus);
+      }catch(error){
+        if(active())$('#dialog-error').textContent=textError(error);
+      }finally{
+        moving=false;
+        if(active())paint();
+      }
+    }
+    show();
+  }
+  async function readPage(){
+    const params=new URLSearchParams({expectedAccount:account});
+    if(before!==null)params.set('before',before);
+    const page=await api(thread(id)+'/shared-media/'+(group?'photos':'direct-photos')+'?'+params,undefined,{expectedAccount:account});
+    if(page.membershipRevision!==revision)throw Error('membership_changed');
+    return page;
+  }
+  function appendPage(page){
+    for(const message of page.items)appendPhoto(message);
+    before=page.nextBefore;
+    more.hidden=before===null;
+  }
+  async function load(){
+    if(!current()||loading)return;
+    loading=true;
+    more.disabled=true;
+    status.textContent='正在读取照片…';
+    try{
+      const page=await readPage();
+      if(!current())return;
+      appendPage(page);
+      status.textContent=list.childElementCount?'':group?'群里还没有可查看的照片。':'暂无双方共享的照片。';
+    }catch(error){
+      if(!current())return;
+      if([403,404,409].includes(error.status)||error.message==='membership_changed'){
+        list.replaceChildren();
+        sections.clear();
+        more.hidden=true;
+        status.textContent=unavailable;
+      }else{
+        status.textContent=textError(error);
+        more.hidden=false;
+      }
+    }finally{
+      loading=false;
+      more.disabled=false;
+    }
+  }
+  openAlbum();
+  void load();
+}
+
+
 function fileSize(bytes){
   return bytes.toLocaleString()+' 字节';
 }
@@ -4119,7 +4603,172 @@ screenshotControl?.addEventListener('click',event=>{
   delete screenshotControl.dataset.arcadeSnipRequest;
   photoDialog(true,undefined,request);
 });
+function photoPrivacyChoice(hint){
+  const label=el('label',null,'photo-privacy-choice'),input=el('input'),detail=el('small');
+  input.type='checkbox';
+  input.setAttribute('aria-label','移除拍摄信息');
+  detail.id='photo-privacy-detail';
+  input.setAttribute('aria-describedby',detail.id);
+  label.append(input,el('span','移除拍摄信息'),detail);
+  const render=()=>{detail.textContent=input.checked?hint:'原图可能包含拍摄时间、设备型号和位置。';};
+  input.addEventListener('change',render);
+  render();
+  return {label,input,render};
+}
+
+async function preparePostImage(file){
+  if(!(file instanceof File)||!file.size||file.size>4*1024*1024)throw Error('图片须在 4 MB 以内。');
+  if(!['image/png','image/jpeg'].includes(file.type))throw Error('请选择静态 PNG 或 JPEG。');
+  const url=await readImageData(file);
+  const image=new Image();image.src=url;
+  try{await image.decode();}catch{throw Error('无法打开所选图片，请重新选择。');}
+  return {file,url};
+}
+
+function canSelectLocalPhotoBatch(meta){
+  return user?.kind==='human'&&canAttach(meta)&&meta.photoBatchRevision&&meta.members.length>0&&
+    meta.members.every(member=>member.kind==='human')&&(meta.type==='group'||meta.members.length===2);
+}
+
+function localPhotoBatchDialog(){
+  const id=chat,visit=chatVisit,epoch=generation,account=user.number,revision=membershipRevision;
+  const meta=conversation,peer=meta.members.find(member=>member.number!==account);
+  const form=el('form',null,'local-photo-batch');
+  const input=el('input');
+  input.type='file';input.accept='image/png,image/jpeg';input.multiple=true;input.hidden=true;
+  const chooseFiles=button('选择图片',()=>input.click(),'outline local-photo-choose');
+  const recipient=el('p',null,'local-photo-recipient');
+  recipient.append(el('strong','发送到「'+meta.title+'」'),el('small',meta.type==='group'?'群聊 · '+meta.members.length+' 位成员':'私聊 · '+peer.number));
+  const hint=el('p','最多选择 3 张 PNG 或 JPEG，每张不超过 4 MiB。','minor');
+  const list=el('ol',null,'local-photo-selection');
+  const privacy=photoPrivacyChoice('仅处理发送副本，移除拍摄时间、设备和位置等信息。画面内容保留。');
+  privacy.label.hidden=true;
+  const cancel=button('取消',()=>{if(!busy)closeDialog();},'outline');
+  const submit=el('button','发送图片','primary');submit.type='submit';
+  const actions=el('div',null,'actions');actions.append(cancel,submit);
+  form.append(recipient,chooseFiles,input,hint,list,privacy.label,actions);
+  const scope=openDialog('发送图片',[form],id);
+  const current=()=>scope===dialogGeneration&&visit===chatVisit&&epoch===generation&&chat===id&&routeId()===id;
+  const eligible=()=>revision&&membershipRevision===revision&&canSelectLocalPhotoBatch(conversation)&&
+    conversation.photoBatchRevision===meta.photoBatchRevision;
+  const feedback=$('#dialog-error');
+  let selected=[],selecting=false,busy=false,prepared,selectionSerial=0;
+  dialogDismiss=()=>{if(!busy)closeDialog();};
+  function refresh(){
+    submit.disabled=selecting||busy||!selected.length;
+    submit.textContent=busy?'正在发送…':prepared?'重试发送':selected.length>1?'发送 '+selected.length+' 张图片':'发送图片';
+    chooseFiles.disabled=input.disabled=busy||Boolean(prepared);
+    chooseFiles.textContent=selected.length?'重新选图':'选择图片';
+    privacy.label.hidden=!selected.length;
+    privacy.input.disabled=busy||Boolean(prepared);
+    cancel.disabled=busy;
+    for(const row of selected){
+      row.caption.readOnly=busy||Boolean(prepared);
+      row.remove.disabled=busy||Boolean(prepared);
+    }
+  }
+  function renderSelection(){
+    for(const [index,row] of selected.entries()){
+      row.heading.textContent=(index+1)+'. '+row.file.name;
+      row.caption.setAttribute('aria-label','第 '+(index+1)+' 张图片配文');
+      row.remove.setAttribute('aria-label','移除第 '+(index+1)+' 张图片');
+    }
+    list.replaceChildren(...selected.map(row=>row.item));
+    refresh();
+  }
+  function photoEntry({file,url}){
+    const item=el('li',null,'local-photo-item');
+    const image=el('img');image.alt='';image.src=url;
+    const heading=el('strong',null,'chat-file-name');
+    const caption=el('textarea');caption.rows=2;caption.maxLength=500;caption.placeholder='配文（选填）';
+    const label=el('label');label.append(heading,caption);
+    const remove=button('移除',()=>{
+      if(busy||prepared)return;
+      const index=selected.indexOf(row);
+      selected.splice(index,1);
+      renderSelection();
+      (selected[index]?.remove??selected.at(-1)?.remove??chooseFiles).focus();
+      feedback.textContent='';
+    },'outline');
+    const row={file,url,item,heading,caption,remove};
+    item.append(image,label,remove);
+    return row;
+  }
+  input.addEventListener('change',async()=>{
+    const files=[...input.files];
+    input.value='';
+    if(!current()||!files.length)return;
+    const serial=++selectionSerial;
+    feedback.textContent='';
+    if(files.length>3){
+      selecting=false;
+      feedback.textContent='一次最多发送 3 张图片，请重新选择。';
+      refresh();return;
+    }
+    selecting=true;refresh();
+    try{
+      const photos=await Promise.all(files.map(async file=>{
+        try{return await preparePostImage(file);}
+        catch(error){throw Error(file.name+'：'+error.message);}
+      }));
+      if(!current()||serial!==selectionSerial)return;
+      selected=photos.map(photoEntry);
+      renderSelection();
+    }catch(error){
+      if(current()&&serial===selectionSerial)feedback.textContent=error.message;
+    }finally{
+      if(current()&&serial===selectionSerial){selecting=false;refresh();}
+    }
+  });
+  form.addEventListener('submit',async event=>{
+    event.preventDefault();
+    if(!current()||submit.disabled)return;
+    feedback.textContent='';
+    if(!eligible()){feedback.textContent=textError(Error('file_session'));return;}
+    busy=true;refresh();
+    let batchError;
+    try{
+      if(!prepared){
+        const photos=[];
+        for(const row of selected){
+          const file=privacy.input.checked?await cleanPhotoCopy(row.file,row.url):row.file;
+          if(!current())return;
+          photos.push({file,caption:row.caption.value.trim()});
+        }
+        prepared={account,chatId:id,revision:meta.photoBatchRevision,clientId:clientNonce(),photos};
+      }
+      if(!eligible())throw Error('file_session');
+      let messages;
+      if(prepared.photos.length===1){
+        const {file,caption}=prepared.photos[0];
+        const {message}=await api(thread(id)+(caption?'/captioned-images':'/images'),file,{expectedAccount:account,
+          image:{mime:file.type,clientId:prepared.clientId,caption,revision}});
+        messages=[message];
+      }else{
+        const {sendChatPhotoBatch,chatPhotoBatchError}=await import('./chat-photo-batch.js');
+        if(!current())return;
+        if(!eligible())throw Error('file_session');
+        batchError=chatPhotoBatchError;
+        ({messages}=await sendChatPhotoBatch(api,prepared));
+      }
+      if(!current())return;
+      merge(messages,'end');
+      closeDialog();
+      void sync();
+    }catch(error){
+      if(!current())return;
+      if([400,413,415,422].includes(error.status)||error.message==='image_caption')prepared=undefined;
+      feedback.textContent=batchError?batchError(error):textError(error);
+    }finally{
+      busy=false;
+      if(current())refresh();
+    }
+  });
+  refresh();
+}
+
 function photoDialog(screenshot,droppedFile,snipRequest){
+  if(!screenshot&&!droppedFile&&canSelectLocalPhotoBatch(conversation))return localPhotoBatchDialog();
   if(!canSendPhoto(conversation))return;
   const id=chat, visit=chatVisit, epoch=generation, account=user.number;
   const revision=membershipRevision;
@@ -4146,6 +4795,12 @@ function photoDialog(screenshot,droppedFile,snipRequest){
   if(droppedFile)form.append(el('p','发送到「'+conversation.title+'」','minor'),name,input);
   else form.append(label);
   form.append(notice,preview);
+  const caption=el('textarea'),allowCaption=canAttach(conversation)&&user.kind==='human';
+  if(allowCaption){
+    const captionLabel=el('label','图片配文（选填）');
+    caption.rows=2;caption.maxLength=500;
+    captionLabel.append(caption);form.append(captionLabel);
+  }
   if(droppedFile)form.append(replacePhoto);
   if(direct)form.append(questionLabel,disclose);
   form.append(submit);
@@ -4201,7 +4856,7 @@ function photoDialog(screenshot,droppedFile,snipRequest){
     if(file){event.preventDefault();void selectPhoto(file);}
   }
   async function selectPhoto(file){
-    latestFile=file;
+    latestFile=file;caption.readOnly=false;
     name.textContent=file?.name??'';
     selected=undefined;submit.disabled=true;preview.hidden=true;preview.removeAttribute('src');
     $('#dialog-error').textContent='';
@@ -4231,7 +4886,11 @@ function photoDialog(screenshot,droppedFile,snipRequest){
     void perform(async()=>{
       try {
         if(boundToMembership&&(!revision||membershipRevision!==revision))throw Error('file_session');
-        const {message}=await api(thread(id)+'/images',file,{expectedAccount:account,image:{clientId,mime,...(boundToMembership&&{revision})}});
+        const text=allowCaption?caption.value.trim():'';
+        caption.readOnly=true;
+        const endpoint=text?'/captioned-images':'/images';
+        const {message}=await api(thread(id)+endpoint,file,{expectedAccount:account,image:{clientId,mime,caption:text,
+          ...((text||boundToMembership)&&{revision})}});
         if(!current())return;
         merge([message],'end');
         if(chosenQuestion){
