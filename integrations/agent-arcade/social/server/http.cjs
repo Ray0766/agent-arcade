@@ -551,14 +551,19 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
       else {
         const account = current(store,req);
         if(collection==='conversations'&&action==='messages'&&parts.length===5&&/^[1-9]\d*$/u.test(message)&&
-            (req.method==='GET'&&asset==='task-result'||req.method==='POST'&&asset==='task-retry')){
-          const retrying=asset==='task-retry';
-          if((retrying?body.expectedAccount:url.searchParams.get('account'))!==account)
+            (req.method==='GET'&&asset==='task-result'||req.method==='POST'&&['task-retry','task-supplement'].includes(asset))){
+          const authorOnly=req.method==='POST';
+          if((authorOnly?body.expectedAccount:url.searchParams.get('account'))!==account)
             fail(409,'message_session','账号已切换，请重新打开会话');
-          const target=await workOrders.authorizeAction(account,chat,Number(message),url.searchParams.get('attempt'),retrying);
+          const target=await workOrders.authorizeAction(account,chat,Number(message),url.searchParams.get('attempt'),authorOnly);
           if(current(store,req)!==account)fail(409,'message_session','账号已切换，请重新打开会话');
           let answer;
-          if(retrying)answer=store.transaction(()=>workOrders.retry(account,chat,Number(message),body));
+          if(asset==='task-supplement'){
+            if(target.ai===AI_JU_NUMBER&&req.headers['x-social-claude-ui']!=='1')requireClaudeUi();
+            answer=store.transaction(()=>workOrders.supplement(account,chat,target,body));
+            workOrders.wake();
+          }
+          else if(asset==='task-retry')answer=store.transaction(()=>workOrders.retry(account,chat,Number(message),body));
           else{
             const page=store.historySearch(account,chat,new URLSearchParams({account,around:target}));
             answer={...page,messages:store.withMessageReactions(account,chat,store.withReplyPreviews(account,chat,page.messages))};

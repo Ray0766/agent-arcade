@@ -252,6 +252,8 @@ function time(value, format=date) {
   return value && !Number.isNaN(Date.parse(value)) ? format.format(new Date(value)) : '';
 }
 function textError(error) {
+  if(error.message==='task_changed')return '原任务已变化，请返回原消息重新核对。';
+  if(error.message==='unknown_task')return '任务已移除或当前账号无权操作。';
   if(error.message==='file_name')return '文件名含不支持的字符，请重命名后再选择。';
   if(error.message==='file_too_large')return '文件超过 16 MiB，请选择较小的文件。';
   if(error.message==='file_session')return '账号或群成员身份已变化，请重新打开目标会话。';
@@ -1854,6 +1856,60 @@ function applyTaskUpdates(updates){
   if(historyContext)historyContext.messages=update(historyContext.messages);
   if(visibleHistory().some((row,i)=>row!==before[i]))renderHistory('keep');
 }
+function showTaskSupplement(message,role){
+  const {id,conversationId,task}=message,account=user.number,visit=chatVisit,epoch=generation;
+  const revision=membershipRevision,consent=conversation.cloudChat?.revision;
+  const prefix=message.text+'\n\n补充材料：\n';
+  const recipient=el('p','交给 '+(role.remark||role.displayName)+' · 原任务 #'+id,'minor');
+  const original=el('p',message.text,'report-excerpt'),label=el('label','补充材料'),input=el('textarea');
+  input.rows=5;input.placeholder='粘贴需要处理的原文或数据';label.append(input);
+  const preview=el('p',null,'announcement-copy'),actions=el('div',null,'actions');
+  const cancel=button('取消',closeDialog);
+  let scope;
+  const current=()=>dialog.open&&dialogGeneration===scope&&chat===conversationId&&chatVisit===visit&&
+    epoch===generation&&user?.number===account&&membershipRevision===revision&&!removedMessages.has(id);
+  function show(title,nodes){
+    scope=openDialog(title,[recipient,...nodes,actions],conversationId);
+    dialogMessage={chatId:conversationId,messageId:id};
+  }
+  function edit(){
+    actions.replaceChildren(cancel,next);
+    show('补充材料',[el('strong','原要求'),original,label]);
+    input.focus();
+  }
+  const next=button('预览新交办',()=>{
+    if(!current())return;
+    const material=input.value.trim(),text=prefix+material;
+    if(!material||Array.from(text).length>4000){
+      $('#dialog-error').textContent=material?'原要求与补充合计最多 4000 字，请缩短材料。':'请先填写补充材料。';
+      input.focus();return;
+    }
+    preview.textContent=text;
+    const back=button('返回修改',edit);
+    const send=button('确认新交办',()=>void perform(async()=>{
+      if(!current())return;
+      back.disabled=cancel.disabled=true;
+      dialogDismiss=()=>{};
+      try{
+        const {message:newMessage}=await api(thread(conversationId)+'/messages/'+id+'/task-supplement',{
+          expectedAccount:account,membershipRevision:revision,aiConsentRevision:consent,
+          attempt:task.attempt,target:task.target,originalText:message.text,material
+        },{expectedAccount:account});
+        if(!current())return;
+        closeDialog();
+        if(historyContext){historyContext=undefined;resetOlderPage();}
+        merge([newMessage],'end');
+        void sync();
+      }finally{
+        if(current()){back.disabled=cancel.disabled=false;dialogDismiss=undefined;}
+      }
+    },send,scope),'primary');
+    actions.replaceChildren(back,cancel,send);
+    show('确认新交办',[el('strong','将发送以下正文'),preview]);
+    back.focus();
+  },'primary');
+  edit();
+}
 function workOrderReceipt(message){
   const {task}=message;
   const role=conversation?.members.find(member=>member.number===task.target);
@@ -1861,6 +1917,11 @@ function workOrderReceipt(message){
   const status=el('span',workOrderStates[task.state]??'状态待核实');
   receipt.append(el('strong','交给'+(role?.displayName??message.mention?.displayName??task.target)),status);
   const retry=task.state==='failed'&&message.sender.number===user.number;
+  if(task.state==='waiting_input'&&message.sender.number===user.number&&role&&!conversation.friendRemoved){
+    const supplement=button('补充材料',()=>showTaskSupplement(message,role));
+    supplement.dataset.workOrder=String(message.id);
+    receipt.append(supplement);
+  }
   if(task.state!=='returned'&&!retry)return receipt;
   const control=button(retry?'重试任务':'查看结果',async()=>{
     const account=user.number,epoch=generation,visit=chatVisit,serial=++quoteNavigation;
@@ -2487,7 +2548,9 @@ composer.addEventListener('submit',async event=>{
   }
 });
 const wideMembers=matchMedia('(min-width: 1024px)');
+let dialogDismiss;
 function closeDialog() {
+  dialogDismiss=undefined;
   const returnToMembers=dialog.open&&dialog.dataset.memberPanel!==undefined&&dialog.contains(document.activeElement);
   delete dialog.dataset.memberPanel;
   ++dialogGeneration;dialogGroup=dialogMessage=undefined;
@@ -2496,14 +2559,16 @@ function closeDialog() {
   $('#dialog-body').replaceChildren();
   if(returnToMembers&&!$('#members').hidden)$('#members').focus({preventScroll:true});
 }
-$('#dialog-close').addEventListener('click',closeDialog);
+const dismissDialog=()=> (dialogDismiss??closeDialog)();
+$('#dialog-close').addEventListener('click',dismissDialog);
 dialog.addEventListener('cancel',event=>{
   // File pickers can bubble their own cancel event through the dialog.
   if(event.target!==dialog)return;
   event.preventDefault();
-  closeDialog();
+  dismissDialog();
 });
 function openDialog(title, nodes, groupId, memberPanel=false) {
+  dialogDismiss=undefined;
   const dock=memberPanel&&wideMembers.matches;
   if(dialog.open&&dock===dialog.matches(':modal'))dialog.close();
   if(memberPanel)dialog.dataset.memberPanel=groupId;

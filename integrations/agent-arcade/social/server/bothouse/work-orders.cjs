@@ -155,11 +155,11 @@ function createWorkOrders(store,receiver){
       store.run("UPDATE bothouse_work_orders SET state='queued',attempt=attempt+1,next_check=0 WHERE prompt=?",id);
     return {task:view(id)};
   }
-  async function authorizeAction(account,chat,id,attempt,retrying){
+  async function authorizeAction(account,chat,id,attempt,authorOnly){
     const member=store.access(account,chat);
     const job=store.one('SELECT * FROM bothouse_work_orders WHERE chat=? AND prompt=? AND prompt>?',chat,id,member.since);
     const unavailable=()=>fail(404,'unknown_task','任务已移除或不可访问');
-    if(!job||!current(job)||retrying&&job.human!==account)unavailable();
+    if(!job||!current(job)||authorOnly&&job.human!==account)unavailable();
     // The group history floor may change while the directory checks the role binding.
     const viewerScope=roleScope(account,chat,job.ai,job.identity);
     if(!viewerScope)unavailable();
@@ -168,12 +168,30 @@ function createWorkOrders(store,receiver){
     catch{fail(503,'task_unavailable','暂时无法核对角色授权，请稍后再试');}
     if(identities.some(identity=>identity!==job.identity))unavailable();
     if(!current(job)||roleScope(account,chat,job.ai,job.identity)!==viewerScope)unavailable();
-    if(retrying)return true;
+    if(authorOnly)return job;
     const result=store.one(`SELECT m.id FROM bothouse_work_orders w JOIN messages m ON m.chat=w.chat AND m.sender=w.ai
       AND m.nonce='work_'||w.request||'_'||w.attempt||'_returned'
       WHERE w.prompt=? AND w.state='returned' AND w.attempt=? AND m.removed=0`,id,attempt);
     if(!result)unavailable();
     return result.id;
+  }
+  function supplement(account,chat,job,body){
+    const member=store.writableChat(account,chat);
+    const source=store.one(`SELECT m.body,w.state,w.attempt FROM bothouse_work_orders w JOIN messages m ON m.id=w.prompt
+      WHERE w.prompt=? AND w.chat=? AND w.human=? AND m.removed=0 AND m.id>?`,job.prompt,chat,account,member.since);
+    if(!source||!current(job)||body.target!==job.ai)
+      fail(404,'unknown_task','任务已移除或不可访问');
+    if(source.state!=='waiting_input'||source.attempt!==body.attempt||source.body!==body.originalText)
+      fail(409,'task_changed','原任务已变化，请重新查看');
+    if(typeof body.material!=='string'||!body.material.trim())fail(400,'invalid_text','请填写补充材料');
+    const text=source.body+'\n\n补充材料：\n'+body.material.trim();
+    const digest=createHash('sha256').update(JSON.stringify([job.request,source.attempt,text])).digest('hex');
+    const payload={text,replyTo:job.prompt,clientId:'task-supplement-'+digest,
+      membershipRevision:body.membershipRevision,aiConsentRevision:body.aiConsentRevision,
+      ...(member.type==='group'&&{mentionAccount:job.ai})};
+    const row=store.send(account,chat,payload,m=>stage(account,m,payload,{
+      ai:job.ai,identity:job.identity,original:roleScope(account,chat,job.ai,job.ai)}));
+    return {message:store.withReplyPreviews(account,chat,[store.message(store.one('SELECT * FROM messages WHERE id=?',row.id))])[0]};
   }
   function summaries(chat,floor,ids){
     return store.all(`SELECT w.prompt AS messageId,w.ai AS target,w.state,w.attempt,w.board_id AS boardId
@@ -184,7 +202,7 @@ function createWorkOrders(store,receiver){
   function view(id){
     return store.one('SELECT prompt AS messageId,ai AS target,state,attempt,board_id AS boardId FROM bothouse_work_orders WHERE prompt=?',id);
   }
-  return {prepare,stage,retry,view,authorizeAction,summaries,start(){if(receiver)timer=setInterval(poll,500).unref();},
+  return {prepare,stage,retry,supplement,view,authorizeAction,summaries,start(){if(receiver)timer=setInterval(poll,500).unref();},
     stop(){closed=true;clearInterval(timer);receiver?.stop?.();},wake(){setImmediate(poll);}};
 }
 module.exports={createWorkOrders,isAssignment};
