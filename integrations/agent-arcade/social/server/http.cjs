@@ -218,7 +218,8 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
         if(ids.length>100||ids.some(value=>!(/^[1-9]\d*$/u.test(value)&&Number.isSafeInteger(Number(value)))))
           fail(400,'cursor','消息位置无效');
         return {...page,messages:store.withMessageReactions(a,id,visible),
-          ...(ids.length&&{reactionUpdates:store.reactionSummaries(a,id,ids.map(Number))})};
+          ...(ids.length&&{reactionUpdates:store.reactionSummaries(a,id,ids.map(Number))}),
+          ...(ids.length&&params.get('taskUpdates')==='1'&&{taskUpdates:workOrders.summaries(id,store.access(a,id).since,ids.map(Number))})};
       }
       if (method === 'POST') {
         if(!bothouse&&!claudeUi)guard(store.directAiConsent(a,id)?.ai);
@@ -241,8 +242,6 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     }
     if(parts.length===5&&action==='messages'&&sub==='reaction'&&method==='POST'&&/^[1-9]\d*$/u.test(msg))
       return store.setMessageReaction(a,id,Number(msg),body);
-    if(parts.length===5&&action==='messages'&&sub==='task-retry'&&method==='POST'&&/^[1-9]\d*$/u.test(msg))
-      return workOrders.retry(a,id,Number(msg),body);
     if(parts.length===5&&action==='messages'&&sub==='drawing-resend'&&/^[1-9]\d*$/u.test(msg))
       return (store.access(a,id).type==='group'?aiGroup:ai).drawingResend(a,id,msg,body);
     if(parts.length===5&&action==='messages'&&sub==='personal-voice'&&method==='POST'&&/^[1-9]\d*$/u.test(msg))
@@ -552,6 +551,22 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
       }
       else {
         const account = current(store,req);
+        if(collection==='conversations'&&action==='messages'&&parts.length===5&&/^[1-9]\d*$/u.test(message)&&
+            (req.method==='GET'&&asset==='task-result'||req.method==='POST'&&asset==='task-retry')){
+          const retrying=asset==='task-retry';
+          if((retrying?body.expectedAccount:url.searchParams.get('account'))!==account)
+            fail(409,'message_session','账号已切换，请重新打开会话');
+          const target=await workOrders.authorizeAction(account,chat,Number(message),url.searchParams.get('attempt'),retrying);
+          if(current(store,req)!==account)fail(409,'message_session','账号已切换，请重新打开会话');
+          let answer;
+          if(retrying)answer=store.transaction(()=>workOrders.retry(account,chat,Number(message),body));
+          else{
+            const page=store.historySearch(account,chat,new URLSearchParams({account,around:target}));
+            answer={...page,messages:store.withMessageReactions(account,chat,store.withReplyPreviews(account,chat,page.messages))};
+          }
+          res.setHeader('Content-Type','application/json; charset=utf-8');
+          return res.end(JSON.stringify(answer));
+        }
         if(req.method==='GET'&&req.headers['x-social-account']!==undefined&&
            req.headers['x-social-account']!==account&&
            (['ai-contacts','ai-contacts/pair','personal-ai','conversations','stickers'].includes(key)||

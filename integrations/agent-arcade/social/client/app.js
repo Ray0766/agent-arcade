@@ -1840,6 +1840,56 @@ function sameRun(a,b){
   const first=new Date(a.createdAt),last=new Date(b.createdAt);
   return first.toDateString()===last.toDateString()&&last-first>=0&&last-first<300000;
 }
+const workOrderStates={queued:'等待接单',accepted:'已接单',running:'执行中',returned:'已交回',
+  failed:'执行失败',uncertain:'交回状态待核实',cancelled:'已取消',waiting_backend:'等待执行接口',
+  waiting_external:'等待外部执行',waiting_input:'等待补充材料'};
+
+function applyTaskUpdates(updates){
+  if(!updates?.length)return;
+  const byId=new Map(updates.map(task=>[task.messageId,task]));
+  const update=rows=>rows.map(row=>{
+    const task=byId.get(row.id),prior=row.task;
+    return prior&&task&&task.attempt>=prior.attempt&&
+      (task.state!==prior.state||task.attempt!==prior.attempt||task.boardId!==prior.boardId)?{...row,task}:row;
+  });
+  const before=visibleHistory();
+  messages=update(messages);
+  if(historyContext)historyContext.messages=update(historyContext.messages);
+  if(visibleHistory().some((row,i)=>row!==before[i]))renderHistory('keep');
+}
+function workOrderReceipt(message){
+  const {task}=message;
+  const role=conversation?.members.find(member=>member.number===task.target);
+  const receipt=el('div',null,'work-order-receipt');
+  const status=el('span',workOrderStates[task.state]??'状态待核实');
+  receipt.append(el('strong','交给'+(role?.displayName??message.mention?.displayName??task.target)),status);
+  const retry=task.state==='failed'&&message.sender.number===user.number;
+  if(task.state!=='returned'&&!retry)return receipt;
+  const control=button(retry?'重试任务':'查看结果',async()=>{
+    const account=user.number,epoch=generation,visit=chatVisit,serial=++quoteNavigation;
+    const current=()=>epoch===generation&&chatVisit===visit&&serial===quoteNavigation;
+    const route=thread(message.conversationId)+'/messages/'+task.messageId+'/task-';
+    control.disabled=true;
+    try{
+      if(retry){
+        const result=await api(route+'retry',{expectedAccount:account,attempt:task.attempt});
+        if(current())applyTaskUpdates([result.task]);
+      }else{
+        const page=await api(route+'result?'+new URLSearchParams({account,attempt:task.attempt}),undefined,{expectedAccount:account});
+        if(!current())return;
+        if(page.historyFloor!==historyFloor||page.membershipRevision!==membershipRevision||
+           removedMessages.has(message.id)||removedMessages.has(page.anchor))throw Error('unknown_task');
+        displayOriginal(page,page.anchor);
+      }
+    }catch(error){
+      if(current())$('#send-error').textContent=error.status===404||error.message==='unknown_task'?
+        '任务已移除或不可访问。':textError(error);
+    }finally{control.disabled=false;}
+  },'outline');
+  control.dataset.workOrder=String(message.id);
+  receipt.append(control);
+  return receipt;
+}
 function renderHistory(scroll) {
   const oldTop=historyView.scrollTop, oldHeight=historyView.scrollHeight;
   const imageButtons=new Map([...historyView.querySelectorAll('[data-image-id]')]
@@ -1849,6 +1899,7 @@ function renderHistory(scroll) {
   const focusedVoice=document.activeElement?.dataset?.voiceId?document.activeElement:null;
   const focusedAction=document.activeElement?.dataset?.messageAction;
   const focusedReaction=document.activeElement?.dataset?.messageReaction;
+  const focusedTask=document.activeElement?.dataset?.workOrder;
   const focusedAnchor=document.activeElement?.classList.contains('history-anchor')?historyContext?.anchor:undefined;
   const focusedOlder=document.activeElement===olderButton;
   const nodes=[];
@@ -1937,6 +1988,7 @@ function renderHistory(scroll) {
       results.append(info);
       content.append(meta,results);
     }else content.append(meta,textBubble(message,text));
+    if(message.task&&!message.removed)content.append(workOrderReceipt(message));
     if(message.quote&&!message.removed)meta.after(quoteControl(message.quote,locateQuotedMessage));
     if(mine&&!message.removed&&message.personalVoiceOffer)content.append(voiceOfferControls(message));
     if(message.imageQuestion){
@@ -1955,6 +2007,7 @@ function renderHistory(scroll) {
   if(!resolveMessageAction())messageActions.hidePopover();
   if(focusedVoice?.isConnected)focusedVoice.focus({preventScroll:true});
   if(focusedAction)historyView.querySelector('[data-message-action="'+focusedAction+'"]')?.focus({preventScroll:true});
+  if(focusedTask)historyView.querySelector('[data-work-order="'+focusedTask+'"]')?.focus({preventScroll:true});
   if(focusedReaction){
     const action=focusedReaction.split('/')[0];
     (historyView.querySelector('[data-message-reaction="'+focusedReaction+'"]')??
@@ -2193,7 +2246,8 @@ async function syncHistory(loadOlder=false) {
     const cursor=loadOlder?'before='+(context?.messages??messages)[0].id:'after='+after;
     const reactionIds=loadOlder?'':visibleReactionIds(), reactionAtStart=reactionMutation;
     const data=await api(thread(id)+'/messages?'+cursor+'&limit='+pageSize+'&removedAfter='+moderationCursor+
-      (reactionIds?'&reactionIds='+reactionIds:''),undefined,{expectedAccount:user.number});
+      (reactionIds?'&reactionIds='+reactionIds:'')+
+      (reactionIds&&visibleHistory().some(row=>row.task)?'&taskUpdates=1':''),undefined,{expectedAccount:user.number});
     if(generation!==epoch||chatVisit!==visit||loadOlder&&historyContext!==context) return false;
     if(data.moderation&&(data.moderation.historyFloor!==historyFloor||
       data.moderation.membershipRevision!==membershipRevision)){
@@ -2212,6 +2266,7 @@ async function syncHistory(loadOlder=false) {
     const nearEnd=historyView.scrollHeight-historyView.scrollTop-historyView.clientHeight<100;
     merge(data.messages,loadOlder?'prepend':nearEnd?'end':'keep',data.moderation?.removedIds,loadOlder&&!!context);
     if(reactionAtStart===reactionMutation)applyReactionUpdates(data.reactionUpdates);
+    applyTaskUpdates(data.taskUpdates);
     if(!loadOlder&&nearEnd)void acknowledgeRead();
     return true;
   } catch(error) {
