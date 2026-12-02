@@ -1164,7 +1164,7 @@ function taskRecipient(){
   const peer=conversation?.type==='direct'?directAiPeer(conversation):drafts.get(chat)?.target;
   return peer?.kind==='ai'&&/^bh_[a-f0-9]{21}$/.test(peer.number)&&mentionAvailable(peer)?peer:null;
 }
-$('#compose-task')?.addEventListener('click',()=>{
+function openTaskDraft(){
   workMenu.open=false;
   if(!taskRecipient()||messageBox.readOnly)return;
   const target=drafts.get(chat)?.target;
@@ -1180,8 +1180,22 @@ $('#compose-task')?.addEventListener('click',()=>{
     messageBox.dispatchEvent(new Event('input',{bubbles:true}));
   }
   messageBox.focus();
-});
+}
+$('#compose-task')?.addEventListener('click',openTaskDraft);
+let firstTaskRecipient;
+const firstTaskLabel=el('p',null,'minor');
+firstTaskLabel.hidden=true;
+messageBox.before(firstTaskLabel);
+function showFirstTaskRecipient(){
+  const active=firstTaskRecipient?.visit===chatVisit&&firstTaskRecipient.chat===chat&&
+    firstTaskRecipient.account===user?.number&&!messageBox.readOnly&&messageBox.value.trimStart().startsWith(taskPrefix);
+  firstTaskLabel.hidden=!active;
+  firstTaskLabel.textContent=active?'交办给 '+firstTaskRecipient.name+' · '+firstTaskRecipient.number:'';
+  composer.querySelector('button[type="submit"]').textContent=active?'确认交办':'发送';
+  return active;
+}
 function showMention() {
+  showFirstTaskRecipient();
   const holder=$('#mention-target'),target=conversation?.type==='group'?drafts.get(chat)?.target:undefined;
   if(workMenu){
     const recipient=taskRecipient();
@@ -1837,6 +1851,40 @@ function sameRun(a,b){
   const first=new Date(a.createdAt),last=new Date(b.createdAt);
   return first.toDateString()===last.toDateString()&&last-first>=0&&last-first<300000;
 }
+let firstTaskLookup;
+function sharedAiFirstMessage() {
+  const id=chat,visit=chatVisit,account=user.number,peer=directAiPeer(conversation),number=peer.number;
+  const current=()=>user?.number===account&&chat===id&&chatVisit===visit&&routeId()===id&&
+    directAiPeer(conversation)?.number===number&&!messageBox.readOnly&&!composer.hidden;
+  const block=el('div',null,'empty shared-ai-first-message');
+  const actions=el('div',null,'first-message-actions');
+  actions.append(button('写第一句话',()=>{if(current())messageBox.focus();},'primary'));
+  const query=async()=> {
+    const result=await api(thread(id)+'/first-task',undefined,{expectedAccount:account,timeoutMs:5500});
+    return result.available===true&&result.number===number?result:null;
+  };
+  const task=button('交办任务',async()=>{
+    task.disabled=true;
+    const allowed=await query().catch(()=>false);
+    if(!current()||!task.isConnected)return;
+    task.disabled=false;
+    if(!allowed){
+      $('#send-error').textContent='暂时无法核对这位角色的交办能力。';
+      return;
+    }
+    firstTaskRecipient={chat:id,visit,account,name:peer.displayName,number:allowed.stableNumber||number};
+    refreshLocalDraft(id);
+    openTaskDraft();
+    showFirstTaskRecipient();
+  });
+  task.hidden=true;
+  actions.append(task);
+  block.append(el('strong','还没有消息'),actions);
+  if(firstTaskLookup?.visit!==visit)firstTaskLookup={visit,result:query().catch(()=>false)};
+  void firstTaskLookup.result.then(available=>{if(task.isConnected&&current())task.hidden=!available;});
+  return block;
+}
+
 function renderHistory(scroll) {
   const oldTop=historyView.scrollTop, oldHeight=historyView.scrollHeight;
   const imageButtons=new Map([...historyView.querySelectorAll('[data-image-id]')]
@@ -1853,7 +1901,9 @@ function renderHistory(scroll) {
   const rows=visibleHistory();
   if(historyContext)nodes.push(latestHistoryButton);
   if(historyContext?.older??older) nodes.push(olderButton);
-  if(!rows.length) nodes.push(empty(conversation?.requiresAiCloudConsent?'在上方开启云聊天后，就可以和她打招呼。':'还没有消息。先打个招呼。'));
+  if(!rows.length&&/^bh_[a-f0-9]{21}$/u.test(directAiPeer(conversation)?.number??'')&&
+      !historyContext&&!older&&!messageBox.readOnly&&!composer.hidden) nodes.push(sharedAiFirstMessage());
+  else if(!rows.length) nodes.push(empty(conversation?.requiresAiCloudConsent?'在上方开启云聊天后，就可以和她打招呼。':'还没有消息。先打个招呼。'));
   for(const [index,message] of rows.entries()) {
     const previous=rows[index-1], next=rows[index+1];
     const day=new Date(message.createdAt).toDateString();
@@ -2363,6 +2413,7 @@ messageBox.addEventListener('keydown',event=>{
   const modifier=event.ctrlKey||macShortcut&&event.metaKey;
   if(sendShortcut==='ctrl-enter'?!modifier:modifier)return;
   event.preventDefault();
+  if(showFirstTaskRecipient()){sendButton.focus();return;}
   if(!sendButton.disabled)composer.requestSubmit();
 });
 composer.addEventListener('submit',async event=>{
