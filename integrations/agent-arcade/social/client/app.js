@@ -1839,7 +1839,7 @@ function voiceOfferControls(message) {
 }
 // Adapted from Tinode messages-view.jsx. A long pause or local date change starts a new run.
 function sameRun(a,b){
-  if(!a||!b||a.sender.number!==b.sender.number)return false;
+  if(!a||!b||a.callRecord||b.callRecord||a.sender.number!==b.sender.number)return false;
   const first=new Date(a.createdAt),last=new Date(b.createdAt);
   return first.toDateString()===last.toDateString()&&last-first>=0&&last-first<300000;
 }
@@ -1865,6 +1865,28 @@ function renderHistory(scroll) {
     const day=new Date(message.createdAt).toDateString();
     if(!previous||day!==new Date(previous.createdAt).toDateString())nodes.push(el('p',time(message.createdAt,dayStamp),'history-day'));
     const mine=message.sender.number===user.number;
+    if(message.callRecord){
+      const record=el('article',null,'call-history');
+      record.dataset.historyMessage=message.id;
+      if(historyContext?.anchor===message.id){
+        record.classList.add('history-anchor');
+        record.tabIndex=-1;
+      }
+      const title=message.callRecord.status==='missed'?(mine?'对方未接':'未接来电'):'已接听';
+      const kind=message.callRecord.kind==='video'?'视频通话':'语音通话';
+      const detail=el('div',null,'call-history-detail');
+      const stamp=el('time',time(message.createdAt,clockTime));
+      stamp.dateTime=message.createdAt;
+      detail.append(el('strong',title),el('span',kind+' · '),stamp);
+      record.append(detail);
+      if(!mine&&message.callRecord.status==='missed'&&!conversation?.friendRemoved){
+        const redial=button('回拨',()=>void calls.redial(message.callRecord.id),'outline call-history-redial');
+        redial.setAttribute('aria-label','回拨'+kind);
+        record.append(redial);
+      }
+      nodes.push(record);
+      continue;
+    }
     const bubble=el('article',null,'bubble'+(mine?' mine':''));
     bubble.dataset.historyMessage=message.id;
     const continued=sameRun(previous,message), continues=sameRun(message,next);

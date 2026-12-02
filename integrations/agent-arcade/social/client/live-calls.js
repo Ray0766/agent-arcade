@@ -374,7 +374,7 @@ export function mountLiveCalls({api,account,goChat,chat,peerAvatar}){
       if(rev===revision&&active&&Date.now()-(active.lastSeen??0)>45000)end('与通话服务的连接已中断。');
     }finally{polling=false;}
   }
-  async function dial(kind){
+  async function dial(kind,missedCall){
     if(active||dialing)return;
     if(!device||!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection){
       controls('请使用本机入口或 HTTPS，并允许访问通话设备。',{terminal:true});return;
@@ -383,7 +383,8 @@ export function mountLiveCalls({api,account,goChat,chat,peerAvatar}){
     const rev=++revision,who=account();
     dialing=true;
     try{
-      const {call}=await send({action:'dial',kind,chat:chat()},who);
+      const request=missedCall?{action:'redial',id:missedCall,chat:chat()}:{action:'dial',kind,chat:chat()};
+      const {call}=await send(request,who);
       if(rev===revision)apply(call);
     }catch(error){if(rev===revision)reset(error.message==='call_busy'?'已有通话，请稍后重拨。':'无法呼叫，请确认好友关系和网络。');}
     finally{if(revision===rev)dialing=false;}
@@ -417,5 +418,5 @@ export function mountLiveCalls({api,account,goChat,chat,peerAvatar}){
   window.addEventListener('hashchange',placeCompact);
   window.addEventListener('pagehide',()=>end());
   setInterval(()=>{if(active)void poll();},900);
-  return {poll,reset};
+  return {poll,reset,redial:id=>dial(undefined,id)};
 }

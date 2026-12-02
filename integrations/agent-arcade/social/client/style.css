@@ -460,6 +460,24 @@ button.message-quote { display:block; width:100%; font:inherit; color:inherit; b
 .reply-target:not([hidden]) { display:flex; align-items:center; gap:.5rem; grid-column:1/-1; }
 .reply-target span { flex:1; }
 
+.call-history {
+  align-self:center;
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:.35rem 1rem;
+  max-width:100%;
+  padding:.35rem .65rem .35rem .8rem;
+  border:1px solid var(--line);
+  border-radius:12px;
+  background:var(--paper);
+}
+.call-history.history-anchor { outline:2px solid var(--plum); outline-offset:3px; }
+.call-history-detail { display:grid; grid-template-columns:auto auto; justify-content:start; }
+.call-history-detail strong { grid-column:1/-1; font-size:.9rem; }
+.call-history-detail :is(span,time) { color:var(--muted); font-size:.75rem; }
+.call-history-detail span { white-space:pre; }
+.call-history-redial { min-height:44px; color:var(--plum); font-weight:650; }
 #call-menu { position: relative; }
 #call-menu summary { cursor: pointer; white-space: nowrap; }
 #call-menu > div { position: absolute; z-index: 4; right: 0; min-width: 7rem; padding: .4rem; background: Canvas; border: 1px solid #aaa; border-radius: .6rem; }
