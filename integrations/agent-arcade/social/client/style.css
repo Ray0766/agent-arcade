@@ -251,6 +251,8 @@ dialog:has(:is(.group-album,.author-album))>header{padding-bottom:10px;border-bo
 .album-photo img{display:block;width:100%;height:100%;object-fit:cover}
 .album-photo .album-portrait{object-position:center 32%}
 .album-photo:is(:hover,:focus-visible){outline:2px solid var(--plum);outline-offset:2px}
+.feed-original-caption{margin:0}
+.feed-original-caption figcaption{margin:.5rem 0;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
 .album-original-header{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;border-block:1px solid var(--line)}
 .album-original-header button{padding-inline:.4rem}
 dialog:has(.album-original-header){width:min(94vw,770px)}

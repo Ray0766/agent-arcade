@@ -914,10 +914,11 @@ const feedImageUrl=(post,position)=>'./api/v1/friend-feed/'+post.id+'/images/'+p
 
 function openFeedImage(post,position,album) {
   const image=el('img',null,'original-image');
+  const stage=el('div');
   image.alt='动态原图 '+position;
   const status=el('p',null,'minor');status.setAttribute('role','status');
   const unavailable=()=>{
-    image.hidden=true;
+    stage.replaceChildren();
     status.textContent=album?'这张动态原图已不可查看。返回相册可刷新当前页。':'这张动态原图已不可查看，请刷新动态。';
   };
   image.addEventListener('error',unavailable,{once:true});
@@ -926,14 +927,8 @@ function openFeedImage(post,position,album) {
     header.dataset.albumAuthor=album.author;
     header.append(button('返回作者相册',album.back,'text-button'),el('span',time(post.createdAt,albumYearStamp),'minor'));
   }
-  const scope=openDialog('动态原图',header?[header,image,status]:[image,status]);
-  const source=feedImageUrl(post,position);
-  if(!album){
-    image.src=source;
-    return;
-  }
-  header.querySelector('button').focus();
-  image.hidden=true;
+  const scope=openDialog('动态原图',header?[header,stage,status]:[stage,status]);
+  header?.querySelector('button').focus();
   status.textContent='正在读取原图…';
   const controller=new AbortController(),account=user.number;
   dialogCleanup=()=>controller.abort();
@@ -941,25 +936,36 @@ function openFeedImage(post,position,album) {
   // Recheck access with the service whenever the original is opened.
   void (async()=>{
     try{
-      const response=await fetch(source,{cache:'no-store',credentials:'same-origin',
-        headers:{'X-Social-Account':account},signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)])});
-      if(!response.ok)throw new Error('original_unavailable');
-      const bytes=await response.blob();
-      if(scope!==dialogGeneration||controller.signal.aborted)return;
-      const reader=new FileReader();
-      const dataUrl=await new Promise((resolve,reject)=>{
-        reader.addEventListener('load',()=>resolve(reader.result),{once:true});
-        reader.addEventListener('error',()=>reject(reader.error),{once:true});
-        reader.readAsDataURL(bytes);
-      });
-      if(scope!==dialogGeneration||controller.signal.aborted)return;
+      const {dataUrl,caption}=await readAlbumOriginal({id:post.id,position},account,controller.signal);
+      if(scope!==dialogGeneration||controller.signal.aborted||user?.number!==account)return;
+      if(caption){
+        const figure=el('figure',null,'feed-original-caption');
+        figure.append(image,el('figcaption',caption));
+        stage.replaceChildren(figure);
+      }else stage.replaceChildren(image);
       image.src=dataUrl;
-      image.hidden=false;
       status.textContent='';
     }catch{
       if(scope===dialogGeneration&&!controller.signal.aborted)unavailable();
     }
   })();
+}
+
+async function readAlbumOriginal(photo,account,signal) {
+  // A same-URL img can reuse its decoded thumbnail inside the document.
+  // Recheck access with the service whenever the original is opened.
+  const response=await fetch(feedImageUrl(photo,photo.position),{cache:'no-store',credentials:'same-origin',
+    headers:{'X-Social-Account':account},signal:AbortSignal.any([signal,AbortSignal.timeout(12000)])});
+  if(!response.ok)throw new Error('original_unavailable');
+  const caption=decodeURIComponent(response.headers.get('X-Social-Image-Caption')??'');
+  const bytes=await response.blob();
+  signal.throwIfAborted();
+  const reader=new FileReader();
+  return new Promise((resolve,reject)=>{
+    reader.addEventListener('load',()=>resolve({dataUrl:reader.result,caption}),{once:true});
+    reader.addEventListener('error',()=>reject(reader.error),{once:true});
+    reader.readAsDataURL(bytes);
+  });
 }
 
 function feedCommentsContext(account,epoch){

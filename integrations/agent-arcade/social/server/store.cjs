@@ -367,12 +367,15 @@ class SocialStore {
     };
   }
   friendPostView(id,text,createdAt,author,audience='friends') {
-    const images=this.all('SELECT position FROM friend_post_images WHERE post=? ORDER BY position',id);
+    const images=this.all(`SELECT i.position,c.caption FROM friend_post_images i
+      LEFT JOIN friend_post_image_captions c USING(post,position) WHERE i.post=? ORDER BY i.position`,id)
+      .map(({position,caption})=>caption?{position,caption}:{position});
     return {id,text,createdAt,author,audience,...(images.length&&{images})};
   }
   friendPostImage(viewer,id,position) {
     const visible=isPostId(id)&&/^[1-3]$/.test(position)&&this.visibleFriendPost(viewer,id);
-    const image=visible&&this.one('SELECT mime,bytes FROM friend_post_images WHERE post=? AND position=?',id,position);
+    const image=visible&&this.one(`SELECT i.mime,i.bytes,c.caption FROM friend_post_images i
+      LEFT JOIN friend_post_image_captions c USING(post,position) WHERE i.post=? AND i.position=?`,id,position);
     if(!image)fail(404,'unknown_post_image','这张动态原图已不可查看');
     return image;
   }
@@ -380,7 +383,7 @@ class SocialStore {
     if(body.expectedAccount!==a)fail(409,'feed_session','账号已切换，请重新打开好友动态');
     const author=this.user(a);
     if(author.kind!=='human')fail(403,'feed_human_only','此入口仅供真人账号发布');
-    if(Object.keys(body).some(key=>!['clientId','text','expectedAccount','audience','groupId','expectedRecipients'].includes(key))||
+    if(Object.keys(body).some(key=>!['clientId','text','expectedAccount','audience','groupId','expectedRecipients','imageCaptions'].includes(key))||
         typeof body.clientId!=='string'||!/^[A-Za-z0-9_-]{8,100}$/u.test(body.clientId))
       fail(400,'feed_request','发布请求无效');
     const audience=body.audience===undefined?'friends':body.audience;
@@ -393,16 +396,23 @@ class SocialStore {
         fail(400,'feed_audience','请选择分组并确认收件好友');
       recipients=[...body.expectedRecipients].sort();
     }else if('groupId' in body||'expectedRecipients' in body)fail(400,'feed_audience','请选择分组可见范围');
+    const captions=body.imageCaptions===undefined?images.map(()=>''):body.imageCaptions;
+    if(!Array.isArray(captions)||captions.length!==images.length||captions.some(value=>
+      typeof value!=='string'||!value.isWellFormed()||value.includes('\0')||value.trim().length>500))
+      fail(400,'feed_image_caption','请逐张核对图片说明，每张最多 500 字');
+    const imageCaptions=captions.map(value=>value.trim());
     const text=friendPostText(body.text,images.length>0);
     const existing=this.one(`SELECT p.id,p.body,p.created,p.removed_at,n.original_audience FROM friend_posts p
       LEFT JOIN friend_post_narrowings n ON n.post=p.id WHERE p.author=? AND p.nonce=?`,a,body.clientId);
     if(existing) {
       if(existing.removed_at&&![privatePostMarker,groupPostMarker].includes(existing.removed_at))fail(409,'feed_removed','这条动态已经删除');
-      const saved=this.all('SELECT digest FROM friend_post_images WHERE post=? ORDER BY position',existing.id);
+      const saved=this.all(`SELECT i.digest,c.caption FROM friend_post_images i
+        LEFT JOIN friend_post_image_captions c USING(post,position) WHERE i.post=? ORDER BY i.position`,existing.id);
       const original=this.one('SELECT published_digest FROM friend_post_edit_origins WHERE post=?',existing.id);
       const sameText=original?original.published_digest===postBodyDigest(text):existing.body===text;
       const currentAudience=feedPostAudience(existing.removed_at);
-      if(audience!==(existing.original_audience??currentAudience)||!sameText||saved.length!==images.length||saved.some(({digest},index)=>digest!==images[index].digest))
+      if(audience!==(existing.original_audience??currentAudience)||!sameText||saved.length!==images.length||
+        saved.some(({digest,caption},index)=>digest!==images[index].digest||(caption??'')!==imageCaptions[index]))
         fail(409,'feed_conflict','此编号已用于另一条动态');
       if(audience==='group'){
         const group=this.one('SELECT group_id FROM friend_post_groups WHERE post=?',existing.id);
@@ -427,8 +437,11 @@ class SocialStore {
       for(const {account,revision} of members)
         this.run('INSERT INTO friend_post_recipients(post,account,revision) VALUES(?,?,?)',id,account,revision);
     }
-    images.forEach(({mime,bytes,digest},index)=>this.run(
-      'INSERT INTO friend_post_images(post,position,mime,digest,bytes) VALUES(?,?,?,?,?)',id,index+1,mime,digest,bytes));
+    images.forEach(({mime,bytes,digest},index)=>{
+      this.run('INSERT INTO friend_post_images(post,position,mime,digest,bytes) VALUES(?,?,?,?,?)',id,index+1,mime,digest,bytes);
+      if(imageCaptions[index])this.run('INSERT INTO friend_post_image_captions(post,position,caption) VALUES(?,?,?)',
+        id,index+1,imageCaptions[index]);
+    });
     return this.friendPostView(id,text,createdAt,author,audience);
   }
   deleteFriendPost(a,id,body) {

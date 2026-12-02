@@ -512,6 +512,7 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
         if(req.headers['x-social-account']!==undefined&&req.headers['x-social-account']!==account)
           fail(409,'feed_session','账号已切换，请重新打开好友动态');
         const file=store.friendPostImage(account,chat,message);
+        if(file.caption)res.setHeader('X-Social-Image-Caption',encodeURIComponent(file.caption));
         res.setHeader('Content-Type',file.mime);
         res.setHeader('Content-Length',file.bytes.byteLength);
         res.setHeader('Cross-Origin-Resource-Policy','same-origin');
