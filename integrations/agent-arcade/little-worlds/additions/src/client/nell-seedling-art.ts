@@ -11,23 +11,27 @@ const dampSoil = '#34271f';
 const potHeight = .24;
 const potPosition = new T.Vector3(-.28, .12, .72);
 
-function shoot(color: NellFlower, scale = 1) {
+export function nellSeedlingShoot(color: NellFlower, scale = 1) {
   const plant = makeBouquet({ main: color, accent: color });
   plant.scale.setScalar(scale);
   return plant;
 }
 
-function seedlingPot() {
+export function nellSeedlingPot() {
   const root = new T.Group();
   const pot = plantedPotMesh(.20, potHeight);
   const soilMaterial = new T.MeshStandardMaterial({color:soil,roughness:.96});
   const surface = new T.Mesh(new T.CircleGeometry(.142,16),soilMaterial);
   surface.rotation.x=-Math.PI/2;surface.position.y=potHeight*.915;
   root.add(pot,surface);
-  return { root, soilMaterial };
+  return { root, soilMaterial, surface };
 }
 
-function nurseryTray(width: number, depth: number) {
+export function paintNellSeedlingSoil(material: T.MeshStandardMaterial, wet: boolean) {
+  material.color.set(wet ? dampSoil : soil);
+}
+
+export function nurseryTray(width: number, depth: number) {
   const root = new T.Group();
   const wood = new T.MeshStandardMaterial({color:'#816446',roughness:.90});
   const tray = new T.Mesh(new T.BoxGeometry(width,.075,depth),wood);
@@ -43,15 +47,15 @@ export function nellSeedlingStage() {
   const tray = nurseryTray(.78,.35);
   tray.position.set(.39,.13,.70);
   root.add(tray);
-  const mothers = {coral:shoot('coral',.94),gold:shoot('gold',.94)};
+  const mothers = {coral:nellSeedlingShoot('coral',.94),gold:nellSeedlingShoot('gold',.94)};
   const offsets = {coral:.19,gold:.57};
   for (const color of ['coral','gold'] as const) {
     mothers[color].position.set(offsets[color],.13,.70);
     root.add(mothers[color]);
   }
-  const moves = {coral:shoot('coral',.52),gold:shoot('gold',.52)};
+  const moves = {coral:nellSeedlingShoot('coral',.52),gold:nellSeedlingShoot('gold',.52)};
   root.add(moves.coral,moves.gold);
-  const {root:pot,soilMaterial}=seedlingPot();
+  const {root:pot,soilMaterial}=nellSeedlingPot();
   pot.position.copy(potPosition);
   root.add(pot);
   const bed = potPosition.clone().add(new T.Vector3(0,potHeight*.92,0));
@@ -71,7 +75,7 @@ export function nellSeedlingStage() {
         plant.position.lerpVectors(start,bed,moved);
         plant.position.y+=Math.sin(moved*Math.PI)*.43;
       }
-      soilMaterial.color.set(stage.wet?dampSoil:soil);
+      paintNellSeedlingSoil(soilMaterial,stage.wet);
     },
   };
 }
@@ -117,10 +121,10 @@ export function createHomeNellTray(colors: NellSeedlings, {room,items}:Pick<Home
   }
   for(const color of ['coral','gold'] as const){
     if(!colors.includes(color))continue;
-    const {root:pot,soilMaterial}=seedlingPot();
-    soilMaterial.color.set(dampSoil);
+    const {root:pot,soilMaterial}=nellSeedlingPot();
+    paintNellSeedlingSoil(soilMaterial,true);
     pot.position.x=color==='coral'?-.235:.235;
-    const plant=shoot(color,.70);plant.position.y=potHeight*.92;pot.add(plant);
+    const plant=nellSeedlingShoot(color,.70);plant.position.y=potHeight*.92;pot.add(plant);
     root.add(pot);
   }
   root.add(sourcePlaque(zh));

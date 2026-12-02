@@ -6,6 +6,7 @@ import { distance } from '../shared/world.ts';
 import { canBoard } from '../shared/ports.ts';
 import { RequestError } from './errors.ts';
 
+import { isNellCommand, PairedNellRound } from './paired-nell.ts';
 import { isQuayCommand, QuayRepairRound } from './paired-quay-repair.ts';
 
 interface WindowMember {
@@ -16,6 +17,7 @@ interface WindowMember {
 interface Round {
   id: string; from: WindowMember; to: WindowMember; agreed: boolean; until: number;
   repair?: QuayRepairRound;
+  nell?: PairedNellRound;
   trips: Map<WindowMember, { id: string; journey: number; request: string }>;
 }
 interface Access {
@@ -24,6 +26,7 @@ interface Access {
   owner(player: string): string | null | undefined;
   visit(player: string, session: string, planet: string): string | undefined;
   atQuay(player: string): boolean;
+  atNell(player: string): boolean;
   hubPresence(player: string, epoch: number): string | undefined;
   allowed(access: string, planet: string): Promise<boolean>;
 }
@@ -32,7 +35,7 @@ const windowId = (value: unknown): value is string => typeof value === 'string' 
 const changed = () => new RequestError(409, 'This shared departure is no longer available.');
 function parseCommand(value: unknown): PublicFlightCommand | undefined {
   if (value === undefined) return;
-  if (value && typeof value === 'object' && 'id' in value && uuid(value.id) && isQuayCommand(value as Record<string,unknown>))
+  if (value && typeof value === 'object' && 'id' in value && uuid(value.id) && (isQuayCommand(value as Record<string,unknown>) || isNellCommand(value as Record<string,unknown>)))
     return value as PublicFlightCommand;
   if (value && typeof value === 'object' && Object.keys(value).length === 2 && 'action' in value &&
       ['accept','decline','cancel','meet'].includes(String(value.action)) && 'id' in value && uuid(value.id)) return value as PublicFlightCommand;
@@ -118,7 +121,7 @@ export function pairedPublicFlights(access: Access, now = Date.now) {
       const m = locate(player,session,body.client);
       if (!m) { if (command) throw changed(); return empty(); }
       if (command?.action === 'cancel' || command?.action === 'decline') {
-        if (m.round?.repair) throw changed();
+        if (m.round?.repair || m.round?.nell) throw changed();
         if (m.round?.id === command.id && (command.action === 'cancel' || (!m.round.agreed && m.round.to === m))) end(m.round);
         return empty();
       }
@@ -145,12 +148,34 @@ export function pairedPublicFlights(access: Access, now = Date.now) {
         m.pulse = now();
         if (command?.action === 'meet') {
           if (command.id !== r.id || !r.agreed) throw changed();
-          if (!r.repair) {
+          if (!r.repair && !r.nell) {
             if (stage(r.from,r) !== 'arrived' || stage(r.to,r) !== 'arrived' || !bySign(r.from) || !bySign(r.to)) throw changed();
             r.repair = new QuayRepairRound();
             r.until = now()+10*60000;
           }
         }
+        if (command?.action === 'nell' && command.move === 'offer') {
+          const met=r.repair?.view(m.player,(m===r.from?r.to:r.from).player,false);
+          if(!met || met.phase!=='met' || command.id!==met.id || command.version!==met.version ||
+              !bySign(r.from) || !bySign(r.to))throw changed();
+          r.nell=new PairedNellRound(met.id,met.version+1,m.player);
+          delete r.repair;
+        }
+        if(r.nell){
+          const other=m===r.from?r.to:r.from,near=access.atNell(m.player);
+          if(!r.nell.stillAtTable(m.player,near) || !r.nell.stillAtTable(other.player,access.atNell(other.player))){
+            end(r);return empty();
+          }
+          if(command?.action==='nell'){
+            if(command.move!=='offer' && !r.nell.apply(m.player,command,near,()=>!!bySign(m)&&!!bySign(other))){
+              end(r);return empty();
+            }
+          }else if(command && command.action!=='meet')throw changed();
+          const nell=r.nell.view(m.player,near);
+          if(nell)nell.peerId=access.hubPresence(other.player,other.epoch+2);
+          return nell?{peers:[],round:null,nell}:empty();
+        }
+        if(command?.action==='nell')throw changed();
         if (r.repair) {
           const q = r.repair, other = m === r.from ? r.to : r.from;
           const near = access.atQuay(m.player), otherNear = access.atQuay(other.player);

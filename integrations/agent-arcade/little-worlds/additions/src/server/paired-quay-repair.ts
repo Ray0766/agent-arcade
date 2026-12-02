@@ -7,8 +7,12 @@ import type { PairedQuayCommand, PairedQuayView, QuayPhase, QuayRole } from '../
 import { RequestError } from './errors.ts';
 
 export function atQuayBench(player: PlayerState, world: GroundWorld): boolean {
+  return atTownWorkstation(player,world,'ivo-repair');
+}
+
+export function atTownWorkstation(player:PlayerState,world:GroundWorld,resident:'ivo-repair'|'nell-garden'):boolean {
   if (player.planetId !== 'hub' || player.flight.mode !== 'ground' || player.location?.kind !== 'exterior' || !player.ground?.grounded) return false;
-  const target = TOWN_RESIDENT_ANCHORS['ivo-repair'].position;
+  const target = TOWN_RESIDENT_ANCHORS[resident].position;
   const from = new Vector3(...player.position), to = new Vector3(...target);
   if (from.angleTo(to) * world.baseRadius > RESIDENT_INTERACT_DISTANCE) return false;
   const support = world.support(target, world.radius(target) + STEP_HEIGHT);

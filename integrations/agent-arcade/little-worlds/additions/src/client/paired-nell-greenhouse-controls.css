@@ -1,0 +1,70 @@
+#paired-nell-greenhouse {
+  box-sizing: border-box;
+  inline-size: min(19rem, calc(100vw - 1.5rem));
+  padding: .7rem .8rem .8rem;
+  border: 1px solid var(--ui-dialog-border);
+  border-radius: .5rem;
+  background: var(--ui-panel);
+  color: var(--ink);
+  box-shadow: inset 3px 0 #47705a, 0 4px 16px #20362b29;
+  font: 14px/1.45 system-ui, sans-serif;
+  pointer-events: auto;
+}
+
+#paired-nell-greenhouse.at-workbench {
+  position: fixed;
+  left: clamp(.75rem,3vw,2.5rem);
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+#paired-nell-greenhouse h2 { margin: 0; font-size: 1rem; }
+#paired-nell-greenhouse p { margin: .35rem 0 0; }
+.paired-nell-feedback { color: var(--ui-muted); }
+
+.paired-nell-pots {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: .35rem;
+  margin: .6rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.paired-nell-pots[hidden] { display: none; }
+.paired-nell-pots li {
+  padding: .3rem .42rem;
+  border: 1px solid var(--ui-dialog-border);
+  border-radius: .35rem;
+  background: var(--ui-chip);
+}
+.paired-nell-pots li[data-color=coral] { border-inline-start: 3px solid #bd6252; }
+.paired-nell-pots li[data-color=gold] { border-inline-start: 3px solid #ad8033; }
+.paired-nell-pots li[data-wet=true] { background: var(--ui-selected); }
+.paired-nell-pots strong,.paired-nell-pots span { display: block; }
+.paired-nell-pots span { font-size: .8rem; }
+
+.paired-nell-actions { display: flex; flex-wrap: wrap; gap: .35rem; }
+.paired-nell-actions:has(button:not([hidden])) { margin-top: .55rem; }
+#paired-nell-greenhouse button {
+  min-block-size: 44px;
+  padding: .3rem .5rem;
+  border: 1px solid var(--ui-dialog-border);
+  border-radius: .35rem;
+  background: var(--ui-chip);
+  color: var(--ink);
+  font: 650 .82rem/1.4 system-ui, sans-serif;
+}
+#paired-nell-greenhouse button.primary { background: var(--ui-action); color: var(--ui-action-ink); }
+#paired-nell-greenhouse button[aria-disabled=true] { opacity: .65; }
+#paired-nell-greenhouse button:focus-visible { outline: 2px solid var(--ui-teal); outline-offset: 2px; }
+
+@media (max-width:700px) {
+  #paired-nell-greenhouse.at-workbench {
+    top: auto;
+    bottom: 3.25rem;
+    transform: none;
+    max-block-size: 42dvh;
+    overflow: auto;
+  }
+}
