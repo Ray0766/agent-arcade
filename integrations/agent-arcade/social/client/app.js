@@ -2248,7 +2248,7 @@ $('#message-selection-copy')?.addEventListener('click',async()=>{
     }
   }
 });
-$('#message-selection-forward')?.addEventListener('click',showForwardPicker);
+$('#message-selection-forward')?.addEventListener('click',()=>showForwardPicker());
 function isOwnPhoto(message,account){
   return Boolean(account&&!message?.removed&&message?.sender?.number===account&&message.sender.kind==='human'&&
     message.attachment?.type==='image'&&!message.attachment.sticker&&!message.attachment.drawing);
@@ -2259,10 +2259,13 @@ $('#forward-own-photo').addEventListener('click',()=>{
   messageActions.hidePopover();
   showForwardPicker(row);
 });
-function showForwardPicker(singlePhoto,{onCancel}={}){
-  const selection=messageSelection,source=chat,sourceRevision=membershipRevision,account=user.number,epoch=generation;
+function showForwardPicker(singlePhoto,{onCancel,bookmark}={}){
+  const selection=bookmark?undefined:messageSelection;
+  const source=bookmark?.chatId??chat,sourceRevision=bookmark?.revision??membershipRevision;
+  const account=user.number,epoch=generation;
   const photo=Boolean(singlePhoto);
-  const ids=singlePhoto?[singlePhoto.id]:Array.from(selection?.ids??[]).sort((a,b)=>a-b);
+  const single=singlePhoto??bookmark;
+  const ids=single?[single.id]:Array.from(selection?.ids??[]).sort((a,b)=>a-b);
   if(selection?.unavailable)return;
   if(!ids.length||!sourceRevision)return;
   if(ids.length>20){
@@ -2270,9 +2273,10 @@ function showForwardPicker(singlePhoto,{onCancel}={}){
     return;
   }
   const panel=el('div',null,'forward-panel');
-  const scope=openDialog(photo?'转发照片':'转发消息',[panel],source);
-  const current=()=>dialog.open&&dialogGeneration===scope&&generation===epoch&&chat===source&&
-    membershipRevision===sourceRevision&&messageSelection===selection;
+  const title=photo?'转发照片':'转发消息';
+  const scope=bookmark?bookmark.mount(title,panel):openDialog(title,[panel],source);
+  const current=()=>dialog.open&&dialogGeneration===scope&&generation===epoch&&user?.number===account&&panel.isConnected&&
+    (Boolean(bookmark)||chat===source&&membershipRevision===sourceRevision&&messageSelection===selection);
   let confirming=false;
   const cancelPicker=()=>{
     if(scope!==dialogGeneration)return;
@@ -2280,9 +2284,7 @@ function showForwardPicker(singlePhoto,{onCancel}={}){
     if(onCancel&&current()){void onCancel(current);return;}
     closeDialog();
   };
-  if(photo){
-    forwardPickerDismiss=cancelPicker;
-  }
+  if(photo||bookmark)forwardPickerDismiss=cancelPicker;
   function choose(selectedTarget){
     const targets=conversations.filter(item=>{
       if(item.friendRemoved||photo&&item.id===source)return false;
@@ -2318,16 +2320,20 @@ function showForwardPicker(singlePhoto,{onCancel}={}){
         try{
           const result=await api(thread(source)+'/forward-preview',request);
           if(current())showPreview(request,result);
-        }finally{select.disabled=false;}
+        }catch(error){if(current())throw error;}
+        finally{select.disabled=false;}
       },preview,scope);
     });
     $('#dialog-error').textContent='';
     form.append(label,preview);
-    if(photo)form.append(button('取消',cancelPicker));
+    if(photo||bookmark)form.append(button('取消',cancelPicker));
     if(targets.length){
       panel.replaceChildren(form);
       select.focus();
-    }else panel.replaceChildren(el('p',photo?'暂无其他可接收照片的真人好友或全真人群聊。':'暂无可转发的真人私聊或群聊。'));
+    }else{
+      panel.replaceChildren(el('p',photo?'暂无其他可接收照片的真人好友或全真人群聊。':'暂无可转发的真人私聊或群聊。'));
+      if(bookmark)panel.append(button('取消',cancelPicker));
+    }
   }
   function showPreview(request,{recipient,entries,review}){
     const heading=el('h3','发给 '+recipient.title);
@@ -2355,9 +2361,13 @@ function showForwardPicker(singlePhoto,{onCancel}={}){
         const {count}=await api(thread(source)+'/forward',{...request,review,clientId});
         clearPending();
         if(!current())return;
-        closeDialog();
-        exitMessageSelection();
-        $('#send-error').textContent='已向「'+recipient.title+'」转发 '+count+(photo?' 张照片。':' 条消息。');
+        const notice='已向「'+recipient.title+'」转发 '+count+(photo?' 张照片。':' 条消息。');
+        if(bookmark)bookmark.restore(notice);
+        else{
+          closeDialog();
+          exitMessageSelection();
+          $('#send-error').textContent=notice;
+        }
         void sync();
       }catch(error){
         if(error.status>=400&&error.status<500)clearPending();
@@ -2812,7 +2822,7 @@ function showMessageBookmarks() {
   status.setAttribute('role','status');
   const more=button('加载更多',()=>void load(),'outline');
   more.hidden=true;
-  let type='',query='',next=null,serial=0;
+  let type='',query='',next=null,serial=0,forwardAttempt=0;
   for(const [value,name] of [['','全部'],['image','图片'],['voice','语音'],['file','文件']]){
     const choice=button(name,()=>{
       if(type===value)return;
@@ -2847,6 +2857,41 @@ function showMessageBookmarks() {
   form.addEventListener('submit',event=>{event.preventDefault();search();});
   sourcePicker.addEventListener('change',search);
   input.addEventListener('input',()=>{if(query&&!input.value.trim())search();});
+  async function forwardBookmark(row,control){
+    const attempt=++forwardAttempt;
+    const pending=()=>attempt===forwardAttempt&&current()&&control.isConnected;
+    const params=new URLSearchParams({account,around:row.id});
+    let original;
+    try{original=await api(thread(row.conversationId)+'/history-search?'+params,undefined,{expectedAccount:account});}
+    catch(error){if(pending())throw error;return;}
+    if(!pending())return;
+    if(original.anchor!==row.id||!original.membershipRevision||
+      !original.messages?.some(message=>message.id===row.id&&!message.removed))
+      throw Object.assign(Error('forward_source'),{status:409});
+
+    const body=$('#dialog-body'),title=$('#dialog-title'),error=$('#dialog-error');
+    const nodes=Array.from(body.childNodes),scrollTop=dialog.scrollTop;
+    const restore=(notice='')=>{
+      if(!current())return;
+      title.textContent='收藏夹';
+      error.textContent='';
+      forwardPickerDismiss=undefined;
+      body.replaceChildren(...nodes);
+      if(notice)status.textContent=notice;
+      control.focus({preventScroll:true});
+      dialog.scrollTop=scrollTop;
+    };
+    showForwardPicker(undefined,{
+      bookmark:{chatId:row.conversationId,id:row.id,revision:original.membershipRevision,restore,
+        mount:(heading,panel)=>{
+          title.textContent=heading;
+          body.replaceChildren(panel);
+          dialog.scrollTop=0;
+          return scope;
+        }},
+      onCancel:()=>restore(),
+    });
+  }
   function entry(row){
     const item=el('li');
     item.dataset.bookmarkId=row.bookmarkId;
@@ -2883,6 +2928,10 @@ function showMessageBookmarks() {
       if(generation===epoch&&chatVisit===visit&&chat===row.conversationId&&conversation)await locateQuotedMessage(row.id);
     },jump,scope),'outline');
     actions.append(jump);
+    if(row.canForward&&user.kind==='human'){
+      const forward=button('转发给…',()=>void perform(()=>forwardBookmark(row,forward),forward,scope),'outline');
+      actions.append(forward);
+    }
     if(row.noteEditable){
       const note=el('p',row.note||'','bookmark-photo-note');
       note.hidden=!row.note;

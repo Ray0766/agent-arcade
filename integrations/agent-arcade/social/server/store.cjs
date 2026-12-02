@@ -40,6 +40,8 @@ const feedAuthors=`WITH authors(number,kind) AS (
 const feedAuthorPosts=`FROM authors a JOIN friend_posts p ON p.author=a.number
   JOIN users u ON u.number=p.author AND u.kind=a.kind`;
 
+const forwardableText=(message,body)=>!message.attachment&&!message.task&&!message.imageQuestion&&
+  !message.webResults?.length&&Boolean(body.trim())&&Array.from(body).length<=4000;
 function canWriteBookmarkNote(message,body){
   const kind=message.attachment?.type;
   return kind==='image'||message.sender.kind==='human'&&(
@@ -653,8 +655,10 @@ class SocialStore {
       const message=this.message(source);
       const {id,conversationId,sender,text,createdAt,attachment,webResults}=message;
       const {title:chatTitle}=this.messageBookmarkSource(a,source);
+      const canForward=forwardableText(message,source.body)&&
+        !message.callRecord&&!message.planetInvite&&!message.poll&&!message.event;
       return {bookmarkId:source.bookmarkId,id,conversationId,chatTitle,sender:sender.displayName,text,createdAt,attachment,webResults,
-        ...(canWriteBookmarkNote(message,source.body)&&{noteEditable:true}),...(source.bookmarkNote&&{note:source.bookmarkNote})};
+        ...(canForward&&{canForward:true}),...(canWriteBookmarkNote(message,source.body)&&{noteEditable:true}),...(source.bookmarkNote&&{note:source.bookmarkNote})};
     });
     return {bookmarks,nextBefore:rows.length>limit?String(bookmarks.at(-1).bookmarkId):null};
   }
@@ -960,8 +964,7 @@ class SocialStore {
         const {digest}=this.one('SELECT digest FROM message_images WHERE message=?',row.id);
         return {id:row.id,digest,caption:image.caption??''};
       }
-      if(message.attachment||message.task||message.imageQuestion||message.webResults?.length||
-        !row.body.trim()||Array.from(row.body).length>4000)
+      if(!forwardableText(message,row.body))
         fail(400,'forward_selection','批量转发仅支持普通文字和文字中的链接');
       return {id:row.id,text:row.body.trim()};
     });
