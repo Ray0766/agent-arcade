@@ -1,6 +1,26 @@
 // Adapted from OpenIM Electron's conversationSort (AGPL-3.0) and Tinode Web's
 // ContactList filter and pin/unpin menu (Apache-2.0). See THIRD_PARTY_NOTICES.md.
-const normalName = text => text.normalize('NFKC').trim().toLowerCase();
+const normalName = text => (text??'').normalize('NFKC').trim().toLowerCase();
+const draftCharacters = new Intl.Segmenter(undefined,{granularity:'grapheme'});
+
+function draftExcerpt(text,query=''){
+  if(!text)return;
+  const match=query?normalName(text).indexOf(query):-1;
+  const characters=Array.from(draftCharacters.segment(text),entry=>entry.segment);
+  let start=0,end=72;
+  if(match>=0){
+    let offset=0,first,last;
+    for(let index=0;index<characters.length;index++){
+      offset+=characters[index].normalize('NFKC').toLowerCase().length;
+      if(first===undefined&&offset>match)first=index;
+      if(offset>=match+query.length){last=index+1;break;}
+    }
+    start=Math.max(0,(first??0)-10);
+    end=Math.max(start+72,last??0);
+  }
+  return (start?'…':'')+characters.slice(start,end).join('')+(end<characters.length?'…':'');
+}
+
 
 export async function importConversationPins(account,api) {
   const key='arcade.conversation-pins.v1.'+account;
@@ -30,7 +50,7 @@ export function mountConversationList(directory, render, savePin, hasUnread, mar
   search.hidden = true;
   const input = build('input','');
   input.type = 'search';
-  input.placeholder = '搜索会话或群成员';
+  input.placeholder = '搜索会话、群成员或草稿';
   input.setAttribute('aria-label','搜索会话');
   input.setAttribute('aria-controls',directory.id);
   input.autocomplete = 'off';
@@ -222,7 +242,9 @@ export function mountConversationList(directory, render, savePin, hasUnread, mar
   }
   return {
     updateDraft(owner,id,text) {
-      if(visible&&account===owner)paintDraft(findRow(id)?.querySelector('[data-chat-id]'),text);
+      if(!visible||account!==owner)return;
+      if(query)render();
+      else paintDraft(findRow(id)?.querySelector('[data-chat-id]'),draftExcerpt(text));
     },
     scope(next,show = false) {
       if(next!==account){
@@ -248,8 +270,14 @@ export function mountConversationList(directory, render, savePin, hasUnread, mar
       // The server already sorts by activity. Preserve that order inside each
       // bucket and change only the pinned/unpinned rank (OpenIM conversationSort).
       pinned=new Set(items.filter(item=>item.pinned&&!item.friendRemoved).map(item=>item.id));
-      const matching = items.filter(item=>(!unreadOnly||hasUnread(item))&&
-        (!query||searchFields(item).some(value=>normalName(value??'').includes(query))));
+      const draftQuery=query.replace(/\s+/gu,' ');
+      const visibleDrafts=new Map();
+      const matching = items.filter(item=>{
+        const draft=draftOf?.(item);
+        if(draft)visibleDrafts.set(item.id,draft);
+        return (!unreadOnly||hasUnread(item))&&(!query||normalName(draft).includes(draftQuery)||
+          searchFields(item).some(value=>normalName(value).includes(query)));
+      });
       const groupNames=new Map();
       if(query)for(const item of matching){
         if(item.type!=='group')continue;
@@ -283,8 +311,10 @@ export function mountConversationList(directory, render, savePin, hasUnread, mar
         }
         const small=row.querySelector('.conversation-copy > small');
         if(small&&draftOf){
+          const draft=visibleDrafts.get(item.id);
           previews.set(row,{small,original:small.textContent,label:row.getAttribute('aria-label')});
-          paintDraft(row,draftOf(item));
+          small.classList.toggle('conversation-draft-match',Boolean(draftQuery&&normalName(draft).includes(draftQuery)));
+          paintDraft(row,draftExcerpt(draft,draftQuery));
         }
         name.id = 'conversation-name-'+item.id;
         const trigger = build('button','conversation-row-actions','⋯');
@@ -298,7 +328,7 @@ export function mountConversationList(directory, render, savePin, hasUnread, mar
         return wrapper;
       });
       const emptyMessage = unreadOnly?query?'没有匹配的未读会话。':'没有未读会话。':
-        query?'未找到会话，请试试其他名称。':'暂无消息。添加朋友后就能开始聊天。';
+        query?'未找到会话，请试试其他名称、成员或草稿关键词。':'暂无消息。添加朋友后就能开始聊天。';
       directory.replaceChildren(...(rows.length?rows:[empty(emptyMessage)]));
       if (opened()) {
         const current = findRow(target);

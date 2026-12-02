@@ -596,22 +596,19 @@ contactSearch.append(contactQuery);
 directory.parentElement.querySelector('header').append(contactSearch);
 contactQuery.addEventListener('input',renderDirectory);
 const contactText=value=>(value??'').normalize('NFKC').trim().toLowerCase();
-function conversationDraftSummary(item){
+function conversationDraftText(item){
   const draft=item&&drafts.get(item.id),anchor=item?.draftAnchor;
   if(!draft||!anchor||draft.floor!==anchor.floor||draft.membershipRevision!==anchor.revision)return;
   const state=item.id===chat&&conversation?conversation:item;
-  if(item.friendRemoved||state.friendRemoved||state.personalAi||state.requiresAiCloudConsent||
-     state.cloudChat?.enabled===false)return;
+  if([item,state].some(meta=>meta.friendRemoved||meta.personalAi||meta.requiresAiCloudConsent||
+    meta.cloudChat?.enabled===false))return;
   if(typeof draft.text!=='string')return;
-  const excerpt=draft.text.replace(/\s+/gu,' ').trim();
-  if(!excerpt)return;
-  const characters=Array.from(excerpt);
-  return characters.length>72?characters.slice(0,72).join('')+'…':excerpt;
+  return draft.text.replace(/\s+/gu,' ').trim()||undefined;
 }
 function updateConversationDraftSummary(id){
   if(user&&tab==='messages'){
     const item=conversations.find(item=>item.id===id);
-    conversationList.updateDraft(user.number,id,conversationDraftSummary(item));
+    conversationList.updateDraft(user.number,id,conversationDraftText(item));
   }
 }
 function renderDirectory() {
@@ -674,7 +671,7 @@ function renderDirectory() {
       node.dataset.chatId=item.id;
       node.setAttribute('aria-current',String(chat===item.id));
       return node;
-    },empty,conversationDraftSummary,item=>{
+    },empty,conversationDraftText,item=>{
       if(item.type==='group')
         return [item.title,...item.members.flatMap(({displayName,groupNickname,number})=>[displayName,groupNickname,number])];
       return [item.title];
