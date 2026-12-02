@@ -92,14 +92,28 @@ function receivedCodeMessage(store,account,source){
   return code;
 }
 
-async function claimedRoles(store,directory,account,source){
+function claimForSource(store,account,source){
   receivedCodeMessage(store,account,source);
-  const claim=store.one('SELECT instance,projects FROM bothouse_pair_claims WHERE account=? AND message=? AND source_revision=?',
+  return store.one('SELECT instance,projects FROM bothouse_pair_claims WHERE account=? AND message=? AND source_revision=?',
     account,source.id,source.revision);
+}
+
+function authorizedClaimProjects(claim,link){
+  if(!claim||link?.instance!==claim.instance||!Array.isArray(link.projects))return [];
+  return JSON.parse(claim.projects).filter(id=>link.projects.includes(id));
+}
+
+function checkClaimedRole(store,account,source,role){
+  const claim=claimForSource(store,account,source),link=active(store,account);
+  if(role.kind!=='ai'||role.source!=='bothouse'||!authorizedClaimProjects(claim,link).includes(role.id))
+    fail(409,'bothouse_unavailable','当前账号无法从这条配对消息联系此角色');
+}
+
+async function claimedRoles(store,directory,account,source){
+  const claim=claimForSource(store,account,source);
   if(!claim)return {claimed:false,roles:[]};
   const link=active(store,account);
-  if(link?.instance!==claim.instance||!Array.isArray(link.projects))return {claimed:true,roles:[]};
-  const projects=JSON.parse(claim.projects).filter(id=>link.projects.includes(id));
+  const projects=authorizedClaimProjects(claim,link);
   if(!projects.length)return {claimed:true,roles:[]};
   const roster=await directory.list(account,undefined,{readOnly:true});
   receivedCodeMessage(store,account,source);
@@ -133,4 +147,4 @@ function redeem(store,account,body) {
     return {paired:true,...(pairClaimed&&{pairClaimed})};
   });
 }
-module.exports={active,checkAccount,revoke,issue,redeem,shareProject,claimedRoles};
+module.exports={active,checkAccount,revoke,issue,redeem,shareProject,claimedRoles,checkClaimedRole};

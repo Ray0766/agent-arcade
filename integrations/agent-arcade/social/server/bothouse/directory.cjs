@@ -83,11 +83,12 @@ function bothouseDirectory(store, request) {
     const requested=typeof body.number==='string' && body.number.toLowerCase();
     if (!targetNumber.test(requested)) fail(409,'bothouse_unavailable','此账号暂时无法联系这位 Bothouse 角色');
     const revision=pairing.active(store,account)?.revision;
-    const role = byNumber((await list(account,requested)).contacts,requested);
-    if(!stillCurrent()||pairing.active(store,account)?.revision!==revision)
-      fail(409,'account_changed','请回到当前账号');
-    if (!role?.configured) fail(409,'bothouse_unavailable','此账号暂时无法联系这位 Bothouse 角色');
+    const role=byNumber((await list(account,requested,{readOnly:body.claimSource!==undefined})).contacts,requested);
     return store.transaction(()=>{
+      if(!stillCurrent()||pairing.active(store,account)?.revision!==revision)
+        fail(409,'account_changed','请回到当前账号');
+      if(!role?.configured)fail(409,'bothouse_unavailable','此账号暂时无法联系这位 Bothouse 角色');
+      if(body.claimSource!==undefined)pairing.checkClaimedRole(store,account,body.claimSource,role);
       const number=role.legacyNumber && store.direct(account,role.legacyNumber) ? role.legacyNumber : role.number;
       install({...role,number});
       return {conversation:store.openDirect(account,number)};
