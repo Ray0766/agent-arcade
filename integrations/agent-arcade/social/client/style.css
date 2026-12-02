@@ -459,3 +459,8 @@ button.message-quote { display:block; width:100%; font:inherit; color:inherit; b
 .message-quote strong { display:block; font-size:.85em; }
 .reply-target:not([hidden]) { display:flex; align-items:center; gap:.5rem; grid-column:1/-1; }
 .reply-target span { flex:1; }
+
+.direct-shared-files {display:grid;gap:8px;min-width:0}
+.direct-shared-files .group-shared-file {display:grid;gap:4px;min-width:0}
+.direct-shared-files .group-shared-file p {margin:0;overflow-wrap:anywhere}
+.direct-shared-files .group-shared-file button {justify-self:start;margin-top:4px;min-height:44px}

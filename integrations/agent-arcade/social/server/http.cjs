@@ -389,10 +389,10 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
       }
       if (!['GET','POST'].includes(req.method)) fail(405,'method','请求方法无效');
       const [collection,chat,action,message,asset,variant]=parts;
-      if(collection==='conversations'&&parts.length===4&&action==='shared-media'&&message==='files'&&req.method==='GET'){
+      if(collection==='conversations'&&parts.length===4&&action==='shared-media'&&['files','direct-files'].includes(message)&&req.method==='GET'){
         const account=current(store,req);
         if(req.headers['x-social-account']!==account)fail(409,'file_session','账号已切换，请重新打开群文件');
-        const page=groupSharedFiles(store,account,chat,url.searchParams);
+        const page=groupSharedFiles(store,account,chat,url.searchParams,message==='direct-files');
         res.setHeader('Content-Type','application/json; charset=utf-8');
         return res.end(JSON.stringify(page));
       }
