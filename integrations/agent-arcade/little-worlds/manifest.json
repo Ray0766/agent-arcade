@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "386535bcf744af75437f6c42a960e9d6dfaa2a57",
-  "worldTree": "c9c7b02f79a4bafa6b0e6b52f268809b08de4a29",
-  "patchSHA256": "82576bc7257fc3cdc3632adc8bd1bf0120cfcd6ca5731e393cf804f22d525db7",
+  "worldRevision": "8d85256f4387f3515fd01d47382ba76ab5c58030",
+  "worldTree": "9116d13258d0b670ce38b3a73f43500b4c4eabd4",
+  "patchSHA256": "d71963fab0a30f2ccffac690630331862ed13cdeb2221e933c298001cc2345d6",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -565,8 +565,8 @@
     {
       "action": "M",
       "path": "src/client/colony.ts",
-      "blob": "775393f5b61364a46449658d8006a8068899e403",
-      "sha256": "2d09e4c75f653722e3dd9f969065572e64e92b6ed0411a27a4e5ad41fe7e6d63"
+      "blob": "fc00b2da25291547496d8b3e7ed7c00a225e2149",
+      "sha256": "fcfb0f9974abcfb83289dee6dd7eba323dc8177881330e372eaef7d2c18ca8bb"
     },
     {
       "path": "src/client/courtyard-bed-palette.css",
@@ -601,8 +601,8 @@
     {
       "path": "src/client/courtyard-planting-art.ts",
       "action": "A",
-      "blob": "d9cbec72bb2e25f8faea4eafd2db29d2995a4c8f",
-      "sha256": "f544ec492f65e1a1f989668ff195de6d74f9ee27cc8d2f194c6ce4199c7de0a6"
+      "blob": "48d9447f9a182b1ce1c01648c84a64ea8868b2bd",
+      "sha256": "9f303088ba5739970a1214bb2fe1291a6fe2b4e1bbfa265f2b43e01a776b67ec"
     },
     {
       "path": "src/client/courtyard-stamp-card.css",
@@ -667,8 +667,8 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "c0547311e9bbfb15b33ce4569d604074368a9447",
-      "sha256": "69a850571baa770653d1b9230abe4ffdf86d7fd033d73ac26459884e51e69169"
+      "blob": "1d14316c8c422837bb1ab890f7d712047c9ed8a4",
+      "sha256": "02131d65de64fc4dc1d87e56131c429d783200ca4d8db338f41347066cf83459"
     },
     {
       "action": "M",
@@ -681,6 +681,24 @@
       "path": "src/client/nature-art.ts",
       "blob": "860ec768c665dbc033e9a3d2c76c5b5ba1e67017",
       "sha256": "842284285561bc174734a16e2318604d0394c08845d3a7f15fb552f9d60edae1"
+    },
+    {
+      "path": "src/client/nell-home-garden-art.ts",
+      "action": "A",
+      "blob": "46ca2b94d5932c37de3e7dceb8b51d4b23097087",
+      "sha256": "32053cf3c1981565d1250efe2bb305517585b0f53dc9dfc45e3a3cb869db53fa"
+    },
+    {
+      "path": "src/client/nell-home-garden-controls.css",
+      "action": "A",
+      "blob": "d16906b53dae285615a6a15daadccbe187c52cfc",
+      "sha256": "49c531d30bc51a9c0f3ac6c77ba308ad2d09757738d91a8834995796be146d2c"
+    },
+    {
+      "path": "src/client/nell-home-garden-controls.ts",
+      "action": "A",
+      "blob": "0f98d8bb4630db6a0daf414d7bf8a921ea34ae3e",
+      "sha256": "583f36d6a5764600d160a1b2fcd2d09d81d76e17d5c75451c39e3fa204420d60"
     },
     {
       "path": "src/client/nell-seedling-art.ts",
@@ -871,8 +889,8 @@
     {
       "path": "src/client/visitor-watering.ts",
       "action": "A",
-      "blob": "446b6989cc15d3395de6976594b72dca1ee2a1b9",
-      "sha256": "bb0cdb0e1d8af91c50a2dfa3b4b36f271aff41e007061b3b628d5826b21e6303"
+      "blob": "cd87f0700bc75c315d6034ee424906bbc5390856",
+      "sha256": "034d178ada1e93b4d92164a35ab66ef3e8a0af76ffd423b01cc02b72bba2fbc8"
     },
     {
       "path": "src/client/watering-tool.ts",
@@ -937,8 +955,14 @@
     {
       "action": "M",
       "path": "src/server/index.ts",
-      "blob": "2c0ca7878d6b7ca09d6fe5c4c4061d2ba91d99bd",
-      "sha256": "200569bc437149fa81f9e656c9491048a8dc7612f3f2c49d186a403326fecae7"
+      "blob": "1b2956ccd074733432d8a005d2adc5a71ba38e52",
+      "sha256": "19731a56c7e6fc5cc32882ec19a171df285009fd687b1b359e19f0aae37beb9c"
+    },
+    {
+      "path": "src/server/nell-home-garden.ts",
+      "action": "A",
+      "blob": "d065e1fdef9906855afc4e5239d6394a8b55cb2d",
+      "sha256": "703b9c52b243d38a96f00960c5e3553e3fe497f1567be61f6027903f9a248f09"
     },
     {
       "path": "src/server/nell-seedlings.ts",
@@ -973,8 +997,8 @@
     {
       "action": "M",
       "path": "src/server/store.ts",
-      "blob": "c77b130bf06143055b5db2f2c370d16d33bdc47c",
-      "sha256": "9b2de57c54a054d6982c787e12349897080f6c8e0cb1f54c9aa8d7cd46bb0d48"
+      "blob": "21eb8e2ed07ce264fbb36cedb512129650a7c557",
+      "sha256": "f28235cb0f5f9d0285ca1f25580b43cd079389eb7db329d2c9d8bcb73c516176"
     },
     {
       "path": "src/server/town-post.ts",
@@ -995,6 +1019,12 @@
       "sha256": "b8dad265fe7b14304ad94e4c0b1b9c7216b9f1f9913966fa4cd2aeaad2c25745"
     },
     {
+      "path": "src/shared/nell-home-garden.ts",
+      "action": "A",
+      "blob": "8a1110a78ea954712470fe71ac3a37941c699a6d",
+      "sha256": "08d9e2cb051dca70f5aa920e7919e539727547166d04e25034f352d64afe792b"
+    },
+    {
       "path": "src/shared/nell-seedlings.ts",
       "action": "A",
       "blob": "7857ccba93a7a13ff6ff14ad3a9a2d1a1aa32887",
@@ -1009,8 +1039,8 @@
     {
       "action": "M",
       "path": "src/shared/planets.ts",
-      "blob": "d88ddca62733bb6099a4895446ef484c27329aa9",
-      "sha256": "19d5fc57942192d33f948110729477668772541202b9221d25001035fbb5aaf0"
+      "blob": "f721a224f445ccaa7eb2420806d827b0e545a276",
+      "sha256": "4111ae5b9d7dfa560f247bb47e4c62c94cd2d8b64510cf83a50bc68cea208282"
     },
     {
       "action": "A",
