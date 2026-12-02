@@ -28,6 +28,7 @@ let membershipRevision, historyContext, historyFinder;
 let socialVisible=true;
 let dialogDismiss;
 const pollVotes=new Map();
+const groupEventResponses=new Map();
 const readThrough=new Map(), readFlights=new Map();
 let inlineVoice, messageAction;
 let feedScope='friends', feedCursor=null, feedRead=0, pendingPost;
@@ -341,6 +342,7 @@ function toggleAuthMode(mode) {
 }
 function leaveSession({discardFeedback=false,expired=false}={}) {
   pollVotes.clear();
+  groupEventResponses.clear();
   closeStartMenu();
   if(expired)for(const key of localDraftKeys(draftScope))refreshLocalDraft(key.slice(draftScope.prefix.length));
   interruptedDrafts=expired?suspendChatDrafts(user?.number,[...drafts],chat):undefined;
@@ -1403,6 +1405,7 @@ function showChatHeader() {
     chatAvatar.replaceChildren(humanPeer?personAvatar(humanPeer):avatar(meta.title,avatarSeed,artwork));
   }
   $('#group-poll-create').hidden=meta.type!=='group'||user.kind!=='human';
+  $('#group-event-create').hidden=$('#group-poll-create').hidden;
   $('#members').hidden=meta.type!=='group';
   $('#ai-cloud').hidden=legacyPersonal?!cloud?.enabled:!cloud&&!awaitingAiConsent;
   if(personalAiProfileButton)personalAiProfileButton.hidden=meta.personalAiOwner!==true;
@@ -1701,6 +1704,7 @@ async function openChat(id,expectedAccount,reload=false) {
   renderDirectory();
   historyView.replaceChildren();
   pollVotes.clear();
+  groupEventResponses.clear();
   resetOlderPage();
   if(!id) return;
   historyView.append(empty('正在打开会话…',button('返回消息',()=>goTab('messages'))));
@@ -1852,6 +1856,7 @@ function renderHistory(scroll) {
   const focusedAction=document.activeElement?.dataset?.messageAction;
   const focusedReaction=document.activeElement?.dataset?.messageReaction;
   const focusedAnchor=document.activeElement?.classList.contains('history-anchor')?historyContext?.anchor:undefined;
+  const focusedEvent=document.activeElement?.dataset?.eventAction;
   const focusedPollOption=document.activeElement?.dataset?.pollOption;
   const focusedOlder=document.activeElement===olderButton;
   const nodes=[];
@@ -1921,6 +1926,8 @@ function renderHistory(scroll) {
         paintVoice(control,message.attachment.durationMs);
       }
       content.append(meta,control);
+    }else if(message.event&&!message.removed){
+      content.append(meta,groupEventCard(message));
     }else if(message.poll&&!message.removed){
       content.append(meta,groupPollCard(message));
     }else if(message.webResults?.length&&!message.removed){
@@ -1956,6 +1963,7 @@ function renderHistory(scroll) {
     nodes.push(bubble);
   }
   historyView.replaceChildren(...nodes);
+  if(focusedEvent)historyView.querySelector('[data-event-action="'+focusedEvent+'"]')?.focus({preventScroll:true});
   if(focusedPollOption)historyView.querySelector('[data-poll-option="'+focusedPollOption+'"]')?.focus({preventScroll:true});
   if(focusedOlder&&olderButton.isConnected)olderButton.focus({preventScroll:true});
   if(!resolveMessageAction())messageActions.hidePopover();
@@ -2157,6 +2165,9 @@ function mergeHistoryRows(previous,rows,append){
     if(!previous?append:previous.aiReply==='pending'&&['answered','failed'].includes(row.aiReply)){
       known.set(row.id,previous?{...row,reactions:previous.reactions}:row);
       changed=true;
+    }else if(previous?.event&&!previous.removed&&row.event?.version>previous.event.version){
+      known.set(row.id,{...previous,event:row.event});
+      changed=true;
     }else if(previous?.poll&&!previous.removed&&row.poll?.version>previous.poll.version){
       known.set(row.id,{...previous,poll:row.poll});
       changed=true;
@@ -2203,6 +2214,7 @@ async function syncHistory(loadOlder=false) {
     const reactionIds=loadOlder?'':visibleReactionIds(), reactionAtStart=reactionMutation;
     const data=await api(thread(id)+'/messages?'+cursor+'&limit='+pageSize+'&removedAfter='+moderationCursor+
       (reactionIds?'&reactionIds='+reactionIds:'')+
+      (reactionIds&&visibleHistory().some(row=>row.event)?'&eventUpdates=1':'')+
       (reactionIds&&visibleHistory().some(row=>row.poll)?'&pollUpdates=1':''),undefined,{expectedAccount:user.number});
     if(generation!==epoch||chatVisit!==visit||loadOlder&&historyContext!==context) return false;
     if(data.moderation&&(data.moderation.historyFloor!==historyFloor||
@@ -2221,7 +2233,9 @@ async function syncHistory(loadOlder=false) {
     }else historyAfter=Math.max(historyAfter,data.messages.at(-1)?.id??0);
     const nearEnd=historyView.scrollHeight-historyView.scrollTop-historyView.clientHeight<100;
     merge(data.messages,loadOlder?'prepend':nearEnd?'end':'keep',data.moderation?.removedIds,loadOlder&&!!context);
-    if(applyPollUpdates(data.pollUpdates))renderHistory('keep');
+    const pollChanged=applyPollUpdates(data.pollUpdates);
+    const eventChanged=applyGroupEventUpdates(data.eventUpdates);
+    if(pollChanged||eventChanged)renderHistory('keep');
     if(reactionAtStart===reactionMutation)applyReactionUpdates(data.reactionUpdates);
     if(!loadOlder&&nearEnd)void acknowledgeRead();
     return true;
@@ -4408,11 +4422,169 @@ function confirmLeaveGroup(group) {
   const scope=openDialog('退出群聊',[el('p','退出「'+group.title+'」后，你将无法再查看或发送该群的消息。'),actions],group.id);
   cancel.focus();
 }
-function groupPollContext(){
+function groupMessageContext(){
   if(user?.kind!=='human'||conversation?.type!=='group'||!membershipRevision)return;
   const id=chat,account=user.number,epoch=generation,visit=chatVisit,revision=membershipRevision;
   return {id,account,revision,current:()=>generation===epoch&&chatVisit===visit&&chat===id&&membershipRevision===revision};
 }
+function groupEventDate(startsAt,timeZone){
+  return new Intl.DateTimeFormat('zh-CN',{timeZone,year:'numeric',month:'long',day:'numeric',
+    weekday:'long',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(startsAt));
+}
+function groupEventZone(startsAt,timeZone){
+  const zone=new Intl.DateTimeFormat('zh-CN',{timeZone,timeZoneName:'shortOffset'})
+    .formatToParts(new Date(startsAt)).find(part=>part.type==='timeZoneName')?.value;
+  return zone?timeZone+' · '+zone:timeZone;
+}
+function groupEventError(error){
+  if(error.message==='event_invalid')return '请检查活动名称、集合时间和地点。';
+  if(['event_session','event_human_only','group_required','unknown_chat'].includes(error.message))return '群成员身份已变化，请重新打开群聊。';
+  if(error.message==='unknown_event')return '这条活动已不可查看。';
+  if(error.message==='message_conflict')return '群消息已更新，请核对后再提交。';
+  return textError(error);
+}
+function groupEventCard(message){
+  const event=message.event,state=groupEventResponses.get(message.id);
+  const card=el('section',null,'group-event-card');
+  const heading=el('h3',event.title);
+  const facts=el('dl',null,'group-event-facts');
+  const when=el('time',groupEventDate(event.startsAt,event.timeZone));
+  when.dateTime=event.startsAt;
+  const dateValue=el('dd');
+  dateValue.append(when,el('small',groupEventZone(event.startsAt,event.timeZone),'group-event-zone'));
+  facts.append(el('dt','时间'),dateValue,el('dt','地点'),el('dd',event.location));
+  const roster=el('p',event.total+' 人参加','minor group-event-participants');
+  const names=event.participants;
+  if(names.length){
+    const nameCounts=new Map();
+    for(const {displayName} of names)nameCounts.set(displayName,(nameCounts.get(displayName)??0)+1);
+    const labels=names.map(({displayName,number})=>nameCounts.get(displayName)>1?displayName+'（'+number+'）':displayName);
+    roster.append(' · '+labels.join('、'));
+  }
+  const response=el('div',null,'group-event-response');
+  response.append(el('span',event.myAttending?'你已参加':'你未参加',
+    event.myAttending?'minor group-event-joined':'minor'));
+  if(groupMessageContext()){
+    const change=button(event.myAttending?'取消参加':'参加',
+      ()=>void changeGroupEventAttendance(message.id,!event.myAttending),event.myAttending?'outline':'primary');
+    change.dataset.eventAction=message.id;
+    if(state?.busy)change.setAttribute('aria-disabled','true');
+    response.append(change);
+  }
+  const feedback=el('p',state?.busy?'正在提交…':state?.error??'','feedback');
+  feedback.setAttribute('role','status');
+  card.append(el('small','群活动','minor'),heading,facts,roster,response,feedback);
+  return card;
+}
+function applyGroupEventUpdates(updates){
+  if(!updates||!Object.keys(updates).length)return false;
+  const before=visibleHistory();
+  const update=rows=>rows.map(row=>{
+    const latest=updates[row.id];
+    if(!row.event||row.removed||!(latest?.version>row.event.version))return row;
+    const pending=groupEventResponses.get(row.id);
+    if(pending?.error&&pending.attending===latest.myAttending)groupEventResponses.delete(row.id);
+    return {...row,event:latest};
+  });
+  messages=update(messages);
+  if(historyContext)historyContext.messages=update(historyContext.messages);
+  return visibleHistory().some((row,index)=>row!==before[index]);
+}
+async function changeGroupEventAttendance(id,attending){
+  const context=groupMessageContext();
+  const row=visibleHistory().find(item=>item.id===id&&!item.removed);
+  const previous=groupEventResponses.get(id);
+  if(!context||!row?.event||previous?.busy||row.event.myAttending===attending)return;
+  const clientId=previous?.attending===attending?previous.clientId:clientNonce();
+  const state={attending,clientId,busy:true};
+  groupEventResponses.set(id,state);
+  renderHistory('keep');
+  const {account,revision}=context;
+  try{
+    const {event}=await api(thread(context.id)+'/messages/'+id+'/attendance',
+      {expectedAccount:account,membershipRevision:revision,clientId,attending},{expectedAccount:account});
+    if(!context.current())return;
+    groupEventResponses.delete(id);
+    applyGroupEventUpdates({[id]:event});
+  }catch(error){
+    if(!context.current())return;
+    const latest=visibleHistory().find(item=>item.id===id&&!item.removed)?.event;
+    if(latest?.myAttending===attending)groupEventResponses.delete(id);
+    else state.error=groupEventError(error);
+    if(['unknown_event','event_session'].includes(error.message))void sync();
+  }finally{
+    if(context.current()){state.busy=false;renderHistory('keep');}
+  }
+}
+$('#group-event-create').addEventListener('click',()=>{
+  const context=groupMessageContext();
+  if(!context)return;
+  chatSettings.hidePopover();
+  const form=el('form',null,'group-event-form');
+  const title=field('活动名称','title');
+  const starts=field('集合时间','startsAt');
+  starts.input.type='datetime-local';
+  const timeZone=deviceTimeZone();
+  starts.node.append(el('small','活动时间按 '+timeZone+' 显示','group-event-zone'));
+  const location=field('集合地点','location');
+  const send=el('button','发布活动','primary');
+  send.type='submit';
+  const cancel=button('取消',()=>{if(!busy)closeDialog();});
+  const actions=el('div',null,'actions');
+  actions.append(cancel,send);
+  form.append(title.node,starts.node,location.node,actions);
+  const scope=openDialog('发起群活动',[form],context.id);
+  const current=()=>context.current()&&scope===dialogGeneration;
+  const feedback=$('#dialog-error');
+  let busy=false,prepared;
+  const inputs=[title.input,starts.input,location.input];
+  function paint(){
+    for(const input of inputs)input.readOnly=busy||Boolean(prepared);
+    send.disabled=cancel.disabled=busy;
+    send.textContent=busy?'正在发布…':prepared?'重试发布':'发布活动';
+  }
+  dialogDismiss=()=>{if(!busy)closeDialog();};
+  form.addEventListener('input',()=>{feedback.textContent='';});
+  title.input.focus();
+  form.addEventListener('submit',async e=>{
+    e.preventDefault();
+    if(!current()||busy)return;
+    feedback.textContent='';
+    if(!prepared){
+      const name=title.input.value.trim(),place=location.input.value.trim();
+      const wall=starts.input.value;
+      const start=new Date(wall);
+      const pad=value=>String(value).padStart(2,'0');
+      const interpreted=Number.isFinite(start.getTime())&&[`${start.getFullYear()}-${pad(start.getMonth()+1)}-${pad(start.getDate())}`,
+        `${pad(start.getHours())}:${pad(start.getMinutes())}`].join('T');
+      if(!name||!place||Array.from(name).length>80||Array.from(place).length>160||
+        interpreted!==wall||deviceTimeZone()!==timeZone){
+        feedback.textContent=groupEventError(Error('event_invalid'));
+        return;
+      }
+      prepared={title:name,startsAt:start.toISOString(),timeZone,location:place,
+        expectedAccount:context.account,membershipRevision:context.revision,clientId:clientNonce()};
+    }
+    busy=true;
+    paint();
+    try{
+      const {message}=await api(thread(context.id)+'/events',prepared,{expectedAccount:context.account});
+      if(!current())return;
+      if(historyContext){historyContext=undefined;resetOlderPage();}
+      merge([message],'end');
+      closeDialog();
+      void sync();
+    }catch(error){
+      if(!current())return;
+      if(error.status===400||error.status===422||error.message==='message_conflict')prepared=undefined;
+      feedback.textContent=groupEventError(error);
+    }finally{
+      busy=false;
+      if(current())paint();
+    }
+  });
+});
+
 function groupPollError(error){
   if(error.message==='poll_invalid')return '请检查题目及选项。至少填写两项，内容不能重复。';
   if(error.message==='poll_option')return '这个选项已不可用，请刷新后再试。';
@@ -4441,7 +4613,7 @@ function groupPollCard(message){
   const card=el('section',null,'group-poll-card');
   const title=el('h3',poll.question);
   const choices=el('div',null,'group-poll-options');
-  const canVote=Boolean(groupPollContext());
+  const canVote=Boolean(groupMessageContext());
   choices.setAttribute('role','group');
   choices.setAttribute('aria-label',poll.question);
   for(const option of poll.options){
@@ -4462,7 +4634,7 @@ function groupPollCard(message){
   return card;
 }
 async function voteInGroupPoll(message,optionId){
-  const context=groupPollContext();
+  const context=groupMessageContext();
   const row=visibleHistory().find(item=>item.id===message.id&&!item.removed);
   const previous=pollVotes.get(message.id);
   if(!context||!row?.poll||previous?.busy||row.poll.myOptionId===optionId)return;
@@ -4487,7 +4659,7 @@ async function voteInGroupPoll(message,optionId){
   }
 }
 $('#group-poll-create').addEventListener('click',()=>{
-  const context=groupPollContext();
+  const context=groupMessageContext();
   if(!context)return;
   chatSettings.hidePopover();
   const form=el('form',null,'group-poll-form');
