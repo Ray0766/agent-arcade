@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "833abc61f64658d0b9dce2b98d0238d5d7366a2e",
-  "worldTree": "8b55a00d364d406c0be70af3f64ec573fa795882",
-  "patchSHA256": "9ccc0615f0c4dad4a93f66c54c4e6dfe96171a95ef970ac4083be65ac46ee87e",
+  "worldRevision": "83d63877d06888baca1aa236c8e8d81a9deb5888",
+  "worldTree": "ac62bb8d8e1f1b362589bf40c117da7db36b39a0",
+  "patchSHA256": "6da07533551aef2c44523e7b9a2ff0f82256d1f0ad885bbc46271b367d54d7dd",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -715,14 +715,14 @@
     {
       "path": "src/client/home-courtyard-puzzle.css",
       "action": "A",
-      "blob": "a01bb71ac6e96d0c40b0858b9705c316dbbf7383",
-      "sha256": "8e63f00e55559556bba84ff0d14103a841184517b34490913e291ed91a123a91"
+      "blob": "c43d987f4808332e2dcaee0dc2523c8a059460be",
+      "sha256": "420e18dcd027a72faeac95004b8ca13c4ad08495e2730c38a6e33b096ef6badf"
     },
     {
       "path": "src/client/home-courtyard-puzzle.ts",
       "action": "A",
-      "blob": "40529d7bfa3a9c1745e73df5a693a140c9bf397b",
-      "sha256": "d96be69b7f51a07b1a68ee95e69af5223bf8798aae34652a49392d9b0dbd782e"
+      "blob": "6cafd4943c0c31946b4ac546d2ffe33b719c2f56",
+      "sha256": "d3036e738a6d05a53859fabdf199a4c93d2ba1657ea59d261be4ba856398b4d3"
     },
     {
       "action": "A",
@@ -739,8 +739,8 @@
     {
       "action": "M",
       "path": "src/client/home-interior.ts",
-      "blob": "faaa8d2c33ad1a7fb6d502ea550641540fe14b94",
-      "sha256": "7521dc114349c50cbb918680ee2d77122ad851410a897a96a4a4348032f8d33c"
+      "blob": "2883adfd12f587e7b6cde40bd1f490790b76cddc",
+      "sha256": "b14ea063dd8cbe1c7ae1beacc48dacaf88e0bb7447a8de1d6f7e279536ac3908"
     },
     {
       "path": "src/client/home-journal.css",
@@ -1117,20 +1117,20 @@
     {
       "path": "src/server/home-workshop-photo.ts",
       "action": "A",
-      "blob": "6cb19a43fc2ed30ab8a38176336a766c4ae51d22",
-      "sha256": "cfd818b7b634d06eece58b225b2be8f691b29f93a44712d16c080e1236cb3ddf"
+      "blob": "641897dde714fecdd10944690869d78946f18b44",
+      "sha256": "5f85d8ef2035b4a38da709f899a22f98ddf8025a19fc7e4adda60b25a45b82bd"
     },
     {
       "path": "src/server/home.ts",
       "action": "M",
-      "blob": "f0c4f681c2e724ae8ce50727e1241cd2b9b60c08",
-      "sha256": "b89cb051436b8834a35977420bef20c6c29c552b041d4474b2a87dbf03a5336f"
+      "blob": "8a3308ba1dba375646ec5e170a9cf2b52e1af02d",
+      "sha256": "c530804efaf7609ace55294a6911dba85975ad9e257f3e19e1863b26c7c1ee02"
     },
     {
       "action": "M",
       "path": "src/server/index.ts",
-      "blob": "3898529024843fce3bdc1633033f43041707a192",
-      "sha256": "0e64cf548c6903be19ccf05b1f2689d88507b402d9f2b16ff09a2004964943fe"
+      "blob": "48f00744b07dddb50fdf688272e6b06f549fd6d8",
+      "sha256": "0b9db0d6af0f0f1e3b190f08155ce179311a19e9a1f50a12e24cba307d399c8c"
     },
     {
       "action": "A",
@@ -1165,8 +1165,8 @@
     {
       "action": "M",
       "path": "src/server/store.ts",
-      "blob": "95cde52e86fa6ddfed519f26ec100ca117a76e82",
-      "sha256": "e615d194fe6a0baf6f28fae9bd49ff89e69f6a5a5a35cb72a9625fc401b4559f"
+      "blob": "5e39644476d820aa8a3979789d3f64780b242efd",
+      "sha256": "0c8a6233fef251e846fbce2a0dac121f0f8f64c50a13709e91096b7be47f7cd0"
     },
     {
       "action": "A",
@@ -1195,8 +1195,8 @@
     {
       "path": "src/shared/home.ts",
       "action": "M",
-      "blob": "4bf486557b5742997934003a2b70a8ee0fc7f1c5",
-      "sha256": "2bf47b68b127aec7f5fbeb71c59020c703cc77b67edd19955d10b1cf52165e48"
+      "blob": "8df0b0108e02f5879a694c7b5960327053418b7c",
+      "sha256": "996cdb29f158f79cf5bb9f6629edd251cab19fc044cb0a036999933c6d54b602"
     },
     {
       "action": "A",
