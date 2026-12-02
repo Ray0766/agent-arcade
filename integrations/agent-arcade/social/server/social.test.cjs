@@ -197,6 +197,7 @@ test('group feed snapshots use confirmed recipients and the original friendship 
   const {post}=await a(feed,photo([second,first]),200,headers);
   const pathToPost=feed+'/'+post.id,comments=pathToPost+'/comments',original=pathToPost+'/images/1';
   assert.equal((await b(pathToPost)).post.audience,'group');
+  assert.deepEqual((await b(feed+'?author='+owner)).posts.map(p=>p.id),[post.id]);
   assert.deepEqual(await b(original),image);
   assert.deepEqual((await b(album)).photos.map(p=>p.id),[post.id]);
   const comment=(session,account,text,clientId,replyTo)=>session(comments,{expectedAccount:account,text,clientId,replyTo});
@@ -221,6 +222,7 @@ test('group feed snapshots use confirmed recipients and the original friendship 
     await session(pathToPost+'/report',{reason:'不可举报'},404,{'X-Social-Account':account});
     assert.deepEqual(await session(original,undefined,404),await session(feed+'/99999999/images/1',undefined,404));
     assert(!(await session(feed+'?comments=1')).posts.some(p=>p.id===post.id));
+    assert(!(await session(feed+'?author='+owner)).posts.some(p=>p.id===post.id));
     assert.deepEqual((await session(inbox)).replies,[]);
     await session(inbox+'/'+ownerReply,undefined,404);
   }
@@ -484,6 +486,8 @@ test('owner-only feed posts stay private across list, detail, album, interaction
   await author('/friend-feed',{...publish,clientId:'bad_audience',audience:null},400);
   const listing=async (session,scope)=>(await session('/friend-feed?scope='+scope+'&comments=1')).posts;
   assert.deepEqual((await listing(friend,'friends')).map(p=>p.id),[sharedPhoto.id,oldPost.id]);
+  assert.deepEqual((await friend('/friend-feed?author='+owner)).posts.map(p=>p.id),[sharedPhoto.id,oldPost.id]);
+  assert.deepEqual((await friend('/friend-feed?author='+viewer)).posts,[]);
   assert.deepEqual((await listing(author,'mine')).map(p=>p.id),[sharedPhoto.id,privatePhoto.id,privateText.id,oldPost.id]);
   assert.equal((await friend('/friend-feed/'+oldPost.id)).post.audience,'friends');
   assert.equal((await author('/friend-feed/'+privateText.id)).post.text,publish.text);
