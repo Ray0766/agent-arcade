@@ -1475,10 +1475,10 @@ index 7a870819b29ebed6159a71a69de0600400265e76..bf706cd6fa139b03cabbd15bbdea1995
 +  language = saved === 'en' || saved === 'zh' ? saved : fallback;
    document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'en';
 diff --git a/src/client/main.ts b/src/client/main.ts
-index 0639a7b2e636be2963ca2599618308f12632025a..a7c125d2b3ba6d651ebee4a6303a8e0299c21618 100644
+index 0639a7b2e636be2963ca2599618308f12632025a..d8c6396a2fe29ceaca007caa0e104b8df7e69668 100644
 --- a/src/client/main.ts
 +++ b/src/client/main.ts
-@@ -26,14 +26,19 @@ import { mountOnboarding } from './onboarding.ts';
+@@ -26,14 +26,20 @@ import { mountOnboarding } from './onboarding.ts';
  import { mountTutorial } from './tutorial.ts';
  import type {TutorialRouteFeedback} from './tutorial.ts';
  import { createWorldGuide } from './world-guide.ts';
@@ -1491,6 +1491,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a7c125d2b3ba6d651ebee4a6303a8e02
 +import { CourtyardStampCard } from './courtyard-stamp-card.ts';
 +import { VisitorWatering } from './visitor-watering.ts';
 +import { VisitorCourtyardRadio } from './visitor-courtyard-radio.ts';
++import { CourtyardRadioDuetControls } from './courtyard-radio-duet-controls.ts';
  import { GroundPresence } from './presence.ts';
  import { PresenceVisitGate } from './presence-visit.ts';
  import { canAcceptPlayer, isDoorOnlyRevision } from './sync.ts';
@@ -1499,7 +1500,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a7c125d2b3ba6d651ebee4a6303a8e02
  import { arrivalRetryDelay } from './arrival-retry.ts';
  import type { PresenceSnapshot } from '../shared/presence.ts';
  import { SpaceFlight } from './flight.ts';
-@@ -75,6 +80,7 @@ import type {TownResidentDefinition} from '../shared/town-residents.ts';
+@@ -75,6 +81,7 @@ import type {TownResidentDefinition} from '../shared/town-residents.ts';
  import {createVillageDrawing} from './village-drawing.ts';
  import {buildCameraFrame} from './build-camera.ts';
  import {arrivalViewScore} from './arrival-camera.ts';
@@ -1507,7 +1508,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a7c125d2b3ba6d651ebee4a6303a8e02
  import { HomeSetup } from './home-setup.ts';
  import { TeleportStations } from './teleport-station.ts';
  import { SaveProgress } from './save-progress.ts';
-@@ -83,7 +89,7 @@ import {mountWelcome} from './welcome.ts';
+@@ -83,7 +90,7 @@ import {mountWelcome} from './welcome.ts';
  import type {PhotoView} from './photo-mode.ts';
  
  initI18n();
@@ -1516,7 +1517,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a7c125d2b3ba6d651ebee4a6303a8e02
  
  const $ = <E extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as E;
  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-@@ -144,6 +150,27 @@ let residentConversationKey='';
+@@ -144,6 +151,27 @@ let residentConversationKey='';
  let queue: Promise<unknown> = Promise.resolve();
  const helpDialog = $<HTMLDialogElement>('help-dialog');
  const action = $<HTMLButtonElement>('interact');
@@ -1544,7 +1545,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a7c125d2b3ba6d651ebee4a6303a8e02
  function status(message: string, error = false) { setText($('save-status'), message); $('save-status').classList.toggle('error', error); }
  function renderSaveProgress(){
    if(!state||physicsMismatch)return;
-@@ -268,16 +295,20 @@ function accept(next: PlayerState) {
+@@ -268,16 +296,20 @@ function accept(next: PlayerState) {
    const design=(state.ship??defaultShip()).design;world.parked.setDesign(design);flight?.setDesign(design);renderer.domElement.dataset.shipDesign=world.parked.document;
    flight?.receive(state.flight,reconnecting);
    if(previousMode==='ground'&&state.flight.mode==='space'&&activePlanet==='hub'&&!reduced&&flight){departure={time:0,base:world.parked.root.position.clone(),start:camera.position.clone(),rotation:camera.quaternion.clone()};flight.presentation=true;document.body.classList.add('departing');notice('Departure clearance granted · Sunseed Harbour',4200);}
@@ -1570,7 +1571,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a7c125d2b3ba6d651ebee4a6303a8e02
    notice(error instanceof Error ? error.message : 'Could not save. Reconnecting…');
  }
  function renderTask() {
-@@ -317,6 +348,7 @@ renderer.domElement.addEventListener('webglcontextlost',event=>{
+@@ -317,6 +349,7 @@ renderer.domElement.addEventListener('webglcontextlost',event=>{
  setAttribute(renderer.domElement, 'aria-label', 'Little Worlds planet. Use WASD or arrows to walk, hold Shift to run; board your ship to fly between worlds.');
  worldMaterials().attachRenderer(renderer,textureFormat());
  const scene = new T.Scene();
@@ -1578,7 +1579,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a7c125d2b3ba6d651ebee4a6303a8e02
  const exteriorHomeDoor=createHomeDoor();scene.add(exteriorHomeDoor.root);exteriorHomeDoor.root.visible=false;
  const practical=createWorldPracticalLights();scene.add(practical.group);
  const camera = new T.PerspectiveCamera(52, innerWidth / innerHeight, .08, 2400);
-@@ -341,7 +373,56 @@ const tutorialRoute=createTutorialRoute(scene,{surfacePoint:(normal,offset=0)=>{
+@@ -341,7 +374,56 @@ const tutorialRoute=createTutorialRoute(scene,{surfacePoint:(normal,offset=0)=>{
    return point;
  }});
  const villagePolish=createVillagePolish(scene,{surfacePoint});
@@ -1636,7 +1637,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a7c125d2b3ba6d651ebee4a6303a8e02
  function tutorialContext(){
    const u=colony?.universe;if(!u||!state||u.currentPlanet.id!==state.planetId)return null;
    return {universe:u.player===state?u:{...u,player:state},online:online&&colony!.syncing,
-@@ -349,11 +430,15 @@ function tutorialContext(){
+@@ -349,11 +431,15 @@ function tutorialContext(){
      paused:photoPaused||!!colony?.paused||!!document.querySelector('dialog[open]'),touch:matchMedia('(pointer: coarse)').matches||navigator.maxTouchPoints>0,route:guideRouteFeedback,fixedIndoor:!!indoorRoomView.room||!!homeInterior?.active};
  }
  function frameVillageGuide(){
@@ -1656,7 +1657,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a7c125d2b3ba6d651ebee4a6303a8e02
    tutorialRoute.frame({position:walker?walker.up.toArray() as Vec3:SPAWN,target:guideTarget,planetId:activePlanet,radius:activeRadius,
      visible:visible&&!!context?.ready&&!worldGuide.active,paused:photoPaused||!!context?.paused,reducedMotion:reduced,time:elapsed,
      homeRoutes:planet?.homeManifest?.routes,routeRevision:planet?.revision,stationApproaches:guideStationApproaches,
-@@ -362,12 +447,17 @@ function frameVillageGuide(){
+@@ -362,12 +448,17 @@ function frameVillageGuide(){
    if(context&&planet&&groundWorld&&walker){
      const room=homeInterior?.guideContext(),indoor=!!room||!!indoorRoomView.room,feet=room?.feet??walker.up.clone().multiplyScalar(standing?.radius??groundRadius());
      const guideState=worldGuide.frame({universe:context.universe,position:walker.up.toArray() as Vec3,world:groundWorld,
@@ -1675,7 +1676,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a7c125d2b3ba6d651ebee4a6303a8e02
    renderer.domElement.dataset.tutorialStep=tutorial?.step?.kind??'';
    renderer.domElement.dataset.tutorialRoute=JSON.stringify(tutorialRoute.diagnostics);
    renderer.domElement.dataset.villagePolish=JSON.stringify(villagePolish.diagnostics);
-@@ -470,6 +560,12 @@ function prepareSurface(planet:PlanetView){
+@@ -470,6 +561,12 @@ function prepareSurface(planet:PlanetView){
  }
  configureGround();
  const player = courier('clay');scene.add(player.root);
@@ -1688,7 +1689,15 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a7c125d2b3ba6d651ebee4a6303a8e02
  // The same head/coat/shoulder/satchel/parcel set as the independent upper-body
  // framing contract. Bounds follow the actual current animation, including yaw.
  const cameraUpperMeshes:T.Mesh[]=[];
-@@ -538,14 +634,23 @@ function resize() { if(photoMode?.capturing)return;qualityApplyPending=false;ren
+@@ -528,6 +625,7 @@ function cameraAvatarFrame(){
+ type CameraRenderFrame=ReturnType<TownCameraCutaway['captureFrameRenderEvidence']>['frame']&{assetsRevision:number};
+ const avatarOcclusion=new AvatarOcclusion(player.root);
+ const presence=new GroundPresence(scene,renderer.domElement);
++const radioDuet=new CourtyardRadioDuetControls(interaction,music,busy=>courtyardRadio.setDuetBusy(busy),presence);
+ const silhouette = new T.Mesh(new T.CapsuleGeometry(.22, .90, 4, 8), new T.MeshBasicMaterial({color:'#ffdfa0',transparent:true,opacity:.24,depthTest:false,depthWrite:false}));
+ silhouette.visible=false;silhouette.renderOrder=100;scene.add(silhouette);
+ const destinationRing = new T.Mesh(new T.RingGeometry(.2,.27,24),new T.MeshBasicMaterial({color:'#fff7db',side:T.DoubleSide,transparent:true,opacity:.9,depthWrite:false}));
+@@ -538,14 +636,23 @@ function resize() { if(photoMode?.capturing)return;qualityApplyPending=false;ren
  window.addEventListener('resize',resize);resize();
  function clearInput() { keys.clear();joy.set(0,0);$('stick').style.transform='';target=null;pointerStart=null;mouseLook?.release(); }
  window.addEventListener('blur',clearInput);
@@ -1714,7 +1723,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a7c125d2b3ba6d651ebee4a6303a8e02
    }
  });
  window.addEventListener('keyup',event=>keys.delete(event.key.toLowerCase()));
-@@ -573,7 +678,7 @@ function probeParkedCamera(start:T.Vector3,end:T.Vector3,radius:number){
+@@ -573,7 +680,7 @@ function probeParkedCamera(start:T.Vector3,end:T.Vector3,radius:number){
  let pointerStart: {x:number;y:number;lastX:number;lastY:number;dragged:boolean} | null=null;
  const lookButton=$<HTMLButtonElement>('mouse-look');let lookMode='ready',lookHint='';
  function paintLookHint(){const hint=lookMode==='locked'?'Mouse to look · Esc for cursor':lookMode==='pending'?'Starting mouse look…':lookMode==='drag'?'Drag to look · click here to retry mouse look':'Click to look · WASD to walk';if(hint!==lookHint){lookHint=hint;setText(lookButton,hint);}}
@@ -1723,7 +1732,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a7c125d2b3ba6d651ebee4a6303a8e02
  function canLook(){return canSceneInput()&&!indoorRoomView.room;}
  function turnLook(x:number,y:number){const next=lookDelta(x,y,cameraPitch);walker.turnView(next.yaw);cameraPitch=next.pitch;target=null;}
  const mouseLook=createMouseLook({element:renderer.domElement,canLook:()=>canLook()&&!overview,move:turnLook,released:()=>{clearInput();flight?.clear();},changed:mode=>{
-@@ -584,7 +689,7 @@ lookButton.onclick=()=>{clearInput();mouseLook?.request();lookButton.blur();};
+@@ -584,7 +691,7 @@ lookButton.onclick=()=>{clearInput();mouseLook?.request();lookButton.blur();};
  renderer.domElement.addEventListener('pointerdown',e=> {
    if(!canSceneInput()||e.button!==0)return;
    if(mouseLook.locked())return;
@@ -1732,7 +1741,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a7c125d2b3ba6d651ebee4a6303a8e02
    pointerStart={x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY,dragged:false};renderer.domElement.setPointerCapture(e.pointerId);
  });
  renderer.domElement.addEventListener('pointermove',e=>{
-@@ -597,7 +702,12 @@ renderer.domElement.addEventListener('pointercancel',()=>pointerStart=null);
+@@ -597,7 +704,12 @@ renderer.domElement.addEventListener('pointercancel',()=>pointerStart=null);
  renderer.domElement.addEventListener('lostpointercapture',()=>pointerStart=null);
  renderer.domElement.addEventListener('pointerup',e=> {
    const released=pointerStart;pointerStart=null;
@@ -1746,7 +1755,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a7c125d2b3ba6d651ebee4a6303a8e02
    raycaster.setFromCamera(new T.Vector2(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1),renderCamera());
    const hit=raycaster.intersectObject(world.globe)[0];
    if(hit) {target=logicalNormal(hit.point.normalize());destinationRing.position.copy(surfacePoint(target,.05));destinationRing.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),surfaceNormal(target));}
-@@ -698,15 +808,173 @@ async function interact() {
+@@ -698,15 +810,177 @@ async function interact() {
      player.greet(elapsed);
    }catch(error){failed(error);}finally{busy=false;action.disabled=false;}
  }
@@ -1899,20 +1908,24 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a7c125d2b3ba6d651ebee4a6303a8e02
 -    if(snapshot&&activePlanet===planetId&&state.flight.mode==='ground'&&(state.location?.visitEpoch??0)===epoch){if(interior)homeInterior?.receivePresence(snapshot);else presence.receive(snapshot,performance.now(),ticket);}}
 -  catch{/* Presence is ephemeral; a failed heartbeat must not alter durable saves. */}
 +  let requestedWave:string|null=null;
++  let heartbeatSentAt=0;
 +  try{
 +    const snapshot=await presenceVisit.heartbeat(()=>{
 +      const waveAllowed=!interior&&waveVisitAllowed();
 +      requestedWave=waveAllowed&&canWaveWithPlayer()?pendingPlayerWave:null;
 +      pendingPlayerWave=null;
 +      playerWaveInFlight=!!requestedWave;
++      const radioCommand=presence.takeRadioCommand(waveAllowed);
++      heartbeatSentAt=performance.now();
 +      return request<PresenceSnapshot>('presence',{planetId,
 +        facing:interior?[Math.sin(location.yaw),0,Math.cos(location.yaw)]:walker.facing.toArray(),
 +        ...(location?{scope:interior?`home:${location.buildingId}`:'exterior',visitEpoch:epoch}:{}),
-+        ...(waveAllowed?{waveClient,...(requestedWave?{waveTo:requestedWave}:{})}:{})});
++        ...(waveAllowed?{waveClient,radioClient:true,...(radioCommand?{radioCommand}:{}),...(requestedWave?{waveTo:requestedWave}:{})}:{})});
 +    });
 +    if(!snapshot||activePlanet!==planetId||state.flight.mode!=='ground'||(state.location?.visitEpoch??0)!==epoch)return;
++    const receivedAt=performance.now();
 +    if(interior)homeInterior?.receivePresence(snapshot);
-+    else if(presence.receive(snapshot,performance.now(),ticket)&&requestedWave&&snapshot.waveSent&&canWaveWithPlayer()){
++    else if(presence.receive(snapshot,receivedAt,ticket,receivedAt-heartbeatSentAt)&&requestedWave&&snapshot.waveSent&&canWaveWithPlayer()){
 +      notice(document.documentElement.lang.startsWith('zh')?'已向玩家挥手':'You waved to the other player');
 +      if(!reduced){
 +        player.greet(elapsed,true);
@@ -1924,7 +1937,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a7c125d2b3ba6d651ebee4a6303a8e02
  },PRESENCE_INTERVAL);
  // A first visit the server could not prepare yet is retried a few times, then left to the player.
  const arrival={failures:0,next:0,stopped:false};
-@@ -721,18 +989,65 @@ setInterval(async()=>{
+@@ -721,18 +995,66 @@ setInterval(async()=>{
    if(online || busy || physicsMismatch || stateLoader.pending) return;
    if(!state&&(arrival.stopped||Date.now()<arrival.next))return;
    try {
@@ -1957,6 +1970,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a7c125d2b3ba6d651ebee4a6303a8e02
 +  if (radioScope && garden && groundWorld && standing) {
 +    courtyardRadio.frame({world:groundWorld, pose:standing, objects:garden.objects, getModel:id=>colony?.savedObjectModel(id)},radioReady);
 +  }
++  radioDuet.update(waveVisitAllowed() && !flight?.active && !homeInterior?.preparing, courtyardRadio.shareChoice());
 +  if (measureCamera) renderer.domElement.dataset.courtyardRadio = JSON.stringify(courtyardRadio.snapshot());
 +  const wateringScope = visitVisible && !garden.mine && groundWorld && bothouseResidents.hasCurrentFriendVisit(groundWorld, visitEpoch)
 +    ? groundWorld.planetId+'/'+visitEpoch+'/'+groundWorld.revision : null;
@@ -1994,7 +2008,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a7c125d2b3ba6d651ebee4a6303a8e02
    if(qualityApplyPending&&!photoMode?.capturing)resize();
    observeQualityFrame(now-previous,{ready:!!walker&&!worldPending&&!homeInterior?.preparing,foreground:!document.hidden,paused:photoPaused||homeTransition||!!document.querySelector('dialog[open]')||document.body.matches('.workshop-open,.shipyard-open,.history-open,.terrain-workshop-open')});
    const dt=Math.min((now-previous)/1000,.05);previous=now;elapsed+=dt;
-@@ -779,7 +1094,7 @@ function animate(now:number) {
+@@ -779,7 +1101,7 @@ function animate(now:number) {
    // A rejected isolated pose must not let unrendered motion reach the save
    // timer. Only this synchronous frame's new movement can be rolled back.
    if(groundWorld&&standing){
@@ -2003,7 +2017,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a7c125d2b3ba6d651ebee4a6303a8e02
        physicsClock=Math.min(.05,physicsClock+dt);
        while(physicsClock>=FIXED_STEP&&motionPending.length<MAX_PATH_STEPS){
          physicsClock-=FIXED_STEP;const before=standing;
-@@ -798,7 +1113,27 @@ function animate(now:number) {
+@@ -798,7 +1120,27 @@ function animate(now:number) {
    }
    destinationRing.visible=!!target;
    const feet=walker.up.clone().multiplyScalar(standing?.radius??groundPose(walker.up.toArray() as Vec3,groundField()).radius);
@@ -2032,7 +2046,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a7c125d2b3ba6d651ebee4a6303a8e02
    const fov=activeRadius>20&&!overview?(innerWidth<600?62:54):activePlanet==='hub'?(innerWidth<600?65:55):(innerWidth<600&&!overview?58:48);if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix();}
    const renderUp=surfaceNormal(walker.up);
    const hub=activePlanet==='hub',phone=innerWidth<600;
-@@ -871,7 +1206,7 @@ function animate(now:number) {
+@@ -871,7 +1213,7 @@ function animate(now:number) {
      }else{
        const probe=(start:T.Vector3,end:T.Vector3)=>groundWorld?.cameraDistance(start,end,.06)??start.distanceTo(end);
        const pose=legacyOutdoorCameraPose(walker,phone,groundRadius(),feet,renderUp,cameraPitch,probe);
@@ -2041,7 +2055,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a7c125d2b3ba6d651ebee4a6303a8e02
        // Retain the baseline hub/craft geometry checks alongside static proxies.
        const shortenAgainst=(root:T.Object3D)=>{
          const offset=pose.position.clone().sub(headPoint),length=offset.length();
-@@ -908,11 +1243,15 @@ function animate(now:number) {
+@@ -908,11 +1250,15 @@ function animate(now:number) {
    fitGroundSunShadowDepth(sun);
    if('setSunDirection' in world)world.setSunDirection(sun.position.clone().sub(sun.target.position).normalize().toArray() as Vec3);
    const cutawayFrame=cameraLocalExceptionB&&!overview?committedCutawayFrame:activeTownCutaway&&groundWorld?activeTownCutaway.update({world:groundWorld,camera,feet,up:renderUp,dt,enabled:cameraCutawayB&&!overview,diagnostics:measureCamera}):null;
@@ -2058,7 +2072,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a7c125d2b3ba6d651ebee4a6303a8e02
    // Opt-in, atomic evidence from this rendered frame. Reading this snapshot can
    // never move the player, steer the camera, or write a saved position.
    if(measureCamera)renderer.domElement.dataset.cameraFrame=JSON.stringify({
-@@ -921,6 +1260,7 @@ function animate(now:number) {
+@@ -921,6 +1267,7 @@ function animate(now:number) {
      head:headPoint.toArray(),eye:camera.position.toArray(),heading:walker.north.toArray(),pitch:cameraPitch,
      up:camera.up.toArray(),forward:camera.getWorldDirection(new T.Vector3()).toArray(),quaternion:camera.quaternion.toArray(),
      facing:walker.facing.toArray(),smoothedHeading,smoothedPitch,arm:resolvedCameraArm,playerVisible:player.root.visible,avatarOpacity,
@@ -2066,7 +2080,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a7c125d2b3ba6d651ebee4a6303a8e02
      cameraStrategy:renderer.domElement.dataset.cameraRoom==='outdoors'?'4f0d596-wall-fix':'indoor-2.5d',cutaway:cutawayFrame,
      collision:frameCollision,renderGeometry:frameRenderEvidence,collisionAccepted:frameCollision?true:null,rawEyeClear,exceptionsExplicit,
      avatarBounds:cameraAvatar?.bounds??null,avatarMeshes:cameraAvatar?.meshes??null,
-@@ -928,6 +1268,8 @@ function animate(now:number) {
+@@ -928,6 +1275,8 @@ function animate(now:number) {
    });
    uiTick+=dt;
    if(uiTick>.1) {
@@ -2075,7 +2089,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a7c125d2b3ba6d651ebee4a6303a8e02
      renderer.domElement.dataset.publicCounts=JSON.stringify(world.scenery.userData.publicCounts??null);renderer.domElement.dataset.townStats=JSON.stringify(world.scenery.userData.townStats??null);renderer.domElement.dataset.practical=JSON.stringify(practical.stats());if(renderer.domElement.dataset.renderCpuMs!==undefined)renderer.domElement.dataset.lightLevels=JSON.stringify(practical.group.children.filter((o):o is T.Light=>o instanceof T.Light).map(o=>o.userData.fullIntensity?o.intensity/o.userData.fullIntensity:0));renderer.domElement.dataset.textureFormat=worldMaterials().textureFormat;renderer.domElement.dataset.scanFormats=JSON.stringify(worldMaterials().scanStats().map(s=>s.format));
      safeGround.hidden=state?.flight.mode!=='ground'||state?.location?.kind==='interior';safeGround.disabled=!online||sceneLoadingActive();
      renderer.domElement.dataset.appearanceRequired=String(!!state.appearanceRequired);renderer.domElement.dataset.characterVariant=String(player.root.userData.characterVariant);renderer.domElement.dataset.appearance=JSON.stringify(player.root.userData.appearance);
-@@ -964,7 +1306,25 @@ function animate(now:number) {
+@@ -964,7 +1313,25 @@ function animate(now:number) {
      nearResident=!scenePaused&&standing?.grounded&&!near&&!nearDock&&!homeControls?.canEnter&&!teleportStations?.canUse?residents?.nearest(walker.up.toArray() as Vec3,standing.radius)??null:null;
      renderer.domElement.dataset.nearResident=nearResident?.id??'';
      if(speakingResident){if(scenePaused||nearResident?.id!==speakingResident.id)closeResidentConversation();else renderResidentConversation();}
@@ -2102,7 +2116,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a7c125d2b3ba6d651ebee4a6303a8e02
      if(near){delete action.dataset.residentPrompt;setHTML(action, (state.quest==='available'&&near==='mica'?'Collect the parcel':state.quest==='carrying'&&near==='sol'?'Deliver to Sol':`Talk to ${NPCS[near].name}`)+' <kbd>E</kbd>');setText($('nearby'), near==='mica'?'A little sunshine, ready to go.':'Something’s waiting to grow.');}
      else if(nearResident){
        const language=document.documentElement.lang.startsWith('zh')?'zh':'en';
-@@ -976,6 +1336,26 @@ function animate(now:number) {
+@@ -976,6 +1343,26 @@ function animate(now:number) {
          setText($('nearby'),`${language==='zh'?'小镇居民':'Village resident'} · ${nearResident.role[language]} · ${nearResident.place[language]}`,true);
        }
      }
@@ -2129,7 +2143,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a7c125d2b3ba6d651ebee4a6303a8e02
      else{delete action.dataset.residentPrompt;setText($('nearby'), '');}
      if(state.quest!=='delivered') {
        const destination=new T.Vector3(...NPCS[state.quest==='available'?'mica':'sol'].position);
-@@ -1030,15 +1410,17 @@ function ensureColony() {
+@@ -1030,15 +1417,17 @@ function ensureColony() {
      confirm:body=>serial(()=>request<Universe>('teleport/station/confirm',body)),
      ghost:addition=>{colony?.previewHome(addition);if(addition){overview=true;setAttribute($('view-mode'),'aria-label','Walking view');setHTML($('view-mode'),'↗ <span>Walking view</span>');}},
      apply:next=>{if(colony?.universe!==next)colony?.accept(next);},notice});
@@ -2149,7 +2163,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a7c125d2b3ba6d651ebee4a6303a8e02
    });
    mountOnboarding({findShip:()=>worldGuide.findShip(),read:()=>colony?.universe?{universe:colony.universe,mode:state.flight.mode,building:colony.building,nearDock,online:online&&colony.syncing}:null});
    tutorial=mountTutorial({read:tutorialContext,retryHome:async()=>{const next=await serial(()=>request<PlayerState>('arrival/retry',{}));accept(next);tutorial?.frame(tutorialContext());}});
-@@ -1059,12 +1441,36 @@ photoMode=new PhotoMode({renderer,
+@@ -1059,12 +1448,36 @@ photoMode=new PhotoMode({renderer,
        const bearing=camera.position.clone().normalize();view.position.copy(bearing.multiplyScalar(distance));view.up.copy(walker.north);view.lookAt(target);
      }
      view.updateProjectionMatrix();view.updateMatrixWorld(true);
@@ -3348,10 +3362,10 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..848546fa244af5659a030c1491a0020e
    }};
  }
 diff --git a/src/server/index.ts b/src/server/index.ts
-index 9321f714cc1187e76b4445145ff9a6722db64e26..cc7db49d617878cdf8594bb96394443cf1dca942 100644
+index 9321f714cc1187e76b4445145ff9a6722db64e26..10ad221ea484d47fd8f58978c1af6386a4ef8888 100644
 --- a/src/server/index.ts
 +++ b/src/server/index.ts
-@@ -1,10 +1,10 @@
+@@ -1,10 +1,12 @@
  import { createServer } from 'node:http';
  import { createHash, randomBytes } from 'node:crypto';
  import { readFile } from 'node:fs/promises';
@@ -3361,10 +3375,12 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..cc7db49d617878cdf8594bb96394443c
  import { BLUEPRINT_BODY_LIMIT } from '../shared/blueprints.ts';
 -import { presenceStore } from './presence.ts';
 +import { presenceStore, type WaveRole } from './presence.ts';
++import { COURTYARD_RADIO } from '../shared/courtyard-radio.ts';
++import { validPosition } from '../shared/world.ts';
  import { openStore, RequestError } from './store.ts';
  import { integratedStartup } from './launch-options.ts';
  import { HeavyWork } from './heavy-work.ts';
-@@ -12,6 +12,12 @@ import { workerScript } from './worker-script.ts';
+@@ -12,6 +14,12 @@ import { workerScript } from './worker-script.ts';
  import { createGuideHelp } from './guide-help.ts';
  import {GuideLedger,createGuideAI,GuideAIError} from './guide-ai.ts';
  import {guideConfiguration} from './guide-config.ts';
@@ -3377,7 +3393,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..cc7db49d617878cdf8594bb96394443c
  import { businessLog } from './business-log.ts';
  
  const homeSample=process.env.HOME_SAMPLE==='1';
-@@ -25,11 +31,41 @@ if(homeSample&&!store.homeSample){store.close();throw new Error('HOME_SAMPLE ref
+@@ -25,11 +33,49 @@ if(homeSample&&!store.homeSample){store.close();throw new Error('HOME_SAMPLE ref
  const cookieName=homeSample?(samplePort===8126?'little_home_sample':`little_home_sample_p${samplePort}`):'little_post';
  if (store.migrationBackup) console.log(`Before migration, saved a consistent backup: ${store.migrationBackup}`);
  const audit=businessLog(databasePath);
@@ -3391,7 +3407,16 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..cc7db49d617878cdf8594bb96394443c
  // Default off; production requires explicit approval configuration and the transferred ledger.
  const aiConfig=guideConfiguration(process.env);
  const guideAI=aiConfig?createGuideAI({ledger:new GuideLedger(aiConfig.ledger,Date.now,aiConfig.production),key:aiConfig.key}):null;
- const presence=presenceStore(store.state);
+-const presence=presenceStore(store.state);
++const findRadio=store.db.prepare(
++  "SELECT position,version FROM planet_objects WHERE planet_id=? AND id=? AND kind='structure' AND blueprint_hash=?"
++);
++const presence=presenceStore(store.state,(planetId,radioId)=>{
++  const row=findRadio.get(planetId,radioId,COURTYARD_RADIO.hash);
++  if(typeof row?.position!=='string'||typeof row.version!=='number')return;
++  const position:unknown=JSON.parse(row.position);
++  return validPosition(position)?{position,version:row.version}:undefined;
++});
 +// A short lease shares the existing Friends visit decision across heartbeats.
 +// Old clients and worlds with no bound Friends visit never need this check.
 +const waveChecks=new Map<string,{until:number;allowed:Promise<boolean>}>();
@@ -3419,7 +3444,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..cc7db49d617878cdf8594bb96394443c
  // New homes, station searches and other planets' ground are prepared on a worker thread, so one
  // player's arrival never holds everyone else's movement and presence. The harbour is built now,
  // before the server takes requests.
-@@ -53,18 +89,98 @@ const server = createServer(async (req, res) => {
+@@ -53,18 +99,98 @@ const server = createServer(async (req, res) => {
    try {
      const url = new URL(req.url ?? '/', 'http://localhost');
      if (url.pathname === '/healthz') { send(200, { ok: true, profile:homeSample?'home-sample':store.integratedWorld?'integrated':'legacy-test' }); return; }
@@ -3522,7 +3547,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..cc7db49d617878cdf8594bb96394443c
            send(200, created); return;
          }
          send(200, store.state(id)); return;
-@@ -95,12 +211,13 @@ const server = createServer(async (req, res) => {
+@@ -95,12 +221,13 @@ const server = createServer(async (req, res) => {
        if (!rate || now - rate.start > 10_000) limits.set(id, { start: now, count: 1 });
        else if (++rate.count > 90) throw new RequestError(429, 'A little too fast. Try again in a moment.');
        const bodyLimit = ['/api/blueprints/save','/api/home/save'].includes(url.pathname) ? BLUEPRINT_BODY_LIMIT : 2048;
@@ -3542,7 +3567,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..cc7db49d617878cdf8594bb96394443c
        auditContext=url.pathname.startsWith('/api/guide/')?{}:body;
        if(!['/api/appearance','/api/arrival/retry'].includes(url.pathname))store.requireAppearance(id);
        if(url.pathname==='/api/guide/ask'){
-@@ -128,7 +245,10 @@ const server = createServer(async (req, res) => {
+@@ -128,7 +255,10 @@ const server = createServer(async (req, res) => {
        else if(url.pathname==='/api/objects/undo')send(200,store.undoObject(id,body));
        else if(url.pathname==='/api/terrain/apply')send(200,store.terrain(id,body));
        else if(url.pathname==='/api/ship/save')send(200,store.saveShip(id,body));
@@ -3554,7 +3579,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..cc7db49d617878cdf8594bb96394443c
        else if (url.pathname === '/api/appearance') send(200,store.appearance(id,body));
        else if (url.pathname === '/api/character') send(200, store.character(id, body.character));
        else if (url.pathname === '/api/move') {
-@@ -141,6 +261,7 @@ const server = createServer(async (req, res) => {
+@@ -141,6 +271,7 @@ const server = createServer(async (req, res) => {
        else if(url.pathname==='/api/trip/change')send(200,store.changeTrip(id,body));
        else if(url.pathname==='/api/trip/finish'){const u=await store.finishTrip(id,body);presence.leave(id);send(200,u);}
        else if(url.pathname==='/api/planets/rename')send(200,store.renamePlanet(id,body));
@@ -3562,7 +3587,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..cc7db49d617878cdf8594bb96394443c
        else if (url.pathname === '/api/flight/takeoff') {const result=store.takeoff(id,body);presence.leave(id);send(200,result);}
        else if (url.pathname === '/api/flight/checkpoint') send(200,store.flight(id,body));
        else if (url.pathname === '/api/flight/land') {await store.prepareLanding(id,body);const result=store.land(id,body);presence.leave(id);send(200,result);}
-@@ -168,7 +289,7 @@ const server = createServer(async (req, res) => {
+@@ -168,7 +299,7 @@ const server = createServer(async (req, res) => {
        type = 'text/html; charset=utf-8';
      } else {
        const path = resolve(root, '.' + decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname));
@@ -4435,14 +4460,16 @@ index 2d9db89cef799a6eb2825d3dc785a47c72aa7296..ac77442cbb33884f647252b05e911659
 +  }finally{s.close();}
 +});
 diff --git a/src/client/presence.ts b/src/client/presence.ts
-index 1187765030e0e3a2d9971395814fd059c7280402..8acc38602a3a07168e73a50bf09090c5dd02d6ae 100644
+index 1187765030e0e3a2d9971395814fd059c7280402..009fa84bc129b6faf8c4792a6e782b298818dd2d 100644
 --- a/src/client/presence.ts
 +++ b/src/client/presence.ts
-@@ -6,20 +6,35 @@ import { courier,PALETTES } from './character.ts';
+@@ -6,28 +6,96 @@ import { courier,PALETTES } from './character.ts';
  import { surfacePoint,surfaceOrientation,groundRadius } from './terrain.ts';
  import { disposeGeometry } from './build-art.ts';
  import type { PresenceSnapshot,Visitor } from '../shared/presence.ts';
 -import { MAX_NEIGHBOURS,PRESENCE_TTL,PRESENCE_INTERVAL } from '../shared/presence.ts';
++import { isRadioDuetCommand,RADIO_DUET_PRESENCE_MS } from '../shared/radio-duet.ts';
++import type { RadioDuetCommand,RadioDuetSession,RadioDuetSnapshot } from '../shared/radio-duet.ts';
 +import { MAX_NEIGHBOURS,PRESENCE_TTL,PRESENCE_INTERVAL,PLAYER_WAVE_MS,PLAYER_WAVE_REACH } from '../shared/presence.ts';
  import { COURIER_LOOK } from './presentation-materials.ts';
  import {applyArtMaterial} from './art-profile.ts';
@@ -4452,6 +4479,9 @@ index 1187765030e0e3a2d9971395814fd059c7280402..8acc38602a3a07168e73a50bf09090c5
  export class GroundPresence {
    private people=new Map<string,Remote>();private planet='';private receivedAt=0;
    private epoch=0;private requested=0;private accepted=0;
++  private radio:RadioDuetSession|undefined;
++  private radioCommand:RadioDuetCommand|undefined;
++  private radioDismissed:string|undefined;
    constructor(private scene:T.Scene,private canvas:HTMLCanvasElement){}
    ticket(planetId:string):PresenceTicket{return {epoch:this.epoch,request:++this.requested,planetId};}
 +  wavePeer(self:T.Vector3,id?:string,now=performance.now()){
@@ -4468,7 +4498,55 @@ index 1187765030e0e3a2d9971395814fd059c7280402..8acc38602a3a07168e73a50bf09090c5
 +    }
 +    return best?{id:best.visitor.id,position:best.position,reply:bestReply}:null;
 +  }
++  radioInvitePeer(now=performance.now()) {
++    if(now-this.receivedAt>=RADIO_DUET_PRESENCE_MS||this.radioSession(now))return null;
++    return [...this.people.values()].find(peer=>peer.visitor.radioPeer)?.visitor.id??null;
++  }
++  radioSession(now=performance.now()) {
++    const radio=this.radio;
++    if(!radio||radio.id===this.radioDismissed||now>=radio.expiresAt||now-this.receivedAt>=RADIO_DUET_PRESENCE_MS)return;
++    return radio;
++  }
++  queueRadioCommand(command:RadioDuetCommand) {
++    if(!isRadioDuetCommand(command)||this.radioCommand)return false;
++    const current=this.radioSession();
++    if(command.action==='invite'){
++      if(current||this.radioInvitePeer()!==command.peerId)return false;
++    }else{
++      if(!current||current.id!==command.id)return false;
++      if(command.action!=='leave'&&(!current.host||current.phase!=='invited'))return false;
++      if(command.action==='leave'||command.action==='decline')this.radioDismissed=command.id;
++    }
++    this.radioCommand={...command};
++    return true;
++  }
++  takeRadioCommand(allowed:boolean) {
++    const command=this.radioCommand;
++    this.radioCommand=undefined;
++    if(!allowed){
++      this.radio=undefined;
++      return;
++    }
++    return command;
++  }
++  private receiveRadio(wire:RadioDuetSnapshot|undefined,now:number,roundTripMs:number) {
++    if(!wire){
++      this.radio=undefined;
++      this.radioDismissed=undefined;
++      return;
++    }
++    // Track the rolling lease without shifting the playback anchor on each reply.
++    const {serverNow,...session}=wire;
++    const transit=Math.min(300,Math.max(0,roundTripMs/2));
++    const local=(time:number)=>now+(time-serverNow)-transit;
++    const current=this.radio;
++    if(session.phase==='accepted'){
++      const startsAt=current?.id===session.id&&current.phase==='accepted'?current.startsAt:local(session.startsAt);
++      this.radio={...session,startsAt,expiresAt:local(session.expiresAt)};
++    }else this.radio={...session,expiresAt:local(session.expiresAt)};
++  }
    clear(){
++    this.radio=undefined;this.radioCommand=undefined;this.radioDismissed=undefined;
      this.epoch++;this.planet='';this.receivedAt=0;
      for(const r of this.people.values())disposeGeometry(r.root);this.people.clear();
      for(const key of ['visitors','nearbyVisitors','visibleVisitors','detailedVisitors'])this.canvas.dataset[key]='0';
@@ -4476,7 +4554,17 @@ index 1187765030e0e3a2d9971395814fd059c7280402..8acc38602a3a07168e73a50bf09090c5
      delete this.canvas.dataset.presencePlanet;delete this.canvas.dataset.visitorRadii;delete this.canvas.dataset.visitorAppearances;
      setText(document.getElementById('presence-summary')!, 'No other visitors nearby.');
    }
-@@ -39,27 +54,41 @@ export class GroundPresence {
+-  receive(snapshot:PresenceSnapshot,now=performance.now(),ticket=this.ticket(snapshot.planetId)){
++  receive(snapshot:PresenceSnapshot,now=performance.now(),ticket=this.ticket(snapshot.planetId),roundTripMs=0){
+     if(ticket.epoch!==this.epoch||ticket.request<=this.accepted||ticket.planetId!==snapshot.planetId)return false;
+     this.accepted=ticket.request;
+     if(snapshot.planetId!==this.planet){this.clear();this.planet=snapshot.planetId;}
+-    this.receivedAt=now;const ids=new Set(snapshot.visitors.map(v=>v.id));
++    this.receivedAt=now;this.receiveRadio(snapshot.radioSession,now,roundTripMs);const ids=new Set(snapshot.visitors.map(v=>v.id));
+     for(const[id,r]of this.people)if(!ids.has(id)){disposeGeometry(r.root);this.people.delete(id);}
+     for(const visitor of snapshot.visitors.slice(0,MAX_NEIGHBOURS)){
+       let r=this.people.get(visitor.id);
+@@ -39,27 +107,41 @@ export class GroundPresence {
          const ring=new T.Mesh(new T.RingGeometry(.28,.32,20),new T.MeshBasicMaterial({color:'#326e68',transparent:true,opacity:.65,depthWrite:false,side:T.DoubleSide}));ring.rotation.x=-Math.PI/2;ring.position.y=.03;root.add(ring);
          r={visitor,root,low,body,avatar:null,position:new T.Vector3(...visitor.position),from:new T.Vector3(...visitor.position),facing:new T.Vector3(...visitor.facing),at:now,speed:0,radius:visitor.radius??groundRadius(),fromRadius:visitor.radius??groundRadius()};this.people.set(visitor.id,r);
        }
@@ -4522,10 +4610,10 @@ index 1187765030e0e3a2d9971395814fd059c7280402..8acc38602a3a07168e73a50bf09090c5
    }
  }
 diff --git a/src/server/presence.ts b/src/server/presence.ts
-index 2e52112eb2e9bfaa74459f422816437680c265a7..89c296a23cbd1742eecaf451b1d35a01ad9e77e8 100644
+index 2e52112eb2e9bfaa74459f422816437680c265a7..a46c5214f954c0a847e537a6f2863c53197a2310 100644
 --- a/src/server/presence.ts
 +++ b/src/server/presence.ts
-@@ -1,19 +1,28 @@
+@@ -1,21 +1,46 @@
  import { randomUUID } from 'node:crypto';
  import { distance, normalize,validPosition } from '../shared/world.ts';
  import type { PlayerState,Vec3 } from '../shared/world.ts';
@@ -4534,31 +4622,53 @@ index 2e52112eb2e9bfaa74459f422816437680c265a7..89c296a23cbd1742eecaf451b1d35a01
  import type { PresenceSnapshot,Visitor } from '../shared/presence.ts';
  import { RequestError } from './errors.ts';
 -interface Entry {publicId:string;planetId:string;scope:string;facing:Vec3;seenAt:number}
++import { isRadioDuetCommand,RADIO_DUET_PRESENCE_MS,RADIO_DUET_REACH } from '../shared/radio-duet.ts';
++import { presenceRadioDuets } from './presence-radio.ts';
++type RadioLookup = (planetId: string, radioId: string) => { position: Vec3; version: number } | undefined;
 +export interface WaveRole {kind:'owner'|'guest';until:number}
 +interface Entry {
 +  publicId:string;planetId:string;scope:string;facing:Vec3;seenAt:number;epoch?:number;
-+  waveClient?:string;role?:WaveRole;wave?:{id:string;to:string;until:number};
++  waveClient?:string;role?:WaveRole;radioClient?:true;wave?:{id:string;to:string;until:number};
 +}
 +const isWaveClient=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{32}$/.test(value);
 +const party=(a:Entry,b:Entry,now:number)=>!!a.role&&!!b.role&&a.role.kind!==b.role.kind&&a.role.until>now&&b.role.until>now;
  /** Ephemeral presence has no account rights; positions come from validated saves. */
- export function presenceStore(state:(id:string)=>PlayerState){
+-export function presenceStore(state:(id:string)=>PlayerState){
++export function presenceStore(state:(id:string)=>PlayerState, lookupRadio?:RadioLookup){
    const entries=new Map<string,Entry>();
-   const sweep=(now:number)=>{for(const[id,e]of entries)if(now-e.seenAt>=PRESENCE_TTL)entries.delete(id);};
+-  const sweep=(now:number)=>{for(const[id,e]of entries)if(now-e.seenAt>=PRESENCE_TTL)entries.delete(id);};
++  const radios=presenceRadioDuets();
++  const leave=(id:string)=>{
++    const entry=entries.get(id);
++    if(entry)radios.clear(entry.publicId);
++    entries.delete(id);
++  };
++  const validRadio=(self:PlayerState,other:PlayerState,radioId:string)=>{
++    const radio=lookupRadio?.(self.planetId,radioId);
++    return radio&&[self,other].every(p=>distance(p.position,radio.position,p.worldRadius)<=RADIO_DUET_REACH)?radio:undefined;
++  };
++  const sweep=(now:number)=>{for(const[id,e]of entries)if(now-e.seenAt>=PRESENCE_TTL)leave(id);};
    return{
-     leave(id:string){entries.delete(id);},
+-    leave(id:string){entries.delete(id);},
 -    heartbeat(id:string,body:Record<string,unknown>,now=Date.now()):PresenceSnapshot{
++    leave,
 +    heartbeat(id:string,body:Record<string,unknown>,now=Date.now(),role?:WaveRole):PresenceSnapshot{
        sweep(now);
 -      if(Object.keys(body).some(k=>!['planetId','facing','scope','visitEpoch'].includes(k))||!validPosition(body.facing))throw new RequestError(400,'Send only the current planet and a finite unit facing direction.');
-+      if(Object.keys(body).some(k=>!['planetId','facing','scope','visitEpoch','waveClient','waveTo'].includes(k))||!validPosition(body.facing)||
++      const radioCommand=isRadioDuetCommand(body.radioCommand)?body.radioCommand:undefined;
++      if(Object.keys(body).some(k=>!['planetId','facing','scope','visitEpoch','waveClient','waveTo','radioClient','radioCommand'].includes(k))||!validPosition(body.facing)||
 +        (body.waveClient!==undefined&&!isWaveClient(body.waveClient))||
++        (body.radioClient!==undefined&&(body.radioClient!==true||!isWaveClient(body.waveClient)))||
++        (body.radioCommand!==undefined&&(body.radioClient!==true||!radioCommand))||
 +        (body.waveTo!==undefined&&(!isWaveClient(body.waveClient)||typeof body.waveTo!=='string'||!/^[a-f0-9-]{36}$/.test(body.waveTo))))
 +        throw new RequestError(400,'Send only the current presence and a valid optional wave.');
        const self=state(id);
-       if(self.flight.mode!=='ground'){entries.delete(id);throw new RequestError(409,'Your surface visit has changed.');}
+-      if(self.flight.mode!=='ground'){entries.delete(id);throw new RequestError(409,'Your surface visit has changed.');}
++      if(self.flight.mode!=='ground'){leave(id);throw new RequestError(409,'Your surface visit has changed.');}
        // A delayed request from the previous planet must not erase a newer visit.
-@@ -24,17 +33,34 @@ export function presenceStore(state:(id:string)=>PlayerState){
+       if(body.planetId!==self.planetId)throw new RequestError(409,'Your surface visit has changed.');
+       const inside=self.location?.kind==='interior'?self.location:null,scope=inside?'home:'+inside.buildingId:'exterior';
+@@ -24,17 +49,66 @@ export function presenceStore(state:(id:string)=>PlayerState){
        if(Math.abs(radial)>.35)throw new RequestError(400,'Facing must follow the planet surface.');
        const facing=inside?normalize([body.facing[0],0,body.facing[2]]):normalize(body.facing.map((v,i)=>v-radial*self.position[i]) as Vec3);
        if(!entries.has(id)&&entries.size>=MAX_PRESENCE)throw new RequestError(429,'This local presence service is full. Try again shortly.');
@@ -4566,19 +4676,47 @@ index 2e52112eb2e9bfaa74459f422816437680c265a7..89c296a23cbd1742eecaf451b1d35a01
 +      const previous=entries.get(id),epoch=self.location?.visitEpoch;
 +      const waveClient=isWaveClient(body.waveClient)&&!inside?body.waveClient:undefined;
 +      const sameVisit=previous?.planetId===self.planetId&&previous.scope===scope&&previous.epoch===epoch&&previous.waveClient===waveClient;
++      const radioClient=lookupRadio&&waveClient&&role&&body.radioClient===true&&self.ground?.grounded===true?true:undefined;
++      if(previous&&(!sameVisit||!radioClient))radios.clear(previous.publicId);
 +      const entry:Entry={publicId:sameVisit?previous.publicId:randomUUID(),planetId:self.planetId,scope,facing,seenAt:now,epoch,waveClient,
-+        role:waveClient?role:undefined,wave:sameVisit&&waveClient&&role?previous.wave:undefined};
++        role:waveClient?role:undefined,radioClient,wave:sameVisit&&waveClient&&role?previous.wave:undefined};
 +      entries.set(id,entry);
        const nearby:Visitor[]=[];
 +      let waveSent:PresenceSnapshot['waveSent'];
++      const radioPeers=new Set<string>();
++      // Withdrawal needs no renewed authority or matching peer heartbeat.
++      if(radioCommand?.action==='leave')radios.respond(entry.publicId,radioCommand,now);
++      const priorRadio=radios.session(entry.publicId,now);
++      const radioBinding=radios.binding(entry.publicId,now);
        for(const[other,e]of entries){
          if(other===id||e.planetId!==self.planetId||e.scope!==scope)continue;
          // Re-read authoritative saves: no client position or exposed session hash.
-         const p=state(other),otherScope=p.location?.kind==='interior'?'home:'+p.location.buildingId:'exterior';if(p.planetId!==self.planetId||p.flight.mode!=='ground'||otherScope!==scope){entries.delete(other);continue;}
+-        const p=state(other),otherScope=p.location?.kind==='interior'?'home:'+p.location.buildingId:'exterior';if(p.planetId!==self.planetId||p.flight.mode!=='ground'||otherScope!==scope){entries.delete(other);continue;}
 -        nearby.push({id:e.publicId,position:p.location?.kind==='interior'?p.location.position:p.position,facing:e.facing,character:p.character,...(p.appearance?{appearance:p.appearance}:{}),...(p.ground?{radius:p.ground.radius,grounded:p.ground.grounded}:{})});
++        const p=state(other),otherScope=p.location?.kind==='interior'?'home:'+p.location.buildingId:'exterior';if(p.planetId!==self.planetId||p.flight.mode!=='ground'||otherScope!==scope){leave(other);continue;}
 +        const wavePeer=!inside&&e.epoch===p.location?.visitEpoch&&party(entry,e,now)&&
 +          self.ground?.grounded!==false&&p.ground?.grounded!==false&&
 +          distance(self.position,p.position,self.worldRadius)<=PLAYER_WAVE_REACH;
++        const radioPeer=wavePeer&&!!entry.radioClient&&!!e.radioClient&&
++          now-e.seenAt<RADIO_DUET_PRESENCE_MS&&p.ground?.grounded===true;
++        if(radioPeer){
++          if(radioBinding&&priorRadio?.peerId===e.publicId){
++            const radio=validRadio(self,p,radioBinding.radioId);
++            if(radio?.version===radioBinding.version){
++              radioPeers.add(e.publicId);
++              radios.renew(entry.publicId,now);
++              if(radioCommand&&radioCommand.action!=='invite'&&radioCommand.action!=='leave')
++                radios.respond(entry.publicId,radioCommand,now);
++            }
++          }else if(!priorRadio&&entry.role?.kind==='guest'&&
++              radioCommand?.action==='invite'&&radioCommand.peerId===e.publicId){
++            const radio=validRadio(self,p,radioCommand.radioId);
++            if(radio){
++              radios.invite(entry.publicId,e.publicId,radioCommand,radio.version,now);
++              radioPeers.add(e.publicId);
++            }
++          }
++        }
 +        if(wavePeer&&body.waveTo===e.publicId&&(!entry.wave||entry.wave.until<=now)){
 +          entry.wave={id:randomUUID(),to:e.publicId,until:now+PLAYER_WAVE_MS};
 +          waveSent={id:entry.wave.id,remainingMs:PLAYER_WAVE_MS};
@@ -4586,34 +4724,40 @@ index 2e52112eb2e9bfaa74459f422816437680c265a7..89c296a23cbd1742eecaf451b1d35a01
 +        const wave=wavePeer&&e.wave?.to===entry.publicId&&e.wave.until>now?
 +          {id:e.wave.id,remainingMs:e.wave.until-now}:undefined;
 +        nearby.push({id:e.publicId,position:p.location?.kind==='interior'?p.location.position:p.position,facing:e.facing,character:p.character,
-+          ...(wavePeer?{wavePeer:true}:{}),...(wave?{wave}:{}),
++          ...(wavePeer?{wavePeer:true}:{}),...(wave?{wave}:{}),...(radioPeer&&entry.role?.kind==='guest'?{radioPeer:true}:{}),
 +          ...(p.appearance?{appearance:p.appearance}:{}),...(p.ground?{radius:p.ground.radius,grounded:p.ground.grounded}:{})});
        }
        const metric=(p:Vec3)=>inside?Math.hypot(...p.map((v,i)=>v-inside.position[i])):distance(p,self.position);
        nearby.sort((a,b)=>metric(a.position)-metric(b.position)||a.id.localeCompare(b.id));
 -      return{...(self.location?{scope,visitEpoch:self.location.visitEpoch}:{}),planetId:self.planetId,selfId:entry.publicId,visitors:nearby.slice(0,MAX_NEIGHBOURS),nearbyCount:nearby.length,ttlMs:PRESENCE_TTL};
-+      return{...(self.location?{scope,visitEpoch:self.location.visitEpoch}:{}),planetId:self.planetId,selfId:entry.publicId,visitors:nearby.slice(0,MAX_NEIGHBOURS),nearbyCount:nearby.length,ttlMs:PRESENCE_TTL,...(waveSent?{waveSent}:{})};
++      const visitors=nearby.slice(0,MAX_NEIGHBOURS);
++      const activeRadio=radios.session(entry.publicId,now);
++      const radioSession=activeRadio&&radioPeers.has(activeRadio.peerId)&&visitors.some(peer=>peer.id===activeRadio.peerId)
++        ?activeRadio:undefined;
++      if(activeRadio&&!radioSession)radios.clear(entry.publicId);
++      return{...(self.location?{scope,visitEpoch:self.location.visitEpoch}:{}),planetId:self.planetId,selfId:entry.publicId,visitors,nearbyCount:nearby.length,ttlMs:PRESENCE_TTL,...(waveSent?{waveSent}:{}),...(radioSession?{radioSession}:{})};
      },
    };
  }
 diff --git a/src/shared/presence.ts b/src/shared/presence.ts
-index 7ce04b4e1c61c2007eae5e964e0bb3da7e601336..7a38b5c7490f3a03f60db63c7ea7b09126240ff5 100644
+index 7ce04b4e1c61c2007eae5e964e0bb3da7e601336..6881545752f15e9d787fa0169d4e7c1469d22aa9 100644
 --- a/src/shared/presence.ts
 +++ b/src/shared/presence.ts
-@@ -1,4 +1,6 @@
+@@ -1,4 +1,7 @@
  import type { Character,Vec3 } from './world.ts';
++import type { RadioDuetSnapshot } from './radio-duet.ts';
  export const PRESENCE_TTL=6000,PRESENCE_INTERVAL=250,MAX_PRESENCE=256,MAX_NEIGHBOURS=16;
 -export interface Visitor {id:string;position:Vec3;facing:Vec3;character:Character;appearance?:import('./appearance.ts').SavedAppearance;radius?:number;grounded?:boolean}
 -export interface PresenceSnapshot {planetId:string;selfId:string;visitors:Visitor[];nearbyCount:number;ttlMs:number;scope?:string;visitEpoch?:number}
 +export const PLAYER_WAVE_MS=1500, PLAYER_WAVE_REACH=3.5;
 +export interface PlayerWave { id:string; remainingMs:number }
-+export interface Visitor {id:string;position:Vec3;facing:Vec3;character:Character;appearance?:import('./appearance.ts').SavedAppearance;radius?:number;grounded?:boolean;wavePeer?:true;wave?:PlayerWave}
-+export interface PresenceSnapshot {planetId:string;selfId:string;visitors:Visitor[];nearbyCount:number;ttlMs:number;scope?:string;visitEpoch?:number;waveSent?:PlayerWave}
++export interface Visitor {id:string;position:Vec3;facing:Vec3;character:Character;appearance?:import('./appearance.ts').SavedAppearance;radius?:number;grounded?:boolean;wavePeer?:true;wave?:PlayerWave;radioPeer?:true}
++export interface PresenceSnapshot {planetId:string;selfId:string;visitors:Visitor[];nearbyCount:number;ttlMs:number;scope?:string;visitEpoch?:number;waveSent?:PlayerWave;radioSession?:RadioDuetSnapshot}
 diff --git a/src/client/ambient-music.ts b/src/client/ambient-music.ts
-index e7f65a403d192bc457ea726419d01e531ad660cc..83ea5d98e65fcddd47ffad728ee66c962262e2c3 100644
+index e7f65a403d192bc457ea726419d01e531ad660cc..566a2a0101e4297e33d17d276dc9980bb77265ba 100644
 --- a/src/client/ambient-music.ts
 +++ b/src/client/ambient-music.ts
-@@ -1,28 +1,118 @@
+@@ -1,28 +1,187 @@
 -/** Original slow bell/pad miniature. No samples, downloads or external audio service. */
 +/** Original bell and pad miniatures synthesized on the client. */
 +export type RadioAudioStatus = 'off' | 'starting' | 'playing' | 'muted' | 'unavailable';
@@ -4622,7 +4766,16 @@ index e7f65a403d192bc457ea726419d01e531ad660cc..83ea5d98e65fcddd47ffad728ee66c96
 +  'garden-steps': { zh: '石径小步', en: 'Garden Steps' },
 +} as const;
 +export type CourtyardRadioTrack = keyof typeof COURTYARD_RADIO_TRACKS;
++export interface SharedRadioSegment {
++  track: CourtyardRadioTrack;
++  startsAt: number;
++  endsAt: number;
++  id: string;
++}
 +export interface CourtyardRadioAudio {
++  /** Start and end use this client's monotonic clock (performance.now()). */
++  setSharedRadioSegment(segment: SharedRadioSegment | null): void;
++  sharedRadioStatus(): RadioAudioStatus;
 +  setRadioTrack(track: CourtyardRadioTrack | null): void;
 +  radioStatus(): RadioAudioStatus;
 +  setRadioPhrase(active: boolean): void;
@@ -4638,8 +4791,16 @@ index e7f65a403d192bc457ea726419d01e531ad660cc..83ea5d98e65fcddd47ffad728ee66c96
 +  melodies: [[67,71,74,76,74],[72,76,79,76,72],[69,72,76,74,72],[69,66,69,71,74]],
 +  bar: 5, pad: 4.2, lead: .8, start: .25, spacing: .75, attack: .06,
 +};
++const radioTune = (track: CourtyardRadioTrack | null) => track === 'garden-steps' ? gardenSteps : eveningBells;
++
++export function courtyardRadioPosition(track: CourtyardRadioTrack, elapsedMs: number) {
++  const tune = radioTune(track), duration = tune.bar * tune.chords.length;
++  const seconds = Math.max(0, elapsedMs / 1000) % duration;
++  return { seconds, duration, bar: Math.floor(seconds / tune.bar) + 1, bars: tune.chords.length };
++}
++
 +export function courtyardRadioPhrase(track: CourtyardRadioTrack) {
-+  return (track === 'garden-steps' ? gardenSteps : eveningBells).melodies[0].slice(0, 3);
++  return radioTune(track).melodies[0].slice(0, 3);
 +}
  const KEY='little-worlds:music:v1';
  export function musicPreference(raw:string|null){
@@ -4649,30 +4810,66 @@ index e7f65a403d192bc457ea726419d01e531ad660cc..83ea5d98e65fcddd47ffad728ee66c96
 -export function mountAmbientMusic(){
 - if(document.getElementById('ambient-music'))return()=>{};
 +export function mountAmbientMusic(): (()=>void) & CourtyardRadioAudio {
-+ if(document.getElementById('ambient-music'))return Object.assign(()=>{},{setRadioTrack:()=>{},setRadioPhrase:()=>{},playRadioNote:()=>{},radioStatus:():RadioAudioStatus=>'off'});
++ if(document.getElementById('ambient-music'))return Object.assign(()=>{},{setRadioTrack:()=>{},setRadioPhrase:()=>{},playRadioNote:()=>{},setSharedRadioSegment:()=>{},sharedRadioStatus:():RadioAudioStatus=>'off',radioStatus:():RadioAudioStatus=>'off'});
   let pref=musicPreference((()=>{try{return localStorage.getItem(KEY);}catch{return null;}})()),gesture=false,context:AudioContext|null=null,master:GainNode|null=null,filter:BiquadFilterNode|null=null,timer:ReturnType<typeof setInterval>|null=null,bar=0,next=0,disposed=false,failed=false;
 - let queue=Promise.resolve();const voices=new Set<OscillatorNode>();
++ let shared:SharedRadioSegment|null=null, nextSharedBar:number|null=null;
 + let queue=Promise.resolve(), radio:CourtyardRadioTrack|null=null, phrase=false, sourceGeneration=0;const voices=new Set<OscillatorNode>();
   const root=document.createElement('section');root.id='ambient-music';root.dataset.i18nVerbatim='';root.innerHTML='<h3></h3><button type="button" id="ambient-music-toggle"></button><label for="ambient-music-volume"></label><input id="ambient-music-volume" type="range" min="0" max="100" step="1"><p role="status" id="ambient-music-status"></p>';
   document.getElementById('presence-summary')?.before(root);
   const toggle=root.querySelector<HTMLButtonElement>('button')!,volume=root.querySelector<HTMLInputElement>('input')!,status=root.querySelector<HTMLParagraphElement>('p')!;
 - function paint(){const zh=document.documentElement.lang.startsWith('zh'),playing=timer!==null&&context?.state==='running';root.querySelector('h3')!.textContent=zh?'背景音乐':'Background music';toggle.textContent=zh?(pref.enabled?'音乐：开':'音乐：关'):(pref.enabled?'Music: on':'Music: off');toggle.setAttribute('aria-pressed',String(pref.enabled));root.querySelector('label')!.textContent=(zh?'音量 ':'Volume ')+Math.round(pref.volume*100)+'%';volume.value=String(Math.round(pref.volume*100));status.textContent=failed?(zh?'暂时无法播放。点击音乐开关后可重试。':'Playback unavailable. Use the music switch to retry.'):!pref.enabled?(zh?'已静音':'Muted'):document.hidden?(zh?'后台已暂停':'Paused in background'):playing?(zh?'原创轻音乐 · 循环播放':'Original ambient miniature · looping'):(zh?'首次点击或按键后播放':'Starts after your first click or keypress');root.dataset.musicState=failed?'unavailable':playing?'playing':pref.enabled?'waiting':'off';}
-+ function paint(){const zh=document.documentElement.lang.startsWith('zh'),playing=timer!==null&&context?.state==='running';root.querySelector('h3')!.textContent=zh?'背景音乐':'Background music';toggle.textContent=zh?(pref.enabled?'音乐：开':'音乐：关'):(pref.enabled?'Music: on':'Music: off');toggle.setAttribute('aria-pressed',String(pref.enabled));root.querySelector('label')!.textContent=(zh?'音量 ':'Volume ')+Math.round(pref.volume*100)+'%';volume.value=String(Math.round(pref.volume*100));status.textContent=failed?(zh?'暂时无法播放。点击音乐开关后可重试。':'Playback unavailable. Use the music switch to retry.'):!pref.enabled?(zh?'已静音':'Muted'):document.hidden?(zh?'后台已暂停':'Paused in background'):phrase?(zh?'正在接奏':'Playing a phrase'):playing?(radio?(zh?'正在播放院落收音机':'Courtyard radio is playing'):(zh?'原创轻音乐 · 循环播放':'Original ambient miniature · looping')):(zh?'首次点击或按键后播放':'Starts after your first click or keypress');root.dataset.musicState=failed?'unavailable':playing?'playing':pref.enabled?'waiting':'off';}
++ function paint(){const zh=document.documentElement.lang.startsWith('zh'),playing=timer!==null&&context?.state==='running';root.querySelector('h3')!.textContent=zh?'背景音乐':'Background music';toggle.textContent=zh?(pref.enabled?'音乐：开':'音乐：关'):(pref.enabled?'Music: on':'Music: off');toggle.setAttribute('aria-pressed',String(pref.enabled));root.querySelector('label')!.textContent=(zh?'音量 ':'Volume ')+Math.round(pref.volume*100)+'%';volume.value=String(Math.round(pref.volume*100));status.textContent=failed?(zh?'暂时无法播放。点击音乐开关后可重试。':'Playback unavailable. Use the music switch to retry.'):!pref.enabled?(zh?'已静音':'Muted'):document.hidden?(zh?'后台已暂停':'Paused in background'):shared?(zh?'正在与好友同听':'Listening together'):phrase?(zh?'正在接奏':'Playing a phrase'):playing?(radio?(zh?'正在播放院落收音机':'Courtyard radio is playing'):(zh?'原创轻音乐 · 循环播放':'Original ambient miniature · looping')):(zh?'首次点击或按键后播放':'Starts after your first click or keypress');root.dataset.musicState=failed?'unavailable':playing?'playing':pref.enabled?'waiting':'off';}
   function save(){try{localStorage.setItem(KEY,JSON.stringify(pref));}catch{/* preference storage is optional */}}
-  function stop(){if(timer!==null)clearInterval(timer);timer=null;for(const o of voices){try{o.stop();}catch{/* already ended */}o.disconnect();}voices.clear();}
+- function stop(){if(timer!==null)clearInterval(timer);timer=null;for(const o of voices){try{o.stop();}catch{/* already ended */}o.disconnect();}voices.clear();}
 - function note(midi:number,at:number,duration:number,level:number,type:OscillatorType='sine'){
 -  if(!context||!filter)return;const osc=context.createOscillator(),gain=context.createGain();osc.type=type;osc.frequency.value=440*2**((midi-69)/12);gain.gain.setValueAtTime(0,at);gain.gain.linearRampToValueAtTime(level,at+.25);gain.gain.exponentialRampToValueAtTime(.0001,at+duration);osc.connect(gain);gain.connect(filter);voices.add(osc);osc.onended=()=>{voices.delete(osc);osc.disconnect();gain.disconnect();};osc.start(at);osc.stop(at+duration+.05);
-+ function note(midi:number,at:number,duration:number,level:number,attack:number,type:OscillatorType='sine'){
-+  if(!context||!filter)return;const osc=context.createOscillator(),gain=context.createGain();osc.type=type;osc.frequency.value=440*2**((midi-69)/12);gain.gain.setValueAtTime(0,at);gain.gain.linearRampToValueAtTime(level,at+attack);gain.gain.exponentialRampToValueAtTime(.0001,at+duration);osc.connect(gain);gain.connect(filter);voices.add(osc);osc.onended=()=>{voices.delete(osc);osc.disconnect();gain.disconnect();};osc.start(at);osc.stop(at+duration+.05);
++ function stop(){if(timer!==null)clearInterval(timer);timer=null;nextSharedBar=null;for(const o of voices){try{o.stop();}catch{/* already ended */}o.disconnect();}voices.clear();}
++ function note(midi:number,at:number,duration:number,level:number,attack:number,type:OscillatorType='sine',elapsed=0){
++  if(!context||!filter||duration-elapsed<=.025)return;
++  const osc=context.createOscillator(),gain=context.createGain();
++  osc.type=type;
++  osc.frequency.value=440*2**((midi-69)/12);
++  const attackRemaining=attack-elapsed;
++  const envelope=attackRemaining>0?level*elapsed/attack:level*(.0001/level)**((elapsed-attack)/(duration-attack));
++  gain.gain.setValueAtTime(envelope,at);
++  if(attackRemaining>0)gain.gain.linearRampToValueAtTime(level,at+attackRemaining);
++  gain.gain.exponentialRampToValueAtTime(.0001,at+duration-elapsed);
++  osc.connect(gain);gain.connect(filter);
++  voices.add(osc);
++  osc.onended=()=>{voices.delete(osc);osc.disconnect();gain.disconnect();};
++  osc.start(at);osc.stop(at+duration-elapsed+.05);
++ }
++ function tuneBar(track:CourtyardRadioTrack|null,index:number,start:number,earliest=start){
++  const tune=radioTune(track),i=index%tune.chords.length;
++  const play=(midi:number,offset:number,duration:number,level:number,attack:number,type:OscillatorType='sine')=>{
++   const onset=start+offset,at=Math.max(onset,earliest);
++   note(midi,at,duration,level,attack,type,at-onset);
++  };
++  for(const midi of tune.chords[i])play(midi,0,tune.pad,.025,.25,'triangle');
++  tune.melodies[i].forEach((midi,j)=>play(midi,tune.start+j*tune.spacing,tune.lead,.075,tune.attack));
 + }
 + function schedule(){
-+  if(!context||next>context.currentTime+.4)return;
++  if(!context)return;
++  if(shared){
++   const now=performance.now();
++   if(now>=shared.endsAt){stop();return;}
++   if(!pref.enabled||pref.volume===0||document.hidden)return;
++   const current=context.currentTime,elapsed=(now-shared.startsAt)/1000,span=radioTune(shared.track).bar;
++   // Seek the previous bar as well: a sustained bell can cross the bar boundary.
++   // The anchor, not the previous render or heart-beat receipt, sets every onset.
++   const oldest=Math.max(0,Math.floor(elapsed/span)-1);
++   nextSharedBar=Math.max(nextSharedBar??oldest,oldest);
++   while(nextSharedBar*span<=elapsed+.65){
++    tuneBar(shared.track,nextSharedBar,current+nextSharedBar*span-elapsed,current+.015);
++    nextSharedBar++;
++   }
++   return;
++  }
++  if(next>context.currentTime+.4)return;
 +  next=Math.max(next,context.currentTime+.08);
-+  const tune=radio==='garden-steps'?gardenSteps:eveningBells;
-+  const i=bar++%tune.chords.length;
-+  for(const m of tune.chords[i])note(m,next,tune.pad,.025,.25,'triangle');
-+  tune.melodies[i].forEach((m,j)=>note(m,next+tune.start+j*tune.spacing,tune.lead,.075,tune.attack));
-+  next+=tune.bar;
++  tuneBar(radio,bar++,next);
++  next+=radioTune(radio).bar;
 + }
 + function reconcile(){
 +  const generation=sourceGeneration;
@@ -4685,7 +4882,7 @@ index e7f65a403d192bc457ea726419d01e531ad660cc..83ea5d98e65fcddd47ffad728ee66c96
 +      master=context.createGain();master.gain.value=pref.volume;
 +      filter=context.createBiquadFilter();filter.type='lowpass';filter.connect(master);master.connect(context.destination);
 +     }
-+     filter.frequency.value=radio||phrase?1380:2400;
++     filter.frequency.value=radio||phrase||shared?1380:2400;
 +     master.gain.setTargetAtTime(pref.volume,context.currentTime,.12);
 +     await context.resume();
 +     if(disposed||generation!==sourceGeneration)return;
@@ -4704,6 +4901,7 @@ index e7f65a403d192bc457ea726419d01e531ad660cc..83ea5d98e65fcddd47ffad728ee66c96
 + function setRadioTrack(track:CourtyardRadioTrack|null){
 +  if(radio===track||disposed)return;
 +  radio=track;
++  if(shared)return;
 +  sourceGeneration++;
 +  stop();
 +  bar=0;
@@ -4711,7 +4909,7 @@ index e7f65a403d192bc457ea726419d01e531ad660cc..83ea5d98e65fcddd47ffad728ee66c96
 +  reconcile();
 + }
 + function setRadioPhrase(active:boolean){
-+  if(phrase===active||disposed)return;
++  if(phrase===active||disposed||shared)return;
 +  phrase=active;
 +  if(active){radio=null;gesture=true;}
 +  sourceGeneration++;
@@ -4726,8 +4924,24 @@ index e7f65a403d192bc457ea726419d01e531ad660cc..83ea5d98e65fcddd47ffad728ee66c96
 +   note(midi,context.currentTime+.02,.39,.075,.06);
 +  });
 + }
++ function setSharedRadioSegment(segment:SharedRadioSegment|null){
++  if(disposed)return;
++  if(shared&&segment&&shared.id===segment.id){shared.endsAt=segment.endsAt;return;}
++  if(!shared&&!segment)return;
++  shared=segment;
++  sourceGeneration++;
++  stop();
++  bar=0;
++  reconcile();
++ }
++ function sharedRadioStatus():RadioAudioStatus{
++  if(!shared)return 'off';
++  if(!pref.enabled||pref.volume===0)return 'muted';
++  if(failed)return 'unavailable';
++  return timer!==null&&context?.state==='running'?'playing':'starting';
++ }
 + function radioStatus():RadioAudioStatus{
-+  if(!radio)return 'off';
++  if(!radio||shared)return 'off';
 +  if(!pref.enabled||pref.volume===0)return 'muted';
 +  if(failed)return 'unavailable';
 +  return timer!==null&&context?.state==='running'?'playing':'starting';
@@ -4735,12 +4949,13 @@ index e7f65a403d192bc457ea726419d01e531ad660cc..83ea5d98e65fcddd47ffad728ee66c96
 - function schedule(){if(!context)return;if(next>context.currentTime+.4)return;next=Math.max(next,context.currentTime+.08);const chords=[[48,55,59,64],[45,52,55,60],[41,48,55,57],[43,50,57,60]],melodies=[[76,79,74],[72,76,71],[69,72,76],[74,71,67]];const i=bar++%4;for(const m of chords[i])note(m,next,6.8,.025,'triangle');melodies[i].forEach((m,j)=>note(m,next+.8+j*2.2,3.2,.075));next+=8;}
 - function reconcile(){queue=queue.then(async()=>{if(disposed)return;try{if(pref.enabled&&gesture&&!document.hidden){context??=new AudioContext();if(!master){master=context.createGain();master.gain.value=pref.volume;filter=context.createBiquadFilter();filter.type='lowpass';filter.frequency.value=2400;filter.connect(master);master.connect(context.destination);}master.gain.setTargetAtTime(pref.volume,context.currentTime,.12);await context.resume();if(pref.enabled&&!document.hidden&&context.state!=='running')throw Error('Playback needs another gesture');if(!pref.enabled||document.hidden){stop();await context.suspend();}else if(timer===null&&context.state==='running'){next=context.currentTime+.08;schedule();timer=setInterval(schedule,500);}failed=false;}else{stop();if(context?.state==='running')await context.suspend();}}catch{stop();failed=true;}paint();});}
   const unlock=()=>{if(!gesture||failed){gesture=true;reconcile();}};
-  toggle.onclick=()=>{pref={...pref,enabled:failed?true:!pref.enabled};failed=false;gesture=true;save();paint();reconcile();};volume.oninput=()=>{pref={...pref,volume:Number(volume.value)/100};save();if(master&&context)master.gain.setTargetAtTime(pref.volume,context.currentTime,.12);paint();};
+- toggle.onclick=()=>{pref={...pref,enabled:failed?true:!pref.enabled};failed=false;gesture=true;save();paint();reconcile();};volume.oninput=()=>{pref={...pref,volume:Number(volume.value)/100};save();if(master&&context)master.gain.setTargetAtTime(pref.volume,context.currentTime,.12);paint();};
++ toggle.onclick=()=>{pref={...pref,enabled:failed?true:!pref.enabled};failed=false;gesture=true;save();paint();reconcile();};volume.oninput=()=>{pref={...pref,volume:Number(volume.value)/100};save();if(master&&context)master.gain.setTargetAtTime(pref.volume,context.currentTime,.12);if(shared){if(!pref.volume)stop();else reconcile();}paint();};
   document.addEventListener('pointerdown',unlock,{capture:true});document.addEventListener('keydown',unlock,{capture:true});document.addEventListener('visibilitychange',reconcile);
   const language=new MutationObserver(paint);language.observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
   const dispose=()=>{disposed=true;stop();language.disconnect();document.removeEventListener('pointerdown',unlock,true);document.removeEventListener('keydown',unlock,true);document.removeEventListener('visibilitychange',reconcile);void context?.close().catch(()=>{});root.remove();};
 - window.addEventListener('pagehide',()=>{stop();void context?.suspend().catch(()=>{});});window.addEventListener('pageshow',reconcile);paint();return dispose;
-+ window.addEventListener('pagehide',()=>{stop();void context?.suspend().catch(()=>{});});window.addEventListener('pageshow',reconcile);paint();return Object.assign(dispose,{setRadioTrack,radioStatus,setRadioPhrase,playRadioNote});
++ window.addEventListener('pagehide',()=>{stop();void context?.suspend().catch(()=>{});});window.addEventListener('pageshow',reconcile);paint();return Object.assign(dispose,{setRadioTrack,radioStatus,setRadioPhrase,playRadioNote,setSharedRadioSegment,sharedRadioStatus});
  }
 diff --git a/src/server/blueprints.ts b/src/server/blueprints.ts
 index 694c966485bb57b8fc0308a8d4cd40323277745a..d69777aa5cbe834f61415bf351d7c7bbafbed08b 100644
