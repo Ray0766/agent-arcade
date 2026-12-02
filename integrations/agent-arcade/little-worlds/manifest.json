@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "3bd25d6567e1eb737f153003c91b19b883f06366",
-  "worldTree": "9052b05d1a181b85eb87dc091d7c6df42d6482fc",
-  "patchSHA256": "ebd040014ebe4badf9ce53098f2fcdeb47d6ac76b385f9caa546fa020718795d",
+  "worldRevision": "46f1fc166a2ea9db2cf8cd2132714f4ee16f0eb8",
+  "worldTree": "f922c57fb78e04b470fe1239b9ba07e6a1fb3c74",
+  "patchSHA256": "940a941516bb2692ad6a36599434fc02af644524cb120d07cd8e32dfdef2b07d",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -19,8 +19,8 @@
     {
       "action": "M",
       "path": "ASSET-CREDITS.md",
-      "blob": "bd3a7cf533c85f9d2eb98a086e5fcffe612c1255",
-      "sha256": "b8b9523c7f97d1c7565db00821a5453b3beccd2d9df3992ea9cf86747732cf98"
+      "blob": "e176f6bf743a2dcb6104177cdc0ac62caa260a3b",
+      "sha256": "165a506584a365d58cece84e836d4c8033bea33db9a35fe53ee8353ef7943182"
     },
     {
       "action": "A",
@@ -521,6 +521,12 @@
       "sha256": "3a1e5bc5d70c31ae8b9601c0d8f7a61ec9a8b5373630eb144319d57829aa651b"
     },
     {
+      "action": "M",
+      "path": "src/client/ambient-music.ts",
+      "blob": "83ea5d98e65fcddd47ffad728ee66c962262e2c3",
+      "sha256": "7624560b6d6a9353d6c02991391c862275e0a345af33313cb3773a0feeaf7b86"
+    },
+    {
       "action": "A",
       "path": "src/client/authored-town-mesh.ts",
       "blob": "5ee1972ed73be5c8d3d7b1e07ad8c79b37a57560",
@@ -595,8 +601,8 @@
     {
       "action": "M",
       "path": "src/client/colony.ts",
-      "blob": "c1eabca69b5a210d90ca7ffbd0133212529b0b11",
-      "sha256": "d6f240fe2cddf9a4b3bb368e69edb6d7a246b5f2737115ac164439a97c648a92"
+      "blob": "7ba275e0fc2b3c3b737ec1d450bf5afc4a37a25c",
+      "sha256": "21aa13883d108fc44b94d21155fe8af8268aa84fe511f5df086aca469bcebff0"
     },
     {
       "path": "src/client/courtyard-bed-palette.css",
@@ -636,6 +642,12 @@
     },
     {
       "action": "A",
+      "path": "src/client/courtyard-radio-art.ts",
+      "blob": "7671f8d3f8957dcf891e3ab115f9f1b3c7dfa719",
+      "sha256": "3d9e1b314bbfada16e6e4884722f2f97061d951919c9f92c14e284ca86a28718"
+    },
+    {
+      "action": "A",
       "path": "src/client/courtyard-recommendation-controls.ts",
       "blob": "6f27ba06d4888bb6c4e97c82b7c0d413c5f70506",
       "sha256": "4f73e2d7d2259c26f5791d9e20baadbcc33902510e9cceffefd0b4835f335479"
@@ -645,6 +657,18 @@
       "path": "src/client/courtyard-recommendation.css",
       "blob": "8e1896cdc7a5132cf776141ba1ffc53d4385f31b",
       "sha256": "dee62ab66a0730a5edba13344a49bc9a94980a63718e1707c004937799843eb0"
+    },
+    {
+      "action": "A",
+      "path": "src/client/courtyard-stamp-card.css",
+      "blob": "3ec20cb042fca76b6ab243977535cf38a4bf18c2",
+      "sha256": "10bca9d73754e32d171e024d9fa58388f12365b1fa3ff6e30b29b08e295bb299"
+    },
+    {
+      "action": "A",
+      "path": "src/client/courtyard-stamp-card.ts",
+      "blob": "c694fe36af53bbbf717f63614355c1415e197674",
+      "sha256": "4c0c1183b256d4549e624fdbb4f43153decbcde3599a6d2af431213d48d480be"
     },
     {
       "action": "M",
@@ -667,8 +691,8 @@
     {
       "action": "A",
       "path": "src/client/home-furniture-models.ts",
-      "blob": "73c9906b5b44ea66f38c1f4bdc1c1b36a554404e",
-      "sha256": "f5c6af19d94227c47c7dd28491f4c77b11b19533d9b0db31dd15cc82110187b8"
+      "blob": "7ae941a26ea2174fd90f3956a72428a5e85e6e87",
+      "sha256": "880801b9513f480eac63c92b51df721327a8580dc98080ddaff6f595d3c7b8f9"
     },
     {
       "action": "M",
@@ -691,20 +715,20 @@
     {
       "action": "M",
       "path": "src/client/immersive.css",
-      "blob": "bc01897675a738bfe98794826cd0336c87ad9cbf",
-      "sha256": "a7b24d17a3907f231e418cf7071a1b7ff66e8ce3f65b00d148f01dc1d9f0a855"
+      "blob": "8465edbd2e4a4f3be8ec93a825175cea957ea660",
+      "sha256": "8cf3b82562546299c5e4c0456f14b155312fefc637a20249597c84badcda7e30"
     },
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "b37e4a94668e11c3ba44ff0b7d74018494e0dfda",
-      "sha256": "8f037e64f0083d89e94e21755cc14c7894bbe4a2b6453605d5f6fc8b32954a91"
+      "blob": "3eae16691eda4438e4bd293f343e1d2ade0edb31",
+      "sha256": "3f40651753c8efc524357d3bcd5d23251764f7f4925eb9113834159c4ceb9a55"
     },
     {
       "action": "M",
       "path": "src/client/messages.ts",
-      "blob": "f88d8f97329ed6e86a0b9ad7a4a669864a491f6c",
-      "sha256": "00252e86b7342973cbec1ebe750420bc6a4b248b2d941a4d38ae9942c6b27b17"
+      "blob": "5678980209a1869f1093e9d87a14015ae19b24c0",
+      "sha256": "a24cf0989481499bd66ab280d369b3c3a18ae9777e6a9beda0ce89a7f7edb235"
     },
     {
       "action": "A",
@@ -753,6 +777,18 @@
       "path": "src/client/public-town-art.ts",
       "blob": "2c01445b7080b652b279186f4250be714ecedaf0",
       "sha256": "e9435451f5795454f4e883d7696145a770876a91b4dab6bc3a18b5d3a2db352e"
+    },
+    {
+      "action": "A",
+      "path": "src/client/radio-phrase.css",
+      "blob": "69cfa0e2f990f6b52c44d35f56af740d5358c83b",
+      "sha256": "0490627b9f23854aa7a14c8070cf909164d494c8c41b50859928135c1094a63e"
+    },
+    {
+      "action": "A",
+      "path": "src/client/radio-phrase.ts",
+      "blob": "0bffb24b6eff44519592a7b8e9299550bb53cdf4",
+      "sha256": "d343848234ab2d471df93e1a79e05321df86851c582746cffd3f32dff1ba02aa"
     },
     {
       "action": "A",
@@ -875,6 +911,12 @@
       "sha256": "d9acb56b752b1dd81202551f0d114ffb8ba3b654843267d9976b577bdac08183"
     },
     {
+      "action": "A",
+      "path": "src/client/visitor-courtyard-radio.ts",
+      "blob": "7b759916977088c44c7c5c3eff134adda82819e9",
+      "sha256": "67496457b97da853857651f5039b0e2ac17d675f6ca16d28989f0496b9d23f34"
+    },
+    {
       "path": "src/client/visitor-flower-bouquet.css",
       "action": "A",
       "blob": "1e88001e6d3e2adc8f43804435669a526006deb9",
@@ -911,10 +953,10 @@
       "sha256": "0d51107c785adfb24187b408d1ac86b4dfd19143d89c18067e6c4201e24754c6"
     },
     {
-      "path": "src/client/visitor-watering.ts",
       "action": "A",
-      "blob": "96901f699a1cb8d159f062333358a1eedbf37310",
-      "sha256": "01253efda59f570357d2dbe729c0c3d26ea969f9a0688070c366633433b994dc"
+      "path": "src/client/visitor-watering.ts",
+      "blob": "446b6989cc15d3395de6976594b72dca1ee2a1b9",
+      "sha256": "bb0cdb0e1d8af91c50a2dfa3b4b36f271aff41e007061b3b628d5826b21e6303"
     },
     {
       "path": "src/client/watering-tool.ts",
@@ -947,10 +989,10 @@
       "sha256": "83571b2b112fb39bad10f2c129f8dc33de50e72d6c7b14acec1a7999167f686d"
     },
     {
-      "path": "src/server/blueprints.ts",
       "action": "M",
-      "blob": "9196a7583c518d674eb3399ab52b6a167e8126d1",
-      "sha256": "f582edfd8bc442e9e64e430d3e1b51b82a595534b43d388eaf46dc6ff053e903"
+      "path": "src/server/blueprints.ts",
+      "blob": "d69777aa5cbe834f61415bf351d7c7bbafbed08b",
+      "sha256": "1fa301d0891a6bb9e0201474a37d9958e856694245071d44d9df0a58b7c6c4d6"
     },
     {
       "action": "M",
@@ -1035,6 +1077,12 @@
       "action": "A",
       "blob": "33643a7c799d22be01c24f58a2f2ed26126c7ee6",
       "sha256": "b8dad265fe7b14304ad94e4c0b1b9c7216b9f1f9913966fa4cd2aeaad2c25745"
+    },
+    {
+      "action": "A",
+      "path": "src/shared/courtyard-radio.ts",
+      "blob": "aef4b2da42a2a0dc474f4d0af7779693915566b5",
+      "sha256": "12530575edc36472a5c4f3932f9904937b0590b9a070b0354b1b499988b5815c"
     },
     {
       "action": "A",

@@ -8,12 +8,15 @@ index 276fd324963f5d6c375d4fb5c7e71a2e85f9e047..de6a91eac554e31a505606b247481894
 +# Operator-installed Bothouse artwork has its own distribution terms.
 +/public/bothouse-art/
 diff --git a/ASSET-CREDITS.md b/ASSET-CREDITS.md
-index 95c6d02a4c10b9de7c542f53fcf28eb916e30454..bd3a7cf533c85f9d2eb98a086e5fcffe612c1255 100644
+index 95c6d02a4c10b9de7c542f53fcf28eb916e30454..e176f6bf743a2dcb6104177cdc0ac62caa260a3b 100644
 --- a/ASSET-CREDITS.md
 +++ b/ASSET-CREDITS.md
-@@ -2,2 +2,34 @@
+@@ -1,5 +1,39 @@
+ # Asset provenance
  
-+## Kenney Furniture Kit 2.0 - private rooms
++## Kenney Furniture Kit 2.0 - private rooms and courtyard radio
++
++The courtyard radio reuses the bundled Kenney CC0 `radio.glb` from the room shelf. Its cabinet and deck use the existing Little Worlds building kit. The radio plays the original procedural melody through the existing music controls.
 +
 +Kenney's [Furniture Kit](https://kenney.nl/assets/furniture-kit) supplies
 +unmodified CC0 1.0 GLB files for the private-room furniture renderer. See the
@@ -46,7 +49,11 @@ index 95c6d02a4c10b9de7c542f53fcf28eb916e30454..bd3a7cf533c85f9d2eb98a086e5fcffe
 +The village exterior reuses the original local cottage and lantern alongside fitted roof, timber, bench and sign meshes from the Kenney Fantasy Town Kit 2.0 (CC0). [Sources, author notice and reproducible extraction](src/assets/town-exterior/README.md).
 +
  ## R8 local workshop additions
-@@ -152 +184,20 @@ No terrain demo server patch or additional downloaded art was used.
+ 
+ The user-authorised Claude resource workspace supplies the 24 additional workshop
+@@ -150,3 +184,22 @@ No terrain demo server patch or additional downloaded art was used.
+ ## Original ambient music
+ 
  The optional background music is an original procedural bell/pad miniature implemented for Little Worlds in `src/client/ambient-music.ts`. Web Audio oscillators synthesize its notes locally; there are no sampled recordings, downloaded tracks, external audio services or new asset licences. Messenger is an atmosphere reference only; its music was not copied.
 +
 +## Bothouse residents on visited planets
@@ -471,10 +478,10 @@ index 9e2e1f9978b075934705f6aaaf25981ddaa57039..476cff39c7370268fea1d1d66ee80b72
   }};
  }
 diff --git a/src/client/colony.ts b/src/client/colony.ts
-index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..c1eabca69b5a210d90ca7ffbd0133212529b0b11 100644
+index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..7ba275e0fc2b3c3b737ec1d450bf5afc4a37a25c 100644
 --- a/src/client/colony.ts
 +++ b/src/client/colony.ts
-@@ -1,15 +1,26 @@
+@@ -1,15 +1,28 @@
 +import './courtyard-bed-palette.css';
 +import {addTownExterior} from './town-exterior.ts';
  import { localizedOption, setAttribute, setText, translate } from './i18n.ts';
@@ -484,6 +491,8 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..c1eabca69b5a210d90ca7ffbd0133212
 +import type { CourtyardChoice } from './courtyard-inspiration.ts';
 +import { COURTYARD_BED_PALETTES, COURTYARD_PLANTINGS, courtyardPlanting, isCourtyardBedPalette, type CourtyardBedPalette } from '../shared/courtyard-plantings.ts';
 +import { addCourtyardPlantingArt, setCourtyardBedPalette } from './courtyard-planting-art.ts';
++import { COURTYARD_RADIO, isCourtyardRadio } from '../shared/courtyard-radio.ts';
++import { addCourtyardRadio, prepareCourtyardRadio } from './courtyard-radio-art.ts';
  import { PlacedObjectShadows } from './placed-shadows.ts';
  import * as T from 'three';
  import {fieldOf,objectSeat} from '../shared/terrain.ts';
@@ -502,7 +511,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..c1eabca69b5a210d90ca7ffbd0133212
  import type { Workshop } from './workshop.ts';
  import { canAcceptUniverse } from './sync.ts';
  import {lazyPanel,openPanel} from './lazy-panel.ts';
-@@ -32,8 +43,9 @@ const el = <E extends HTMLElement = HTMLElement>(id:string) => document.getEleme
+@@ -32,8 +45,9 @@ const el = <E extends HTMLElement = HTMLElement>(id:string) => document.getEleme
  export interface ColonyBridge {
    canvas: HTMLCanvasElement; camera: T.Camera; scene: T.Scene;
    ground: () => T.Mesh; applyPlayer: (p:PlayerState) => boolean;
@@ -513,18 +522,19 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..c1eabca69b5a210d90ca7ffbd0133212
    libraryRead: () => Promise<LibraryEntry[]>; librarySave: (body:unknown) => Promise<LibraryEntry>;
    universe:(u:Universe)=>void; bearing:(id:string)=>void;
    flush: () => Promise<void>; notice: (text:string) => void;
-@@ -42,6 +54,10 @@ export interface ColonyBridge {
+@@ -42,6 +56,11 @@ export interface ColonyBridge {
    cameraCutaway?:boolean;
  }
  type Draft = Omit<PlacedObject,'position'|'version'> & {position:Vec3|null;version?:number};
 +function builtName(object:Pick<PlacedObject,'kind'|'blueprintHash'>){
++  if(isCourtyardRadio(object))return COURTYARD_RADIO.name;
 +  const preset=courtyardPlanting(object.blueprintHash);
 +  return preset?COURTYARD_PLANTINGS[preset].name:objectName(object);
 +}
  export class Colony {
    universe: Universe | null = null;
    building = false; syncing = true; busy = false;
-@@ -50,22 +66,47 @@ export class Colony {
+@@ -50,22 +69,47 @@ export class Colony {
    private pathPreview = new T.Group();
    private cutawayController:TownCameraCutaway|undefined;
    get cutaway(){return this.cutawayController;}
@@ -573,7 +583,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..c1eabca69b5a210d90ca7ffbd0133212
      workshopButton.onclick=()=>void openPanel(workshopButton,loadWorkshop,async panel=>{if(!this.universe?.currentPlanet.mine||this.universe.player.flight.mode!=='ground'||!this.setBuilding(false))return;await bridge.flush();el<HTMLDialogElement>('menu-dialog').close();await panel.open();});
      el<HTMLSelectElement>('region-select').onchange=()=>{this.cards='';this.starMap();};
      el('open-map').onclick=()=>{el<HTMLDialogElement>('menu-dialog').close();bridge.pause(this.building);this.cards='';if(this.universe)this.starMap();this.map.showModal();void this.poll();};
-@@ -82,12 +123,50 @@ export class Colony {
+@@ -82,13 +126,62 @@ export class Colony {
      el('move-object').after(editStructure);editStructure.onclick=()=>{if(this.selected)void this.openStructureWorkshop(this.selected);};
      el('cancel-object').onclick=()=>{if(!this.discardPlacement())return;this.clearDraft();this.editor();};
      el('save-object').onclick=()=>void this.save();
@@ -623,9 +633,21 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..c1eabca69b5a210d90ca7ffbd0133212
 -      button.append(icon,name);button.onclick=()=>{if(this.busy||!this.discardPlacement())return;this.clearDraft();this.draft={id:crypto.randomUUID(),kind,assetVersion:2,position:null,rotation:0};this.placing=true;this.editor();this.setKitCollapsed(innerWidth<=700);};el('catalogue').append(button);
 +      button.append(icon,name);button.onclick=()=>{if(this.busy||!this.discardPlacement())return;this.startPlacement(kind);};el('catalogue').append(button);
      }
++    const radio=document.createElement('button');radio.type='button';radio.className='catalogue-item';radio.dataset.kind='courtyard-radio';
++    setAttribute(radio,'aria-label','Add courtyard radio');
++    const radioIcon=document.createElement('span');radioIcon.textContent='♫';
++    const radioName=document.createElement('strong');setText(radioName,COURTYARD_RADIO.name);radio.append(radioIcon,radioName);
++    radio.onclick=()=>{
++      if(!this.building||!this.canArrangeCourtyard()||!this.syncing||this.busy||!this.discardPlacement())return;
++      this.startStockStructure(COURTYARD_RADIO);
++      const draft=this.draft;
++      void prepareCourtyardRadio().then(()=>{if(this.draft===draft&&draft?.position)this.preview();});
++    };
++    el('catalogue').append(radio);
      bridge.canvas.addEventListener('pointerdown',e=>{
        this.pointer=this.building&&!this.busy&&!document.querySelector('dialog[open]')&&e.button===0&&e.isPrimary!==false?{id:e.pointerId,x:e.clientX,y:e.clientY}:null;
-@@ -109,6 +188,7 @@ export class Colony {
+     });
+@@ -109,6 +202,7 @@ export class Colony {
      void this.poll();
    }
    get paused() { return this.building || this.map.open || this.busy || this.workshop?.opened; }
@@ -633,7 +655,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..c1eabca69b5a210d90ca7ffbd0133212
    private setKitCollapsed(collapsed:boolean){
      const panel=el('builder'),choices=el('building-kit-choices'),toggle=el('toggle-building-kit');
      panel.classList.toggle('kit-collapsed',collapsed);toggle.setAttribute('aria-expanded',String(!collapsed));
-@@ -116,8 +196,30 @@ export class Colony {
+@@ -116,8 +210,31 @@ export class Colony {
      // Move keyboard focus before its selected catalogue control is visually hidden.
      if(collapsed&&choices.contains(document.activeElement))toggle.focus();
    }
@@ -647,12 +669,13 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..c1eabca69b5a210d90ca7ffbd0133212
 +    if (!this.canArrangeCourtyard() || !this.syncing || this.busy || !this.discardPlacement()) return false;
 +    this.setBuilding(true);
 +    if(isBuildKind(kind))this.startPlacement(kind);
-+    else{
-+      const {hash,parts}=COURTYARD_PLANTINGS[kind];
-+      this.draft={id:crypto.randomUUID(),kind:'structure',blueprintHash:hash,...structureSize(parts),position:null,rotation:0};
-+      this.placing=true;this.editor();this.setKitCollapsed(innerWidth<=700);
-+    }
++    else this.startStockStructure(COURTYARD_PLANTINGS[kind]);
 +    return true;
++  }
++  private startStockStructure({hash,parts}:{hash:string;parts:PartPlacement[]}){
++    this.clearDraft();
++    this.draft={id:crypto.randomUUID(),kind:'structure',blueprintHash:hash,...structureSize(parts),position:null,rotation:0};
++    this.placing=true;this.editor();this.setKitCollapsed(innerWidth<=700);
 +  }
 +  private startPlacement(kind:BuildKind){
 +    this.clearDraft();
@@ -666,7 +689,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..c1eabca69b5a210d90ca7ffbd0133212
    private discardPlacement(){return !this.hasDraft()||window.confirm(translate('Discard the unsaved building placement or changes?'));}
    private setBuilding(value:boolean,force=false){
      if(!value&&!force&&!this.discardPlacement())return false;
-@@ -165,6 +267,7 @@ export class Colony {
+@@ -165,6 +282,7 @@ export class Colony {
    }
    accept(next:Universe){
      if(!canAcceptUniverse(this.universe,next)||!this.bridge.applyPlayer(next.player))return;
@@ -674,7 +697,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..c1eabca69b5a210d90ca7ffbd0133212
      const changed=this.universe?.currentPlanet.id!==next.currentPlanet.id;
      this.universe=next;el('open-history').hidden=!next.currentPlanet.mine;el('open-terrain').hidden=!next.currentPlanet.mine||next.player.flight.mode!=='ground';this.syncing=true;this.bridge.universe(next);
      if(changed){this.setBuilding(false,true);this.clearDraft();}
-@@ -177,8 +280,62 @@ export class Colony {
+@@ -177,8 +295,62 @@ export class Colony {
          this.commitObjects(next.currentPlanet,objects,cutaway);
        }catch(error){cutaway?.dispose();for(const group of objects.values())disposeGeometry(group);throw error;}
      }
@@ -737,7 +760,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..c1eabca69b5a210d90ca7ffbd0133212
    private commitObjects(planet:PlanetView,objects:Map<string,T.Group>,cutaway?:TownCameraCutaway){
      this.previewPaths([]);this.painted=worldVisualSignature(planet);
      this.bridge.canvas.dataset.placedAssetKit=SHARED_ASSET_VERSION;this.bridge.canvas.dataset.placedAssetKinds=planet.objects.map(o=>o.kind).join(',');
-@@ -188,10 +345,16 @@ export class Colony {
+@@ -188,17 +360,25 @@ export class Colony {
      this.shadows.clear();for(const child of [...this.layer.children])disposeGeometry(child);this.layer.clear();this.objects=objects;
      for(const group of objects.values())this.layer.add(group);this.shadows.replace(objects);
      const list=el<HTMLSelectElement>('built-list');list.replaceChildren(localizedOption('Select a saved object…', ''));
@@ -755,7 +778,17 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..c1eabca69b5a210d90ca7ffbd0133212
    }
    async prepareObjects(planet:PlanetView,options:{signal:AbortSignal;yieldFrame:()=>Promise<void>;onProgress?:(done:number,total:number)=>void;budgetMs?:number}){
      const root=new T.Group(),objects=new Map<string,T.Group>();let released=false,cutaway:TownCameraCutaway|undefined;
-@@ -224,7 +387,17 @@ export class Colony {
+     const dispose=()=>{if(released)return;released=true;cutaway?.dispose();for(const group of objects.values())disposeGeometry(group);root.clear();root.removeFromParent();};
+     const check=()=>{if(options.signal.aborted)throw new DOMException('Loading cancelled.','AbortError');};
+     try{
+-      await options.yieldFrame();check();cutaway=this.createCutaway(planet);let started=performance.now();
++      await options.yieldFrame();check();
++      if(planet.objects.some(isCourtyardRadio))await prepareCourtyardRadio();
++      check();cutaway=this.createCutaway(planet);let started=performance.now();
+       options.onProgress?.(0,planet.objects.length);
+       for(const object of planet.objects){
+         check();const group=this.renderSavedObject(object,planet,cutaway);group.userData.objectId=object.id;root.add(group);objects.set(object.id,group);
+@@ -224,7 +404,17 @@ export class Colony {
    private async poll(){
      if(this.pollBusy||this.busy||this.workshop?.opened)return;this.pollBusy=true;
      const before=this.universe;
@@ -774,25 +807,36 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..c1eabca69b5a210d90ca7ffbd0133212
    }
    private async command(route:string,body:unknown){
      if(this.busy||!this.syncing)return false;this.busy=true;this.editor();this.hud();
-@@ -237,7 +410,10 @@ export class Colony {
+@@ -237,7 +427,11 @@ export class Colony {
      if(!this.universe)return;
      if(await this.command('planets/claim',{planetId:this.universe.currentPlanet.id})){this.bridge.notice('This world is yours. Enter Build mode when you are ready.');}
    }
 -  private parts(hash:string){return this.universe?.currentPlanet.blueprints?.[hash]??this.localParts[hash]??[];}
 +  private parts(hash:string){
++    if(hash===COURTYARD_RADIO.hash)return COURTYARD_RADIO.parts;
 +    const preset=courtyardPlanting(hash);
 +    return this.universe?.currentPlanet.blueprints?.[hash]??(preset?COURTYARD_PLANTINGS[preset].parts:this.localParts[hash])??[];
 +  }
    private problem(d:Draft){
      const planet=this.universe?.currentPlanet,field=fieldOf(planet?.environment,planet?.radius),blueprints={...planet?.blueprints,...(d.blueprintHash?{[d.blueprintHash]:this.parts(d.blueprintHash)}:{})};
      const spacing=placementProblem(d.kind,d.position,planet?.objects??[],d.id,d.radius,planet?.radius,d.assetVersion??1,{rotation:d.rotation,blueprintHash:d.blueprintHash,blueprints,field,terrainSeating:!!planet?.environment});
-@@ -269,13 +445,20 @@ export class Colony {
+@@ -261,7 +455,7 @@ export class Colony {
+     const group=this.renderObject(obj,planet,!!cutaway);
+     if(!cutaway||obj.kind!=='structure')return group;
+     try{
+-      group.traverse(node=>{if(node instanceof T.Mesh){cutaway.writeOwnerAttribute(node.geometry,obj.id);cutaway.registerMesh(node, { staticGeometry: true });}});
++      group.traverse(node=>{if(node instanceof T.Mesh&&!node.userData.courtyardRadio){cutaway.writeOwnerAttribute(node.geometry,obj.id);cutaway.registerMesh(node, { staticGeometry: true });}});
+       return group;
+     }catch(error){
+       group.traverse(node=>{if(node instanceof T.Mesh)cutaway.unregisterMesh(node);});disposeGeometry(group);throw error;
+@@ -269,16 +463,25 @@ export class Colony {
    }
    private renderObject(obj:PlacedObject,planet=this.universe!.currentPlanet,cameraCutaway=false){
      if(obj.kind!=='structure'){const group=builtObject(obj.kind,obj.assetVersion??1);this.locate(group,obj.position,obj.rotation,planet);if(planet.environment)group.position.set(...obj.position).multiplyScalar(objectSeat(fieldOf(planet.environment,planet.radius),obj,planet.blueprints).baseRadius+.015);return group;}
 -    const parts=planet.blueprints?.[obj.blueprintHash!]??this.localParts[obj.blueprintHash!]??[],fit=structureFit(parts,obj.position,obj.rotation,fieldOf(planet.environment,planet.radius));
 +    const preset=courtyardPlanting(obj.blueprintHash);
-+    const parts=planet.blueprints?.[obj.blueprintHash!]??(preset?COURTYARD_PLANTINGS[preset].parts:this.localParts[obj.blueprintHash!])??[];
++    const radio=isCourtyardRadio(obj);
++    const parts=planet.blueprints?.[obj.blueprintHash!]??(radio?COURTYARD_RADIO.parts:preset?COURTYARD_PLANTINGS[preset].parts:this.localParts[obj.blueprintHash!])??[];
 +    const fit=structureFit(parts,obj.position,obj.rotation,fieldOf(planet.environment,planet.radius));
      const door=planet.homeDoor;
 -    const visibleParts=door?.buildingId===obj.id?parts.filter(part=>part.n!==door.partNumber):parts;
@@ -807,10 +851,15 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..c1eabca69b5a210d90ca7ffbd0133212
 +    const gardenStructure = planet.kind === 'garden' && !!planet.homeManifest?.objects?.some(original => original.id === obj.id);
 +    addTownExterior(model.object,parts,worldMaterials(),slots,gardenStructure);
 +    if(preset)addCourtyardPlantingArt(model.object,preset,parts,planet.courtyardBedPalettes?.[obj.id]);
++    const disposeRadio=radio?addCourtyardRadio(model.object):undefined;
      const transform=placedTransform({dir:obj.position,yaw:obj.rotation},fit);
      model.object.position.fromArray(transform.position);model.object.quaternion.fromArray(transform.quaternion);
-     model.object.userData.disposeOwned=()=>{finish.dispose();model.dispose();};
-@@ -291,6 +474,11 @@ export class Colony {
+-    model.object.userData.disposeOwned=()=>{finish.dispose();model.dispose();};
++    model.object.userData.disposeOwned=()=>{disposeRadio?.();finish.dispose();model.dispose();};
+     return model.object;
+   }
+   private locate(group:T.Object3D,position:Vec3,rotation:number,planet=this.universe!.currentPlanet){
+@@ -291,6 +494,11 @@ export class Colony {
    }
    private point(x:number,y:number){
      this.ray.setFromCamera(new T.Vector2(x/innerWidth*2-1,-y/innerHeight*2+1),this.bridge.camera);
@@ -822,7 +871,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..c1eabca69b5a210d90ca7ffbd0133212
      if(this.placing&&this.draft){const hit=this.ray.intersectObject(this.bridge.ground())[0];if(hit){this.draft.position=hit.point.normalize().toArray() as Vec3;this.preview();this.editor();}return;}
      const hit=this.ray.intersectObjects([...this.objects.values()],true)[0];
      const surface=this.ray.intersectObject(this.bridge.ground())[0];
-@@ -312,18 +500,75 @@ export class Colony {
+@@ -312,19 +520,76 @@ export class Colony {
      const body={planetId:this.universe.currentPlanet.id,objectId:d.id,position:d.position,rotation:d.rotation,...(d.version?{expectedVersion:d.version}:{kind:d.kind,...(d.blueprintHash?{blueprintHash:d.blueprintHash}:{})})};
      if(await this.command(route,body)){this.clearDraft();this.editor();this.bridge.notice('Saved. Everyone visiting can see your change.');}
    }
@@ -891,6 +940,7 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..c1eabca69b5a210d90ca7ffbd0133212
      el<HTMLButtonElement>('move-object').hidden=!d?.version;el<HTMLButtonElement>('remove-object').hidden=!d?.version;
 -    el<HTMLButtonElement>('edit-structure').hidden=!d?.version||d.kind!=='structure';
 -    for(const id of ['rotate-object','move-object','edit-structure','remove-object','cancel-object'])el<HTMLButtonElement>(id).disabled=this.busy||!this.syncing;
+-    document.querySelectorAll<HTMLButtonElement>('.catalogue-item').forEach(b=>{b.disabled=this.busy||!this.syncing;b.setAttribute('aria-pressed',String(b.dataset.kind===d?.kind));});
 +    const bed = this.selectedBed, paletteChanged = !!this.bedPaletteDraft;
 +    const paletteChoice = el<HTMLSelectElement>('bed-palette-choice');
 +    el('bed-palette-tools').hidden = !bed;
@@ -898,12 +948,13 @@ index 09549aaf6fa80e4da5e025d2cea68daff88c3d4a..c1eabca69b5a210d90ca7ffbd0133212
 +    if (bed) paletteChoice.value = this.bedPaletteDraft?.palette ?? this.universe?.currentPlanet.courtyardBedPalettes?.[bed.id] ?? 'original';
 +    el<HTMLButtonElement>('save-bed-palette').disabled = !paletteChanged || this.busy || !this.syncing;
 +    if (paletteChanged) el<HTMLButtonElement>('save-object').disabled = true;
-+    el<HTMLButtonElement>('edit-structure').hidden=!d?.version||d.kind!=='structure'||!!courtyardPlanting(d.blueprintHash);
++    el<HTMLButtonElement>('edit-structure').hidden=!d?.version||d.kind!=='structure'||!!courtyardPlanting(d.blueprintHash)||isCourtyardRadio(d);
 +    for(const id of ['rotate-object','move-object','edit-structure','remove-object','cancel-object'])el<HTMLButtonElement>(id).disabled=this.busy||!this.syncing||(paletteChanged&&id!=='cancel-object');
-     document.querySelectorAll<HTMLButtonElement>('.catalogue-item').forEach(b=>{b.disabled=this.busy||!this.syncing;b.setAttribute('aria-pressed',String(b.dataset.kind===d?.kind));});
++    document.querySelectorAll<HTMLButtonElement>('.catalogue-item').forEach(b=>{b.disabled=this.busy||!this.syncing;b.setAttribute('aria-pressed',String(b.dataset.kind===d?.kind||b.dataset.kind==='courtyard-radio'&&!!d&&isCourtyardRadio(d)));});
    }
    private hud(){
-@@ -338,6 +583,10 @@ export class Colony {
+     const u=this.universe;if(!u)return;const p=u.currentPlanet;
+@@ -338,6 +603,10 @@ export class Colony {
      el<HTMLButtonElement>('claim-planet').disabled=this.busy||!this.syncing;
      el<HTMLButtonElement>('build-mode').hidden=!p.mine;setText(el('build-mode'), this.building?'Building…':'Build on my planet');
      el<HTMLButtonElement>('build-mode').disabled=this.busy||!this.syncing;
@@ -1541,10 +1592,10 @@ index 7a870819b29ebed6159a71a69de0600400265e76..bf706cd6fa139b03cabbd15bbdea1995
 +  language = saved === 'en' || saved === 'zh' ? saved : fallback;
    document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'en';
 diff --git a/src/client/main.ts b/src/client/main.ts
-index 0639a7b2e636be2963ca2599618308f12632025a..b37e4a94668e11c3ba44ff0b7d74018494e0dfda 100644
+index 0639a7b2e636be2963ca2599618308f12632025a..3eae16691eda4438e4bd293f343e1d2ade0edb31 100644
 --- a/src/client/main.ts
 +++ b/src/client/main.ts
-@@ -26,14 +26,23 @@ import { mountOnboarding } from './onboarding.ts';
+@@ -26,14 +26,25 @@ import { mountOnboarding } from './onboarding.ts';
  import { mountTutorial } from './tutorial.ts';
  import type {TutorialRouteFeedback} from './tutorial.ts';
  import { createWorldGuide } from './world-guide.ts';
@@ -1560,7 +1611,9 @@ index 0639a7b2e636be2963ca2599618308f12632025a..b37e4a94668e11c3ba44ff0b7d740184
 +import type { CreateVisitorLeafPickup } from './visitor-leaf-pickup-contract.ts';
 +import { VisitorFlowerBouquet } from './visitor-flower-bouquet.ts';
 +import { BothouseResidents } from './bothouse-residents.ts';
++import { CourtyardStampCard } from './courtyard-stamp-card.ts';
 +import { VisitorWatering } from './visitor-watering.ts';
++import { VisitorCourtyardRadio } from './visitor-courtyard-radio.ts';
 +import { SeedDeliveryControls } from './seed-delivery-controls.ts';
  import { GroundPresence } from './presence.ts';
  import { PresenceVisitGate } from './presence-visit.ts';
@@ -1570,7 +1623,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..b37e4a94668e11c3ba44ff0b7d740184
  import { arrivalRetryDelay } from './arrival-retry.ts';
  import type { PresenceSnapshot } from '../shared/presence.ts';
  import { SpaceFlight } from './flight.ts';
-@@ -75,6 +84,7 @@ import type {TownResidentDefinition} from '../shared/town-residents.ts';
+@@ -75,6 +86,7 @@ import type {TownResidentDefinition} from '../shared/town-residents.ts';
  import {createVillageDrawing} from './village-drawing.ts';
  import {buildCameraFrame} from './build-camera.ts';
  import {arrivalViewScore} from './arrival-camera.ts';
@@ -1578,7 +1631,16 @@ index 0639a7b2e636be2963ca2599618308f12632025a..b37e4a94668e11c3ba44ff0b7d740184
  import { HomeSetup } from './home-setup.ts';
  import { TeleportStations } from './teleport-station.ts';
  import { SaveProgress } from './save-progress.ts';
-@@ -144,6 +154,27 @@ let residentConversationKey='';
+@@ -83,7 +95,7 @@ import {mountWelcome} from './welcome.ts';
+ import type {PhotoView} from './photo-mode.ts';
+ 
+ initI18n();
+-mountAmbientMusic();
++const music = mountAmbientMusic();
+ 
+ const $ = <E extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as E;
+ const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+@@ -144,6 +156,27 @@ let residentConversationKey='';
  let queue: Promise<unknown> = Promise.resolve();
  const helpDialog = $<HTMLDialogElement>('help-dialog');
  const action = $<HTMLButtonElement>('interact');
@@ -1606,7 +1668,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..b37e4a94668e11c3ba44ff0b7d740184
  function status(message: string, error = false) { setText($('save-status'), message); $('save-status').classList.toggle('error', error); }
  function renderSaveProgress(){
    if(!state||physicsMismatch)return;
-@@ -268,16 +299,20 @@ function accept(next: PlayerState) {
+@@ -268,16 +301,20 @@ function accept(next: PlayerState) {
    const design=(state.ship??defaultShip()).design;world.parked.setDesign(design);flight?.setDesign(design);renderer.domElement.dataset.shipDesign=world.parked.document;
    flight?.receive(state.flight,reconnecting);
    if(previousMode==='ground'&&state.flight.mode==='space'&&activePlanet==='hub'&&!reduced&&flight){departure={time:0,base:world.parked.root.position.clone(),start:camera.position.clone(),rotation:camera.quaternion.clone()};flight.presentation=true;document.body.classList.add('departing');notice('Departure clearance granted · Sunseed Harbour',4200);}
@@ -1632,7 +1694,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..b37e4a94668e11c3ba44ff0b7d740184
    notice(error instanceof Error ? error.message : 'Could not save. Reconnecting…');
  }
  function renderTask() {
-@@ -317,6 +352,7 @@ renderer.domElement.addEventListener('webglcontextlost',event=>{
+@@ -317,6 +354,7 @@ renderer.domElement.addEventListener('webglcontextlost',event=>{
  setAttribute(renderer.domElement, 'aria-label', 'Little Worlds planet. Use WASD or arrows to walk, hold Shift to run; board your ship to fly between worlds.');
  worldMaterials().attachRenderer(renderer,textureFormat());
  const scene = new T.Scene();
@@ -1640,7 +1702,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..b37e4a94668e11c3ba44ff0b7d740184
  const exteriorHomeDoor=createHomeDoor();scene.add(exteriorHomeDoor.root);exteriorHomeDoor.root.visible=false;
  const practical=createWorldPracticalLights();scene.add(practical.group);
  const camera = new T.PerspectiveCamera(52, innerWidth / innerHeight, .08, 2400);
-@@ -341,7 +377,70 @@ const tutorialRoute=createTutorialRoute(scene,{surfacePoint:(normal,offset=0)=>{
+@@ -341,7 +379,70 @@ const tutorialRoute=createTutorialRoute(scene,{surfacePoint:(normal,offset=0)=>{
    return point;
  }});
  const villagePolish=createVillagePolish(scene,{surfacePoint});
@@ -1712,7 +1774,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..b37e4a94668e11c3ba44ff0b7d740184
  function tutorialContext(){
    const u=colony?.universe;if(!u||!state||u.currentPlanet.id!==state.planetId)return null;
    return {universe:u.player===state?u:{...u,player:state},online:online&&colony!.syncing,
-@@ -349,11 +448,33 @@ function tutorialContext(){
+@@ -349,11 +450,33 @@ function tutorialContext(){
      paused:photoPaused||!!colony?.paused||!!document.querySelector('dialog[open]'),touch:matchMedia('(pointer: coarse)').matches||navigator.maxTouchPoints>0,route:guideRouteFeedback,fixedIndoor:!!indoorRoomView.room||!!homeInterior?.active};
  }
  function frameVillageGuide(){
@@ -1750,7 +1812,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..b37e4a94668e11c3ba44ff0b7d740184
    tutorialRoute.frame({position:walker?walker.up.toArray() as Vec3:SPAWN,target:guideTarget,planetId:activePlanet,radius:activeRadius,
      visible:visible&&!!context?.ready&&!worldGuide.active,paused:photoPaused||!!context?.paused,reducedMotion:reduced,time:elapsed,
      homeRoutes:planet?.homeManifest?.routes,routeRevision:planet?.revision,stationApproaches:guideStationApproaches,
-@@ -362,12 +483,17 @@ function frameVillageGuide(){
+@@ -362,12 +485,17 @@ function frameVillageGuide(){
    if(context&&planet&&groundWorld&&walker){
      const room=homeInterior?.guideContext(),indoor=!!room||!!indoorRoomView.room,feet=room?.feet??walker.up.clone().multiplyScalar(standing?.radius??groundRadius());
      const guideState=worldGuide.frame({universe:context.universe,position:walker.up.toArray() as Vec3,world:groundWorld,
@@ -1769,11 +1831,16 @@ index 0639a7b2e636be2963ca2599618308f12632025a..b37e4a94668e11c3ba44ff0b7d740184
    renderer.domElement.dataset.tutorialStep=tutorial?.step?.kind??'';
    renderer.domElement.dataset.tutorialRoute=JSON.stringify(tutorialRoute.diagnostics);
    renderer.domElement.dataset.villagePolish=JSON.stringify(villagePolish.diagnostics);
-@@ -470,6 +596,11 @@ function prepareSurface(planet:PlanetView){
+@@ -470,6 +598,16 @@ function prepareSurface(planet:PlanetView){
  }
  configureGround();
  const player = courier('clay');scene.add(player.root);
-+const watering = new VisitorWatering(scene, interaction, () => { mouseLook?.release(); clearInput(); });
++const courtyardStampCard = new CourtyardStampCard(() => { mouseLook?.release(); clearInput(); });
++const watering = new VisitorWatering(scene, interaction, () => { mouseLook?.release(); clearInput(); },
++  scope => courtyardStampCard.watered(scope));
++const courtyardRadio = new VisitorCourtyardRadio(interaction, music, trackSelect =>
++  !!courtyardRadioScope() && canUseCourtyardRadio(trackSelect));
++
 +const releaseVisitorView = () => { mouseLook?.release(); clearInput(); };
 +const bouquet = new VisitorFlowerBouquet(interaction, player.root, releaseVisitorView, () => leafHands.clear());
 +let bouquetClose: { world: GroundWorld; aspect: number; preview: boolean; pose: BouquetClosePose | null } | null = null;
@@ -1781,7 +1848,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..b37e4a94668e11c3ba44ff0b7d740184
  // The same head/coat/shoulder/satchel/parcel set as the independent upper-body
  // framing contract. Bounds follow the actual current animation, including yaw.
  const cameraUpperMeshes:T.Mesh[]=[];
-@@ -538,12 +669,21 @@ function resize() { if(photoMode?.capturing)return;qualityApplyPending=false;ren
+@@ -538,14 +676,23 @@ function resize() { if(photoMode?.capturing)return;qualityApplyPending=false;ren
  window.addEventListener('resize',resize);resize();
  function clearInput() { keys.clear();joy.set(0,0);$('stick').style.transform='';target=null;pointerStart=null;mouseLook?.release(); }
  window.addEventListener('blur',clearInput);
@@ -1802,18 +1869,24 @@ index 0639a7b2e636be2963ca2599618308f12632025a..b37e4a94668e11c3ba44ff0b7d740184
 +      if (key === 'e') { event.preventDefault(); return; }
 +    }
      event.preventDefault();keys.add(key);target=null;
-     if(key==='e' && !event.repeat){if(homeControls?.canEnter)void homeControls.enter();else if(nearDock)flight?.openLaunch();else if(teleportStations?.canUse){clearInput();void teleportStations.use();}else void interact();}
+-    if(key==='e' && !event.repeat){if(homeControls?.canEnter)void homeControls.enter();else if(nearDock)flight?.openLaunch();else if(teleportStations?.canUse){clearInput();void teleportStations.use();}else void interact();}
++    if(key==='e' && !event.repeat){if(homeControls?.canEnter)void homeControls.enter();else if(nearDock)flight?.openLaunch();else if(teleportStations?.canUse){clearInput();void teleportStations.use();}else if(!courtyardRadio.toggle())void interact();}
    }
-@@ -575,7 +715,7 @@ const lookButton=$<HTMLButtonElement>('mouse-look');let lookMode='ready',lookHin
+ });
+ window.addEventListener('keyup',event=>keys.delete(event.key.toLowerCase()));
+@@ -573,9 +720,9 @@ function probeParkedCamera(start:T.Vector3,end:T.Vector3,radius:number){
+ let pointerStart: {x:number;y:number;lastX:number;lastY:number;dragged:boolean} | null=null;
+ const lookButton=$<HTMLButtonElement>('mouse-look');let lookMode='ready',lookHint='';
  function paintLookHint(){const hint=lookMode==='locked'?'Mouse to look · Esc for cursor':lookMode==='pending'?'Starting mouse look…':lookMode==='drag'?'Drag to look · click here to retry mouse look':'Click to look · WASD to walk';if(hint!==lookHint){lookHint=hint;setText(lookButton,hint);}}
- function canSceneInput(){return !state?.appearanceRequired&&!worldGuide.talking&&!!walker&&online&&!sceneLoadingActive()&&!worldPending&&!homeInterior?.active&&!homeTransition&&!photoPaused&&!flight?.active&&!speakingResident&&!document.querySelector('dialog[open]')&&!colony?.paused&&!document.activeElement?.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"])');}
+-function canSceneInput(){return !state?.appearanceRequired&&!worldGuide.talking&&!!walker&&online&&!sceneLoadingActive()&&!worldPending&&!homeInterior?.active&&!homeTransition&&!photoPaused&&!flight?.active&&!speakingResident&&!document.querySelector('dialog[open]')&&!colony?.paused&&!document.activeElement?.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"])');}
++function canSceneInput(allowedFocus?: HTMLElement){return !state?.appearanceRequired&&!worldGuide.talking&&!!walker&&online&&!sceneLoadingActive()&&!worldPending&&!homeInterior?.active&&!homeTransition&&!photoPaused&&!flight?.active&&!speakingResident&&!document.querySelector('dialog[open]')&&!colony?.paused&&(document.activeElement===allowedFocus||!document.activeElement?.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"])'));}
  function canLook(){return canSceneInput()&&!indoorRoomView.room;}
 -function turnLook(x:number,y:number){const next=lookDelta(x,y,cameraPitch);walker.turnView(next.yaw);cameraPitch=next.pitch;target=null;}
 +function turnLook(x:number,y:number){bouquet.resumeWalking();const next=lookDelta(x,y,cameraPitch);walker.turnView(next.yaw);cameraPitch=next.pitch;target=null;}
  const mouseLook=createMouseLook({element:renderer.domElement,canLook:()=>canLook()&&!overview,move:turnLook,released:()=>{clearInput();flight?.clear();},changed:mode=>{
    renderer.domElement.dataset.mouseLook=mode;
    lookMode=mode;paintLookHint();
-@@ -584,7 +724,7 @@ lookButton.onclick=()=>{clearInput();mouseLook?.request();lookButton.blur();};
+@@ -584,7 +731,7 @@ lookButton.onclick=()=>{clearInput();mouseLook?.request();lookButton.blur();};
  renderer.domElement.addEventListener('pointerdown',e=> {
    if(!canSceneInput()||e.button!==0)return;
    if(mouseLook.locked())return;
@@ -1822,7 +1895,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..b37e4a94668e11c3ba44ff0b7d740184
    pointerStart={x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY,dragged:false};renderer.domElement.setPointerCapture(e.pointerId);
  });
  renderer.domElement.addEventListener('pointermove',e=>{
-@@ -597,7 +737,12 @@ renderer.domElement.addEventListener('pointercancel',()=>pointerStart=null);
+@@ -597,7 +744,12 @@ renderer.domElement.addEventListener('pointercancel',()=>pointerStart=null);
  renderer.domElement.addEventListener('lostpointercapture',()=>pointerStart=null);
  renderer.domElement.addEventListener('pointerup',e=> {
    const released=pointerStart;pointerStart=null;
@@ -1836,7 +1909,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..b37e4a94668e11c3ba44ff0b7d740184
    raycaster.setFromCamera(new T.Vector2(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1),renderCamera());
    const hit=raycaster.intersectObject(world.globe)[0];
    if(hit) {target=logicalNormal(hit.point.normalize());destinationRing.position.copy(surfacePoint(target,.05));destinationRing.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),surfaceNormal(target));}
-@@ -698,15 +843,189 @@ async function interact() {
+@@ -698,15 +850,204 @@ async function interact() {
      player.greet(elapsed);
    }catch(error){failed(error);}finally{busy=false;action.disabled=false;}
  }
@@ -1846,10 +1919,25 @@ index 0639a7b2e636be2963ca2599618308f12632025a..b37e4a94668e11c3ba44ff0b7d740184
 +  visitorWave = null;
 +  player.stopGreeting();
 +}
-+function canGreetVisitor() {
-+  return canSceneInput() && state.location?.kind !== 'interior' && !indoorRoomView.room && !!standing?.grounded && !overview &&
++function canGreetVisitor(allowedFocus?: HTMLElement) {
++  return canSceneInput(allowedFocus) && state.location?.kind !== 'interior' && !indoorRoomView.room && !!standing?.grounded && !overview &&
 +    !near && !nearResident && !homeControls?.canEnter && !teleportStations?.canUse && !worldGuide.active &&
 +    distance(walker.up.toArray() as Vec3,portPoint(activePlanet),groundRadius()) >= BOARD_RADIUS-.12;
++}
++function courtyardRadioScope() {
++  const universe = colony?.universe, planet = universe?.currentPlanet;
++  if (!universe || !planet?.claimed || planet.kind !== 'garden' || !online || !colony?.syncing || document.hidden || graphicsLost ||
++    worldPending || sceneLoadingActive() || state?.appearanceRequired || state?.flight.mode !== 'ground' ||
++    state.planetId !== planet.id || planet.id !== activePlanet || groundWorld?.planetId !== planet.id ||
++    state.location?.kind === 'interior' || homeTransition || flight?.active ||
++    homeInterior?.preparing || homeInterior?.active) return null;
++  const epoch = state.location?.visitEpoch ?? 0;
++  if (planet.mine ? universe.ownedPlanetId !== planet.id || colony.paused :
++    !bothouseResidents.hasCurrentFriendVisit(groundWorld, epoch)) return null;
++  return { key: `${planet.mine ? 'owner' : 'guest'}/${planet.id}/${epoch}`, guest: !planet.mine };
++}
++function canUseCourtyardRadio(allowedFocus?: HTMLElement) {
++  return !benchRest && !watering.picking && canGreetVisitor(allowedFocus);
 +}
 +function waveVisitAllowed(){
 +  const planet=colony?.universe?.currentPlanet;
@@ -2030,7 +2118,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..b37e4a94668e11c3ba44ff0b7d740184
  },PRESENCE_INTERVAL);
  // A first visit the server could not prepare yet is retried a few times, then left to the player.
  const arrival={failures:0,next:0,stopped:false};
-@@ -721,18 +1040,68 @@ setInterval(async()=>{
+@@ -721,18 +1062,84 @@ setInterval(async()=>{
    if(online || busy || physicsMismatch || stateLoader.pending) return;
    if(!state&&(arrival.stopped||Date.now()<arrival.next))return;
    try {
@@ -2057,10 +2145,26 @@ index 0639a7b2e636be2963ca2599618308f12632025a..b37e4a94668e11c3ba44ff0b7d740184
 +  if (measureCamera) renderer.domElement.dataset.courtyardWalk=JSON.stringify(bothouseResidents.courtyardCompanion);
 +  if (visitorWave && (!visitVisible || !canGreetVisitor())) stopVisitorWave();
 +  const visitEpoch = state?.location?.visitEpoch ?? 0;
-+  const wateringScope = visitVisible && !garden.mine && groundWorld && bothouseResidents.hasCurrentFriendVisit(groundWorld, visitEpoch)
-+    ? groundWorld.planetId+'/'+visitEpoch+'/'+groundWorld.revision : null;
++  const friendVisit = visitVisible && !garden.mine && groundWorld && bothouseResidents.hasCurrentFriendVisit(groundWorld, visitEpoch);
++  const visitKey = friendVisit && groundWorld ? groundWorld.planetId+'/'+visitEpoch : null;
++  const radioScope = courtyardRadioScope();
++  const radioReady = !!radioScope && canUseCourtyardRadio(courtyardRadio.trackControl);
++  courtyardRadio.setVisit(radioScope?.key ?? null, radioReady, radioScope?.guest);
++  if (radioScope && garden && groundWorld && standing) {
++    courtyardRadio.frame({world:groundWorld, pose:standing, objects:garden.objects, getModel:id=>colony?.savedObjectModel(id)},radioReady);
++  }
++  if (measureCamera) renderer.domElement.dataset.courtyardRadio = JSON.stringify(courtyardRadio.snapshot());
++  const wateringScope = visitKey && groundWorld ? visitKey+'/'+groundWorld.revision : null;
 +  const wateringReady = !!wateringScope && !bouquet.holding && !bothouseResidents.courtyardCompanion && !benchRest && !visitorWave && !humanWave && !photoPaused && canGreetVisitor();
 +  watering.setScope(wateringScope, wateringReady);
++  const stampScope = wateringScope && state.location?.kind === 'exterior' &&
++    document.querySelector('#friend-visit-closure:not([hidden])') === null
++    ? state.planetId + '/' + visitEpoch : null;
++  const stampVisible = !!stampScope && !flight?.active && !photoPaused && !overview && !colony?.paused &&
++    !worldGuide.talking && !document.querySelector('dialog[open]') && !homeInterior?.active && !homeInterior?.preparing;
++  courtyardStampCard.frame(stampScope, stampVisible && garden && groundWorld && standing ? {
++    planet: garden, world: groundWorld, pose: standing, waterScope: wateringScope, waterHere: watering.canWaterPotHere,
++  } : null);
 +  if (measureCamera) renderer.domElement.dataset.visitorWatering = JSON.stringify(watering.snapshot());
 +  const seedVisible = !!wateringScope && !nearDock && !overview && !benchRest && canSceneInput();
 +  const seedPrompt = seedVisible && groundWorld && seedInteractionReady()
@@ -2103,7 +2207,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..b37e4a94668e11c3ba44ff0b7d740184
    if(qualityApplyPending&&!photoMode?.capturing)resize();
    observeQualityFrame(now-previous,{ready:!!walker&&!worldPending&&!homeInterior?.preparing,foreground:!document.hidden,paused:photoPaused||homeTransition||!!document.querySelector('dialog[open]')||document.body.matches('.workshop-open,.shipyard-open,.history-open,.terrain-workshop-open')});
    const dt=Math.min((now-previous)/1000,.05);previous=now;elapsed+=dt;
-@@ -767,7 +1136,8 @@ function animate(now:number) {
+@@ -767,7 +1174,8 @@ function animate(now:number) {
      if(t>=1){ship.position.copy(departure.base);world.parked.animate(0,false);departure=null;flight.presentation=false;void flight.startTravel();document.body.classList.remove('departing');delete renderer.domElement.dataset.departure;}return;
    }
    if(flight?.active){$('boarding-prompt').hidden=true;flight.frame(dt,now,renderer);readyWelcome();if(now>noticeUntil)$('notice').hidden=true;return;}
@@ -2113,7 +2217,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..b37e4a94668e11c3ba44ff0b7d740184
    const paused=scenePaused||!!document.activeElement?.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"])');
    homeControls?.frame(walker.up.toArray() as Vec3,groundRadius(),!paused);
    let x=joy.x+Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'));
-@@ -779,7 +1149,7 @@ function animate(now:number) {
+@@ -779,7 +1187,7 @@ function animate(now:number) {
    // A rejected isolated pose must not let unrendered motion reach the save
    // timer. Only this synchronous frame's new movement can be rolled back.
    if(groundWorld&&standing){
@@ -2122,7 +2226,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..b37e4a94668e11c3ba44ff0b7d740184
        physicsClock=Math.min(.05,physicsClock+dt);
        while(physicsClock>=FIXED_STEP&&motionPending.length<MAX_PATH_STEPS){
          physicsClock-=FIXED_STEP;const before=standing;
-@@ -798,8 +1168,47 @@ function animate(now:number) {
+@@ -798,8 +1206,47 @@ function animate(now:number) {
    }
    destinationRing.visible=!!target;
    const feet=walker.up.clone().multiplyScalar(standing?.radius??groundPose(walker.up.toArray() as Vec3,groundField()).radius);
@@ -2172,7 +2276,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..b37e4a94668e11c3ba44ff0b7d740184
    const renderUp=surfaceNormal(walker.up);
    const hub=activePlanet==='hub',phone=innerWidth<600;
    const headPoint=feet.clone().addScaledVector(renderUp,1.35);
-@@ -854,6 +1263,7 @@ function animate(now:number) {
+@@ -854,6 +1301,7 @@ function animate(now:number) {
    const frameCollision:CameraFrameCertificate['diagnostics']|null=null,rawEyeClear:boolean|null=null,exceptionsExplicit=false;
    const frameRenderEvidence:CameraRenderFrame|null=null;
    if(overview){
@@ -2180,7 +2284,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..b37e4a94668e11c3ba44ff0b7d740184
      avatarOcclusion.restore();
      const buildFrame=colony?.building?buildCameraFrame(renderUp,walker.north,groundRadius(),camera.fov,innerWidth,innerHeight,$('builder').getBoundingClientRect()):null;
      const pose=buildFrame??cameraPose(walker,phone,true,groundRadius());
-@@ -866,12 +1276,13 @@ function animate(now:number) {
+@@ -866,12 +1314,13 @@ function animate(now:number) {
      const room=indoorRoomView.room;
      renderer.domElement.dataset.cameraRoom=room?.id??'outdoors';
      if(room){
@@ -2195,7 +2299,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..b37e4a94668e11c3ba44ff0b7d740184
        // Retain the baseline hub/craft geometry checks alongside static proxies.
        const shortenAgainst=(root:T.Object3D)=>{
          const offset=pose.position.clone().sub(headPoint),length=offset.length();
-@@ -882,8 +1293,24 @@ function animate(now:number) {
+@@ -882,8 +1331,24 @@ function animate(now:number) {
          raycaster.far=Infinity;
        };
        if(hub)shortenAgainst(world.scenery);shortenAgainst(world.parked.root);
@@ -2221,7 +2325,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..b37e4a94668e11c3ba44ff0b7d740184
        camera.up.copy(renderUp);camera.position.lerp(pose.position,reduced?1:1-Math.exp(-7*dt));camera.quaternion.slerp(poseCamera.quaternion,reduced?1:1-Math.exp(-8*dt));
        // Recheck the interpolated eye as in 4f0d596, preserving its view quaternion.
        camera.position.copy(clipLegacyCameraBoom(headPoint,camera.position,probe));
-@@ -908,11 +1335,15 @@ function animate(now:number) {
+@@ -908,11 +1373,15 @@ function animate(now:number) {
    fitGroundSunShadowDepth(sun);
    if('setSunDirection' in world)world.setSunDirection(sun.position.clone().sub(sun.target.position).normalize().toArray() as Vec3);
    const cutawayFrame=cameraLocalExceptionB&&!overview?committedCutawayFrame:activeTownCutaway&&groundWorld?activeTownCutaway.update({world:groundWorld,camera,feet,up:renderUp,dt,enabled:cameraCutawayB&&!overview,diagnostics:measureCamera}):null;
@@ -2238,7 +2342,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..b37e4a94668e11c3ba44ff0b7d740184
    // Opt-in, atomic evidence from this rendered frame. Reading this snapshot can
    // never move the player, steer the camera, or write a saved position.
    if(measureCamera)renderer.domElement.dataset.cameraFrame=JSON.stringify({
-@@ -921,6 +1352,7 @@ function animate(now:number) {
+@@ -921,6 +1390,7 @@ function animate(now:number) {
      head:headPoint.toArray(),eye:camera.position.toArray(),heading:walker.north.toArray(),pitch:cameraPitch,
      up:camera.up.toArray(),forward:camera.getWorldDirection(new T.Vector3()).toArray(),quaternion:camera.quaternion.toArray(),
      facing:walker.facing.toArray(),smoothedHeading,smoothedPitch,arm:resolvedCameraArm,playerVisible:player.root.visible,avatarOpacity,
@@ -2246,7 +2350,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..b37e4a94668e11c3ba44ff0b7d740184
      cameraStrategy:renderer.domElement.dataset.cameraRoom==='outdoors'?'4f0d596-wall-fix':'indoor-2.5d',cutaway:cutawayFrame,
      collision:frameCollision,renderGeometry:frameRenderEvidence,collisionAccepted:frameCollision?true:null,rawEyeClear,exceptionsExplicit,
      avatarBounds:cameraAvatar?.bounds??null,avatarMeshes:cameraAvatar?.meshes??null,
-@@ -928,6 +1360,8 @@ function animate(now:number) {
+@@ -928,6 +1398,8 @@ function animate(now:number) {
    });
    uiTick+=dt;
    if(uiTick>.1) {
@@ -2255,7 +2359,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..b37e4a94668e11c3ba44ff0b7d740184
      renderer.domElement.dataset.publicCounts=JSON.stringify(world.scenery.userData.publicCounts??null);renderer.domElement.dataset.townStats=JSON.stringify(world.scenery.userData.townStats??null);renderer.domElement.dataset.practical=JSON.stringify(practical.stats());if(renderer.domElement.dataset.renderCpuMs!==undefined)renderer.domElement.dataset.lightLevels=JSON.stringify(practical.group.children.filter((o):o is T.Light=>o instanceof T.Light).map(o=>o.userData.fullIntensity?o.intensity/o.userData.fullIntensity:0));renderer.domElement.dataset.textureFormat=worldMaterials().textureFormat;renderer.domElement.dataset.scanFormats=JSON.stringify(worldMaterials().scanStats().map(s=>s.format));
      safeGround.hidden=state?.flight.mode!=='ground'||state?.location?.kind==='interior';safeGround.disabled=!online||sceneLoadingActive();
      renderer.domElement.dataset.appearanceRequired=String(!!state.appearanceRequired);renderer.domElement.dataset.characterVariant=String(player.root.userData.characterVariant);renderer.domElement.dataset.appearance=JSON.stringify(player.root.userData.appearance);
-@@ -964,7 +1398,25 @@ function animate(now:number) {
+@@ -964,7 +1436,25 @@ function animate(now:number) {
      nearResident=!scenePaused&&standing?.grounded&&!near&&!nearDock&&!homeControls?.canEnter&&!teleportStations?.canUse?residents?.nearest(walker.up.toArray() as Vec3,standing.radius)??null:null;
      renderer.domElement.dataset.nearResident=nearResident?.id??'';
      if(speakingResident){if(scenePaused||nearResident?.id!==speakingResident.id)closeResidentConversation();else renderResidentConversation();}
@@ -2282,7 +2386,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..b37e4a94668e11c3ba44ff0b7d740184
      if(near){delete action.dataset.residentPrompt;setHTML(action, (state.quest==='available'&&near==='mica'?'Collect the parcel':state.quest==='carrying'&&near==='sol'?'Deliver to Sol':`Talk to ${NPCS[near].name}`)+' <kbd>E</kbd>');setText($('nearby'), near==='mica'?'A little sunshine, ready to go.':'Something’s waiting to grow.');}
      else if(nearResident){
        const language=document.documentElement.lang.startsWith('zh')?'zh':'en';
-@@ -976,6 +1428,26 @@ function animate(now:number) {
+@@ -976,6 +1466,26 @@ function animate(now:number) {
          setText($('nearby'),`${language==='zh'?'小镇居民':'Village resident'} · ${nearResident.role[language]} · ${nearResident.place[language]}`,true);
        }
      }
@@ -2309,7 +2413,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..b37e4a94668e11c3ba44ff0b7d740184
      else{delete action.dataset.residentPrompt;setText($('nearby'), '');}
      if(state.quest!=='delivered') {
        const destination=new T.Vector3(...NPCS[state.quest==='available'?'mica':'sol'].position);
-@@ -1030,15 +1502,17 @@ function ensureColony() {
+@@ -1030,15 +1540,17 @@ function ensureColony() {
      confirm:body=>serial(()=>request<Universe>('teleport/station/confirm',body)),
      ghost:addition=>{colony?.previewHome(addition);if(addition){overview=true;setAttribute($('view-mode'),'aria-label','Walking view');setHTML($('view-mode'),'↗ <span>Walking view</span>');}},
      apply:next=>{if(colony?.universe!==next)colony?.accept(next);},notice});
@@ -2329,7 +2433,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..b37e4a94668e11c3ba44ff0b7d740184
    });
    mountOnboarding({findShip:()=>worldGuide.findShip(),read:()=>colony?.universe?{universe:colony.universe,mode:state.flight.mode,building:colony.building,nearDock,online:online&&colony.syncing}:null});
    tutorial=mountTutorial({read:tutorialContext,retryHome:async()=>{const next=await serial(()=>request<PlayerState>('arrival/retry',{}));accept(next);tutorial?.frame(tutorialContext());}});
-@@ -1059,12 +1533,36 @@ photoMode=new PhotoMode({renderer,
+@@ -1059,12 +1571,36 @@ photoMode=new PhotoMode({renderer,
        const bearing=camera.position.clone().normalize();view.position.copy(bearing.multiplyScalar(distance));view.up.copy(walker.north);view.lookAt(target);
      }
      view.updateProjectionMatrix();view.updateMatrixWorld(true);
@@ -2370,13 +2474,20 @@ index 0639a7b2e636be2963ca2599618308f12632025a..b37e4a94668e11c3ba44ff0b7d740184
  async function startInitialVisit(){
    initialStateReady=false;welcomeCommitted=false;welcome.stage('connecting');
 diff --git a/src/client/messages.ts b/src/client/messages.ts
-index d70699bd82d9f5a8977872996503a0f5100d8343..f88d8f97329ed6e86a0b9ad7a4a669864a491f6c 100644
+index d70699bd82d9f5a8977872996503a0f5100d8343..5678980209a1869f1093e9d87a14015ae19b24c0 100644
 --- a/src/client/messages.ts
 +++ b/src/client/messages.ts
-@@ -1,6 +1,20 @@
+@@ -1,6 +1,27 @@
  // Host-owned UI translations. English source strings are the stable fallback.
  // Saved names, IDs, resource snapshots and server payloads are not translated.
  export const messages: Record<string, string> = {
++  "Echo a radio phrase": "接奏一句",
++  "Play the phrase again": "再听一遍",
++  "Leave the phrase": "退出接奏",
++  "Watch the lit keys or listen to the phrase.": "看按键亮起的顺序，也可以听曲句。",
++  "Your turn. Press 1, 2 or 3 in the same order.": "轮到你了。按刚才的顺序点 1、2、3。",
++  "That note was different. Try the phrase again.": "这一音对不上，再听一遍就能重试。",
++  "You echoed the whole phrase!": "接上了，三音都对！",
 +  "Your planet changed. Choose a recommendation again.": "星球布局已更新，请重新选择推荐。",
 +  "Choose a saved courtyard planting.": "请选择一项已摆放的院落花木。",
 +  "No safe route to this planting. Choose another courtyard planting.": "这项花木当前没有安全路线，请换一项推荐。",
@@ -2394,7 +2505,16 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..f88d8f97329ed6e86a0b9ad7a4a66986
    'Show kit': '展开建造工具',
    'Hide kit': '收起建造工具',
    "Your traveller": "我的旅人",
-@@ -219,6 +233,8 @@ export const messages: Record<string, string> = {
+@@ -30,6 +51,8 @@ export const messages: Record<string, string> = {
+   "Change destination?": "更换目的地？",
+   "Change destination": "更换目的地",
+   "Name my planet": "给我的星球改名",
++  "Courtyard radio": "院落收音机",
++  "Add courtyard radio": "添加院落收音机",
+   "Save name": "保存名字",
+   "Planet name saved.": "星球名字已保存。",
+   "Flying automatically. Drag to look around; click a planet to change destination.": "正在自动航行。拖动观察；点击星球可更改目的地。",
+@@ -219,6 +242,8 @@ export const messages: Record<string, string> = {
    "Your home is ready. Walk to its door to enter.": "家已经准备好了，走到门口即可进入。",
    "Could not set up this home.": "暂时无法设置家园。",
    "Photo mode": "照片模式",
@@ -2403,7 +2523,7 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..f88d8f97329ed6e86a0b9ad7a4a66986
    "Back to exploring": "返回探索",
    "Current view": "当前视角",
    "Whole scene": "全景",
-@@ -232,6 +248,13 @@ export const messages: Record<string, string> = {
+@@ -232,6 +257,13 @@ export const messages: Record<string, string> = {
    "Drag to orbit. Your world stays as you left it.": "拖动环绕取景，世界保持原样。",
    "Rendering your photo\u2026": "正在生成照片…",
    "Photo saved. Keep exploring or try another view.": "照片已保存，可以继续探索或换个角度。",
@@ -2417,7 +2537,7 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..f88d8f97329ed6e86a0b9ad7a4a66986
    "Could not open photo mode.": "暂时无法进入照片模式。",
    "Photo export is unavailable.": "当前无法导出照片。",
    "Photo export failed.": "照片导出失败。",
-@@ -1031,6 +1054,36 @@ export const messages: Record<string, string> = {
+@@ -1031,6 +1063,36 @@ export const messages: Record<string, string> = {
    "A little world awaits": "一颗小星球在等你",
    "Find a blank planet, make it yours, and invite the world in.": "找一颗空白星球，安个家，欢迎大家来做客。",
    "Make this my planet": "认领这颗星球",
@@ -2454,7 +2574,7 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..f88d8f97329ed6e86a0b9ad7a4a66986
    "Build on my planet": "在我的星球建造",
    "Mark my planet ↗": "标记我的星球 ↗",
    "Try a delivery": "体验投递任务",
-@@ -1172,6 +1225,27 @@ export const messages: Record<string, string> = {
+@@ -1172,6 +1234,27 @@ export const messages: Record<string, string> = {
    "Saving your change…": "正在保存改动…",
    "Connection lost. Building is paused.": "连接已断开，建造已暂停。",
    "Tap an open spot on the planet, then save.": "点击星球上的空地，然后保存。",
@@ -2482,7 +2602,7 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..f88d8f97329ed6e86a0b9ad7a4a66986
    "Object selected. Move, rotate or remove it.": "已选中物件，可以移动、旋转或移除。",
    "Saving…": "正在保存…",
    "Save changes": "保存改动",
-@@ -1233,6 +1307,7 @@ export const messages: Record<string, string> = {
+@@ -1233,6 +1316,7 @@ export const messages: Record<string, string> = {
  
  // Third tuple item lists system-term slots. Other slots, including user names, stay verbatim.
  export const patterns: readonly (readonly [string, string, (readonly number[])?])[] = [
@@ -2490,7 +2610,7 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..f88d8f97329ed6e86a0b9ad7a4a66986
    ["Fly to {0}? Your current trip stays unchanged until you confirm.","飞往 {0}？确认前不会改变当前旅程。"],
    ["Main planet · {0}","主星球 · {0}"], ["My planet · {0}","我的星球 · {0}"], ["Neighbour · {0}","邻居星球 · {0}"], ["Unclaimed · {0}","未认领 · {0}"],
    ["{0} · Your saved home","{0} · 你保存的家园"], ["{0} · Public starport","{0} · 公共星港"], ["{0} · Visit only · building belongs to its owner","{0} · 可参观，建筑由主人管理"], ["{0} · An unclaimed world to explore","{0} · 可探索的未认领星球"],
-@@ -1293,6 +1368,11 @@ export const patterns: readonly (readonly [string, string, (readonly number[])?]
+@@ -1293,6 +1377,11 @@ export const patterns: readonly (readonly [string, string, (readonly number[])?]
      "Turn: {0}°",
      "朝向：{0}°"
    ],
@@ -2502,7 +2622,7 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..f88d8f97329ed6e86a0b9ad7a4a66986
    [
      "{0} / {1} objects",
      "{0} / {1} 个物件"
-@@ -1479,6 +1559,9 @@ export const patterns: readonly (readonly [string, string, (readonly number[])?]
+@@ -1479,6 +1568,9 @@ export const patterns: readonly (readonly [string, string, (readonly number[])?]
      "Custom structure {0}",
      "自定义建筑 {0}"
    ],
@@ -4332,10 +4452,10 @@ index 1a570ac8d81c2294e8da58e4818effaead2d1f9f..dab56cab32b15b863b5616bb68856f0f
 +    expect(saved.home!.interior.material).toBe(home.interior.material);
      await click('#home-toggle-door');await expect(page.locator('#home-exit')).toBeEnabled();
 diff --git a/src/client/immersive.css b/src/client/immersive.css
-index e9dd7aaeec28c2f759fa14694cf7e45f543b203f..bc01897675a738bfe98794826cd0336c87ad9cbf 100644
+index e9dd7aaeec28c2f759fa14694cf7e45f543b203f..8465edbd2e4a4f3be8ec93a825175cea957ea660 100644
 --- a/src/client/immersive.css
 +++ b/src/client/immersive.css
-@@ -117,3 +117,17 @@ body.indoor-room-active #mouse-look,body.indoor-room-active #view-mode{display:n
+@@ -117,3 +117,22 @@ body.indoor-room-active #mouse-look,body.indoor-room-active #view-mode{display:n
  .minimal-bar #open-menu{display:inline-flex;align-items:center;gap:7px;flex:0 0 auto;white-space:nowrap}
  .minimal-bar #open-menu .menu-label{display:inline;margin:0;font:600 12px system-ui}
  .minimal-bar #open-menu kbd{display:inline-block;margin:0;padding:2px 5px;font:10px system-ui;color:inherit;background:var(--ui-choice);border:1px solid var(--ui-dialog-border);border-radius:4px}
@@ -4349,6 +4469,11 @@ index e9dd7aaeec28c2f759fa14694cf7e45f543b203f..bc01897675a738bfe98794826cd0336c
 +@media(max-width:600px){#visitor-bench-choice{margin-top:6px}}
 +body:not(.in-space,.building,.home-interior-active) .interaction[data-visitor-watering]{display:block!important}
 +#visitor-watering{min-height:44px;margin-inline-start:6px}
++body:not(.in-space,.building,.home-interior-active) .interaction[data-courtyard-radio]{display:block!important}
++#visitor-courtyard-radio{min-height:44px;margin-inline-start:6px}
++.courtyard-radio-track:not([hidden]){display:inline-flex;align-items:center;vertical-align:middle;gap:6px;margin:4px 0 4px 6px;padding-inline-start:9px;background:var(--ui-panel);border:1px solid var(--ui-dialog-border);border-radius:5px;color:var(--ink);font:600 12px system-ui}
++#visitor-courtyard-radio-track{min-height:44px;box-sizing:border-box;border:0;background:transparent;color:inherit;font:inherit;padding-inline:5px;cursor:pointer}
++#visitor-courtyard-radio-track option{background:var(--ui-panel);color:var(--ink)}
 +body:not(.in-space,.building,.home-interior-active) .interaction[data-courtyard-walk]{display:block!important}
 +#resident-courtyard-walk{min-height:44px;margin-inline-start:6px}
 +body:not(.in-space,.building,.home-interior-active) .interaction[data-player-wave]{display:block!important}
@@ -5022,23 +5147,25 @@ index 7ce04b4e1c61c2007eae5e964e0bb3da7e601336..7a38b5c7490f3a03f60db63c7ea7b091
 +export interface Visitor {id:string;position:Vec3;facing:Vec3;character:Character;appearance?:import('./appearance.ts').SavedAppearance;radius?:number;grounded?:boolean;wavePeer?:true;wave?:PlayerWave}
 +export interface PresenceSnapshot {planetId:string;selfId:string;visitors:Visitor[];nearbyCount:number;ttlMs:number;scope?:string;visitEpoch?:number;waveSent?:PlayerWave}
 diff --git a/src/server/blueprints.ts b/src/server/blueprints.ts
-index 694c966485bb57b8fc0308a8d4cd40323277745a..9196a7583c518d674eb3399ab52b6a167e8126d1 100644
+index 694c966485bb57b8fc0308a8d4cd40323277745a..d69777aa5cbe834f61415bf351d7c7bbafbed08b 100644
 --- a/src/server/blueprints.ts
 +++ b/src/server/blueprints.ts
-@@ -7,6 +7,7 @@ import { BLUEPRINT_BODY_LIMIT, MAX_BLUEPRINTS } from '../shared/blueprints.ts';
+@@ -7,6 +7,9 @@ import { BLUEPRINT_BODY_LIMIT, MAX_BLUEPRINTS } from '../shared/blueprints.ts';
  import type { LibraryEntry } from '../shared/blueprints.ts';
  import { RequestError } from './errors.ts';
  import { STATION_HASH } from './station-blueprint.ts';
 +import { COURTYARD_PLANTINGS, courtyardPlanting } from '../shared/courtyard-plantings.ts';
++
++import { COURTYARD_RADIO } from '../shared/courtyard-radio.ts';
  
  interface LibraryRow { document: string; hash: string; version: number }
  const entry = (row: LibraryRow): LibraryEntry => {
-@@ -15,6 +16,12 @@ const entry = (row: LibraryRow): LibraryEntry => {
+@@ -15,6 +18,12 @@ const entry = (row: LibraryRow): LibraryEntry => {
    return { blueprint: decoded.value, hash: row.hash, version: row.version };
  };
  export function blueprintStore(db: DatabaseSync) {
 +  const stock = db.prepare('INSERT OR IGNORE INTO blueprint_contents(hash,content) VALUES(?,?)');
-+  for (const { hash, parts } of Object.values(COURTYARD_PLANTINGS)) {
++  for (const { hash, parts } of [...Object.values(COURTYARD_PLANTINGS), COURTYARD_RADIO]) {
 +    const content = canonicalJson(hashInput(parts));
 +    if (createHash('sha256').update(content).digest('hex') !== hash) throw new Error('Courtyard blueprint hash mismatch.');
 +    stock.run(hash, content);
@@ -5046,12 +5173,145 @@ index 694c966485bb57b8fc0308a8d4cd40323277745a..9196a7583c518d674eb3399ab52b6a16
    return {
      list(owner: string): LibraryEntry[] {
        return (db.prepare('SELECT document,hash,version FROM blueprint_library WHERE owner_id=? ORDER BY rowid').all(owner) as unknown as LibraryRow[]).map(entry);
-@@ -27,7 +34,7 @@ export function blueprintStore(db: DatabaseSync) {
+@@ -27,7 +36,7 @@ export function blueprintStore(db: DatabaseSync) {
      },
      owns(owner: string, hash: unknown) {
        // The shared teleport station is a catalogue item: placing it needs no library slot.
 -      if (hash === STATION_HASH) return;
-+      if (hash === STATION_HASH || courtyardPlanting(hash)) return;
++      if (hash === STATION_HASH || hash === COURTYARD_RADIO.hash || courtyardPlanting(hash)) return;
        if (typeof hash !== 'string' || !db.prepare('SELECT 1 FROM blueprint_library WHERE owner_id=? AND hash=?').get(owner, hash)) throw new RequestError(403, 'Place a blueprint from your own saved library.');
      },
      save(owner: string, body: Record<string, unknown>): LibraryEntry {
+diff --git a/src/client/ambient-music.ts b/src/client/ambient-music.ts
+index e7f65a403d192bc457ea726419d01e531ad660cc..83ea5d98e65fcddd47ffad728ee66c962262e2c3 100644
+--- a/src/client/ambient-music.ts
++++ b/src/client/ambient-music.ts
+@@ -1,28 +1,118 @@
+-/** Original slow bell/pad miniature. No samples, downloads or external audio service. */
++/** Original bell and pad miniatures synthesized on the client. */
++export type RadioAudioStatus = 'off' | 'starting' | 'playing' | 'muted' | 'unavailable';
++export const COURTYARD_RADIO_TRACKS = {
++  'evening-bells': { zh: '晚风铃声', en: 'Evening Bells' },
++  'garden-steps': { zh: '石径小步', en: 'Garden Steps' },
++} as const;
++export type CourtyardRadioTrack = keyof typeof COURTYARD_RADIO_TRACKS;
++export interface CourtyardRadioAudio {
++  setRadioTrack(track: CourtyardRadioTrack | null): void;
++  radioStatus(): RadioAudioStatus;
++  setRadioPhrase(active: boolean): void;
++  playRadioNote(midi: number): void;
++}
++const eveningBells = {
++  chords: [[48,55,59,64],[45,52,55,60],[41,48,55,57],[43,50,57,60]],
++  melodies: [[76,79,74],[72,76,71],[69,72,76],[74,71,67]],
++  bar: 8, pad: 6.8, lead: 3.2, start: .8, spacing: 2.2, attack: .25,
++};
++const gardenSteps = {
++  chords: [[43,50,59,62],[48,55,60,64],[45,52,57,60],[38,50,57,62]],
++  melodies: [[67,71,74,76,74],[72,76,79,76,72],[69,72,76,74,72],[69,66,69,71,74]],
++  bar: 5, pad: 4.2, lead: .8, start: .25, spacing: .75, attack: .06,
++};
++export function courtyardRadioPhrase(track: CourtyardRadioTrack) {
++  return (track === 'garden-steps' ? gardenSteps : eveningBells).melodies[0].slice(0, 3);
++}
+ const KEY='little-worlds:music:v1';
+ export function musicPreference(raw:string|null){
+  try{const p=JSON.parse(raw??'null');if(typeof p?.enabled==='boolean'&&Number.isFinite(p.volume))return{enabled:p.enabled,volume:Math.max(0,Math.min(1,p.volume))};}catch{/* private-mode or damaged preferences use the quiet default */}
+  return{enabled:true,volume:.14};
+ }
+-export function mountAmbientMusic(){
+- if(document.getElementById('ambient-music'))return()=>{};
++export function mountAmbientMusic(): (()=>void) & CourtyardRadioAudio {
++ if(document.getElementById('ambient-music'))return Object.assign(()=>{},{setRadioTrack:()=>{},setRadioPhrase:()=>{},playRadioNote:()=>{},radioStatus:():RadioAudioStatus=>'off'});
+  let pref=musicPreference((()=>{try{return localStorage.getItem(KEY);}catch{return null;}})()),gesture=false,context:AudioContext|null=null,master:GainNode|null=null,filter:BiquadFilterNode|null=null,timer:ReturnType<typeof setInterval>|null=null,bar=0,next=0,disposed=false,failed=false;
+- let queue=Promise.resolve();const voices=new Set<OscillatorNode>();
++ let queue=Promise.resolve(), radio:CourtyardRadioTrack|null=null, phrase=false, sourceGeneration=0;const voices=new Set<OscillatorNode>();
+  const root=document.createElement('section');root.id='ambient-music';root.dataset.i18nVerbatim='';root.innerHTML='<h3></h3><button type="button" id="ambient-music-toggle"></button><label for="ambient-music-volume"></label><input id="ambient-music-volume" type="range" min="0" max="100" step="1"><p role="status" id="ambient-music-status"></p>';
+  document.getElementById('presence-summary')?.before(root);
+  const toggle=root.querySelector<HTMLButtonElement>('button')!,volume=root.querySelector<HTMLInputElement>('input')!,status=root.querySelector<HTMLParagraphElement>('p')!;
+- function paint(){const zh=document.documentElement.lang.startsWith('zh'),playing=timer!==null&&context?.state==='running';root.querySelector('h3')!.textContent=zh?'背景音乐':'Background music';toggle.textContent=zh?(pref.enabled?'音乐：开':'音乐：关'):(pref.enabled?'Music: on':'Music: off');toggle.setAttribute('aria-pressed',String(pref.enabled));root.querySelector('label')!.textContent=(zh?'音量 ':'Volume ')+Math.round(pref.volume*100)+'%';volume.value=String(Math.round(pref.volume*100));status.textContent=failed?(zh?'暂时无法播放。点击音乐开关后可重试。':'Playback unavailable. Use the music switch to retry.'):!pref.enabled?(zh?'已静音':'Muted'):document.hidden?(zh?'后台已暂停':'Paused in background'):playing?(zh?'原创轻音乐 · 循环播放':'Original ambient miniature · looping'):(zh?'首次点击或按键后播放':'Starts after your first click or keypress');root.dataset.musicState=failed?'unavailable':playing?'playing':pref.enabled?'waiting':'off';}
++ function paint(){const zh=document.documentElement.lang.startsWith('zh'),playing=timer!==null&&context?.state==='running';root.querySelector('h3')!.textContent=zh?'背景音乐':'Background music';toggle.textContent=zh?(pref.enabled?'音乐：开':'音乐：关'):(pref.enabled?'Music: on':'Music: off');toggle.setAttribute('aria-pressed',String(pref.enabled));root.querySelector('label')!.textContent=(zh?'音量 ':'Volume ')+Math.round(pref.volume*100)+'%';volume.value=String(Math.round(pref.volume*100));status.textContent=failed?(zh?'暂时无法播放。点击音乐开关后可重试。':'Playback unavailable. Use the music switch to retry.'):!pref.enabled?(zh?'已静音':'Muted'):document.hidden?(zh?'后台已暂停':'Paused in background'):phrase?(zh?'正在接奏':'Playing a phrase'):playing?(radio?(zh?'正在播放院落收音机':'Courtyard radio is playing'):(zh?'原创轻音乐 · 循环播放':'Original ambient miniature · looping')):(zh?'首次点击或按键后播放':'Starts after your first click or keypress');root.dataset.musicState=failed?'unavailable':playing?'playing':pref.enabled?'waiting':'off';}
+  function save(){try{localStorage.setItem(KEY,JSON.stringify(pref));}catch{/* preference storage is optional */}}
+  function stop(){if(timer!==null)clearInterval(timer);timer=null;for(const o of voices){try{o.stop();}catch{/* already ended */}o.disconnect();}voices.clear();}
+- function note(midi:number,at:number,duration:number,level:number,type:OscillatorType='sine'){
+-  if(!context||!filter)return;const osc=context.createOscillator(),gain=context.createGain();osc.type=type;osc.frequency.value=440*2**((midi-69)/12);gain.gain.setValueAtTime(0,at);gain.gain.linearRampToValueAtTime(level,at+.25);gain.gain.exponentialRampToValueAtTime(.0001,at+duration);osc.connect(gain);gain.connect(filter);voices.add(osc);osc.onended=()=>{voices.delete(osc);osc.disconnect();gain.disconnect();};osc.start(at);osc.stop(at+duration+.05);
++ function note(midi:number,at:number,duration:number,level:number,attack:number,type:OscillatorType='sine'){
++  if(!context||!filter)return;const osc=context.createOscillator(),gain=context.createGain();osc.type=type;osc.frequency.value=440*2**((midi-69)/12);gain.gain.setValueAtTime(0,at);gain.gain.linearRampToValueAtTime(level,at+attack);gain.gain.exponentialRampToValueAtTime(.0001,at+duration);osc.connect(gain);gain.connect(filter);voices.add(osc);osc.onended=()=>{voices.delete(osc);osc.disconnect();gain.disconnect();};osc.start(at);osc.stop(at+duration+.05);
++ }
++ function schedule(){
++  if(!context||next>context.currentTime+.4)return;
++  next=Math.max(next,context.currentTime+.08);
++  const tune=radio==='garden-steps'?gardenSteps:eveningBells;
++  const i=bar++%tune.chords.length;
++  for(const m of tune.chords[i])note(m,next,tune.pad,.025,.25,'triangle');
++  tune.melodies[i].forEach((m,j)=>note(m,next+tune.start+j*tune.spacing,tune.lead,.075,tune.attack));
++  next+=tune.bar;
++ }
++ function reconcile(){
++  const generation=sourceGeneration;
++  queue=queue.then(async()=>{
++   if(disposed||generation!==sourceGeneration)return;
++   try{
++    if(pref.enabled&&gesture&&!document.hidden){
++     context??=new AudioContext();
++     if(!master||!filter){
++      master=context.createGain();master.gain.value=pref.volume;
++      filter=context.createBiquadFilter();filter.type='lowpass';filter.connect(master);master.connect(context.destination);
++     }
++     filter.frequency.value=radio||phrase?1380:2400;
++     master.gain.setTargetAtTime(pref.volume,context.currentTime,.12);
++     await context.resume();
++     if(disposed||generation!==sourceGeneration)return;
++     if(pref.enabled&&!document.hidden&&context.state!=='running')throw Error('Playback needs another gesture');
++     if(!pref.enabled||document.hidden){stop();await context.suspend();}
++     else if(!phrase&&timer===null&&context.state==='running'){next=context.currentTime+.08;schedule();timer=setInterval(schedule,500);}
++     failed=false;
++    }else{
++     stop();
++     if(context?.state==='running')await context.suspend();
++    }
++   }catch{if(generation===sourceGeneration){stop();failed=true;}}
++   paint();
++  });
++ }
++ function setRadioTrack(track:CourtyardRadioTrack|null){
++  if(radio===track||disposed)return;
++  radio=track;
++  sourceGeneration++;
++  stop();
++  bar=0;
++  if(track)gesture=true;
++  reconcile();
++ }
++ function setRadioPhrase(active:boolean){
++  if(phrase===active||disposed)return;
++  phrase=active;
++  if(active){radio=null;gesture=true;}
++  sourceGeneration++;
++  stop();
++  bar=0;
++  reconcile();
++ }
++ function playRadioNote(midi:number){
++  const generation=sourceGeneration;
++  void queue.then(()=>{
++   if(disposed||!phrase||generation!==sourceGeneration||!pref.enabled||pref.volume===0||document.hidden||context?.state!=='running')return;
++   note(midi,context.currentTime+.02,.39,.075,.06);
++  });
++ }
++ function radioStatus():RadioAudioStatus{
++  if(!radio)return 'off';
++  if(!pref.enabled||pref.volume===0)return 'muted';
++  if(failed)return 'unavailable';
++  return timer!==null&&context?.state==='running'?'playing':'starting';
+  }
+- function schedule(){if(!context)return;if(next>context.currentTime+.4)return;next=Math.max(next,context.currentTime+.08);const chords=[[48,55,59,64],[45,52,55,60],[41,48,55,57],[43,50,57,60]],melodies=[[76,79,74],[72,76,71],[69,72,76],[74,71,67]];const i=bar++%4;for(const m of chords[i])note(m,next,6.8,.025,'triangle');melodies[i].forEach((m,j)=>note(m,next+.8+j*2.2,3.2,.075));next+=8;}
+- function reconcile(){queue=queue.then(async()=>{if(disposed)return;try{if(pref.enabled&&gesture&&!document.hidden){context??=new AudioContext();if(!master){master=context.createGain();master.gain.value=pref.volume;filter=context.createBiquadFilter();filter.type='lowpass';filter.frequency.value=2400;filter.connect(master);master.connect(context.destination);}master.gain.setTargetAtTime(pref.volume,context.currentTime,.12);await context.resume();if(pref.enabled&&!document.hidden&&context.state!=='running')throw Error('Playback needs another gesture');if(!pref.enabled||document.hidden){stop();await context.suspend();}else if(timer===null&&context.state==='running'){next=context.currentTime+.08;schedule();timer=setInterval(schedule,500);}failed=false;}else{stop();if(context?.state==='running')await context.suspend();}}catch{stop();failed=true;}paint();});}
+  const unlock=()=>{if(!gesture||failed){gesture=true;reconcile();}};
+  toggle.onclick=()=>{pref={...pref,enabled:failed?true:!pref.enabled};failed=false;gesture=true;save();paint();reconcile();};volume.oninput=()=>{pref={...pref,volume:Number(volume.value)/100};save();if(master&&context)master.gain.setTargetAtTime(pref.volume,context.currentTime,.12);paint();};
+  document.addEventListener('pointerdown',unlock,{capture:true});document.addEventListener('keydown',unlock,{capture:true});document.addEventListener('visibilitychange',reconcile);
+  const language=new MutationObserver(paint);language.observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
+  const dispose=()=>{disposed=true;stop();language.disconnect();document.removeEventListener('pointerdown',unlock,true);document.removeEventListener('keydown',unlock,true);document.removeEventListener('visibilitychange',reconcile);void context?.close().catch(()=>{});root.remove();};
+- window.addEventListener('pagehide',()=>{stop();void context?.suspend().catch(()=>{});});window.addEventListener('pageshow',reconcile);paint();return dispose;
++ window.addEventListener('pagehide',()=>{stop();void context?.suspend().catch(()=>{});});window.addEventListener('pageshow',reconcile);paint();return Object.assign(dispose,{setRadioTrack,radioStatus,setRadioPhrase,playRadioNote});
+ }
