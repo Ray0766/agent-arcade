@@ -6,7 +6,7 @@ const {once}=require('node:events');
 const {SocialStore}=require('./store.cjs');
 const {planetPublishers}=require('./bothouse/planet-residents.cjs');
 
-test('a world health response cannot revive a revoked friend visit',async t=>{
+for(const status of [200,503])test('a world health '+status+' cannot revive a revoked friend visit',async t=>{
   const received=Promise.withResolvers();
   const world=createServer((request,response)=>received.resolve(response)).listen(0,'127.0.0.1');
   await once(world,'listening');
@@ -23,7 +23,8 @@ test('a world health response cannot revive a revoked friend visit',async t=>{
   const pending=publisher.availableFriendPlanet('guest','owner');
   const health=await received.promise;
   await publisher.shareVisits('owner',null,{expectedAccount:'owner',worldOrigin:origin,sharing:false});
-  health.end(JSON.stringify({ok:true,profile:'integrated'}));
+  health.writeHead(status,{'Content-Type':'application/json'});
+  health.end(JSON.stringify({ok:status===200,profile:'integrated'}));
   const result=await pending;
   assert.equal(result.planetId,null);
   assert.notEqual(result.available,true);

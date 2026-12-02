@@ -1233,29 +1233,51 @@ window.arcadeWorldVisit?.onPhotoPreview?.(photo=>{
   photoDialog(false,new File([photo.bytes],'访友合影.png',{type:'image/png'}),undefined,departure);
 });
 const visitFriendPlanet=$('#visit-friend-planet');
+const retryFriendPlanet=$('#retry-friend-planet');
 let visitLookup;
+function paintVisitEntry(state){
+  const restoreFocus=retryFriendPlanet&&document.activeElement===retryFriendPlanet;
+  visitFriendPlanet.hidden=state!=='ready';
+  if(retryFriendPlanet){
+    retryFriendPlanet.hidden=state!=='offline';
+    retryFriendPlanet.removeAttribute('aria-busy');
+    if(retryFriendPlanet.textContent!=='星球暂时无法连接 · 重试')
+      retryFriendPlanet.textContent='星球暂时无法连接 · 重试';
+  }
+  if(restoreFocus&&state==='ready')visitFriendPlanet.focus({preventScroll:true});
+}
+function clearVisitEntry(){
+  visitLookup=undefined;
+  paintVisitEntry();
+}
 function visitDestination(account,number){
   return api('/friend-planet?available=1&number='+encodeURIComponent(number),undefined,{expectedAccount:account,timeoutMs:3500});
 }
-async function refreshVisitEntry(){
-  const account=user?.number,visit=chatVisit;
+async function refreshVisitEntry(retrying=false){
+  const account=user?.number,visit=chatVisit,id=chat,epoch=generation,revision=membershipRevision;
   const friend=conversation?.type==='direct'&&!conversation.friendRemoved&&
     conversation.members.find(p=>p.kind==='human'&&p.number!==account);
   if(!account||!friend||typeof window.arcadeWorldVisit?.open!=='function'){
-    visitLookup=undefined;
-    visitFriendPlanet.hidden=true;
+    clearVisitEntry();
     return;
+  }
+  if(retrying){
+    retryFriendPlanet.setAttribute('aria-busy','true');
+    retryFriendPlanet.textContent='正在重试…';
   }
   if(visitLookup?.visit===visit)return;
   const lookup=visitLookup={visit};
+  const current=()=>visitLookup===lookup&&generation===epoch&&chatVisit===visit&&chat===id&&
+    user?.number===account&&membershipRevision===revision&&conversation?.type==='direct'&&!conversation.friendRemoved&&
+    conversation.members.some(person=>person.number===friend.number&&person.kind==='human');
   try{
     const peer=await visitDestination(account,friend.number);
-    if(visitLookup===lookup&&chatVisit===visit&&user?.number===account)
-      visitFriendPlanet.hidden=!(peer.account===account&&peer.number===friend.number&&peer.available===true&&peer.planetId);
-  }catch{
-    if(visitLookup===lookup)visitFriendPlanet.hidden=true;
+    if(current())paintVisitEntry(peer.account===account&&peer.number===friend.number&&peer.available===true&&peer.planetId?'ready':undefined);
+  }catch(error){
+    if(current())paintVisitEntry(error.status===503&&error.message==='planet_offline'?'offline':undefined);
   }finally{if(visitLookup===lookup)visitLookup=undefined;}
 }
+retryFriendPlanet?.addEventListener('click',()=>void refreshVisitEntry(true));
 visitFriendPlanet?.addEventListener('click',()=>void openFriendPlanet());
 async function openFriendPlanet(invitation){
   const visit=chatVisit,account=user?.number;
@@ -1455,8 +1477,7 @@ function showChatHeader() {
   composer.hidden=!available;
   const chatAvatar=$('#chat-avatar');
   if(!available) {
-    visitLookup=undefined;
-    visitFriendPlanet.hidden=true;
+    clearVisitEntry();
     chatAvatar.replaceChildren();
     showMention();
     closeMentionSuggestions();
@@ -2376,7 +2397,7 @@ async function sync() {
     if(received&&generation===epoch&&syncFlight===lock) setReceiveStatus();
   } catch(error) {
     if(generation===epoch&&syncFlight===lock){
-      visitLookup=undefined;visitFriendPlanet.hidden=true;
+      clearVisitEntry();
       setReceiveStatus(error);
     }
   } finally {if(syncFlight===lock)syncFlight=undefined;}
