@@ -1151,7 +1151,9 @@ function showPostComposer() {
   const clearUnavailable=button('移除不可用图片',()=>changeImages([]));
   clearUnavailable.hidden=true;
   selectionControls.append(picker,selectionStatus,clearUnavailable);
-  const gallery=el('div',null,'feed-images');
+  const gallery=el('div',null,'feed-images post-composer-gallery');
+  const orderStatus=el('p',null,'sr-only');
+  orderStatus.setAttribute('role','status');
   const submit=el('button','发布动态','primary');submit.type='submit';
   const cancel=button('收起',closeDialog);
   const discard=button('丢弃草稿',()=>{
@@ -1194,7 +1196,7 @@ function showPostComposer() {
   draftNotice.hidden=!record;
   draftNotice.textContent='已恢复草稿。';
   label.htmlFor=input.id;
-  form.append(author,audience,audienceHint,draftNotice,label,input,files,selectionControls,note,gallery,actions,discardCheck);
+  form.append(author,audience,audienceHint,draftNotice,label,input,files,selectionControls,note,gallery,orderStatus,actions,discardCheck);
   const scope=openDialog('发动态',[form]);
   const sameSession=()=>epoch===generation&&user?.number===account;
   const current=()=>scope===dialogGeneration&&sameSession();
@@ -1216,24 +1218,59 @@ function showPostComposer() {
     draftNotice.textContent=postDraftFallback===undefined?'已保存为草稿。':'草稿暂存在此页面。';
   }
 
+  function refreshControls(){
+    submit.disabled=reading||unavailable||Boolean(postPublishFlight);
+    for(const control of gallery.querySelectorAll('button'))
+      control.disabled=reading||Boolean(postPublishFlight)||control.hasAttribute('data-order-boundary');
+  }
   function renderPreviews(){
     selectionStatus.textContent=unavailable?'草稿图片暂无法读取。正文仍在。':
       selected.length?'已选 '+selected.length+' 张图片':'未添加图片';
     clearUnavailable.hidden=!unavailable;
-    submit.disabled=reading||unavailable;
     gallery.replaceChildren();
     selected.forEach(({url},index)=>{
-      const tile=el('div',null,'feed-image-preview'), preview=el('img');
+      const tile=el('div',null,'feed-image-preview'), frame=el('div',null,'post-photo-frame'), preview=el('img');
       preview.alt='所选图片 '+(index+1);preview.src=url;
+      frame.append(preview);
       const remove=button('移除',()=>{
-        if(reading||files.disabled)return;
+        if(reading||files.disabled||postPublishFlight)return;
         status.textContent='';
+        orderStatus.textContent='';
         changeImages(selected.filter((_,position)=>position!==index));
-        (gallery.children[index]?.querySelector('button')??picker).focus();
-      });
+        (gallery.children[index]?.querySelector('.post-preview-remove')??picker).focus();
+      },'outline post-preview-remove');
       remove.setAttribute('aria-label','移除第 '+(index+1)+' 张图片');
-      tile.append(preview,remove);gallery.append(tile);
+      frame.append(remove);
+      tile.append(frame);
+      if(selected.length>1){
+        const position=el('span',String(index+1),'post-photo-position');
+        position.setAttribute('aria-hidden','true');
+        const moves=el('div',null,'post-photo-moves');
+        for(const step of [-1,1]){
+          const target=index+step;
+          const move=button(step<0?'前移':'后移',()=>{
+            if(move.disabled||files.disabled)return;
+            const next=selected.slice();
+            [next[index],next[target]]=[next[target],next[index]];
+            status.textContent='';
+            changeImages(next);
+            if(selected!==next)return;
+            orderStatus.textContent='已将第 '+(index+1)+' 张移到第 '+(target+1)+' 位。';
+            const sameDirection=gallery.children[target].querySelector('[data-order-step="'+step+'"]');
+            const reverse=gallery.children[target].querySelector('[data-order-step="'+(-step)+'"]');
+            (sameDirection.disabled?reverse:sameDirection).focus({preventScroll:true});
+          });
+          move.setAttribute('aria-label','第 '+(index+1)+' 张图片'+(step<0?'前移':'后移'));
+          move.dataset.orderStep=step;
+          if(target<0||target>=selected.length)move.dataset.orderBoundary='';
+          moves.append(move);
+        }
+        frame.append(position);
+        tile.append(moves);
+      }
+      gallery.append(tile);
     });
+    refreshControls();
   }
 
   function releaseImages(id){
@@ -1330,7 +1367,8 @@ function showPostComposer() {
     }catch(error){
       if(current())status.textContent=error.message;
     }finally{
-      reading=files.disabled=picker.disabled=submit.disabled=false;
+      reading=files.disabled=picker.disabled=false;
+      refreshControls();
       if(current()&&restorePickerFocus&&document.activeElement===document.body)picker.focus();
     }
   });
@@ -1380,7 +1418,7 @@ function showPostComposer() {
         throw error;
       }finally{
         input.readOnly=visibility.disabled=files.disabled=picker.disabled=discard.disabled=cancel.disabled=false;
-        removals.forEach(control=>control.disabled=false);
+        removals.forEach(control=>control.disabled=control.hasAttribute('data-order-boundary'));
         if(postPublishFlight===attempt){
           postPublishFlight=undefined;
           renderPostDraftEntry();
