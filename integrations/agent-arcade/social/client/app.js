@@ -2,6 +2,7 @@ import { mountConversationList } from './conversation-list.js';
 import { quoteControl,focusOriginal } from './message-reply.js';
 import { VoiceQueuePlayer } from './voice-queue-player.js';
 import { humanAvatarUrl, prepareAvatar, readImageData } from './avatar-image.js';
+import { readDraftImages, saveDraftImages, removeDraftImages } from './feed-draft-images.js';
 const startupUrl=new URL(location.href);
 if(startupUrl.searchParams.has('friends-reload')){
   startupUrl.searchParams.delete('friends-reload');
@@ -29,7 +30,7 @@ let socialVisible=true;
 const readThrough=new Map(), readFlights=new Map();
 let inlineVoice, messageAction;
 let feedScope='friends', feedCursor=null, feedRead=0, pendingPost;
-let postDraftFallback, postPublishFlight;
+let postDraftFallback, postPublishFlight, postDraftImageMemory;
 let feedRoles=[], feedFollowFlight=false;
 const postDraftKey='arcade.friendPost.pending';
 const removedMessages=new Set();
@@ -76,12 +77,15 @@ function writeLocalDraft(id,value) {
 }
 function clearLocalDrafts() {
   if(!draftScope)return;
+  const postKey=postDraftStorageKey(user.number);
+  const hadImages=Boolean(readPostDraft(user.number)?.imageId);
   try {
     // Invalidate still-open tabs before deleting the old account's drafts.
     localStorage.setItem(draftScope.root,clientNonce());
     for(const key of localDraftKeys(draftScope))localStorage.removeItem(key);
-    localStorage.removeItem(postDraftStorageKey(user.number));
+    localStorage.removeItem(postKey);
   } catch {}
+  if(hadImages)void removeDraftImages(postKey).catch(()=>{});
 }
 function restoreChatDrafts(account) {
   const saved=interruptedDrafts??savedChatDrafts();
@@ -408,7 +412,7 @@ function leaveSession({discardFeedback=false,expired=false}={}) {
   sending.clear();
   feedbackDraft=undefined;
   savePostAttempt(null);
-  postDraftFallback=postPublishFlight=undefined;
+  postDraftFallback=postPublishFlight=postDraftImageMemory=undefined;
   renderPostDraftEntry();
   feedPosts.replaceChildren();
   feedStatus.textContent='';
@@ -1139,7 +1143,7 @@ function validatePostText(input){
 }
 function showPostComposer() {
   if(!user||postPublishFlight)return;
-  const account=user.number, epoch=generation;
+  const account=user.number, epoch=generation,storageScope=draftScope,key=postDraftStorageKey(account);
   const form=el('form'), label=el('label','动态正文'), input=el('textarea');
   const author=el('p','发布账号 '+user.displayName+'（'+account+'）','feed-composer-author');
   const audience=el('label','可见范围','post-composer-audience'),visibility=el('select');
@@ -1151,7 +1155,7 @@ function showPostComposer() {
   audience.append(visibility);
   const audienceHint=el('p',null,'minor');
   const note=el('p','最多 1000 字、3 张静态 PNG 或 JPEG，每张不超过 4 MB。'+
-    '草稿保留正文和可见范围，收起后需重新添加图片。原图可能含拍摄时间或位置。','minor');
+    '草稿保存在本机。原图可能含拍摄时间或位置。','minor');
   const draftNotice=el('p',null,'post-draft-notice');
   draftNotice.setAttribute('role','status');
   const files=el('input');files.type='file';files.multiple=true;files.accept='image/png,image/jpeg';
@@ -1160,7 +1164,9 @@ function showPostComposer() {
   const selectionStatus=el('span','未添加图片','minor');
   selectionStatus.setAttribute('role','status');
   const selectionControls=el('div',null,'actions');
-  selectionControls.append(picker,selectionStatus);
+  const clearUnavailable=button('移除不可用图片',()=>changeImages([]));
+  clearUnavailable.hidden=true;
+  selectionControls.append(picker,selectionStatus,clearUnavailable);
   const gallery=el('div',null,'feed-images');
   const submit=el('button','发布动态','primary');submit.type='submit';
   const cancel=button('收起',closeDialog);
@@ -1176,7 +1182,10 @@ function showPostComposer() {
   });
   const discardConfirmed=button('确认丢弃',()=>{
     if(!current()||postPublishFlight)return;
-    if(record&&readPostDraft(account)?.id===record.id)writePostDraft(account,null);
+    if(record&&readPostDraft(account)?.id===record.id){
+      writePostDraft(account,null);
+      releaseImages(record.imageId);
+    }
     if(postAttemptFor(account))savePostAttempt(null);
     renderPostDraftEntry();
     closeDialog();
@@ -1203,10 +1212,11 @@ function showPostComposer() {
   label.htmlFor=input.id;
   form.append(author,audience,audienceHint,draftNotice,label,input,files,selectionControls,note,gallery,actions,discardCheck);
   const scope=openDialog('发动态',[form]);
-  const current=()=>scope===dialogGeneration&&epoch===generation;
+  const sameSession=()=>epoch===generation&&user?.number===account;
+  const current=()=>scope===dialogGeneration&&sameSession();
   const status=$('#dialog-error');
-  let selected=[], imageAttempt, reading=false;
-  dialogCleanup=()=>{selected=[];imageAttempt=undefined;};
+  let selected=[],reading=false,unavailable=false;
+  dialogCleanup=()=>{selected=[];};
   input.focus();
   input.setSelectionRange(input.value.length,input.value.length);
 
@@ -1215,7 +1225,7 @@ function showPostComposer() {
     audienceHint.textContent=visibility.value==='self'?'正文和图片仅你的账号可查看。':
       '你和当前好友可查看，以后互加的好友也能查看这条动态。';
     if(!current()||input.value===(record?.text??'')&&visibility.value===(record?.audience??'friends'))return;
-    record={text:input.value,id:clientNonce(),audience:visibility.value};
+    record={...record,text:input.value,id:clientNonce(),audience:visibility.value};
     writePostDraft(account,record);
     discard.hidden=false;
     draftNotice.hidden=false;
@@ -1223,16 +1233,18 @@ function showPostComposer() {
   }
 
   function renderPreviews(){
-    selectionStatus.textContent=selected.length?'已选 '+selected.length+' 张图片':'未添加图片';
+    selectionStatus.textContent=unavailable?'草稿图片暂无法读取。正文仍在。':
+      selected.length?'已选 '+selected.length+' 张图片':'未添加图片';
+    clearUnavailable.hidden=!unavailable;
+    submit.disabled=reading||unavailable;
     gallery.replaceChildren();
     selected.forEach(({url},index)=>{
       const tile=el('div',null,'feed-image-preview'), preview=el('img');
       preview.alt='所选图片 '+(index+1);preview.src=url;
       const remove=button('移除',()=>{
         if(reading||files.disabled)return;
-        selected=selected.filter((_,position)=>position!==index);
         status.textContent='';
-        renderPreviews();
+        changeImages(selected.filter((_,position)=>position!==index));
         (gallery.children[index]?.querySelector('button')??picker).focus();
       });
       remove.setAttribute('aria-label','移除第 '+(index+1)+' 张图片');
@@ -1240,13 +1252,82 @@ function showPostComposer() {
     });
   }
 
+  function releaseImages(id){
+    if(!id)return;
+    if(postDraftImageMemory?.key===key&&postDraftImageMemory.id===id)postDraftImageMemory=undefined;
+    void removeDraftImages(key,id).catch(()=>{});
+  }
+  function imageNotice(saved,id){
+    if(current()&&record?.imageId===id)
+      selectionStatus.textContent=saved?'已保存 '+selected.length+' 张草稿图片。':
+        '已选 '+selected.length+' 张图片。图片暂存在此页面。';
+  }
+  function changeImages(next){
+    if(!current()||readPostDraft(account)?.id!==record?.id){
+      if(current())status.textContent='草稿已在另一窗口更新，请收起后重新打开。';
+      return;
+    }
+    const oldId=record?.imageId,id=next.length?clientNonce():undefined;
+    unavailable=false;
+    picker.disabled=false;
+    selected=next;
+    record=next.length||input.value||visibility.value!=='friends'?
+      {id:clientNonce(),text:input.value,audience:visibility.value,...(id&&{imageId:id})}:null;
+    writePostDraft(account,record);
+    releaseImages(oldId);
+    discard.hidden=draftNotice.hidden=!record;
+    draftNotice.textContent=postDraftFallback===undefined?'已保存为草稿。':'草稿暂存在此页面。';
+    renderPreviews();
+    if(!id)return;
+    selectionStatus.textContent='正在保存草稿图片…';
+    const files=next.map(item=>item.file);
+    const completion=saveDraftImages(key,id,files,()=>sameSession()&&storageScope&&
+      (localStorage.getItem(storageScope.root)??'')===storageScope.epoch&&readLocalDraft(key)?.imageId===id).catch(()=>false);
+    const memory={key,id,files,completion};
+    postDraftImageMemory=memory;
+    void completion.then(saved=>{
+      if(saved&&postDraftImageMemory===memory)postDraftImageMemory=undefined;
+      imageNotice(saved,id);
+    });
+  }
+  async function preparePostImage(file){
+    if(!(file instanceof File)||!file.size||file.size>4*1024*1024)throw Error('图片须在 4 MB 以内。');
+    if(!['image/png','image/jpeg'].includes(file.type))throw Error('请选择静态 PNG 或 JPEG。');
+    const url=await readImageData(file);
+    const image=new Image();image.src=url;
+    try{await image.decode();}catch{throw Error('无法打开所选图片，请重新选择。');}
+    return {file,url};
+  }
+  async function restoreImages(id){
+    reading=files.disabled=picker.disabled=submit.disabled=true;
+    selectionStatus.textContent='正在恢复草稿图片…';
+    try{
+      const memory=postDraftImageMemory?.key===key&&postDraftImageMemory.id===id?postDraftImageMemory:undefined;
+      const stored=memory?.files??await readDraftImages(key,id);
+      if(!Array.isArray(stored)||!stored.length||stored.length>3)throw Error('draft_images');
+      const previews=await Promise.all(stored.map(preparePostImage));
+      if(!current())return;
+      if(readPostDraft(account)?.imageId!==id)throw Error('draft_images_changed');
+      selected=previews;
+      if(memory)void memory.completion.then(saved=>imageNotice(saved,id));
+    }catch{
+      if(current())unavailable=true;
+    }finally{
+      if(current()){
+        reading=files.disabled=false;
+        picker.disabled=unavailable;
+        renderPreviews();
+      }
+    }
+  }
   input.addEventListener('input',event=>{if(!event.isComposing)saveDraft();});
   input.addEventListener('compositionend',saveDraft);
   visibility.addEventListener('change',saveDraft);
   saveDraft();
+  if(record?.imageId)void restoreImages(record.imageId);
   files.addEventListener('change',async()=>{
     const picked=[...files.files];files.value='';
-    if(!picked.length)return;
+    if(!picked.length||unavailable)return;
     status.textContent='';
     if(selected.length+picked.length>3){
       status.textContent='每条动态最多 3 张图片。';
@@ -1257,17 +1338,11 @@ function showPostComposer() {
     try{
       const additions=[];
       for(const file of picked){
-        if(!file.size||file.size>4*1024*1024)throw Error('图片须在 4 MB 以内。');
-        if(!['image/png','image/jpeg'].includes(file.type))throw Error('请选择静态 PNG 或 JPEG。');
-        const url=await readImageData(file);
+        const image=await preparePostImage(file);
         if(!current())return;
-        const image=new Image();image.src=url;
-        try{await image.decode();}catch{throw Error('无法打开所选图片，请重新选择。');}
-        if(!current())return;
-        additions.push({file,url});
+        additions.push(image);
       }
-      selected=[...selected,...additions];
-      renderPreviews();
+      changeImages([...selected,...additions]);
     }catch(error){
       if(current())status.textContent=error.message;
     }finally{
@@ -1278,7 +1353,7 @@ function showPostComposer() {
 
   form.addEventListener('submit',event=>{
     event.preventDefault();
-    if(!current()||submit.disabled||postPublishFlight)return;
+    if(!current()||submit.disabled||unavailable||postPublishFlight)return;
     const text=input.value.trim();
     if(!text&&!selected.length){
       status.textContent='请填写正文或添加图片。';
@@ -1288,12 +1363,10 @@ function showPostComposer() {
     const audience=visibility.value;
     const submittedRecord=record;
     const attempt=selected.length?
-      imageAttempt?.selection===selected&&imageAttempt.text===text&&imageAttempt.audience===audience?imageAttempt:
-        {text,audience,selection:selected,expectedAccount:account,clientId:clientNonce()}:
+      {text,audience,selection:selected,expectedAccount:account,clientId:record.id}:
       draft?.text===text&&(draft.audience??'friends')===audience?draft:
         {text,audience,expectedAccount:account,clientId:record?.id??clientNonce()};
-    if(selected.length)imageAttempt=attempt;
-    else savePostAttempt(attempt);
+    if(!selected.length)savePostAttempt(attempt);
     postPublishFlight=attempt;
     renderPostDraftEntry();
     discardCheck.hidden=true;
@@ -1315,8 +1388,7 @@ function showPostComposer() {
       }catch(error){
         if(epoch===generation&&['feed_removed','feed_conflict'].includes(error.message)){
           if(pendingPost===attempt)savePostAttempt(null);
-          if(imageAttempt===attempt)imageAttempt=undefined;
-          if(!attempt.selection&&record?.id===attempt.clientId&&readPostDraft(account)?.id===record.id){
+          if(record?.id===attempt.clientId&&readPostDraft(account)?.id===record.id){
             record={...record,id:clientNonce()};
             writePostDraft(account,record);
           }
@@ -1333,7 +1405,10 @@ function showPostComposer() {
       if(epoch!==generation)return;
       if(pendingPost===attempt||attempt.selection&&draft&&postAttemptFor(account)?.clientId===draft.clientId)
         savePostAttempt(null);
-      if(submittedRecord&&readPostDraft(account)?.id===submittedRecord.id)writePostDraft(account,null);
+      if(submittedRecord&&readPostDraft(account)?.id===submittedRecord.id){
+        writePostDraft(account,null);
+        releaseImages(submittedRecord.imageId);
+      }
       renderPostDraftEntry();
       if(current())closeDialog();
       if(tab==='feed')await loadFeed(null,'动态已发布。');
