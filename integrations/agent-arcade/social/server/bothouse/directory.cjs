@@ -77,11 +77,14 @@ function bothouseDirectory(store, request) {
     else if (old.kind !== 'ai') fail(409,'role_conflict','这个角色的社交号已被占用');
     else store.run('UPDATE users SET name=? WHERE number=? AND name<>?',role.displayName,role.number,role.displayName);
   }
-  async function start(account,body) {
+  async function start(account,body,stillCurrent=()=>true) {
     if (body.expectedAccount !== account) fail(409,'account_changed','请回到当前账号');
     const requested=typeof body.number==='string' && body.number.toLowerCase();
     if (!targetNumber.test(requested)) fail(409,'bothouse_unavailable','此账号暂时无法联系这位 Bothouse 角色');
+    const revision=pairing.active(store,account)?.revision;
     const role = byNumber((await list(account,requested)).contacts,requested);
+    if(!stillCurrent()||pairing.active(store,account)?.revision!==revision)
+      fail(409,'account_changed','请回到当前账号');
     if (!role?.configured) fail(409,'bothouse_unavailable','此账号暂时无法联系这位 Bothouse 角色');
     return store.transaction(()=>{
       const number=role.legacyNumber && store.direct(account,role.legacyNumber) ? role.legacyNumber : role.number;

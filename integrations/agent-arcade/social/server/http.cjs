@@ -591,6 +591,17 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
           res.setHeader('Content-Type','application/json; charset=utf-8');
           return res.end(JSON.stringify({portrait:portrait??null}));
         }
+        if(req.method==='GET'&&key==='ai-contacts'&&url.searchParams.has('number')){
+          const requested=url.searchParams.get('number');
+          const revision=bothousePairing.active(store,account)?.revision;
+          const role=await bothouse?.resolveMember(account,requested);
+          if(current(store,req)!==account)fail(409,'account_changed','请回到当前账号');
+          if(revision!==bothousePairing.active(store,account)?.revision||!role?.configured||role.kind!=='ai'||role.source!=='bothouse'||
+             (store.roleWithRemark(account,role).stableNumber??role.number)!==requested)
+            fail(404,'unknown_role','找不到这个角色');
+          res.setHeader('Content-Type','application/json; charset=utf-8');
+          return res.end(JSON.stringify({contact:{number:requested,displayName:role.displayName}}));
+        }
         if(bothouse){
           let answer;
           if(key==='ai-contacts/pair'){
@@ -618,7 +629,8 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
               fail(404,'unknown_role','找不到这个角色');
             answer=store.transaction(()=>store.saveRoleRemark(account,role,body.remark));
           }
-          if(req.method==='POST'&&key==='ai-contacts/start')answer=await bothouse.start(account,body);
+          if(req.method==='POST'&&key==='ai-contacts/start')
+            answer=await bothouse.start(account,body,()=>current(store,req)===account);
           if(req.method==='POST'&&key==='personal-ai'&&body.action!=='withdraw')
             fail(409,'bothouse_managed','请在 Bothouse 管理角色及模型');
           if(collection==='groups'&&action==='ai'&&parts.length===3){
