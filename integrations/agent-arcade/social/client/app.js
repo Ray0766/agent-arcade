@@ -1846,6 +1846,13 @@ function sameRun(a,b){
   const first=new Date(a.createdAt),last=new Date(b.createdAt);
   return first.toDateString()===last.toDateString()&&last-first>=0&&last-first<300000;
 }
+function highlightReturnControl(origin){
+  const control=button('返回群精华',()=>{
+    if(historyContext?.highlightOrigin===origin&&canResumeGroupHighlights(origin))showGroupHighlights({resume:origin});
+  },'outline');
+  control.dataset.highlightReturn='';
+  return control;
+}
 function renderHistory(scroll) {
   const oldTop=historyView.scrollTop, oldHeight=historyView.scrollHeight;
   const imageButtons=new Map([...historyView.querySelectorAll('[data-image-id]')]
@@ -1854,6 +1861,7 @@ function renderHistory(scroll) {
     .map(node=>[Number(node.dataset.voiceId),node]));
   const focusedVoice=document.activeElement?.dataset?.voiceId?document.activeElement:null;
   const focusedAction=document.activeElement?.dataset?.messageAction;
+  const focusedHighlightReturn=document.activeElement?.hasAttribute('data-highlight-return');
   const focusedSelection=document.activeElement?.dataset?.selectMessage;
   const focusedReaction=document.activeElement?.dataset?.messageReaction;
   const focusedAnchor=document.activeElement?.classList.contains('history-anchor')?historyContext?.anchor:undefined;
@@ -1976,6 +1984,8 @@ function renderHistory(scroll) {
       content.append(meta,results);
     }else content.append(meta,textBubble(message,text));
     if(message.forwarded&&!message.removed)meta.after(el('p','转发的消息','minor forwarded-label'));
+    if(historyContext?.anchor===message.id&&historyContext.highlightOrigin&&canResumeGroupHighlights(historyContext.highlightOrigin))
+      content.append(highlightReturnControl(historyContext.highlightOrigin));
     if(message.quote&&!message.removed)meta.after(quoteControl(message.quote,locateQuotedMessage));
     if(mine&&!message.removed&&message.personalVoiceOffer)content.append(voiceOfferControls(message));
     if(message.imageQuestion){
@@ -1994,6 +2004,7 @@ function renderHistory(scroll) {
   if(!resolveMessageAction())messageActions.hidePopover();
   if(focusedVoice?.isConnected)focusedVoice.focus({preventScroll:true});
   if(focusedAction)historyView.querySelector('[data-message-action="'+focusedAction+'"]')?.focus({preventScroll:true});
+  if(focusedHighlightReturn)historyView.querySelector('[data-highlight-return]')?.focus({preventScroll:true});
   if(focusedSelection)(historyView.querySelector('[data-select-message="'+focusedSelection+'"]')??
     $('#message-selection-exit')).focus({preventScroll:true});
   if(focusedReaction){
@@ -2996,7 +3007,8 @@ function highlightHistoryHit(element,text,query){
   element.append(text.slice(i,end).toWellFormed(),end<text.length?'…':'');
 }
 function displayOriginal(page,messageId){
-  historyContext={anchor:messageId,messages:mergeHistoryRows(page.messages,[],false),older:page.older};
+  historyContext={anchor:messageId,messages:mergeHistoryRows(page.messages,[],false),older:page.older,
+    ...(page.highlightOrigin&&{highlightOrigin:page.highlightOrigin})};
   resetOlderPage();
   renderHistory('end');
   focusOriginal(historyView.querySelector('[data-history-message="'+messageId+'"]'));
@@ -4817,34 +4829,94 @@ function confirmRemoveMember(group, member) {
   ],group.id);
   cancel.focus();
 }
-function showGroupHighlights(){
-  if(!chat||conversation?.type!=='group'||!membershipRevision)return;
+function canResumeGroupHighlights(context){
+  return user?.number===context.account&&generation===context.epoch&&chatVisit===context.visit&&
+    chat===context.id&&routeId()===context.id&&membershipRevision===context.revision&&historyFloor===context.floor;
+}
+function showGroupHighlights({resume}={}){
+  if(!user||!chat||conversation?.type!=='group'||!membershipRevision||routeId()!==chat)return;
+  if(resume&&!canResumeGroupHighlights(resume))return;
   const id=chat,account=user.number,epoch=generation,visit=chatVisit,revision=membershipRevision,floor=historyFloor;
+  const context={id,account,epoch,visit,revision,floor};
   const route='/groups/'+encodeURIComponent(id)+'/highlights';
+  const options={expectedAccount:account};
+  const form=el('form',null,'group-highlight-search');
+  const label=el('label','搜索群精华');
+  const input=el('input');input.type='search';input.placeholder='正文、文件名或群主理由';
+  input.maxLength=200;
+  const search=el('button','搜索','primary');search.type='submit';
+  label.append(input);
+  form.append(label,search);
   const list=el('ul',null,'group-highlights');
+  list.setAttribute('aria-label','群精华结果');
   const status=el('p','正在读取群精华…','minor');
   status.id='group-highlights-status';
   status.setAttribute('role','status');
   const more=button('加载更多',()=>void load(),'outline');
   more.hidden=true;
-  const scope=openDialog('群精华',[list,status,more],id);
-  const current=()=>dialog.open&&dialogGeneration===scope&&generation===epoch&&visit===chatVisit&&
-    membershipRevision===revision&&historyFloor===floor;
-  let before=null;
+  const scope=openDialog('群精华',[form,status,list,more],id);
+  const current=()=>dialog.open&&dialogGeneration===scope&&canResumeGroupHighlights(context);
+  let query=resume?.query??'',ceiling=resume?.ceiling??null,next=ceiling,pages=0,version=0;
+  let loading=false,opening=false,restoring=Boolean(resume);
+  input.value=query;
 
+  form.addEventListener('submit',event=>{
+    event.preventDefault();
+    if(!current())return;
+    const requested=input.value.trim();
+    if(Array.from(requested).length>100){status.textContent='搜索词最多 100 字。';return;}
+    ++version;
+    query=requested;
+    ceiling=next=null;
+    pages=0;
+    loading=opening=restoring=false;
+    list.replaceChildren();
+    list.scrollTop=0;
+    more.hidden=true;
+    status.textContent='正在读取群精华…';
+    void load();
+  });
+  async function openHit(row,control){
+    if(!current()||loading||opening||removedMessages.has(row.id))return;
+    const requestVersion=version;
+    const active=()=>current()&&version===requestVersion;
+    const following=[];
+    for(let sibling=control.parentElement.nextElementSibling;sibling;sibling=sibling.nextElementSibling)
+      following.push(Number(sibling.dataset.highlightMessage));
+    const origin={...context,query,ceiling,pages,focus:row.id,following,
+      offset:control.getBoundingClientRect().top-list.getBoundingClientRect().top};
+    opening=true;
+    control.disabled=true;
+    try{
+      const params=new URLSearchParams({account,around:row.id});
+      const page=await api(thread(id)+'/history-search?'+params,undefined,options);
+      if(!active())return;
+      if(page.anchor!==row.id||page.historyFloor!==floor||page.membershipRevision!==revision||
+         !page.messages.some(message=>message.id===row.id&&!message.removed)||removedMessages.has(row.id))
+        throw Error('highlight_source_unavailable');
+      closeDialog();
+      displayOriginal({...page,highlightOrigin:origin},row.id);
+    }catch(error){
+      if(!active())return;
+      if(error.status===403||error.status===404||error.message==='highlight_source_unavailable')
+        showGroupHighlights({resume:origin});
+      else status.textContent=textError(error);
+    }finally{
+      if(active()){opening=false;control.disabled=false;}
+    }
+  }
+  const types={text:'文字',image:'图片',file:'文件',voice:'语音'};
   function add(row){
     const entry=el('li');
     entry.dataset.highlightMessage=row.id;
-    const jump=button('',()=>{
-      if(!current()||removedMessages.has(row.id))return;
-      closeDialog();
-      void locateQuotedMessage(row.id);
-    },'group-highlight-jump');
-    jump.title='定位原消息';
+    const jump=button('',()=>void openHit(row,jump),'group-highlight-jump');
     const meta=el('span',null,'group-highlight-meta');
-    meta.append(el('strong',row.sender),el('time',time(row.createdAt,reportDate)));
-    const label=el('span',row.image?'图片':row.text||'群消息','group-highlight-excerpt');
-    jump.append(meta,label);
+    const date=el('time',time(row.createdAt,reportDate));date.dateTime=row.createdAt;
+    meta.append(el('strong',row.sender),date);
+    const kind=types[row.kind]??(row.image?'图片':'文字');
+    const category=el('span',kind,'group-highlight-kind');
+    const title=el('span',row.title||(row.image?'图片':row.text||'群消息'),'group-highlight-excerpt');
+    jump.append(category,title,meta);
     if(row.reason){
       const reason=el('span',null,'group-highlight-reason');
       reason.append(el('strong','群主理由'),el('span',row.reason));
@@ -4854,24 +4926,42 @@ function showGroupHighlights(){
     entry.append(jump);
     list.append(entry);
   }
+  function restorePosition(){
+    const find=messageId=>list.querySelector('[data-highlight-message="'+messageId+'"] button');
+    const selected=find(resume.focus);
+    const focus=selected??resume.following.map(find).find(Boolean);
+    if(focus)list.scrollTop+=focus.getBoundingClientRect().top-list.getBoundingClientRect().top-resume.offset;
+    (focus??input).focus({preventScroll:true});
+    if(!selected)status.textContent='原精华已不在当前结果中。'+status.textContent;
+  }
   async function load(){
-    if(!current()||more.disabled)return;
+    if(!current()||loading)return;
+    const requestVersion=version;
+    const active=()=>current()&&version===requestVersion;
+    loading=true;
     more.disabled=true;
-    const params=new URLSearchParams({account});
-    if(before!==null)params.set('before',before);
+    const first=list.childElementCount;
     try{
-      const page=await api(route+'?'+params);
-      if(!current())return;
-      if(page.membershipRevision!==revision||page.historyFloor!==floor)throw Error('highlight_session');
-      for(const row of page.items)if(!removedMessages.has(row.id))add(row);
-      before=page.nextBefore;
-      more.hidden=before===null;
+      do{
+        const params=new URLSearchParams({account,...(query&&{q:query}),...(next!==null&&{before:next})});
+        const page=await api(route+'?'+params,undefined,options);
+        if(!active())return;
+        if(page.membershipRevision!==revision||page.historyFloor!==floor)throw Error('highlight_session');
+        const newest=page.items[0]?.highlightId;
+        if(pages===0&&ceiling===null&&Number.isSafeInteger(newest+1))ceiling=newest+1;
+        for(const row of page.items)if(!removedMessages.has(row.id))add(row);
+        pages++;
+        next=page.nextBefore;
+      }while(restoring&&next!==null&&pages<resume.pages);
+      more.hidden=next===null;
       more.textContent='加载更多';
-      status.textContent=list.childElementCount?'':conversation.ownerNumber===account?
-        '暂无群精华。可从消息操作菜单加入。':'暂无可查看的群精华。';
+      status.textContent=list.childElementCount?'已显示 '+list.childElementCount+' 条精华。':query?'没有匹配的群精华。':
+        conversation.ownerNumber===account?'暂无群精华。可从消息操作菜单加入。':'暂无可查看的群精华。';
+      if(restoring){restorePosition();restoring=false;}
+      else if(first)list.children[first]?.querySelector('button').focus();
     }catch(error){
-      if(!current())return;
-      if(error.status===404||error.status===403||error.message==='highlight_session'){
+      if(!active())return;
+      if([403,404,409].includes(error.status)||error.message==='highlight_session'){
         list.replaceChildren();
         more.hidden=true;
         status.textContent='群会话权限已变化，请重新打开群聊。';
@@ -4881,12 +4971,12 @@ function showGroupHighlights(){
         status.textContent='暂时无法读取群精华。';
       }
     }finally{
-      if(current())more.disabled=false;
+      if(active()){more.disabled=false;loading=false;}
     }
   }
   void load();
 }
-$('#group-highlights')?.addEventListener('click',showGroupHighlights);
+$('#group-highlights')?.addEventListener('click',()=>showGroupHighlights());
 
 function showGroupMembers(group,{mentionOnly=false}={}) {
   if(!group||group.type!=='group')return;
