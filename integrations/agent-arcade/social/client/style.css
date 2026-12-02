@@ -463,9 +463,6 @@ button.message-quote { display:block; width:100%; font:inherit; color:inherit; b
 
 
 .own-profile-card, .own-profile-card-editor { display: grid; gap: .8rem; }
-.own-profile-card-identity { display: flex; align-items: center; gap: .75rem; min-width: 0; }
-.own-profile-card-identity h3, .own-profile-card-intro { margin: 0; overflow-wrap: anywhere; }
-.own-profile-card-intro { padding: .75rem; border-radius: .65rem; background: var(--wash); }
 .own-profile-card > button { justify-self: start; }
 .own-profile-card-editor label { display: grid; gap: .35rem; }
 .own-profile-card-editor .minor { margin: 0; }
@@ -492,6 +489,17 @@ button.message-quote { display:block; width:100%; font:inherit; color:inherit; b
 .chat-contact-identity>.avatar{flex:none}
 .chat-contact-profile{min-inline-size:0;overflow-wrap:anywhere}
 .chat-contact-profile strong{font-size:16px}
-.chat-contact-number{font-size:12px;color:var(--muted,currentColor)}
+.chat-contact-profile h3{margin:0;font-size:1.2rem}
+.chat-contact-profile .chat-contact-intro{margin-block-start:.2rem}
+.chat-contact-number{font-size:12px;color:var(--muted,currentColor);overflow-wrap:anywhere}
 .chat-contact-intro{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.45}
+.chat-contact-card-personal{inline-size:100%;padding:14px}
+.chat-contact-card-personal .chat-contact-identity>.avatar{inline-size:56px;block-size:56px}
+.chat-contact-number-controls{display:flex;flex-wrap:wrap;align-items:end;gap:.35rem .5rem}
+.chat-contact-number-controls .profile-number{flex:1 1 8.5rem;min-inline-size:0;font-size:.85rem}
+.chat-contact-long-number .profile-number{flex-basis:12rem}
+.chat-contact-number-controls input{inline-size:100%;font-size:.8rem}
+.chat-contact-number-controls button{white-space:nowrap}
+.chat-contact-number-controls small{flex-basis:100%}
+.chat-contact-number-controls small:empty{display:none}
 .chat-contact-open{justify-self:start;max-inline-size:100%;white-space:normal;overflow-wrap:anywhere}

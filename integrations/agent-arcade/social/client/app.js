@@ -522,8 +522,11 @@ function renderUnreadNavigation() {
   setUnreadBadge($('#back-message-count'),'返回',others,'其他未读会话');
 }
 function ownNumberControls(label='用户号') {
+  return profileNumberControls(user.number,label,'我的'+label);
+}
+function profileNumberControls(value,label,title){
   const account=user.number,epoch=generation;
-  const number=field('我的'+label,'profile-number',24,account);
+  const number=field(title,'profile-number',24,value);
   number.node.classList.add('profile-number');
   number.input.readOnly=true;
   const status=el('small',null,'minor');
@@ -533,7 +536,7 @@ function ownNumberControls(label='用户号') {
     if(!current())return;
     if(!/\bElectron\//.test(navigator.userAgent)&&navigator.clipboard?.writeText){
       try {
-        await navigator.clipboard.writeText(account);
+        await navigator.clipboard.writeText(value);
         if(current())status.textContent='已复制'+label+'。';
         return;
       } catch { /* Fall back to the selected user number. */ }
@@ -2489,11 +2492,8 @@ function showOwnProfileCard(){
 
   function display(card){
     $('#dialog-error').textContent='';
-    const header=el('div',null,'own-profile-card-identity');
-    header.append(personAvatar({...card,kind:'human'}),el('h3',card.displayName));
-    const intro=el('p',card.intro||'尚未填写自我介绍。','own-profile-card-intro');
     const edit=button('编辑自我介绍',()=>showEditor(card),'outline');
-    identity.replaceChildren(header,...ownNumberControls('好友号'),intro,edit);
+    identity.replaceChildren(contactCardDetails(card,{personal:true,copyNumber:true}),edit);
     return edit;
   }
   function showEditor(card){
@@ -2608,14 +2608,22 @@ function contactCardContext(id){
   return {account,revision,current:()=>socialVisible&&generation===epoch&&chatVisit===visit&&chat===id&&
     routeId()===id&&membershipRevision===revision};
 }
-function contactCardDetails(card){
-  const cardBody=el('div',null,'chat-contact-card');
+function contactCardDetails(card,{personal=false,copyNumber=false}={}){
+  const cardBody=el('div',null,personal?'chat-contact-card chat-contact-card-personal':'chat-contact-card');
   const identity=el('div',null,'chat-contact-identity');
   const profile=el('div',null,'chat-contact-profile');
-  profile.append(el('strong',card.displayName),el('p','好友号 '+card.number,'chat-contact-number'));
+  profile.append(el(personal?'h3':'strong',card.displayName));
+  if(card.intro||personal)profile.append(el('p',card.intro||'尚未填写自我介绍。','chat-contact-intro'));
   identity.append(personAvatar({...card,kind:'human'}),profile);
-  cardBody.append(el('p','个人名片','chat-contact-label'),identity);
-  if(card.intro)cardBody.append(el('p',card.intro,'chat-contact-intro'));
+  if(!personal)cardBody.append(el('p','个人名片','chat-contact-label'));
+  cardBody.append(identity);
+  if(copyNumber){
+    const [number,copy,status]=profileNumberControls(card.number,'好友号',personal?'我的好友号':'好友号');
+    const controls=el('div',null,'chat-contact-number-controls');
+    controls.classList.toggle('chat-contact-long-number',card.number.length>18);
+    controls.append(number,copy,status);
+    cardBody.append(controls);
+  }else cardBody.append(el('p','好友号 '+card.number,'chat-contact-number'));
   return cardBody;
 }
 async function previewOwnCard(control){
@@ -2647,7 +2655,7 @@ async function previewOwnCard(control){
 $('#share-own-card').addEventListener('click',event=>void previewOwnCard(event.currentTarget));
 
 function paintSharedContactCard(row,mine){
-  const node=contactCardDetails(row.selfCard);
+  const node=contactCardDetails(row.selfCard,{copyNumber:user?.kind==='human'});
   if(mine||user?.kind!=='human')return node;
   const open=button('联系 '+row.selfCard.displayName,()=>void perform(async()=>{
     const id=row.conversationId,context=contactCardContext(id),previousScope=dialogGeneration;
