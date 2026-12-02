@@ -3136,29 +3136,36 @@ function showPhotoAlbum(group){
   const more=button('加载更多',()=>void load(),'outline');
   more.hidden=true;
   const sections=new Map();
-  const senderSelect=group?el('select'):null;
-  const senderFilter=group?el('label','发送人','album-sender-filter'):null;
-  let sender='';
-  if(senderSelect){
-    senderSelect.append(new Option('全部发送人',''));
-    senderSelect.disabled=true;
-    senderFilter.append(senderSelect);
-    senderSelect.addEventListener('change',()=>{
+  const filters=group?el('div',null,'album-filters'):null;
+  const timeZone=group?Intl.DateTimeFormat().resolvedOptions().timeZone:null;
+  let sender='',month='';
+  let scope,before=null,loading=false,opening=false;
+  function albumSelect(label,all,change){
+    if(!filters)return null;
+    const field=el('label',label,'album-filter'),select=el('select');
+    select.append(new Option(all,''));
+    select.disabled=true;
+    select.addEventListener('change',()=>{
       if(!current()||loading)return;
-      sender=senderSelect.value;
+      change(select.value);
       before=null;
       sections.clear();
       list.replaceChildren();
       more.hidden=true;
+      dialog.scrollTop=0;
       void load();
     });
+    field.append(select);
+    filters.append(field);
+    return select;
   }
-  let scope,before=null,loading=false,opening=false;
+  const monthSelect=albumSelect('月份','全部月份',value=>{month=value;});
+  const senderSelect=albumSelect('发送人','全部发送人',value=>{sender=value;});
   const sameConversation=()=>generation===epoch&&chatVisit===visit&&chat===id&&user?.number===account&&
     membershipRevision===revision&&!conversation?.friendRemoved;
   const current=()=>scope===dialogGeneration&&sameConversation();
   function openAlbum(){
-    scope=photoAlbumScope=openDialog(title,[...(senderFilter?[senderFilter]:[]),list,status,more],id);
+    scope=photoAlbumScope=openDialog(title,[...(filters?[filters]:[]),list,status,more],id);
   }
   async function verifyAccess(active,messageId){
     try{
@@ -3227,10 +3234,12 @@ function showPhotoAlbum(group){
     loading=true;
     more.disabled=true;
     if(senderSelect)senderSelect.disabled=true;
+    if(monthSelect)monthSelect.disabled=true;
     status.textContent='正在读取照片…';
     try{
       const params=new URLSearchParams({expectedAccount:account});
       if(sender)params.set('sender',sender);
+      if(month){params.set('month',month);params.set('timeZone',timeZone);}
       if(before!==null)params.set('before',before);
       const page=await api(thread(id)+'/shared-media/'+(group?'photos':'direct-photos')+'?'+params,undefined,{expectedAccount:account});
       if(!current())return;
@@ -3254,9 +3263,21 @@ function showPhotoAlbum(group){
       loading=false;
       more.disabled=false;
       if(senderSelect)senderSelect.disabled=senderSelect.options.length<2;
+      if(monthSelect)monthSelect.disabled=monthSelect.options.length<2;
     }
   }
   openAlbum();
+  if(monthSelect){
+    const params=new URLSearchParams({expectedAccount:account,months:'1',timeZone});
+    void api(thread(id)+'/shared-media/photos?'+params,undefined,{expectedAccount:account}).then(page=>{
+      if(!current()||page.membershipRevision!==revision)return;
+      for(const value of page.months){
+        const [year,number]=value.split('-');
+        monthSelect.append(new Option(year+'年'+Number(number)+'月',value));
+      }
+      monthSelect.disabled=loading||monthSelect.options.length<2;
+    }).catch(()=>{if(current())monthSelect.options[0].text='未能读取月份，重新打开相册可重试';});
+  }
   if(senderSelect){
     const params=new URLSearchParams({expectedAccount:account,senders:'1'});
     void api(thread(id)+'/shared-media/photos?'+params,undefined,{expectedAccount:account}).then(page=>{

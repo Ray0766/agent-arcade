@@ -10,6 +10,33 @@ function directSharedPhotos(store,account,chatId,params){
   return photoPage(store,chat,params,ordinaryDirectPhoto,[chat.first_user,chat.second_user]);
 }
 
+const monthReaders=new WeakSet();
+function albumTimeZone(store,value){
+  if(!value||value.length>100)fail(400,'album_time_zone','相册时区无效，请重新打开相册');
+  try{
+    value=new Intl.DateTimeFormat('en',{timeZone:value}).resolvedOptions().timeZone;
+  }catch{
+    fail(400,'album_time_zone','相册时区无效，请重新打开相册');
+  }
+  if(!monthReaders.has(store.db)){
+    let formatter;
+    let lastZone;
+    store.db.function('album_local_month',{deterministic:true},(created,zone)=>{
+      if(zone!==lastZone){
+        formatter=new Intl.DateTimeFormat('en',{timeZone:zone,year:'numeric',month:'2-digit'});
+        lastZone=zone;
+      }
+      const date=new Date(created);
+      if(!Number.isFinite(date.getTime()))return null;
+      const parts=formatter.formatToParts(date);
+      const year=parts.find(part=>part.type==='year').value.padStart(4,'0');
+      return year+'-'+parts.find(part=>part.type==='month').value;
+    });
+    monthReaders.add(store.db);
+  }
+  return value;
+}
+
 function groupSharedPhotos(store,account,chatId,params){
   const chat=store.group(account,chatId);
   if(params.has('senders')){
@@ -19,8 +46,19 @@ function groupSharedPhotos(store,account,chatId,params){
     ) readable ON readable.sender=u.number ORDER BY u.name,u.number`,chatId,chat.since);
     return {membershipRevision:chat.membershipRevision,senders};
   }
+  const month=params.get('month');
+  const months=params.has('months');
+  if(month!==null&&!/^[0-9]{4}-(?:0[1-9]|1[0-2])$/u.test(month))fail(400,'album_month','相册月份无效，请重新打开相册');
+  const timeZone=months||month!==null?albumTimeZone(store,params.get('timeZone')):null;
+  if(months){
+    const rows=store.all(`SELECT DISTINCT album_local_month(m.created,?) AS month
+      FROM messages m JOIN message_images a ON a.message=m.id
+      WHERE m.chat=? AND m.id>? AND m.removed=0 ORDER BY month DESC`,timeZone,chatId,chat.since);
+    return {membershipRevision:chat.membershipRevision,months:rows.flatMap(row=>row.month?[row.month]:[])};
+  }
   const sender=params.has('sender')?number(params.get('sender')):null;
-  return photoPage(store,chat,params,sender?' AND m.sender=?':'',sender?[sender]:[]);
+  const filter=(sender?' AND m.sender=?':'')+(month?' AND album_local_month(m.created,?)=?':'');
+  return photoPage(store,chat,params,filter,[...(sender?[sender]:[]),...(month?[timeZone,month]:[])]);
 }
 
 function photoPage(store,chat,params,filter='',bindings=[]){
