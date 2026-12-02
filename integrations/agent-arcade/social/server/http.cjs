@@ -7,7 +7,7 @@ const {createWorkOrders}=require('./bothouse/work-orders.cjs');
 const {commentPage,commentsRoute}=require('./feed-comments.cjs');
 const {chatFeedbackReview} = require('./chat-feedback-review.cjs');
 
-const {pendingMessageStatus,setPendingMessage,pendingMessagePage}=require('./message-pending.cjs');
+const {pendingMessageStatus,setPendingMessage,pendingMessagePage,pendingPreparationPage}=require('./message-pending.cjs');
 
 const http = require('node:http');
 const fs = require('node:fs/promises');
@@ -89,6 +89,7 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     case 'POST personal-ai/private-profile': return {profile:personal.saveProfile(a,body,true)};
     case 'GET me': return {user:store.profile(a)};
     case 'GET message-pending': return pendingMessagePage(store,a,params);
+    case 'GET message-pending/preparations': return pendingPreparationPage(store,a,params);
     case 'GET message-pending/status': return pendingMessageStatus(store,a,params);
     case 'POST message-pending': return setPendingMessage(store,a,body);
     case 'GET message-bookmarks':
@@ -598,7 +599,7 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
         const account = current(store,req);
         if(req.method==='GET'&&req.headers['x-social-account']!==undefined&&
            req.headers['x-social-account']!==account&&
-           (['ai-contacts','ai-contacts/pair','personal-ai','conversations','stickers'].includes(key)||
+           (['ai-contacts','ai-contacts/pair','personal-ai','conversations','stickers','message-pending/preparations'].includes(key)||
             collection==='conversations'&&(!action||action==='messages')))
           fail(409,'account_changed','请回到当前账号');
         if((key==='world-session-ticket'&&req.method==='POST')||key==='planet-visits'){

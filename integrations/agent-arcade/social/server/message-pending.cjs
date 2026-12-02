@@ -2,6 +2,8 @@
 
 const {fail}=require('./store.cjs');
 
+const pageSize=20;
+
 function requirePendingAccount(store,account,expected){
   if(expected!==account)fail(409,'pending_session','账号已切换，请重新打开待处理');
   if(store.user(account).kind!=='human')fail(403,'pending_human_only','待处理仅供真人账号使用');
@@ -32,19 +34,23 @@ function setPendingMessage(store,account,body){
   return {pending:body.pending};
 }
 
-function pendingMessagePage(store,account,params){
+function pendingPageCursor(store,account,params){
   requirePendingAccount(store,account,params.get('account'));
   const before=params.get('before');
   if(before!==null&&(!/^[1-9]\d*$/u.test(before)||!Number.isSafeInteger(Number(before))))
     fail(400,'pending_cursor','待处理分页参数无效');
-  const limit=20;
+  return before===null?null:Number(before);
+}
+
+function pendingMessagePage(store,account,params){
+  const before=pendingPageCursor(store,account,params);
   const rows=store.all(`SELECT p.id AS pendingId,m.*
     FROM message_pending p JOIN messages m ON m.id=p.message
     JOIN members viewer ON viewer.chat=m.chat AND viewer.account=p.account AND m.id>viewer.since
     WHERE p.account=? AND m.removed=0 AND p.id<coalesce(?,9223372036854775807)
-    ORDER BY p.id DESC LIMIT ?`,account,before===null?null:Number(before),limit+1);
+    ORDER BY p.id DESC LIMIT ?`,account,before,pageSize+1);
   const chats=new Map();
-  const messages=rows.slice(0,limit).map(row=>{
+  const messages=rows.slice(0,pageSize).map(row=>{
     if(!chats.has(row.chat))chats.set(row.chat,{
       title:store.conversation(account,row.chat).title,
       revision:store.access(account,row.chat).membershipRevision,
@@ -54,7 +60,14 @@ function pendingMessagePage(store,account,params){
     return {pendingId:row.pendingId,id,conversationId,createdAt,sender:sender.displayName,
       text:Array.from(text).slice(0,220).join(''),title,revision};
   });
-  return {messages,nextBefore:rows.length>limit?String(messages.at(-1).pendingId):null};
+  return {messages,nextBefore:rows.length>pageSize?String(messages.at(-1).pendingId):null};
 }
 
-module.exports={pendingMessageStatus,setPendingMessage,pendingMessagePage};
+function pendingPreparationPage(store,account,params){
+  const before=pendingPageCursor(store,account,params);
+  const rows=store.pendingPreparations(account,before,pageSize+1);
+  const preparations=rows.slice(0,pageSize);
+  return {preparations,nextBefore:rows.length>pageSize?String(preparations.at(-1).id):null};
+}
+
+module.exports={pendingMessageStatus,setPendingMessage,pendingMessagePage,pendingPreparationPage};
