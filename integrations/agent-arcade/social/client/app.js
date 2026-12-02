@@ -1813,36 +1813,58 @@ const latestHistoryButton=button('回到最新消息',()=>{
   historyView.focus({preventScroll:true});
   void acknowledgeRead();
 },'outline history-latest');
-const nextUnreadPage=button('继续读后面的消息',async()=>{
+const nextUnreadPage=button('继续读后面的消息',()=>void loadNextHistoryPage(),'outline');
+const nextSearchPage=button('继续读后面的消息',()=>void loadNextHistoryPage(),'outline');
+function updateNextHistoryPageButton(){
   const context=historyContext;
-  if(!context?.unread||context.loading)return;
+  const last=context?.messages.at(-1)?.id;
+  nextUnreadPage.hidden=!context?.unread||last>=messages.at(-1)?.id;
+  nextUnreadPage.disabled=Boolean(context?.loading);
+  nextSearchPage.hidden=!context?.searchContinuation||!last||(!context.newer&&last>=historyAfter);
+  nextSearchPage.setAttribute('aria-disabled',String(Boolean(context?.loading)));
+}
+async function loadNextHistoryPage(){
+  const context=historyContext;
+  if((!context?.unread&&!context?.searchContinuation)||context.loading)return;
+  const control=context.unread?nextUnreadPage:nextSearchPage;
+  if(control.hidden||!context.messages.length)return;
   const account=user.number,id=chat,after=context.messages.at(-1).id;
   context.loading=true;
-  nextUnreadPage.disabled=true;
+  control.textContent='正在加载后面的消息…';
+  updateNextHistoryPageButton();
   try{
-    const data=await api(thread(id)+'/messages?after='+after+'&limit='+pageSize+'&removedAfter='+moderationCursor,
+    const limit=context.unread?pageSize:pageSize+1;
+    const data=await api(thread(id)+'/messages?after='+after+'&limit='+limit+'&removedAfter='+moderationCursor,
       undefined,{expectedAccount:account});
     if(historyContext!==context)return;
     if(data.moderation?.membershipRevision!==membershipRevision||data.moderation.historyFloor!==historyFloor){
       await openChat(id,account,true);
       return;
     }
-    merge(data.messages,'keep',data.moderation.removedIds,true,data.moderation.recalledIds);
-    const first=data.messages[0];
-    if(first){
-      const target=historyView.querySelector('[data-history-message="'+first.id+'"]');
-      if(target){target.tabIndex=-1;focusOriginal(target);}
+    const rows=data.messages.filter(row=>row.id>after).slice(0,pageSize);
+    if(context.searchContinuation)context.newer=data.messages.length>pageSize;
+    merge(rows,'keep',data.moderation.removedIds,true,data.moderation.recalledIds);
+    const target=rows.map(row=>historyView.querySelector('[data-history-message="'+row.id+'"]')).find(Boolean);
+    if(target){
+      target.tabIndex=-1;
+      focusOriginal(target);
+    }else if(document.activeElement===control&&control.hidden){
+      historyView.focus({preventScroll:true});
     }
-    void acknowledgeRead();
+    control.textContent='继续读后面的消息';
+    if(context.unread)void acknowledgeRead();
   }catch(error){
     if(historyContext!==context)return;
     if(error.status===403||error.status===404)forgetConversation(id);
-    else $('#send-error').textContent=textError(error);
-  }finally{context.loading=false;nextUnreadPage.disabled=Boolean(historyContext?.loading);}
-},'outline');
-function updateUnreadPageButton(){
-  nextUnreadPage.hidden=!historyContext?.unread||historyContext.messages.at(-1)?.id>=messages.at(-1)?.id;
-  nextUnreadPage.disabled=Boolean(historyContext?.loading);
+    else if(context.unread)$('#send-error').textContent=textError(error);
+    else control.textContent='加载失败，重试后面的消息';
+  }finally{
+    context.loading=false;
+    if(historyContext===context){
+      if(context.unread)control.textContent='继续读后面的消息';
+      updateNextHistoryPageButton();
+    }
+  }
 }
 function visibleHistory(){return historyContext?.messages??messages;}
 function voiceOfferControls(message) {
@@ -1891,8 +1913,9 @@ function renderHistory(scroll) {
   const focusedVoice=document.activeElement?.dataset?.voiceId?document.activeElement:null;
   const focusedAction=document.activeElement?.dataset?.messageAction;
   const focusedReaction=document.activeElement?.dataset?.messageReaction;
-  const focusedAnchor=document.activeElement?.classList.contains('history-anchor')?historyContext?.anchor:undefined;
+  const focusedMessage=document.activeElement?.dataset?.historyMessage;
   const focusedOlder=document.activeElement===olderButton;
+  const focusedNextSearch=document.activeElement===nextSearchPage;
   const nodes=[];
   const paused=conversation?.cloudChat?.enabled===false;
   const rows=visibleHistory();
@@ -2003,9 +2026,12 @@ function renderHistory(scroll) {
     if(!message.removed&&message.reactions?.length)content.append(messageReactionSummary(message));
     nodes.push(bubble);
   }
-  if(historyContext?.unread){updateUnreadPageButton();nodes.push(nextUnreadPage);}
+  updateNextHistoryPageButton();
+  if(historyContext?.unread)nodes.push(nextUnreadPage);
+  if(historyContext?.searchContinuation)nodes.push(nextSearchPage);
   historyView.replaceChildren(...nodes);
   if(focusedOlder&&olderButton.isConnected)olderButton.focus({preventScroll:true});
+  if(focusedNextSearch&&nextSearchPage.isConnected&&!nextSearchPage.hidden)nextSearchPage.focus({preventScroll:true});
   if(!resolveMessageAction())messageActions.hidePopover();
   if(focusedVoice?.isConnected)focusedVoice.focus({preventScroll:true});
   if(focusedAction)historyView.querySelector('[data-message-action="'+focusedAction+'"]')?.focus({preventScroll:true});
@@ -2014,7 +2040,10 @@ function renderHistory(scroll) {
     (historyView.querySelector('[data-message-reaction="'+focusedReaction+'"]')??
       historyView.querySelector('[data-message-action="'+action+'"]'))?.focus({preventScroll:true});
   }
-  if(focusedAnchor)historyView.querySelector('[data-history-message="'+focusedAnchor+'"]')?.focus({preventScroll:true});
+  if(focusedMessage){
+    const row=historyView.querySelector('[data-history-message="'+focusedMessage+'"]');
+    if(row){row.tabIndex=-1;row.focus({preventScroll:true});}
+  }
   if(scroll==='end') historyView.scrollTop=historyView.scrollHeight;
   else if(scroll==='prepend') historyView.scrollTop=oldTop+historyView.scrollHeight-oldHeight;
   else historyView.scrollTop=oldTop;
@@ -2321,7 +2350,7 @@ function merge(rows,scroll,removedIds=[],intoContext=false,recalledIds=[]){
   messages=mergeHistoryRows(messages,intoContext?[]:rows,true);
   if(historyContext)historyContext.messages=mergeHistoryRows(historyContext.messages,rows,intoContext);
   if(visibleHistory()!==before||scroll==='prepend')renderHistory(historyContext&&!intoContext?'keep':scroll);
-  if(historyContext?.unread)updateUnreadPageButton();
+  if(historyContext?.unread||historyContext?.searchContinuation)updateNextHistoryPageButton();
 }
 async function syncHistory(loadOlder=false) {
   const context=historyContext;
@@ -2824,6 +2853,11 @@ historySearchButton?.addEventListener('click',()=>{
       }
       closeDialog();
       displayOriginal(page,messageId);
+      historyContext.searchContinuation=true;
+      historyContext.newer=page.newer;
+      nextSearchPage.textContent='继续读后面的消息';
+      updateNextHistoryPageButton();
+      historyView.append(nextSearchPage);
     }catch(error){if(current()&&seq===searchSeq)status.textContent=textError(error);}
     finally{if(locateFlight===lock)locateFlight=undefined;}
   }

@@ -737,9 +737,9 @@ class SocialStore {
       const original=this.one('SELECT * FROM messages WHERE chat=? AND id=? AND id>? AND removed=0',id,target,chat.since);
       if(!original)fail(404,'unknown_message','这条消息已移除或不可查看');
       const before=this.all('SELECT * FROM messages WHERE chat=? AND id>? AND id<? ORDER BY id DESC LIMIT 26',id,chat.since,target);
-      const after=this.all('SELECT * FROM messages WHERE chat=? AND id>? ORDER BY id LIMIT 24',id,target);
-      return {...scope,anchor:target,older:before.length>25,
-        messages:[...before.slice(0,25).reverse(),original,...after].map(row=>this.message(row))};
+      const after=this.all('SELECT * FROM messages WHERE chat=? AND id>? ORDER BY id LIMIT 25',id,target);
+      return {...scope,anchor:target,older:before.length>25,newer:after.length>24,
+        messages:[...before.slice(0,25).reverse(),original,...after.slice(0,24)].map(row=>this.message(row))};
     }
     const query=string(params.get('q'),100,'搜索关键词');
     const before=readId('before',Number.MAX_SAFE_INTEGER), limit=20;
