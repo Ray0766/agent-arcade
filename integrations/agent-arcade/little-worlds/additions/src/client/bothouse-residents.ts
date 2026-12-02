@@ -51,14 +51,14 @@ export interface CooperativeWateringStatus {
   visitorDone: boolean;
 }
 
-type CooperativeRound = {
+type CooperativePlans = { resident: ResidentWateringPlan; visitor: ResidentWateringPlan };
+
+type CooperativeRound = CooperativePlans & {
   status: CooperativeWateringStatus;
   figure: ResidentFigure;
   world: GroundWorld;
   epoch: number;
   scope: string;
-  resident: ResidentWateringPlan;
-  visitor: ResidentWateringPlan;
   markers: CooperativeWateringMarkers;
   deadline: number;
   acceptedAt: number;
@@ -395,6 +395,7 @@ export class BothouseResidents {
   private cooperativeOfferVisit = '';
   private cooperativeOfferId = 0;
   private nextCooperativeSearch = 0;
+  private readonly cooperativePreview = new Map<ResidentFigure, { until: number; available: boolean }>();
   private cooperativeViewer?: Vec3;
   private cooperativeModels?: BenchModels['getModel'];
   private visit='';private next=0;
@@ -423,7 +424,7 @@ export class BothouseResidents {
   private closure=document.createElement('aside');
   private closureText=document.createElement('p');
   private back=document.createElement('a');
-  constructor(private scene:T.Scene,private reduced:boolean) {
+  constructor(private scene:T.Scene,private reduced:boolean,private readonly notice: (message: string) => void) {
     this.summary.className='presence-summary';this.summary.id='bothouse-residents';
     this.summary.dataset.i18nVerbatim='';this.summary.hidden=true;
     document.querySelector('#presence-summary')!.after(this.summary);
@@ -496,12 +497,16 @@ export class BothouseResidents {
       this.cancelCooperativeWatering();
       return false;
     }
+    round.resident = plan;
+    return this.beginCooperativeWatering(round, now);
+  }
+
+  private beginCooperativeWatering(round: CooperativeRound, now: number) {
     this.cancelVisitorGreeting();
     round.status.phase = 'watering';
     round.acceptedAt = now;
     round.deadline = now + 45000;
-    round.resident = plan;
-    if (!this.reduced) round.figure.startCooperativePour(plan);
+    if (!this.reduced) round.figure.startCooperativePour(round.resident);
     return true;
   }
 
@@ -578,32 +583,83 @@ export class BothouseResidents {
     if (this.cooperativeOfferVisit === offerVisit || this.cooperativeBusy() ||
         !this.hasCurrentFriendVisit(world, epoch) || now < this.nextCooperativeSearch) return;
     this.nextCooperativeSearch = now + 800;
-    const radius = world.baseRadius;
-    const nearby = this.pots.filter(pot => distance(viewer, pot.position, radius) <= COOPERATIVE_REACH);
-    if (nearby.length < 2) return;
-    const visitorFeet = world.pose(viewer);
     for (const figure of visible) {
-      const feet = figure.motion.pose;
-      if (figure.wateringPot || figure.benchPose !== 'standing' || !figure.canGreet(now) ||
-          distance(feet.position, viewer, radius) > COOPERATIVE_REACH) continue;
-      const resident = this.cooperativeResidentPlan(world, figure, nearby, getModel, viewer);
-      if (!resident) continue;
-      const visitor = planResidentWatering(world, visitorFeet, nearby.filter(pot =>
-        pot.id !== resident.pot.id && distance(feet.position, pot.position, radius) <= 5.5), getModel);
-      if (!visitor) continue;
-      const { id: residentId, displayName: residentName } = figure.role;
-      this.cooperativeOfferVisit = offerVisit;
-      this.cooperativeRound = {
-        status: { id: ++this.cooperativeOfferId, phase: 'offered', residentId, residentName,
-          residentPotId: resident.pot.id, visitorPotId: visitor.pot.id, residentDone: false, visitorDone: false },
-        figure, world, epoch, scope: this.visit, resident, visitor,
-        markers: new CooperativeWateringMarkers(this.scene, resident, visitor,
-          zh() ? residentName + '浇这盆' : residentName + ' waters', zh() ? '你浇这盆' : 'Your pot'),
-        deadline: now + 24000, acceptedAt: Infinity,
-      };
+      const plans = this.cooperativePlans(world, figure, viewer, getModel, now);
+      if (!plans) continue;
+      this.createCooperativeRound(world, epoch, figure, plans, now);
       return;
     }
   }
+
+  private cooperativePlans(world: GroundWorld, figure: ResidentFigure, viewer: Vec3,
+    getModel: BenchModels['getModel'], now: number): CooperativePlans | null {
+    const radius = world.baseRadius;
+    const feet = figure.motion.pose;
+    if (!figure.motion.valid || figure.wateringPot || figure.benchPose !== 'standing' || !figure.canGreet(now) ||
+        distance(feet.position, viewer, radius) > COOPERATIVE_REACH) return null;
+    const nearby = this.pots.filter(pot => distance(viewer, pot.position, radius) <= COOPERATIVE_REACH);
+    const visitorFeet = world.pose(viewer);
+    let remaining = nearby;
+    while (remaining.length >= 2) {
+      const resident = this.cooperativeResidentPlan(world, figure, remaining, getModel, viewer);
+      if (!resident) break;
+      const visitor = planResidentWatering(world, visitorFeet, nearby.filter(pot =>
+        pot.id !== resident.pot.id && distance(feet.position, pot.position, radius) <= 5.5), getModel);
+      if (visitor) return { resident, visitor };
+      remaining = remaining.filter(pot => pot.id !== resident.pot.id);
+    }
+    return null;
+  }
+
+  private createCooperativeRound(world: GroundWorld, epoch: number, figure: ResidentFigure,
+    plans: CooperativePlans, now: number) {
+    const { id: residentId, displayName: residentName } = figure.role;
+    const { resident, visitor } = plans;
+    this.cooperativeOfferVisit = world.planetId + '/' + epoch;
+    return this.cooperativeRound = {
+      status: { id: ++this.cooperativeOfferId, phase: 'offered', residentId, residentName,
+        residentPotId: resident.pot.id, visitorPotId: visitor.pot.id, residentDone: false, visitorDone: false },
+      figure, world, epoch, scope: this.visit, ...plans,
+      markers: new CooperativeWateringMarkers(this.scene, resident, visitor,
+        zh() ? residentName + '浇这盆' : residentName + ' waters', zh() ? '你浇这盆' : 'Your pot'),
+      deadline: now + 24000, acceptedAt: Infinity,
+    };
+  }
+
+  private canInviteCooperativeWatering(world: GroundWorld, epoch: number) {
+    return this.hasCurrentFriendVisit(world, epoch) && !this.cooperativeRound && !this.cooperativeBusy();
+  }
+
+  cooperativeWateringInvitation(world: GroundWorld, epoch: number, viewer: T.Vector3, camera: T.Camera,
+    onlyResident: string | null) {
+    const getModel = this.cooperativeModels;
+    if (!getModel || !this.canInviteCooperativeWatering(world, epoch)) return null;
+    const now = performance.now(), position = viewer.toArray() as Vec3;
+    let nearest: ResidentFigure | undefined, reach = Infinity;
+    for (const figure of this.figures.values()) {
+      if (onlyResident !== null && figure.role.id !== onlyResident) continue;
+      const range = this.greetingDistance(figure, viewer, camera);
+      if (range >= reach || !figure.canGreet(now) || figure.wateringPot || figure.benchPose !== 'standing') continue;
+      let preview = this.cooperativePreview.get(figure);
+      if (!preview || now >= preview.until) {
+        preview = { until: now + 300, available: !!this.cooperativePlans(world, figure, position, getModel, now) };
+        this.cooperativePreview.set(figure, preview);
+      }
+      if (preview.available) { nearest = figure; reach = range; }
+    }
+    return nearest ? { id: nearest.role.id, name: nearest.role.displayName } : null;
+  }
+
+  inviteCooperativeWatering(id: string, world: GroundWorld, epoch: number, viewer: T.Vector3, camera: T.Camera) {
+    const figure = this.figures.get(id), getModel = this.cooperativeModels;
+    if (!figure || !getModel || !this.canInviteCooperativeWatering(world, epoch) ||
+        !Number.isFinite(this.greetingDistance(figure, viewer, camera))) return false;
+    const now = performance.now();
+    const plans = this.cooperativePlans(world, figure, viewer.toArray() as Vec3, getModel, now);
+    if (!plans) return false;
+    return this.beginCooperativeWatering(this.createCooperativeRound(world, epoch, figure, plans, now), now);
+  }
+
   occupiesBench(id: string) {
     for (const figure of this.figures.values()) {
       if (figure.restBenchId === id && figure.benchPose === 'seated') return true;
@@ -1011,6 +1067,7 @@ export class BothouseResidents {
   }
   private clear() {
     this.cancelCooperativeWatering();
+    this.cooperativePreview.clear();
     this.seedTask.end('visit-ended');
     this.hideSeek.clear();
     this.stopCourtyardWalk();
@@ -1058,6 +1115,16 @@ export class BothouseResidents {
       this.benchIds=objects.filter(object=>object.kind==='bench'&&object.assetVersion===2).map(object=>object.id);
       this.visitorAllowed = true;
       this.friendVisitAllowed = friendVisitAllowed === true;
+      const round = this.cooperativeRound;
+      const activity = round && residents.find(role => role.id === round.status.residentId)?.activity;
+      if (round && (!this.friendVisitAllowed || activity !== 'idle')) {
+        this.cancelCooperativeWatering();
+        if (this.friendVisitAllowed && activity === 'working' && round.status.phase !== 'completed') {
+          const name = round.status.residentName;
+          this.notice(zh() ? name + '去忙了，等空闲时可以再约。' : name + ' is working now. Ask again when they are free.');
+        }
+      }
+      this.cooperativePreview.clear();
       const ids=new Set(residents.map(r=>r.id));
       for(const [id,figure] of this.figures)if(!ids.has(id)){figure.dispose();this.figures.delete(id);}
       const used=new Set(Array.from(this.figures.values(),f=>f.slot));
