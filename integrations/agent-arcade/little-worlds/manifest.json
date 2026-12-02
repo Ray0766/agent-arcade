@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "895ea59fec0ea99320ce467226e86a22aee4fe54",
-  "worldTree": "31997aa2147af378aa3032fbf6efb4fb4fd72e03",
-  "patchSHA256": "135bd36936545576085d28c3fc245a96dfb3b106a5e39d6d72186f5eaf3e7874",
+  "worldRevision": "dd99c059fbaa2bab952cea1ffc176641699bd3fc",
+  "worldTree": "865cfa8462fcf513ff80c88a2905832585f725a9",
+  "patchSHA256": "576f38ae149645b4b01ac25934e32cb3e73c964135132a7728d3cc6c71eac06a",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -207,6 +207,12 @@
       "path": "spec/home-owner-access.test.ts",
       "blob": "e2c8352d6949b91d36f2426f8c2f81c7cdd1150a",
       "sha256": "8ee80dd38f5e419b037056d18679893537a45a98e57d8ec8a16211bd3934e3c8"
+    },
+    {
+      "path": "spec/home-reading-rug.test.ts",
+      "action": "A",
+      "blob": "d68e0dfb45b3b5c477e6638a7024d1e4bb14cf8b",
+      "sha256": "d10bb6d45c1ccf40bfa57e15166ea851c40b9be1a50ce2815fb0baa5fcbce94b"
     },
     {
       "action": "M",
@@ -643,8 +649,8 @@
     {
       "action": "A",
       "path": "src/client/home-furniture-models.ts",
-      "blob": "744112358c9bde70352b60d9b71e13cf59549567",
-      "sha256": "eed9af0b95de72dc698b3e273967fe91603c31bd7fc5baf3e866bbebc088c12b"
+      "blob": "87c436959fcefa69032b85749189c74bff02cf17",
+      "sha256": "d44f6d044ace145af043b120731fe72afea198a92546aa49d128cf8e002a0a69"
     },
     {
       "action": "M",
@@ -655,8 +661,8 @@
     {
       "action": "M",
       "path": "src/client/home-interior.ts",
-      "blob": "1133e6ac6ea0e63d5095c16afb7c5e1475435ca2",
-      "sha256": "0329ec7cc5e520e9c6ba0cb4cc9b83dbcd272291fca45315a18d4b495c6b9116"
+      "blob": "922d7e541f3ce6275cfd0a994354f194199ad1d6",
+      "sha256": "5f5ee94ba4ece22bf04af358bba122ca546605ef294d15ad03f408de7eb9e720"
     },
     {
       "action": "A",
@@ -669,6 +675,12 @@
       "path": "src/client/home-journal.ts",
       "blob": "afe6074f4c2419b17672a919b49bb951b79adc67",
       "sha256": "3b6096475d5a197be3037036989df32e45910af88ad7b58df26b049f5df80848"
+    },
+    {
+      "path": "src/client/home-rug-art.ts",
+      "action": "A",
+      "blob": "9cfb829f46252a3bc4723399594a7e9d144d4a80",
+      "sha256": "24a1b9cc7f35523511839fece136d725635b491e9f5c7b3e39dd56cdeb481ef9"
     },
     {
       "action": "M",
@@ -847,8 +859,8 @@
     {
       "action": "M",
       "path": "src/server/home.ts",
-      "blob": "dbc81f8e99c73cd9436560867ae68874d6b02090",
-      "sha256": "7d92705ea13ead721fba4243c090b583fc8cfee47674252dd038f5b2394943e4"
+      "blob": "14d59c900cb6e40ed013b1ea1987aa2c2bc76b57",
+      "sha256": "9eb0a5699ba462e5e200a069401521778c1dd9680e5b3dd4bd350ef651353fe6"
     },
     {
       "action": "M",
@@ -895,8 +907,8 @@
     {
       "action": "M",
       "path": "src/shared/home.ts",
-      "blob": "6e5702f0649eaee503697d44d8b556933254e8a0",
-      "sha256": "5a0cd3ef91c96640bf8a65cb3124877020a71009343c705206fae8b31e51fce9"
+      "blob": "0d56b3397de7e5f8b36e5ffe69bb948648a8ee57",
+      "sha256": "fefe83775a0779c645abffa1521d96409f6b30fd9d090e6fea7656fe11d14edf"
     },
     {
       "action": "A",
