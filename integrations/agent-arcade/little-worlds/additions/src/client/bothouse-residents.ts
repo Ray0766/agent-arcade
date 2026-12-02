@@ -17,6 +17,7 @@ import { courtyardVisit } from '../shared/courtyard-arrival.ts';
 import { distance } from '../shared/world.ts';
 import type { ResidentGuideRow } from './world-guide.ts';
 
+import { meetsSeedResident, ResidentSeedDelivery, type SeedDeliveryPrompt, type SeedResident } from './resident-seed-delivery.ts';
 import { clearPour, planResidentWatering, ResidentWateringTool, wateringSoil, type ResidentWateringPlan } from './resident-watering.ts';
 type Resident = PlanetResident & Parameters<typeof residentPortrait>[1];
 type Portrait = ReturnType<typeof residentPortrait>;
@@ -228,15 +229,15 @@ class ResidentFigure {
     return T.MathUtils.smoothstep(Math.min(duration,BENCH_REST_SECONDS-duration),0,.32);
   }
   frame(dt:number,reduced:boolean,viewer:Vec3,neighbours:Vec3[],now:number,findBench:()=>ResidentBenchPlan|null,getModel:(id:string)=>T.Object3D|undefined,
-    pots:WateringPots,walk?: { destination?: Vec3; waiting: boolean }) {
+    pots:WateringPots,walk?: { destination?: Vec3; waiting: boolean }, seedHandoff=false, seedRecipient=false) {
     if(!this.motion.valid)return;
     const activity=this.role.activity, live=activity!=='offline'&&activity!=='unknown';
     const wave=(now-this.waveStart)/WAVE_MS;
-    const greeting=!walk&&wave<1&&!reduced&&activity==='idle';
+    const greeting=!seedHandoff&&!walk&&wave<1&&!reduced&&activity==='idle';
     if(!reduced&&live)this.elapsed+=dt;
-    const idle=!walk&&!reduced&&!greeting&&activity==='idle';
+    const idle=!seedHandoff&&!walk&&!reduced&&!greeting&&activity==='idle';
     const water=this.wateringFrame(idle&&!this.bench,pots);
-    const sitting=this.benchFrame(idle&&!water,findBench,getModel);
+    const sitting=this.benchFrame(idle&&!water&&!seedRecipient,findBench,getModel);
     if(idle&&!water&&!this.bench&&this.flower){
       if(this.flowerPause>0)this.flowerPause=Math.max(0,this.flowerPause-dt);
       else if(this.elapsed>=this.nextFlowerPause){
@@ -247,11 +248,11 @@ class ResidentFigure {
     const looking=idle&&!water&&this.flowerPause>0;
     const pouring=water?.pouring!==undefined;
     // A short walk between rests uses the same capsule, slope and neighbour checks as town residents.
-    if(activity==='idle'&&(walk ? !!walk.destination : !reduced&&!looking&&!greeting&&!water?.atPot&&this.bench?.sat===undefined)){
+    if(!seedHandoff&&activity==='idle'&&(walk ? !!walk.destination : !reduced&&!looking&&!greeting&&!water?.atPot&&this.bench?.sat===undefined)){
       this.step+=dt;
       if(this.step>=.05){this.motion.tick(this.step,viewer,neighbours,walk?.destination??water?.plan.approach??this.bench?.plan.approach);this.step=0;}
     }else{this.motion.moving=false;this.step=0;}
-    this.align(reduced&&live,live&&!reduced?dt:0,greeting||walk?.waiting?viewer:water?.atPot?water.plan.pot.position:looking?this.flower:undefined);
+    this.align(seedHandoff||reduced&&live,live&&!reduced?dt:0,seedHandoff||greeting||walk?.waiting?viewer:water?.atPot?water.plan.pot.position:looking?this.flower:undefined);
     if(sitting&&this.bench){
       this.model.root.position.lerp(this.bench.plan.seat.position,sitting);
       this.model.root.quaternion.slerp(this.bench.plan.seat.rotation,sitting);
@@ -325,6 +326,7 @@ export class BothouseResidents {
   private courtyardWalk: { figure: ResidentFigure; world: GroundWorld; epoch: number;
     plan: NonNullable<ReturnType<typeof planResidentCourtyardWalk>>; waypoint: number; waiting: boolean } | null = null;
   private courtyardWalkArrived = false;
+  private readonly seedTask=new ResidentSeedDelivery();
   private visit='';private next=0;
   private readonly friendPlanet = new URLSearchParams(location.search).get('visit');
   private greetingTarget=this.friendPlanet;
@@ -482,7 +484,58 @@ export class BothouseResidents {
         !greeting.figure.motion.valid || performance.now() >= greeting.until) return null;
     return greeting.figure.motion.pose.position;
   }
+  private seedPerson(id:string):SeedResident|undefined {
+    const figure=this.figures.get(id);
+    if(!figure?.motion.valid||!figure.motion.pose.grounded||figure.role.activity!=='idle'||
+        figure.benchPose!=='standing'||this.courtyardWalk?.figure===figure)return;
+    return {id,name:figure.role.displayName,pose:figure.motion.pose,root:figure.model.root};
+  }
+
+  private seedOffer(world:GroundWorld,epoch:number,viewer:T.Vector3,camera:T.Camera,force=false) {
+    if(!this.hasCurrentFriendVisit(world,epoch))return null;
+    const position=viewer.toArray() as Vec3;
+    const roster=this.guideRoster(world,epoch);
+    const eligible=roster.flatMap(({id})=>{const person=this.seedPerson(id);return person?[person]:[];});
+    const active=this.seedTask.status;
+    if(active&&active.phase!=='ended'){
+      const recipient=this.figures.get(active.toId);
+      if(!recipient?.model.root.visible||!Number.isFinite(this.greetingDistance(recipient,viewer,camera)))return null;
+    }
+    const from=active&&active.phase!=='ended'?undefined:eligible
+      .filter(person=>person.root.visible&&meetsSeedResident(world,position,person))
+      .sort((a,b)=>distance(position,a.pose.position,world.baseRadius)-distance(position,b.pose.position,world.baseRadius))
+      .find(person=>Number.isFinite(this.greetingDistance(this.figures.get(person.id)!,viewer,camera)));
+    return this.seedTask.prompt(world,epoch,position,from,eligible,roster,performance.now(),force);
+  }
+
+  seedDeliveryPrompt(world:GroundWorld,epoch:number,viewer:T.Vector3,camera:T.Camera) {
+    return this.seedOffer(world,epoch,viewer,camera);
+  }
+
+  interactSeedDelivery(prompt:SeedDeliveryPrompt,world:GroundWorld,epoch:number,viewer:T.Vector3,camera:T.Camera,parcel:T.Object3D) {
+    const current=this.seedOffer(world,epoch,viewer,camera,true);
+    if(!current||current.action!==prompt.action||current.fromId!==prompt.fromId||current.toId!==prompt.toId)return false;
+    const actor=this.seedPerson(current.action==='collect'?current.fromId:current.toId)!;
+    const figure=this.figures.get(actor.id)!;
+    this.cancelVisitorGreeting();
+    figure.stopGreeting();
+    figure.stopWatering();
+    this.seedTask.interact(current,world,epoch,actor,parcel,performance.now());
+    return true;
+  }
+
+  get seedDelivery(){return this.seedTask.status;}
+  get seedDeliveryCarrying(){return this.friendVisitAllowed&&this.seedTask.carrying;}
+  get seedDeliveryFacing(){return this.friendVisitAllowed?this.seedTask.facing(id=>this.seedPerson(id)):null;}
+  cancelSeedDelivery(){this.seedTask.end('cancelled');}
+
   animate(dt:number,viewer:Vec3,camera:T.Camera,enabled:boolean,labelStyle:'exploration'|'photo'|'hidden'='exploration',benches?:BenchModels) {
+    const world=this.visitorWorld, now=performance.now();
+    const seedDelivery=this.seedTask.status;
+    if(seedDelivery&&seedDelivery.phase!=='ended'&&seedDelivery.phase!=='delivered'){
+      this.seedTask.update(!!world&&this.friendVisitAllowed&&this.closure.hidden===true,viewer,id=>this.seedPerson(id),
+        this.publicRoster.map(role=>({id:role.id,name:role.displayName,pose:this.figures.get(role.id)?.motion.pose??null})),now);
+    }
     if(!this.figures.size)return;
     camera.updateMatrixWorld();
     this.frustum.setFromProjectionMatrix(this.projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
@@ -497,7 +550,6 @@ export class BothouseResidents {
       if(enabled&&visible&&this.bounds.center.distanceTo(camera.position)<18)near.push(f);
       else f.stopWatering();
     }
-    const now=performance.now();
     const walkFrame=enabled ? this.courtyardWalkFrame(viewer) : undefined;
     const walkingFigure=walkFrame && this.courtyardWalk?.figure;
     if(walkingFigure&&!near.includes(walkingFigure))near.push(walkingFigure);
@@ -525,7 +577,10 @@ export class BothouseResidents {
         }
         return f.findBench(available);
       },getModel,{pots:this.visitorAllowed?this.pots:noObjects,getModel,
-        busy:Array.from(this.figures.values()).some(other=>other!==f&&!!other.wateringPot)},f===walkingFigure?walkFrame:undefined);
+        busy:Array.from(this.figures.values()).some(other=>other!==f&&!!other.wateringPot)},f===walkingFigure?walkFrame:undefined,
+        f.role.id===this.seedTask.participant,f.role.id===this.seedTask.recipient);
+      if(f.role.id===this.seedTask.participant&&f.model.root.visible)
+        this.seedTask.pose(f.model.root,now,this.reduced);
     }
   }
   /** Opt-in frame evidence; uses the same transforms rendered in the game. */
@@ -541,6 +596,7 @@ export class BothouseResidents {
         rotation:root.quaternion.toArray(),armAngle:root.getObjectByName('upper1')!.rotation.z,
         moving:f.motion.moving,meshes,sprites,center:center.toArray(),benchPose:f.benchPose,occupiedBench:f.occupiedBench?.id??null,
         watering:f.wateringSnapshot,
+        seedParcel:f.role.id===this.seedTask.participant&&this.seedTask.parcelOnResident,
         kneeAngle:root.getObjectByName('knee1')!.rotation.x,ledgerVisible:root.getObjectByName('work-ledger')!.visible,
         checkingFlowers:root.getObjectByName('body')!.rotation.x>.25,flower:f.flower};
     });
@@ -612,6 +668,7 @@ export class BothouseResidents {
     return { destination: walk.waiting ? undefined : points[walk.waypoint], waiting: walk.waiting };
   }
   private clear() {
+    this.seedTask.end('visit-ended');
     this.stopCourtyardWalk();
     this.courtyardWalkArrived = false;
     this.benchIds=[];
