@@ -718,6 +718,7 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
           }
           const saved=store.message(store.one('SELECT * FROM messages WHERE id=?',message.id));
           const [visible]=store.withReplyPreviews(account,saved.conversationId,[saved]);
+          if(reply?.webResults?.length)reply=store.withReplyPreviews(account,saved.conversationId,[reply])[0];
           result={message:personal.withVoiceOffer(account,visible),
             ...(reply&&{reply}),...delivered};
         }

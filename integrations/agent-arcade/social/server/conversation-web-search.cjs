@@ -68,11 +68,12 @@ function createConversationWeb(store,fetcher){
         assertAllowed();
         return (fetcher??globalThis.fetch)(url,options);
       }:fetcher;
-      const rows=await publicWebSearch(MWMBL_SEARCH_ENDPOINT,intent.query,
+      const query=intent.query;
+      const rows=await publicWebSearch(MWMBL_SEARCH_ENDPOINT,query,
         {signal:active,website:intent.website,assertCurrent:assertAllowed,fetcher:searchFetch});
       assertAllowed();
       if(!rows.length)return '这次没找到相关的公开网页。';
-      return {sources:rows.map(({title,url})=>({title,url})),
+      return {query,sources:rows.map(({title,url})=>({title,url})),
         text:'公开网页搜索结果\n'+rows.map(({title,url})=>title+'\n'+url).join('\n\n')+
           '\n\nMwmbl · CC BY-NC-SA 4.0 · https://creativecommons.org/licenses/by-nc-sa/4.0/'};
     }catch(error){
@@ -92,6 +93,7 @@ function createConversationWeb(store,fetcher){
     const message=bot.send({clientId,text},row=>{
       afterSend(row);
       store.run('INSERT INTO message_web_results VALUES(?,?)',row.id,JSON.stringify(sources));
+      store.run('INSERT INTO message_web_queries(message,query) VALUES(?,?)',row.id,result.query);
     });
     return {...message,webResults:sources};
   }

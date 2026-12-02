@@ -37,19 +37,36 @@ test('shared private and mentioned group search use the original room and live g
   web.save(human,direct,{expectedAccount:human,revision:0,enabled:true});
   const {reply}=await ask(direct);
   assert.equal(reply.webResults[0].title,'Pandas');
+  assert.equal(reply.quote.kind,'searchQuestion');
+  assert.equal(reply.quote.text,'帮我搜一下大熊猫的栖息地');
+  assert.equal(reply.quote.query,'大熊猫的栖息地');
+  assert.equal(reply.clientId,'ai-reply-bh-'+reply.quote.id);
   assert.equal(store.message(store.one('SELECT * FROM messages WHERE id=?',reply.id)).webResults[0].url,reply.webResults[0].url);
   store.register('friend','Friend','human','fixture');
   store.openDirect(human,'friend');
   const group=store.createGroup(human,'Group',['friend']).id;
   await directory.group(human,group,{enabled:true,expectedAccount:human,number:role.number});
   assert.equal(ask(group),null);
-  assert.equal((await ask(group,role.number)).reply.conversationId,group);
+  const groupReply=(await ask(group,role.number)).reply;
+  assert.equal(groupReply.conversationId,group);
+  const viewGroup=()=>store.withReplyPreviews('friend',group,[groupReply])[0];
+  assert.equal(viewGroup().quote.query,'大熊猫的栖息地');
+  store.run('UPDATE members SET since=? WHERE chat=? AND account=?',groupReply.quote.id,group,'friend');
+  assert.deepEqual(viewGroup().quote,{kind:'searchQuestion',unavailable:true});
+  assert.equal(viewGroup().webResults[0].url,groupReply.webResults[0].url);
+  store.run('DELETE FROM message_web_queries WHERE message=?',groupReply.id);
+  const legacy=store.withReplyPreviews(human,group,[groupReply])[0];
+  assert.equal(legacy.quote.query,undefined);
+  assert.equal(legacy.quote.id,groupReply.quote.id);
+  assert.equal(requests,2);
   duringFetch=()=>{shared=false;};
   assert.equal((await ask(group,role.number)).bothouseStatus,'cancelled');
   shared=true;
   duringFetch=()=>{web.save(human,group,{enabled:false,expectedAccount:human,revision:0});web.cancel(group);};
   assert.equal((await ask(group,role.number)).bothouseStatus,'cancelled');
   assert.equal(store.one('SELECT count(*) AS n FROM message_web_results').n,2);
+  store.run('UPDATE messages SET removed=1 WHERE id=?',reply.quote.id);
+  assert.deepEqual(store.withReplyPreviews(human,direct,[reply])[0].quote,{kind:'searchQuestion',unavailable:true});
 });
 
 test('replayed shared search messages keep one request and one sourced answer',async t=>{

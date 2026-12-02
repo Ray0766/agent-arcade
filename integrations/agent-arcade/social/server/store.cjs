@@ -821,6 +821,29 @@ class SocialStore {
       since,id,since,...messages.map(message=>message.id));
     const quotes=new Map(rows.map(row=>[row.message,row.id===null?{unavailable:true}:
       {id:row.id,name:row.name,text:row.text}]));
+    // Both search adapters key sourced replies by the originating human message.
+    const questions=new Map();
+    for(const message of messages){
+      if(message.conversationId!==id||message.id<=since||message.removed||
+        message.sender.kind!=='ai'||!message.webResults?.length)continue;
+      const match=/^ai-reply-(?:bh-)?([1-9]\d*)$/u.exec(message.clientId);
+      if(match&&Number.isSafeInteger(Number(match[1])))questions.set(message.id,Number(match[1]));
+    }
+    if(questions.size){
+      const ids=[...new Set(questions.values())];
+      const originals=this.all(`SELECT m.id,u.name,CASE WHEN length(m.body)>120 THEN substr(m.body,1,120)||'…'
+        ELSE m.body END AS text FROM messages m JOIN users u ON u.number=m.sender AND u.kind='human'
+        WHERE m.chat=? AND m.id>? AND m.removed=0 AND m.id IN (${ids.map(()=>'?').join(',')})`,id,since,...ids);
+      const visible=new Map(originals.map(row=>[row.id,row]));
+      const answers=[...questions.keys()];
+      const recorded=this.all(`SELECT message,query FROM message_web_queries WHERE message IN (${answers.map(()=>'?').join(',')})`,...answers);
+      const queries=new Map(recorded.map(row=>[row.message,row.query]));
+      for(const [answer,prompt] of questions){
+        const original=visible.get(prompt);
+        quotes.set(answer,{kind:'searchQuestion',...(original??{unavailable:true}),
+          ...(original&&queries.has(answer)&&{query:queries.get(answer)})});
+      }
+    }
     return messages.map(message=>quotes.has(message.id)?{...message,quote:quotes.get(message.id)}:message);
   }
   send(a,id,body,onInsert) {
