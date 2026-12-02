@@ -28,7 +28,6 @@ const feedbackWithReplies = `SELECT ${feedbackColumns},reply_text AS replyText,r
   FROM feedback LEFT JOIN feedback_replies ON feedback_replies.feedback_id=feedback.id`;
 const feedPageSize = 30;
 const isPostId=id=>/^[1-9]\d*$/u.test(id)&&Number.isSafeInteger(Number(id));
-const postBodyDigest=text=>createHash('sha256').update(text).digest('hex');
 function friendPostText(value,hasImages){
   return hasImages&&typeof value==='string'&&!value.trim()?'':string(value,1000,'动态');
 }
