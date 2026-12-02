@@ -32,8 +32,13 @@ function meetingDetails(body){
 function createEvent(store,account,chatId,body){
   checkWriter(store,account,chatId,body);
   const title=singleLine(body.title,80),{startsAt,timeZone,location}=meetingDetails(body);
+  const pollId=body.sourcePollMessageId;
+  if(pollId!==undefined&&(!Number.isSafeInteger(pollId)||pollId<1||body.sourceAnnouncementRevision!==undefined))
+    fail(400,'event_invalid','请重新核对活动来源');
   const message=store.send(account,chatId,{clientId:body.clientId,membershipRevision:body.membershipRevision,
     text:groupEventPrefix+title},row=>{
+    if(pollId!==undefined&&!store.pollSummaries(account,chatId,[pollId])[pollId]?.closed)
+      fail(409,'event_poll_unavailable','只能使用当前可见的已结束投票约活动');
     store.run('INSERT INTO group_message_events(message,chat,starts_at,time_zone,location) VALUES(?,?,?,?,?)',
       row.id,chatId,startsAt,timeZone,location);
   });

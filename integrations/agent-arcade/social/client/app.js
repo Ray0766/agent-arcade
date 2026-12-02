@@ -4550,7 +4550,7 @@ function eventInstant(wall,timeZone){
     if(eventWallMinute(instant,timeZone)===wall)return instant.toISOString();
   }
 }
-function openGroupEventForm(message){
+function openGroupEventForm(message,{sourcePoll}={}){
   const context=groupMessageContext();
   const event=message?.event;
   if(!context||(message&&(!event?.canEdit||message.conversationId!==context.id)))return;
@@ -4568,14 +4568,34 @@ function openGroupEventForm(message){
     starts.input.value=originalMinute;
     location.input.value=event.location;
   }
+  const pollResult=sourcePoll&&el('fieldset',null,'group-event-source');
+  if(pollResult){
+    const {poll}=sourcePoll;
+    const maxVotes=Math.max(...poll.options.map(option=>option.count));
+    const tied=maxVotes>0&&poll.options.filter(option=>option.count===maxVotes).length>1;
+    const canUseQuestion=Array.from(poll.question).length<=80;
+    if(canUseQuestion)title.input.value=poll.question;
+    pollResult.append(el('legend','已结束投票'),el('strong',poll.question),
+      el('p',(!poll.total?'零票':tied?'最高票并列':'最终计票')+' · 点击选项带入地点，也可自行填写。','minor'));
+    const options=el('div',null,'actions');
+    for(const option of poll.options){
+      const count=option.count+' 票';
+      options.append(button(option.text+' · '+count,()=>{
+        location.input.value=option.text;
+        location.input.focus();
+      },'outline'));
+    }
+    pollResult.append(options);
+  }
   const action=event?'保存更正':'发布活动';
   const send=el('button',action,'primary');
   send.type='submit';
   const cancel=button('取消',()=>{if(!busy)closeDialog();});
   const actions=el('div',null,'actions');
   actions.append(cancel,send);
+  if(pollResult)form.append(pollResult);
   form.append(title.node,starts.node,location.node,actions);
-  const scope=openDialog(event?'更正时间或地点':'发起群活动',[form],context.id);
+  const scope=openDialog(event?'更正时间或地点':sourcePoll?'用结果约活动':'发起群活动',[form],context.id);
   const current=()=>context.current()&&scope===dialogGeneration;
   const feedback=$('#dialog-error');
   let busy=false,prepared,stale=false;
@@ -4583,6 +4603,7 @@ function openGroupEventForm(message){
   function paint(){
     for(const input of inputs)input.readOnly=stale||busy||Boolean(prepared)||(input===title.input&&Boolean(event));
     send.disabled=busy||stale;
+    if(pollResult)pollResult.disabled=busy||stale||Boolean(prepared);
     cancel.disabled=busy;
     send.textContent=busy?'正在提交…':prepared?'重试提交':action;
   }
@@ -4603,6 +4624,7 @@ function openGroupEventForm(message){
         return;
       }
       prepared={...(event?{expectedRevision:event.editRevision}:{title:name}),
+        ...(sourcePoll&&{sourcePollMessageId:sourcePoll.id}),
         startsAt:instant,timeZone,location:place,
         expectedAccount:context.account,membershipRevision:context.revision,clientId:clientNonce()};
     }
@@ -4622,12 +4644,12 @@ function openGroupEventForm(message){
       void sync();
     }catch(error){
       if(!current())return;
-      if(['event_edit_conflict','unknown_event','event_session','event_creator_only'].includes(error.message)){
+      if(['event_edit_conflict','unknown_event','event_session','event_creator_only','event_poll_unavailable'].includes(error.message)){
         stale=true;
         void sync();
       }
       if(error.status===400||error.status===422||error.message==='message_conflict')prepared=undefined;
-      feedback.textContent=groupEventError(error);
+      feedback.textContent=error.message==='event_poll_unavailable'?'这项投票已不可用于约活动。':groupEventError(error);
     }finally{
       busy=false;
       if(current())paint();
@@ -4696,6 +4718,15 @@ function groupPollCard(message){
     const high=Math.max(...poll.options.map(option=>option.count));
     const tied=high>0&&poll.options.filter(option=>option.count===high).length>1;
     card.append(el('small','最终计票 · '+poll.total+' 票'+(tied?' · 最高票并列':''),'minor'));
+    if(context){
+      const activity=button('用结果约活动',()=>{
+        if(!context.current())return;
+        const sourcePoll=visibleHistory().find(row=>row.id===message.id&&!row.removed&&row.poll?.closed);
+        if(sourcePoll)openGroupEventForm(undefined,{sourcePoll});
+      },'outline group-poll-action');
+      activity.dataset.pollAction=message.id+'/event';
+      card.append(activity);
+    }
   }else if(context&&poll.canClose){
     const close=button('结束投票',()=>confirmGroupPollClose(message),'outline group-poll-action');
     close.dataset.pollAction=message.id+'/close';
