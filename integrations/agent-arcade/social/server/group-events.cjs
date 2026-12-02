@@ -32,8 +32,14 @@ function meetingDetails(body){
 function createEvent(store,account,chatId,body){
   checkWriter(store,account,chatId,body);
   const title=singleLine(body.title,80),{startsAt,timeZone,location}=meetingDetails(body);
+  const sourceRevision=body.sourceAnnouncementRevision;
+  if(sourceRevision!==undefined&&(typeof sourceRevision!=='string'||!sourceRevision||sourceRevision.length>100))
+    fail(400,'event_invalid','请重新读取群公告');
   const message=store.send(account,chatId,{clientId:body.clientId,membershipRevision:body.membershipRevision,
     text:groupEventPrefix+title},row=>{
+    // This callback runs only for a new message, within the dispatch transaction.
+    if(sourceRevision!==undefined&&!store.one('SELECT 1 FROM group_announcements WHERE chat=? AND revision=?',chatId,sourceRevision))
+      fail(409,'event_announcement_changed','群公告已变化，请重新核对后发布');
     store.run('INSERT INTO group_message_events(message,chat,starts_at,time_zone,location) VALUES(?,?,?,?,?)',
       row.id,chatId,startsAt,timeZone,location);
   });
