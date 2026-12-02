@@ -38,9 +38,17 @@ test('a visit invitation is a reference to the original shared home, never a gra
   const open=route+'/'+message.id;
   assert.equal((await guest(open)).status,200);
   assert.equal((await owner(open)).status,404);
+  const home=open+'/home';
+  assert.deepEqual(await (await owner(home)).json(),{account:'qing_he',number:'xiao_man'});
+  assert.equal((await guest(home)).status,404);
   store.run("UPDATE friend_world_homes SET planet=? WHERE account='qing_he'",'p-'+randomUUID());
   assert.equal((await guest(open)).status,403);
   store.run("UPDATE friend_world_homes SET planet=?,visits='closed' WHERE account='qing_he'",planet);
   assert.equal((await guest(open)).status,403);
+  assert.equal((await owner(home)).status,200);
   assert.equal(store.one('SELECT count(*) n FROM messages WHERE chat=?',chat).n,1);
+  store.removeFriend('qing_he',chat,{expectedAccount:'qing_he',number:'xiao_man',
+    revision:store.access('qing_he',chat).membershipRevision});
+  assert.equal((await owner(home)).status,403);
+  assert.equal((await guest(open)).status,403);
 });
