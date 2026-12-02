@@ -249,7 +249,7 @@ function mountBothouse({window,WebContentsView,session,dialog,profile,language,i
     const seq=opening=epoch;
     const current=()=>seq===epoch&&!window.isDestroyed();
     try{
-      const world=value.action==='world';
+      const world=value.action==='world', ownInvite=world&&value.friend?.own===true;
       let target;
       if(world){
         const origin=worldOrigin(littleWorldsOrigin);
@@ -294,19 +294,25 @@ function mountBothouse({window,WebContentsView,session,dialog,profile,language,i
           const {account,number}=value.friend;
           if(account!==target.account)fail('login');
           if(typeof number!=='string'||!/^[a-z0-9_]{4,24}$/u.test(number))fail('friend-unavailable');
+          const {chat,invitation}=value.friend;
+          if(ownInvite&&(!Number.isSafeInteger(invitation)||invitation<1||
+            typeof chat!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(chat)))fail('friend-unavailable');
           let response;
           try{
-            const route=value.friend.invitation===undefined?'friend-planet?number='+number:
-              'conversations/'+encodeURIComponent(value.friend.chat)+'/planet-invite/'+encodeURIComponent(value.friend.invitation);
+            const route=invitation===undefined?'friend-planet?number='+number:
+              'conversations/'+encodeURIComponent(chat)+'/planet-invite/'+encodeURIComponent(invitation)+(ownInvite?'/home':'');
             response=await friends.fetch(socialOrigin+'/api/v1/'+route,{
               headers:{'X-Social-Account':account},credentials:'include',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(7000)});
           }catch{fail('friends-offline');}
           if(response.status===401||response.status===409)fail('login');
           if(!response.ok)fail(response.status>=500?'friends-offline':'friend-unavailable');
           const destination=await response.json();
-          if(destination.account!==account||destination.number!==number||destination.worldOrigin!==origin||
-             !/^p-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(destination.planetId))fail('friend-unavailable');
-          target.planet=destination.planetId;
+          if(destination.account!==account||destination.number!==number)fail('friend-unavailable');
+          if(!ownInvite){
+            if(destination.worldOrigin!==origin||
+              !/^p-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(destination.planetId))fail('friend-unavailable');
+            target.planet=destination.planetId;
+          }
         }
         if(!current())fail('cancelled');
       }
@@ -326,7 +332,7 @@ function mountBothouse({window,WebContentsView,session,dialog,profile,language,i
       guest={view};top=value.headerBottom;
       if(world){
         const friends=session.fromPartition('persist:arcade-social');
-        if(!value.friend)guest.visits=worldVisitSettings({session:friends,socialOrigin,worldOrigin:origin,
+        if(!value.friend||ownInvite)guest.visits=worldVisitSettings({session:friends,socialOrigin,worldOrigin:origin,
           account:target.account,current,post:postWorldJSON});
         guest.residents=worldResidentControls({world:isolated,worldOrigin:origin,socialOrigin,
           friends:session.fromPartition('persist:arcade-social'),account:target.account,current,

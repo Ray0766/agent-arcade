@@ -159,7 +159,7 @@
     try{state=await window.arcade.storeBothouse({action,headerBottom:bar.getBoundingClientRect().bottom,...(friend&&{friend})});}catch{}
     if(bothouseActive&&visit===bothouseEpoch){
       paintBothouse(state);
-      if(worldActive&&state==='ready'&&!friend){
+      if(worldActive&&state==='ready'&&(!friend||friend.own===true)){
         residentState={state:'ready',connected:false};
         residentStrip.hidden=false;bar.dataset.worldResidents='open';
         void residentsAction('open');

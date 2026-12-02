@@ -6,6 +6,7 @@ if(process.isMainFrame&&location.pathname==='/'&&!location.search){
     ipcRenderer.on('arcade:visitPhotoReset',()=>window.dispatchEvent(new Event('arcade-visit-photo-reset')));
     require('electron').contextBridge.exposeInMainWorld('arcadeWorldVisit',{
       open:({account,number,visitId,invitation})=>ipcRenderer.invoke('arcade:visitFriend',{account,number,visitId,...(invitation!==undefined&&{invitation})}),
+      openOwn:({account,number,visitId,invitation})=>ipcRenderer.invoke('arcade:visitFriend',{account,number,visitId,invitation,own:true}),
       onPhotoPreview:callback=>{ipcRenderer.on('arcade:visitPhotoPreview',(_event,photo)=>callback(photo));},
     });
   }

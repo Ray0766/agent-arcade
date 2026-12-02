@@ -99,6 +99,9 @@ function createSocialView({ WebContentsView, session, configuration, saveImage, 
     const url=new URL(address), valid=n=>typeof n==='string'&&/^[a-z0-9_]{4,24}$/u.test(n);
     if(url.pathname!=='/'||url.search||!chatFragment.test(url.hash)||!valid(input?.account)||!valid(input?.number))return {state:'changed'};
     const id=url.hash.slice(6),friend={account:input.account,number:input.number};
+    const own=input.own===true, validVisitId=typeof input.visitId==='string'&&/^[a-f0-9]{32}$/u.test(input.visitId);
+    if((input.invitation!==undefined||own)&&(!Number.isSafeInteger(input.invitation)||input.invitation<1))return {state:'changed'};
+    if(own&&!validVisitId)return {state:'changed'};
     async function checkDeparture(){
       const response=await browserSession.fetch(origin+'/api/v1/conversations/'+id,{
         credentials:'include',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(5000),
@@ -115,11 +118,20 @@ function createSocialView({ WebContentsView, session, configuration, saveImage, 
       if(!current())return {state:'changed'};
       if(departure.state!=='open')return {state:departure.state};
       if(input.invitation!==undefined){
-        if(!Number.isSafeInteger(input.invitation)||input.invitation<1)return {state:'changed'};
         friend.invitation=input.invitation;
         friend.chat=id;
       }
-      if(visitPhotos&&typeof input.visitId==='string'&&/^[a-f0-9]{32}$/u.test(input.visitId)){
+      if(own){
+        const response=await browserSession.fetch(origin+'/api/v1/conversations/'+id+'/planet-invite/'+friend.invitation+'/home',{
+          credentials:'include',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(5000),
+          headers:{'X-Social-Account':friend.account}});
+        if(!response.ok)return {state:response.status>=500?'offline':'changed'};
+        const source=await response.json();
+        if(!current()||source.account!==friend.account||source.number!==friend.number)return {state:'changed'};
+        friend.own=true;
+        friend.visitId=input.visitId;
+      }
+      if(!own&&visitPhotos&&validVisitId){
         friend.visitId=input.visitId;
         visitPhotos.depart({...friend,
           current:()=>!contents.isDestroyed()&&contents.mainFrame===frame&&frame.url===address,
