@@ -30,7 +30,7 @@ export class PresenceBouquets {
     let loan = this.byPlayer.get(guest);
     if (loan && loan.host !== host) return;
     if (loan && (!flowers || loan.flowers.id !== flowers.id || loan.flowers.main !== flowers.main ||
-        loan.flowers.accent !== flowers.accent)) {
+        loan.flowers.accent !== flowers.accent || loan.flowers.goldenLeaf !== flowers.goldenLeaf)) {
       this.clear(guest);
       return;
     }

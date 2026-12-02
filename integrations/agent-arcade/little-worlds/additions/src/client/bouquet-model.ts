@@ -37,9 +37,9 @@ export function makeBouquet({ main, accent }: Arrangement, wrapped = true, golde
     // silhouette outside the flower heads also makes gold-on-gold legible.
     const { leaf } = goldenTreeLeaf();
     leaf.name = 'bouquet-golden-leaf';
-    leaf.position.set(-.17, .105, .125);
-    leaf.rotation.set(-.18, -.25, .79);
-    leaf.scale.setScalar(.83);
+    leaf.position.set(-.235, .235, .045);
+    leaf.rotation.set(-.18, -.25, .94);
+    leaf.scale.setScalar(.70);
     root.add(leaf);
   }
   if (wrapped) root.rotation.z = -.10;
@@ -47,27 +47,29 @@ export function makeBouquet({ main, accent }: Arrangement, wrapped = true, golde
 }
 
 export class BouquetHandModel {
-  private id?: string;
+  private flowers?: HeldBouquet;
   private mesh?: T.Group;
   private inverse = new T.Quaternion();
 
   frame(root: T.Group, parcel: T.Object3D, flowers?: HeldBouquet) {
-    if (this.id !== flowers?.id) {
+    if (this.flowers?.id !== flowers?.id || this.flowers?.main !== flowers?.main ||
+        this.flowers?.accent !== flowers?.accent || this.flowers?.goldenLeaf !== flowers?.goldenLeaf) {
       this.clear();
       if (flowers) {
-        this.id = flowers.id;
-        this.mesh = makeBouquet(flowers);
+        this.flowers = flowers;
+        this.mesh = makeBouquet(flowers, true, flowers.goldenLeaf === true);
         root.add(this.mesh);
       }
     }
     if (this.mesh) alignVisitorHandProp(this.mesh, root, parcel, this.inverse);
   }
 
-  get renderedId() { return this.mesh?.parent && this.mesh.visible ? this.id : undefined; }
+  get renderedId() { return this.mesh?.parent && this.mesh.visible ? this.flowers?.id : undefined; }
+  get renderedGoldenLeaf() { return !!this.renderedId && !!this.mesh?.getObjectByName('bouquet-golden-leaf'); }
 
   clear() {
     if (this.mesh) disposeObject3D(this.mesh);
     this.mesh = undefined;
-    this.id = undefined;
+    this.flowers = undefined;
   }
 }
