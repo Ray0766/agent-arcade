@@ -657,7 +657,7 @@ function renderDirectory() {
         directNames.set(name,(directNames.get(name)||0)+1);
     }
     conversationList.render(conversations,(item,sameGroupName)=>{
-      const latest=item.lastMessage, summary=latest?latest.text:item.type==='group'?'群聊已建立':'开始发消息';
+      const latest=item.lastMessage, summary=conversationSummary(item,user.number);
       const peer=directPeers.get(item.id),remark=directRemarks.get(item.id);
       const sameName=peer&&[peer.displayName,remark].some(name=>directNames.get(contactText(name))>1);
       const identity=peer?.stableNumber??(peer?.kind==='ai'?'AI 联系人':
@@ -1112,6 +1112,14 @@ $('#older-posts').addEventListener('click',()=>{if(feedCursor!==null)void loadFe
 $('#compose-post').addEventListener('click',showPostComposer);
 const thread = id => '/conversations/'+encodeURIComponent(id);
 const groupMemberName=person=>person.groupNickname||person.displayName;
+function conversationSummary(item,account){
+  const latest=item.lastMessage;
+  if(!latest)return item.type==='group'?'群聊已建立':'开始发消息';
+  if(item.type!=='group')return latest.text;
+  const member=item.members.find(person=>person.number===latest.sender.number);
+  const sender=latest.sender.number===account?'我':groupMemberName(member??latest.sender);
+  return sender+'：'+latest.text;
+}
 function mentionLabel(person) {
   return '@'+person.displayName+(person.kind==='ai'?'（AI）':'（'+person.number+'）');
 }
