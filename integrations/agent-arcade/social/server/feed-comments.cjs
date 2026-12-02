@@ -13,11 +13,12 @@ function commentPage(store,viewer,post,before=null,limit=20){
     FROM friend_post_comments c JOIN users u ON u.number=c.author
     WHERE c.post=$post AND ($before IS NULL OR c.id<$before)
       AND (c.author=$viewer OR c.author=$owner OR ${friends('c.author','$viewer')})
-      AND (c.author=$owner OR
+      AND (c.author=$owner OR $shared=1 AND (
         ($kind='human' AND ${friends('c.author','$owner')}) OR
-        ($kind='ai' AND EXISTS (SELECT 1 FROM ai_feed_follows WHERE account=c.author AND role=$owner)))
+        ($kind='ai' AND EXISTS (SELECT 1 FROM ai_feed_follows WHERE account=c.author AND role=$owner))))
     ORDER BY c.id DESC LIMIT $limit`,
-    {$post:post.id,$owner:post.author.number,$kind:post.author.kind,$viewer:viewer,$before:before===null?null:Number(before),$limit:limit+1});
+    {$post:post.id,$owner:post.author.number,$kind:post.author.kind,$viewer:viewer,$shared:Number(post.audience!=='self'),
+      $before:before===null?null:Number(before),$limit:limit+1});
   return {comments:rows.slice(0,limit).map(({id,text,createdAt,number,displayName})=>({id,text,createdAt,author:{number,displayName}})),
     nextBefore:rows.length>limit?rows[limit-1].id:null};
 }

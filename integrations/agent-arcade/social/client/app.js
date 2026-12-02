@@ -188,7 +188,7 @@ function postAttemptFor(account) {
   try { saved??=JSON.parse(sessionStorage.getItem(postDraftKey)); } catch {}
   return saved?.expectedAccount===account?saved:null;
 }
-const postAudience='friends';
+const postAudienceLabels={friends:'好友可见',self:'仅自己可见'};
 function postDraftStorageKey(account){
   return 'arcade.feed.local.v1:'+account+':'+(draftScope?.epoch??'');
 }
@@ -196,8 +196,10 @@ function readPostDraft(account){
   if(!account||account!==user?.number)return null;
   if(postDraftFallback!==undefined)return postDraftFallback;
   const draft=readLocalDraft(postDraftStorageKey(account));
+  const audience=draft?.audience??'friends';
   return typeof draft?.text==='string'&&draft.text.length<=2000&&
-    typeof draft.id==='string'&&/^[a-f0-9]{32}$/u.test(draft.id)&&draft.audience===postAudience?draft:null;
+    typeof draft.id==='string'&&/^[a-f0-9]{32}$/u.test(draft.id)&&Object.hasOwn(postAudienceLabels,audience)?
+    {...draft,audience}:null;
 }
 function writePostDraft(account,draft){
   if(account!==user?.number)return;
@@ -299,6 +301,7 @@ function textError(error) {
   if (error.message === 'feed_removed') return '这条动态已删除。再次发布会创建新动态。';
   if (error.message === 'feed_conflict') return '发布编号冲突，请重新打开发布窗口。';
   if (error.message === 'feed_edit_conflict') return '这条动态已在别处更新。请先复制当前文字，再刷新动态后编辑。';
+  if (error.message === 'feed_audience') return '请选择动态可见范围。';
   if (error.message === 'feed_image_limit') return '每条动态最多 3 张图片，每张不超过 4 MB。';
   if (error.message === 'feed_upload_busy') return '动态图片上传正忙，请稍后重试。';
   if (error.message === 'image_format') return '请选择静态 PNG 或 JPEG。';
@@ -961,6 +964,8 @@ function feedPost(post) {
   const meta=el('p',null,'minor'), published=el('time',time(post.createdAt));
   published.dateTime=post.createdAt;
   meta.append(el('span',post.author.number),published);
+  if(post.audience==='self'&&post.author.number===user.number)
+    meta.append(el('span',postAudienceLabels.self,'post-private-label'));
   identity.append(el('strong',post.author.displayName+(post.author.kind==='ai'?'（AI）':'')),meta);
   head.append(avatar(post.author.displayName,post.author.number),identity);
   const body=el('p',post.text,'feed-post__body');
@@ -1121,9 +1126,16 @@ function showPostComposer() {
   const account=user.number, epoch=generation;
   const form=el('form'), label=el('label','动态正文'), input=el('textarea');
   const author=el('p','发布账号 '+user.displayName+'（'+account+'）','feed-composer-author');
-  const audience=el('p','你与当前好友可见','post-composer-audience');
+  const audience=el('label','可见范围','post-composer-audience'),visibility=el('select');
+  for(const [value,text] of Object.entries(postAudienceLabels)){
+    const option=el('option',text);
+    option.value=value;
+    visibility.append(option);
+  }
+  audience.append(visibility);
+  const audienceHint=el('p',null,'minor');
   const note=el('p','最多 1000 字、3 张静态 PNG 或 JPEG，每张不超过 4 MB。'+
-    '草稿保留正文，收起后需重新添加图片。以后互加的好友也能查看已发布的原图，原图可能含拍摄时间或位置。','minor');
+    '草稿保留正文和可见范围，收起后需重新添加图片。原图可能含拍摄时间或位置。','minor');
   const draftNotice=el('p',null,'post-draft-notice');
   draftNotice.setAttribute('role','status');
   const files=el('input');files.type='file';files.multiple=true;files.accept='image/png,image/jpeg';
@@ -1158,20 +1170,22 @@ function showPostComposer() {
   const actions=el('div',null,'actions post-composer-actions');actions.append(discard,cancel,submit);
   input.id='post-content';input.maxLength=2000;
   note.id='post-visibility';
-  audience.id='post-audience';
-  input.setAttribute('aria-describedby',audience.id+' '+note.id);
+  audienceHint.id='post-audience';
+  visibility.setAttribute('aria-describedby',audienceHint.id);
+  input.setAttribute('aria-describedby',note.id);
   let record=readPostDraft(account);
   const retry=postAttemptFor(account);
   if(!record&&retry?.text){
-    record={text:retry.text,id:retry.clientId,audience:postAudience};
+    record={text:retry.text,id:retry.clientId,audience:retry.audience??'friends'};
     writePostDraft(account,record);
   }
   input.value=record?.text??'';
+  visibility.value=record?.audience??'friends';
   discard.hidden=!record;
   draftNotice.hidden=!record;
-  draftNotice.textContent='已恢复文字草稿。';
+  draftNotice.textContent='已恢复草稿。';
   label.htmlFor=input.id;
-  form.append(author,audience,draftNotice,label,input,files,selectionControls,note,gallery,actions,discardCheck);
+  form.append(author,audience,audienceHint,draftNotice,label,input,files,selectionControls,note,gallery,actions,discardCheck);
   const scope=openDialog('发动态',[form]);
   const current=()=>scope===dialogGeneration&&epoch===generation;
   const status=$('#dialog-error');
@@ -1182,12 +1196,14 @@ function showPostComposer() {
 
   function saveDraft(){
     validatePostText(input);
-    if(!current()||input.value===(record?.text??''))return;
-    record={text:input.value,id:clientNonce(),audience:postAudience};
+    audienceHint.textContent=visibility.value==='self'?'正文和图片仅你的账号可查看。':
+      '你和当前好友可查看，以后互加的好友也能查看这条动态。';
+    if(!current()||input.value===(record?.text??'')&&visibility.value===(record?.audience??'friends'))return;
+    record={text:input.value,id:clientNonce(),audience:visibility.value};
     writePostDraft(account,record);
     discard.hidden=false;
     draftNotice.hidden=false;
-    draftNotice.textContent=postDraftFallback===undefined?'正文已保存为草稿。':'正文暂存在此页面。';
+    draftNotice.textContent=postDraftFallback===undefined?'已保存为草稿。':'草稿暂存在此页面。';
   }
 
   function renderPreviews(){
@@ -1210,6 +1226,7 @@ function showPostComposer() {
 
   input.addEventListener('input',event=>{if(!event.isComposing)saveDraft();});
   input.addEventListener('compositionend',saveDraft);
+  visibility.addEventListener('change',saveDraft);
   saveDraft();
   files.addEventListener('change',async()=>{
     const picked=[...files.files];files.value='';
@@ -1252,17 +1269,19 @@ function showPostComposer() {
       return;
     }
     const draft=postAttemptFor(account);
+    const audience=visibility.value;
     const submittedRecord=record;
     const attempt=selected.length?
-      imageAttempt?.selection===selected&&imageAttempt.text===text?imageAttempt:
-        {text,selection:selected,expectedAccount:account,clientId:clientNonce()}:
-      draft?.text===text?draft:{text,expectedAccount:account,clientId:record?.id??clientNonce()};
+      imageAttempt?.selection===selected&&imageAttempt.text===text&&imageAttempt.audience===audience?imageAttempt:
+        {text,audience,selection:selected,expectedAccount:account,clientId:clientNonce()}:
+      draft?.text===text&&(draft.audience??'friends')===audience?draft:
+        {text,audience,expectedAccount:account,clientId:record?.id??clientNonce()};
     if(selected.length)imageAttempt=attempt;
     else savePostAttempt(attempt);
     postPublishFlight=attempt;
     renderPostDraftEntry();
     discardCheck.hidden=true;
-    input.readOnly=files.disabled=picker.disabled=discard.disabled=cancel.disabled=true;
+    input.readOnly=visibility.disabled=files.disabled=picker.disabled=discard.disabled=cancel.disabled=true;
     const removals=gallery.querySelectorAll('button');
     removals.forEach(control=>control.disabled=true);
     void perform(async()=>{
@@ -1272,6 +1291,7 @@ function showPostComposer() {
           upload.append('text',text);
           upload.append('expectedAccount',account);
           upload.append('clientId',attempt.clientId);
+          upload.append('audience',attempt.audience);
           for(const {file} of attempt.selection)
             upload.append('images',file,file.type==='image/png'?'image.png':'image.jpg');
           await api('/friend-feed',upload,{expectedAccount:account,timeoutMs:60000});
@@ -1287,7 +1307,7 @@ function showPostComposer() {
         }
         throw error;
       }finally{
-        input.readOnly=files.disabled=picker.disabled=discard.disabled=cancel.disabled=false;
+        input.readOnly=visibility.disabled=files.disabled=picker.disabled=discard.disabled=cancel.disabled=false;
         removals.forEach(control=>control.disabled=false);
         if(postPublishFlight===attempt){
           postPublishFlight=undefined;
@@ -1314,7 +1334,7 @@ function showPostEditor(post,onSaved){
   input.required=!post.images?.length;
   input.value=expectedText;
   label.htmlFor=input.id;
-  const audience=el('p','你与当前好友可见','post-composer-audience');
+  const audience=el('p','可见范围 · '+(postAudienceLabels[post.audience]??postAudienceLabels.friends),'post-composer-audience');
   const note=el('p','最多 1000 字。','minor');
   note.id='post-edit-limit';
   input.setAttribute('aria-describedby',note.id);
@@ -1369,7 +1389,7 @@ function confirmDeletePost(post) {
     if(tab==='feed')await loadFeed(null,'动态已删除。');
   },confirm,scope),'primary');
   const actions=el('div',null,'actions');actions.append(cancel,confirm);
-  const scope=openDialog('删除动态',[el('p','删除后，你和好友刷新动态就看不到这条内容。'),actions]);
+  const scope=openDialog('删除动态',[el('p','删除后，正文和原图将从动态中移除。'),actions]);
   cancel.focus();
 }
 

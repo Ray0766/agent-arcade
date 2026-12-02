@@ -76,6 +76,7 @@ CREATE TABLE IF NOT EXISTS friend_posts (
   nonce TEXT NOT NULL,
   body TEXT NOT NULL,
   created TEXT NOT NULL,
+  -- Owner-only posts use the reserved owner-only marker so older readers hide them.
   removed_at TEXT,
   UNIQUE(author,nonce)
 );
