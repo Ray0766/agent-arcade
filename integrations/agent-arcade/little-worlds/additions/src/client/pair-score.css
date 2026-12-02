@@ -1,0 +1,4 @@
+#pair-score {position:fixed;z-index:24;bottom:max(1rem,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);
+  box-sizing:border-box;width:min(23rem,94vw);max-height:75vh;overflow:auto;padding:10px;border-radius:10px;background:#f6ebd7;color:#233e33;}
+#pair-score>div:last-child {display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+#home-score-page {width:min(36rem,94vw);padding:12px;border:0;border-radius:10px;background:#f7ecd5;color:#294841}

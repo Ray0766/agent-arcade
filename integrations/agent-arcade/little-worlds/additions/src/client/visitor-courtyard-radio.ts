@@ -52,7 +52,7 @@ export class VisitorCourtyardRadio {
       if (this.phraseRadio) setCourtyardRadioIndicator(this.phraseRadio.model, on ? 'playing' : 'quiet');
     }, () => this.stopPhrase(true));
     this.phrase.startButton.onclick = () => {
-      if (!this.guestActivities || !this.scope || !this.nearby || !this.canInteract() || this.phrase.active || this.duetBusy) return;
+      if (!this.guestActivities || !this.scope || !this.nearby || !this.canInteract() || this.phrase.active || this.duetBusy || this.composing) return;
       this.stop();
       this.phraseRadio = this.nearby;
       this.phrase.begin(this.track(this.nearby));
@@ -64,6 +64,16 @@ export class VisitorCourtyardRadio {
     });
   }
 
+  private composing=false;
+  scoreRadio(){
+    return this.scope&&!this.phrase.active&&!this.duetBusy?this.nearby?.object:undefined;
+  }
+  setComposing(on:boolean){
+    if(on===this.composing)return;
+    this.composing=on;
+    if(on){this.stopPhrase();this.stop();}
+    this.paint();
+  }
   get trackControl() { return this.trackSelect; }
 
   setVisit(scope: string | null, canOffer: boolean, guestActivities = true) {
@@ -110,7 +120,7 @@ export class VisitorCourtyardRadio {
 
   toggle() {
     if (!this.scope || !this.nearby || !this.canInteract()) return false;
-    if (this.phrase.active || this.duetBusy) return true;
+    if (this.phrase.active || this.duetBusy || this.composing) return true;
     const next = this.nearby;
     const wasPlaying = next.object.id === this.active?.object.id;
     this.stop();
@@ -123,7 +133,7 @@ export class VisitorCourtyardRadio {
   }
 
   shareChoice(): RadioDuetChoice | null {
-    if (!this.scope || !this.nearby || !this.canInteract() || this.phrase.active || this.duetBusy) return null;
+    if (!this.scope || !this.nearby || !this.canInteract() || this.phrase.active || this.duetBusy || this.composing) return null;
     if (this.active?.object.id !== this.nearby.object.id) return null;
     return { radioId: this.nearby.object.id, track: this.track(this.active) };
   }
@@ -185,7 +195,7 @@ export class VisitorCourtyardRadio {
       this.indicator = status;
       setCourtyardRadioIndicator(this.active.model, status === 'playing' ? 'playing' : 'quiet');
     }
-    const offer = !!this.scope && !!this.nearby;
+    const offer = !!this.scope && !!this.nearby && !this.composing;
     this.phrase.startButton.hidden = !this.guestActivities || !offer || this.phrase.active || this.duetBusy;
     this.button.disabled = this.trackSelect.disabled = this.phrase.active || this.duetBusy;
     this.button.hidden = !offer;
