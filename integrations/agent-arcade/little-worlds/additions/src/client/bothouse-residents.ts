@@ -1,4 +1,5 @@
-import { explorationLabelBox, layOutExplorationLabels } from './resident-exploration-labels.ts';
+import { explorationActivity, explorationLabelBox, layOutExplorationLabels } from './resident-exploration-labels.ts';
+import type { ExplorationActivity } from './resident-exploration-labels.ts';
 import * as T from 'three';
 import { canBoard, portPoint } from '../shared/ports.ts';
 import { GroundWorld } from '../shared/physics/world.ts';
@@ -117,6 +118,7 @@ class ResidentFigure {
   update(role:Resident,portrait:Portrait) {
     this.setPortrait(portrait);
     const changed = role.activity !== this.role.activity;
+    const nameChanged = role.displayName !== this.role.displayName;
     this.role=role;
     if(role.activity!=='idle'){
       this.waveStart=-Infinity;
@@ -125,9 +127,17 @@ class ResidentFigure {
       if(this.bench){this.finishBench();this.align(true,0);}
     }
     if(changed)this.model.animate(role.activity,0,true);
-    const activity=actions[role.activity][zh()?1:0], title=role.displayName+' · '+activity;
-    this.text.textContent=title+(portrait?' ('+portrait.credit+')':'');
+    const activity=actions[role.activity][zh()?1:0];
+    this.text.textContent=role.displayName+' · '+activity+(portrait?' ('+portrait.credit+')':'');
+    if(changed || nameChanged || !this.label.material.map)this.paintExplorationLabel();
+  }
+  private paintExplorationLabel(local?: ExplorationActivity) {
+    const { role } = this;
+    const language = zh() ? 1 : 0;
+    const activity = role.activity === 'idle' && local ? explorationActivity[local][language] : actions[role.activity][language];
+    const title = role.displayName + ' · ' + activity;
     if(this.lastText===title)return;
+    this.label.userData.activityText = activity;
     this.lastText=title;
     const canvas=document.createElement('canvas');
     const ctx=canvas.getContext('2d')!;
@@ -273,6 +283,8 @@ class ResidentFigure {
     }
     const lean=looking?T.MathUtils.smoothstep(Math.min(this.flowerPause,2.6-this.flowerPause),0,.5):0;
     this.model.animate(activity,this.elapsed+this.phase,reduced||!live,Number(this.motion.moving),greeting?wave:0,lean,sitting);
+    this.paintExplorationLabel(pouring ? 'wateringFlowers' : walk?.waiting ? 'companionWaiting' : looking ? 'viewingFlowers' :
+      this.benchPose === 'seated' ? 'seated' : undefined);
     if(pouring){
       this.wateringTool??=new ResidentWateringTool(this.scene,this.model.root);
       this.wateringTool.draw(this.elapsed-water.pouring!,wateringSoil(water.plan));
@@ -584,7 +596,7 @@ export class BothouseResidents {
       const badgeImage=badge?.visible?badge.material.map?.image as HTMLImageElement|undefined:undefined;
       const label=f.explorationLabel;
       return {id:f.role.id,model:root.name,body:root.uuid,badge:badgeImage?.getAttribute('src')??null,look:f.key,activity:f.role.activity,position:root.position.toArray(),
-        explorationLabel:label?{...explorationLabelBox(label.sprite,camera,innerWidth,innerHeight),leader:label.leader.visible}:null,
+        explorationLabel:label?{...explorationLabelBox(label.sprite,camera,innerWidth,innerHeight),leader:label.leader.visible,text:label.sprite.userData.activityText}:null,
         rotation:root.quaternion.toArray(),armAngle:root.getObjectByName('upper1')!.rotation.z,
         moving:f.motion.moving,meshes,sprites,center:center.toArray(),benchPose:f.benchPose,occupiedBench:f.occupiedBench?.id??null,
         watering:f.wateringSnapshot,

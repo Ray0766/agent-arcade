@@ -1,5 +1,13 @@
 import * as T from 'three';
 
+export const explorationActivity = {
+  companionWaiting: ['Waiting for you', '等你同行'],
+  viewingFlowers: ['Looking at flowers', '正在赏花'],
+  wateringFlowers: ['Watering flowers', '正在浇花'],
+  seated: ['Resting on the bench', '坐着休息'],
+} as const;
+export type ExplorationActivity = keyof typeof explorationActivity;
+
 export type ExplorationLabel = { id: string; sprite: T.Sprite; leader: T.Line };
 type Box = { x: number; y: number; halfWidth: number; halfHeight: number };
 const GAP = 4;
