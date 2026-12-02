@@ -665,11 +665,11 @@ function routeId() {
   if(!location.hash.startsWith('#chat/')) return undefined;
   try { return decodeURIComponent(location.hash.slice(6)) || undefined; } catch {return undefined;}
 }
-async function goChat(id,focusEditor=false,expectedAccount) {
+async function goChat(id,focusEditor=false,expectedAccount,{historyTarget,preserveRead=false}={}) {
   tab='messages';
   const route='#chat/'+encodeURIComponent(id);
   if(location.hash!==route) window.history.pushState(null,'',route);
-  await openChat(id,expectedAccount);
+  await openChat(id,expectedAccount,Boolean(historyTarget)||preserveRead,{historyTarget,preserveRead});
   const active=document.activeElement;
   if(focusEditor&&chat===id&&conversation&&!dialog.open&&
      (active===document.body||active.id==='back'||active.dataset.chatId===id)){
@@ -1675,9 +1675,11 @@ $('#ai-proactive').addEventListener('click',async()=>{
     if(current())body.textContent=textError(error);
   }
 });
-async function openChat(id,expectedAccount,reload=false) {
+let preserveChatReadState=false;
+async function openChat(id,expectedAccount,reload=false,{historyTarget,preserveRead=false}={}) {
   if(!user) return;
   if(!reload&&id===chat && (conversation||!id)) {renderDirectory();showChatHeader();return;}
+  preserveChatReadState=preserveRead;
   stopVoicePlayback();
   if(dialogMessage||chat&&dialogGroup===chat)closeDialog();
   const epoch=generation, visit=++chatVisit;
@@ -1723,7 +1725,10 @@ async function openChat(id,expectedAccount,reload=false) {
     historyAfter=messages.at(-1)?.id??0;
     readThrough.set(id,Math.max(readThrough.get(id)??0,conversation.readThrough??0));
     showChatHeader();
-    renderHistory('end');
+    if(historyTarget&&historyTarget.historyFloor===historyFloor&&historyTarget.membershipRevision===membershipRevision&&
+       !conversation.friendRemoved&&!messages.some(row=>row.removed&&row.id===historyTarget.anchor)){
+      displayOriginal(historyTarget,historyTarget.anchor);
+    }else renderHistory('end');
     void loadChatPortrait(id,visit);
     if(matchMedia('(max-width: 680px)').matches&&document.activeElement===document.body)
       $('#back').focus({preventScroll:true});
@@ -1754,7 +1759,7 @@ async function loadChatPortrait(id,visit) {
   }
 }
 async function acknowledgeRead() {
-  if(!user||!chat||historyContext||historyFinder||!Number.isSafeInteger(conversation?.readThrough)||!socialVisible||document.hidden||readFlights.has(chat))return;
+  if(!user||!chat||preserveChatReadState||historyContext||historyFinder||!Number.isSafeInteger(conversation?.readThrough)||!socialVisible||document.hidden||readFlights.has(chat))return;
   const id=chat, epoch=generation, expectedAccount=user.number;
   const through=messages.findLast(row=>row.id<=historyAfter&&row.sender.number!==expectedAccount&&!row.removed)?.id;
   if(!(through>(readThrough.get(id)??0)))return;
@@ -2082,6 +2087,7 @@ function showMessageActions(id,control){
   favorite.hidden=row.attachment?.type!=='image';
   favorite.disabled=false;favorite.textContent='收藏为表情';
   $('#message-action-status').textContent='';
+  preparePendingMessageAction(row);
   messageActions.showPopover({source:control});
   positionMessageActions();
   messageActions.querySelector('button:not([hidden])').focus();
@@ -2125,6 +2131,45 @@ function canBookmarkMessage(row){
   const type=row.attachment?.type;
   if(!type)return Boolean(row.text.trim()||row.webResults?.length);
   return type==='image'||row.sender.kind==='human'&&(type==='voice'||type==='file');
+}
+function preparePendingMessageAction(row){
+  const control=$('#message-pending-toggle');
+  if(!control)return;
+  const account=user?.number,epoch=generation,visit=chatVisit,action=messageAction,revision=membershipRevision;
+  const visible=user?.kind==='human'&&Boolean(revision)&&canBookmarkMessage(row);
+  control.hidden=!visible;
+  control.onclick=null;
+  if(!visible)return;
+  control.disabled=true;
+  control.textContent='稍后处理';
+  const current=()=>generation===epoch&&chatVisit===visit&&messageAction===action&&user?.number===account&&
+    membershipRevision===revision&&messageActions.matches(':popover-open')&&Boolean(resolveMessageAction());
+  const target={chat:row.conversationId,message:row.id,revision};
+  const options={expectedAccount:account};
+  const paint=pending=>{
+    control.textContent=pending?'完成':'稍后处理';
+    control.disabled=false;
+    control.onclick=()=>void perform(async()=>{
+      if(!current())return;
+      try{
+        const result=await api('/message-pending',{...target,expectedAccount:account,pending:!pending},options);
+        if(!current())return;
+        paint(result.pending);
+        $('#message-action-status').textContent=result.pending?'已标为待处理。':'已完成。';
+      }catch(error){
+        if(current())$('#message-action-status').textContent=textError(error);
+      }finally{
+        if(current())positionMessageActions();
+      }
+    },control);
+  };
+  void api('/message-pending/status?'+new URLSearchParams({...target,account}),undefined,options).then(result=>{
+    if(current())paint(result.pending);
+  }).catch(error=>{
+    if(!current())return;
+    control.hidden=true;
+    $('#message-action-status').textContent=textError(error);
+  });
 }
 $('#save-message-bookmark')?.addEventListener('click',async event=>{
   const row=resolveMessageAction(),control=event.currentTarget;
@@ -2517,6 +2562,89 @@ function bookmarkText(text) {
   body.append(text.slice(offset));
   return body;
 }
+function showPendingMessages(){
+  const account=user?.number,epoch=generation;
+  if(user?.kind!=='human')return;
+  const back=button('返回收藏夹',showMessageBookmarks,'outline');
+  const list=el('ul',null,'message-bookmarks');
+  const status=el('p','正在加载待处理…','history-search-status');
+  status.setAttribute('role','status');
+  const more=button('加载更多',()=>void load(),'outline');
+  more.hidden=true;
+  const scope=openDialog('待处理',[back,status,list,more]);
+  const current=()=>dialog.open&&dialogGeneration===scope&&generation===epoch&&user?.number===account;
+  const options={expectedAccount:account};
+  let next=null;
+  function removeRow(item,notice){
+    const focus=item.nextElementSibling?.querySelector('button')??item.previousElementSibling?.querySelector('button')??
+      (next?more:back);
+    item.remove();
+    status.textContent=notice+(list.childElementCount||next?'':' 暂无待处理消息。');
+    focus.focus({preventScroll:true});
+  }
+  function entry(row){
+    const item=el('li');
+    item.append(el('p',row.title,'bookmark-source-line'),
+      el('p',row.sender+' · '+time(row.createdAt,reportDate),'minor'),el('p',row.text,'bookmark-text'));
+    const actions=el('div',null,'bookmark-actions');
+    const jump=button('查看原消息',()=>void perform(async()=>{
+      if(!current())return;
+      try{
+        const params=new URLSearchParams({account,around:row.id});
+        const page=await api(thread(row.conversationId)+'/history-search?'+params,undefined,options);
+        if(!current())return;
+        if(page.anchor!==row.id||page.membershipRevision!==row.revision||
+           !page.messages?.some(message=>message.id===row.id&&!message.removed)){
+          removeRow(item,'原消息已不可查看。');
+          return;
+        }
+        closeDialog();
+        await goChat(row.conversationId,false,account,{historyTarget:page,preserveRead:true});
+      }catch(error){
+        if(!current())return;
+        if(error.status===403||error.status===404)removeRow(item,'原消息已不可查看。');
+        else throw error;
+      }
+    },jump,scope),'outline');
+    const complete=button('完成',()=>void perform(async()=>{
+      if(!current())return;
+      try{
+        await api('/message-pending',{expectedAccount:account,chat:row.conversationId,message:row.id,
+          revision:row.revision,pending:false},options);
+        if(current())removeRow(item,'已完成。');
+      }catch(error){
+        if(!current())return;
+        if(error.status===403||error.status===404||error.message==='pending_session')removeRow(item,'原消息已不可查看。');
+        else throw error;
+      }
+    },complete,scope),'outline');
+    actions.append(jump,complete);
+    item.append(actions);
+    return item;
+  }
+  async function load(){
+    if(more.disabled||!current())return;
+    more.disabled=true;
+    const params=new URLSearchParams({account,...(next&&{before:next})});
+    try{
+      const page=await api('/message-pending?'+params,undefined,options);
+      if(!current())return;
+      list.append(...page.messages.map(entry));
+      next=page.nextBefore;
+      more.textContent='加载更多';
+      more.hidden=!next;
+      status.textContent=list.childElementCount?'':'暂无待处理消息。';
+    }catch(error){
+      if(!current())return;
+      status.textContent=textError(error);
+      more.textContent='重试';
+      more.hidden=false;
+    }finally{
+      more.disabled=false;
+    }
+  }
+  void load();
+}
 function showMessageBookmarks() {
   if(user?.kind!=='human')return;
   const account=user.number,epoch=generation;
@@ -2558,7 +2686,7 @@ function showMessageBookmarks() {
     choice.setAttribute('aria-controls',list.id);
     filters.append(choice);
   }
-  const scope=openDialog('收藏夹',[form,sourceLabel,filters,status,list,more]);
+  const scope=openDialog('收藏夹',[button('待处理',showPendingMessages,'outline'),form,sourceLabel,filters,status,list,more]);
   const current=()=>dialog.open&&dialogGeneration===scope&&generation===epoch&&user?.number===account;
   const removed=new Set();
   void api('/message-bookmarks/sources?'+new URLSearchParams({account}),undefined,options).then(({sources})=>{
