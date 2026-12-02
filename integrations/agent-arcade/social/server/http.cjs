@@ -76,6 +76,12 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
   const guard=role=>{if(!claudeUi&&typeof role==='string'&&role.toLowerCase()===AI_JU_NUMBER)requireClaudeUi();};
   const key = method + ' ' + parts.join('/');
   switch (key) {
+    case 'GET profile-card':
+      if(params.get('account')!==a)fail(409,'profile_card_session','账号已切换，请重新打开本人名片');
+      return {card:store.profileCard(a)};
+    case 'POST profile-card':
+      if(body.expectedAccount!==a)fail(409,'profile_card_session','账号已切换，请重新打开本人名片');
+      return {card:store.saveProfileCard(a,body.intro)};
     case 'GET personal-ai': return {identity:personal.mine(a)};
     case 'POST personal-ai': return {identity:personal.save(a,body)};
     case 'GET personal-ai/profile': return {profile:personal.publicProfile(a)};

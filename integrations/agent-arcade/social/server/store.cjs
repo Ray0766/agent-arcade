@@ -126,6 +126,23 @@ class SocialStore {
     if (!user) fail(404, 'unknown_user', '没有找到该用户号');
     return user;
   }
+  profileCard(account) {
+    const {number,displayName,avatarRevision,kind}=this.profile(account);
+    if(kind!=='human')fail(403,'profile_card_human','个人名片仅供真人账号使用');
+    const intro=this.one('SELECT intro FROM human_profile_intros WHERE account=?',account)?.intro??'';
+    return {number,displayName,...(avatarRevision&&{avatarRevision}),intro};
+  }
+  saveProfileCard(account,intro) {
+    if(this.user(account).kind!=='human')fail(403,'profile_card_human','个人名片仅供真人账号使用');
+    if(typeof intro!=='string'||!intro.isWellFormed()||/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(intro)||
+      Array.from(intro.trim()).length>80)
+      fail(400,'profile_card_intro','自我介绍须为 80 字以内的单行文字');
+    const value=intro.trim();
+    if(value)this.run(`INSERT INTO human_profile_intros(account,intro) VALUES(?,?)
+      ON CONFLICT(account) DO UPDATE SET intro=excluded.intro`,account,value);
+    else this.run('DELETE FROM human_profile_intros WHERE account=?',account);
+    return this.profileCard(account);
+  }
   profile(account) {
     const {avatarRevision,...user}=this.one(`SELECT u.number,u.name AS displayName,u.kind,a.revision AS avatarRevision
       FROM users u LEFT JOIN human_avatars a ON a.account=u.number AND u.kind='human'

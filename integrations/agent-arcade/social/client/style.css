@@ -459,3 +459,12 @@ button.message-quote { display:block; width:100%; font:inherit; color:inherit; b
 .message-quote strong { display:block; font-size:.85em; }
 .reply-target:not([hidden]) { display:flex; align-items:center; gap:.5rem; grid-column:1/-1; }
 .reply-target span { flex:1; }
+
+
+.own-profile-card, .own-profile-card-editor { display: grid; gap: .8rem; }
+.own-profile-card-identity { display: flex; align-items: center; gap: .75rem; min-width: 0; }
+.own-profile-card-identity h3, .own-profile-card-intro { margin: 0; overflow-wrap: anywhere; }
+.own-profile-card-intro { padding: .75rem; border-radius: .65rem; background: var(--wash); }
+.own-profile-card > button { justify-self: start; }
+.own-profile-card-editor label { display: grid; gap: .35rem; }
+.own-profile-card-editor .minor { margin: 0; }

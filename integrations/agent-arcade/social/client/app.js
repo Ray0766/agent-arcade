@@ -519,26 +519,29 @@ function renderUnreadNavigation() {
   setUnreadBadge($('#message-count'),'消息',unread.length,'未读会话');
   setUnreadBadge($('#back-message-count'),'返回',others,'其他未读会话');
 }
-function ownNumberControls() {
-  const number=field('我的用户号','profile-number',24,user.number);
+function ownNumberControls(label='用户号') {
+  const account=user.number,epoch=generation;
+  const number=field('我的'+label,'profile-number',24,account);
   number.node.classList.add('profile-number');
   number.input.readOnly=true;
   const status=el('small',null,'minor');
   status.setAttribute('role','status');
-  const copy=button('复制用户号',async()=>{
+  const current=()=>number.input.isConnected&&generation===epoch&&user?.number===account;
+  const copy=button('复制'+label,async()=>{
+    if(!current())return;
     if(!/\bElectron\//.test(navigator.userAgent)&&navigator.clipboard?.writeText){
       try {
-        await navigator.clipboard.writeText(number.input.value);
-        status.textContent='已复制用户号。';
+        await navigator.clipboard.writeText(account);
+        if(current())status.textContent='已复制'+label+'。';
         return;
       } catch { /* Fall back to the selected user number. */ }
     }
-    if(!number.input.isConnected)return;
+    if(!current())return;
     number.input.focus();
     number.input.select();
     let copied=false;
     try {copied=document.execCommand('copy');} catch {}
-    status.textContent=copied?'已复制用户号。':'已选中用户号，可按 Ctrl+C 或用系统菜单复制。';
+    status.textContent=copied?'已复制'+label+'。':'已选中'+label+'，可按 Ctrl+C 或用系统菜单复制。';
   });
   return [number.node,copy,status];
 }
@@ -651,7 +654,7 @@ function renderDirectory() {
   if(tab==='profile') {
     const profile=el('div',null,'profile');
     profile.append(personAvatar(user),el('h2',user.displayName),button('更换头像',()=>showAvatarEditor(profile)),
-      ...ownNumberControls(),button('意见反馈',showFeedback),button('我的举报',showMyReports),
+      ...ownNumberControls(),...(user.kind==='human'?[button('本人名片',showOwnProfileCard)]:[]),button('意见反馈',showFeedback),button('我的举报',showMyReports),
       policyLink('内容准则','./conduct.html'),policyLink('隐私说明','./privacy.html'),
       policyLink('开源与版本','./source.html'),
       button('退出登录',()=>perform(async()=>{await api('/logout',{});leaveSession({discardFeedback:true});})));
@@ -2463,6 +2466,77 @@ function openDialog(title, nodes, groupId, memberPanel=false) {
   if(!dialog.open){if(dock)dialog.show();else dialog.showModal();}
   return dialogGeneration;
 }
+function showOwnProfileCard(){
+  const account=user.number,epoch=generation;
+  const identity=el('div',null,'own-profile-card');
+  const status=el('p',null,'minor');
+  status.setAttribute('role','status');
+  const scope=openDialog('本人名片',[identity,status]);
+  const current=()=>dialog.open&&dialogGeneration===scope&&generation===epoch&&user?.number===account;
+
+  function display(card){
+    $('#dialog-error').textContent='';
+    const header=el('div',null,'own-profile-card-identity');
+    header.append(personAvatar({...card,kind:'human'}),el('h3',card.displayName));
+    const intro=el('p',card.intro||'尚未填写自我介绍。','own-profile-card-intro');
+    const edit=button('编辑自我介绍',()=>showEditor(card),'outline');
+    identity.replaceChildren(header,...ownNumberControls('好友号'),intro,edit);
+    return edit;
+  }
+  function showEditor(card){
+    if(!current())return;
+    status.textContent='';
+    const form=el('form',null,'own-profile-card-editor');
+    const label=el('label','自我介绍');
+    const input=el('input');
+    input.type='text';input.maxLength=160;input.value=card.intro;
+    label.append(input);
+    const hint=el('p','可选，最多 80 字。保存后会显示在对外名片上。','minor');
+    hint.id='own-profile-card-hint';input.setAttribute('aria-describedby',hint.id);
+    const actions=el('div',null,'actions');
+    const save=el('button','保存介绍','primary');save.type='submit';
+    const cancel=button('取消编辑',()=>display(card).focus(),'outline');
+    const clear=button('清空介绍',()=>{input.value='';input.focus();},'text-button');
+    actions.append(cancel,clear,save);
+    form.append(label,hint,actions);
+    identity.replaceChildren(form);
+    form.addEventListener('submit',event=>{
+      event.preventDefault();
+      if(!current()||save.disabled)return;
+      const intro=input.value.trim();
+      if(Array.from(intro).length>80){
+        $('#dialog-error').textContent='自我介绍须为 80 字以内的单行文字。';
+        input.focus();return;
+      }
+      void perform(async()=>{
+        input.readOnly=cancel.disabled=clear.disabled=true;
+        try{
+          const {card:saved}=await api('/profile-card',{expectedAccount:account,intro},{expectedAccount:account});
+          if(!current()||saved.number!==account)return;
+          display(saved).focus();
+          status.textContent=saved.intro?'自我介绍已保存。':'自我介绍已清空。';
+        }finally{input.readOnly=cancel.disabled=clear.disabled=false;}
+      },save,scope);
+    });
+    input.focus();
+  }
+  const retry=button('重新读取名片',()=>void load(),'outline');
+  async function load(){
+    status.textContent='正在读取本人名片…';
+    await perform(async()=>{
+      try{
+        const {card}=await api('/profile-card?'+new URLSearchParams({account}),undefined,{expectedAccount:account});
+        if(!current()||card.number!==account)return;
+        display(card);
+      }catch(error){
+        if(current())identity.replaceChildren(retry);
+        throw error;
+      }finally{if(current())status.textContent='';}
+    },retry,scope);
+  }
+  void load();
+}
+
 function showAvatarEditor(profile) {
   const account=user.number,epoch=generation;
   const form=el('form'),label=el('label','选择图片（PNG 或 JPEG，4 MB 以内）');
