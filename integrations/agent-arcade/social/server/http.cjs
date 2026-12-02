@@ -216,6 +216,15 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     if (parts.length === 3 && action === 'messages') {
       if (method === 'GET') {
         const page=store.historyPage(a,id,params);
+        if(params.get('resumeUnread')==='1'&&!params.has('before')&&!params.has('after')&&page.messages.length){
+          page.firstUnread=store.firstUnreadMessage(a,id);
+          if(page.firstUnread<page.messages[0].id){
+            const context=store.historySearch(a,id,new URLSearchParams({account:a,around:page.firstUnread}));
+            context.messages=store.withMessageReactions(a,id,store.withReplyPreviews(a,id,context.messages)
+              .map(message=>personal.withVoiceOffer(a,message)));
+            page.unreadContext=context;
+          }
+        }
         const visible=store.withReplyPreviews(a,id,page.messages).map(message=>personal.withVoiceOffer(a,message));
         const ids=params.has('reactionIds')?params.get('reactionIds').split(','):[];
         if(ids.length>100||ids.some(value=>!(/^[1-9]\d*$/u.test(value)&&Number.isSafeInteger(Number(value)))))
@@ -241,6 +250,10 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
         });
         return {message,directTurn,groupTurn,personalTurn,abortProactive,bothouseTurn};
       }
+    }
+    if(parts.length===5&&action==='messages'&&method==='POST'&&/^[1-9]\d*$/u.test(msg)){
+      if(sub==='recall')return store.recallMessage(a,id,Number(msg),body);
+      if(sub==='recall-text')return store.recalledMessageText(a,id,Number(msg),body);
     }
     if(parts.length===5&&action==='messages'&&sub==='reaction'&&method==='POST'&&/^[1-9]\d*$/u.test(msg))
       return store.setMessageReaction(a,id,Number(msg),body);

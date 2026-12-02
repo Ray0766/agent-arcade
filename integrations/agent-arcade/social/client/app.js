@@ -32,7 +32,7 @@ let inlineVoice, messageAction;
 let feedScope='friends', feedCursor=null, feedRead=0, pendingPost;
 let feedRoles=[], feedFollowFlight=false;
 const postDraftKey='arcade.friendPost.pending';
-const removedMessages=new Set();
+const removedMessages=new Set(),recalledMessages=new Set();
 let authMode = 'login', authFlight = false;
 const drafts = new Map(), sending = new Set();
 const chatDraftKey = 'arcade.chat.drafts';
@@ -368,6 +368,7 @@ function leaveSession({discardFeedback=false,expired=false}={}) {
   readThrough.clear();
   readFlights.clear();
   removedMessages.clear();
+  recalledMessages.clear();
   drafts.clear();
   persistChatDrafts();
   sending.clear();
@@ -1746,6 +1747,7 @@ async function openChat(id,expectedAccount,reload=false) {
   moderationCursor=historyFloor=historyAfter=0;
   membershipRevision=undefined;
   removedMessages.clear();
+  recalledMessages.clear();
   historyFlight=undefined;
   root.classList.toggle('in-chat',!!id);
   messageBox.value='';
@@ -1757,9 +1759,9 @@ async function openChat(id,expectedAccount,reload=false) {
   if(!id) return;
   historyView.append(empty('正在打开会话…',button('返回消息',()=>goTab('messages'))));
   try {
-    const options={expectedAccount};
+    const options={expectedAccount:expectedAccount??user.number};
     const [meta, data]=await Promise.all([api(thread(id),undefined,options),
-      api(thread(id)+'/messages?limit='+pageSize+'&removedAfter=latest',undefined,options)]);
+      api(thread(id)+'/messages?limit='+pageSize+'&removedAfter=latest&resumeUnread=1',undefined,options)]);
     if(generation!==epoch||chatVisit!==visit) return;
     conversation=meta.conversation;
     messages=data.messages;
@@ -1779,7 +1781,17 @@ async function openChat(id,expectedAccount,reload=false) {
     historyAfter=messages.at(-1)?.id??0;
     readThrough.set(id,Math.max(readThrough.get(id)??0,conversation.readThrough??0));
     showChatHeader();
-    renderHistory('end');
+    if(!data.unreadContext)renderHistory('end');
+    const first=data.firstUnread;
+    const firstRow=first&&!data.unreadContext&&historyView.querySelector('[data-history-message="'+first+'"]');
+    if(first&&(data.unreadContext||!firstRow||firstRow.getBoundingClientRect().top<historyView.getBoundingClientRect().top-1)){
+      const page=data.unreadContext;
+      historyContext={anchor:first,unread:true,messages:page?.messages??messages,older:page?.older??older};
+      renderHistory('keep');
+      const start=historyView.querySelector('.unread-reading-start');
+      start?.scrollIntoView({block:'start',behavior:'instant'});
+      historyView.querySelector('[data-history-message="'+first+'"]')?.focus({preventScroll:true});
+    }
     void loadChatPortrait(id,visit);
     if(matchMedia('(max-width: 680px)').matches&&document.activeElement===document.body)
       $('#back').focus({preventScroll:true});
@@ -1810,14 +1822,16 @@ async function loadChatPortrait(id,visit) {
   }
 }
 async function acknowledgeRead() {
-  if(!user||!chat||historyContext||historyFinder||!Number.isSafeInteger(conversation?.readThrough)||!socialVisible||document.hidden||(window.arcadeConversationNotices&&!document.hasFocus())||readFlights.has(chat))return;
-  const id=chat, epoch=generation, expectedAccount=user.number;
-  const through=messages.findLast(row=>row.id<=historyAfter&&row.sender.number!==expectedAccount&&!row.removed)?.id;
+  if(!user||!chat||historyContext&&!historyContext.unread||historyFinder||!Number.isSafeInteger(conversation?.readThrough)||!socialVisible||document.hidden||(window.arcadeConversationNotices&&!document.hasFocus())||readFlights.has(chat))return;
+  const id=chat, epoch=generation, expectedAccount=user.number, revision=membershipRevision;
+  if(historyContext&&dialog.open)return;
+  const visible=historyContext?new Set(visibleMessageIds(32)):null;
+  const through=visibleHistory().findLast(row=>(visible?visible.has(row.id):row.id<=historyAfter)&&row.sender.number!==expectedAccount&&!row.removed)?.id;
   if(!(through>(readThrough.get(id)??0)))return;
   const lock={};
   readFlights.set(id,lock);
   try{
-    const receipt=await api(thread(id)+'/read',{expectedAccount,through});
+    const receipt=await api(thread(id)+'/read',{expectedAccount,through,membershipRevision:revision});
     if(generation!==epoch)return;
     readThrough.set(id,Math.max(readThrough.get(id)??0,receipt.readThrough));
     renderDirectory();
@@ -1857,6 +1871,37 @@ const latestHistoryButton=button('回到最新消息',()=>{
   historyView.focus({preventScroll:true});
   void acknowledgeRead();
 },'outline history-latest');
+const nextUnreadPage=button('继续读后面的消息',async()=>{
+  const context=historyContext;
+  if(!context?.unread||context.loading)return;
+  const account=user.number,id=chat,after=context.messages.at(-1).id;
+  context.loading=true;
+  nextUnreadPage.disabled=true;
+  try{
+    const data=await api(thread(id)+'/messages?after='+after+'&limit='+pageSize+'&removedAfter='+moderationCursor,
+      undefined,{expectedAccount:account});
+    if(historyContext!==context)return;
+    if(data.moderation?.membershipRevision!==membershipRevision||data.moderation.historyFloor!==historyFloor){
+      await openChat(id,account,true);
+      return;
+    }
+    merge(data.messages,'keep',data.moderation.removedIds,true,data.moderation.recalledIds);
+    const first=data.messages[0];
+    if(first){
+      const target=historyView.querySelector('[data-history-message="'+first.id+'"]');
+      if(target){target.tabIndex=-1;focusOriginal(target);}
+    }
+    void acknowledgeRead();
+  }catch(error){
+    if(historyContext!==context)return;
+    if(error.status===403||error.status===404)forgetConversation(id);
+    else $('#send-error').textContent=textError(error);
+  }finally{context.loading=false;nextUnreadPage.disabled=Boolean(historyContext?.loading);}
+},'outline');
+function updateUnreadPageButton(){
+  nextUnreadPage.hidden=!historyContext?.unread||historyContext.messages.at(-1)?.id>=messages.at(-1)?.id;
+  nextUnreadPage.disabled=Boolean(historyContext?.loading);
+}
 function visibleHistory(){return historyContext?.messages??messages;}
 function voiceOfferControls(message) {
   const {revision}=message.personalVoiceOffer;
@@ -1909,13 +1954,18 @@ function renderHistory(scroll) {
   const nodes=[];
   const paused=conversation?.cloudChat?.enabled===false;
   const rows=visibleHistory();
-  if(historyContext)nodes.push(latestHistoryButton);
+  if(historyContext&&!historyContext.unread)nodes.push(latestHistoryButton);
   if(historyContext?.older??older) nodes.push(olderButton);
   if(!rows.length) nodes.push(empty(conversation?.requiresAiCloudConsent?'在上方开启云聊天后，就可以和她打招呼。':'还没有消息。先打个招呼。'));
   for(const [index,message] of rows.entries()) {
     const previous=rows[index-1], next=rows[index+1];
     const day=new Date(message.createdAt).toDateString();
     if(!previous||day!==new Date(previous.createdAt).toDateString())nodes.push(el('p',time(message.createdAt,dayStamp),'history-day'));
+    if(historyContext?.unread&&message.id===historyContext.anchor){
+      const start=el('div',null,'unread-reading-start');
+      start.append(el('span','从第一条未读继续'),latestHistoryButton);
+      nodes.push(start);
+    }
     const mine=message.sender.number===user.number;
     const bubble=el('article',null,'bubble'+(mine?' mine':''));
     bubble.dataset.historyMessage=message.id;
@@ -1943,7 +1993,13 @@ function renderHistory(scroll) {
       control.setAttribute('aria-expanded',String(messageActions.matches(':popover-open')&&messageAction?.id===message.id));
       meta.append(control);
     }
-    if(message.attachment?.type==='image'&&!message.removed){
+    if(message.recalled){
+      const notice=el('div',null,'message-recalled');
+      notice.append(el('span',mine?'你撤回了一条消息':sender+'撤回了一条消息'));
+      if(mine&&canUseMessageRecall())
+        notice.append(button('重新编辑',()=>void editRecalledMessage(message)));
+      content.append(meta,notice);
+    }else if(message.attachment?.type==='image'&&!message.removed){
       let open=imageButtons.get(message.id);
       if(!open){
         const preview=el('img');preview.alt=message.attachment.sticker?.label||
@@ -2005,6 +2061,7 @@ function renderHistory(scroll) {
     if(!message.removed&&message.reactions?.length)content.append(messageReactionSummary(message));
     nodes.push(bubble);
   }
+  if(historyContext?.unread){updateUnreadPageButton();nodes.push(nextUnreadPage);}
   historyView.replaceChildren(...nodes);
   if(focusedOlder&&olderButton.isConnected)olderButton.focus({preventScroll:true});
   if(!resolveMessageAction())messageActions.hidePopover();
@@ -2094,15 +2151,19 @@ async function changeMessageReaction(message,emoji){
     if(current())(inMenu&&messageAction?.id===row.id?$('#message-action-status'):$('#send-error')).textContent=textError(error);
   }finally {pendingReactions.delete(token);}
 }
-function visibleReactionIds(){
+function visibleMessageIds(minHeight=0){
   const viewport=historyView.getBoundingClientRect(), ids=[];
+  const bar=minHeight&&historyContext?.unread?historyView.querySelector('.unread-reading-start')?.getBoundingClientRect():null;
   for(const bubble of historyView.querySelectorAll('[data-history-message]')){
     const rect=bubble.getBoundingClientRect();
     if(rect.top>=viewport.bottom)break;
-    if(rect.bottom>viewport.top)ids.push(bubble.dataset.historyMessage);
+    const top=Math.max(rect.top,viewport.top),bottom=Math.min(rect.bottom,viewport.bottom);
+    const covered=bar?Math.max(0,Math.min(bottom,bar.bottom)-Math.max(top,bar.top)):0;
+    const overlap=bottom-top-covered;
+    if(overlap>0&&overlap>=Math.min(rect.height,minHeight))ids.push(Number(bubble.dataset.historyMessage));
     if(ids.length===100)break;
   }
-  return ids.join(',');
+  return ids;
 }
 function resolveMessageAction(){
   if(messageAction?.chat===chat)return visibleHistory().find(row=>row.id===messageAction.id&&!row.removed);
@@ -2128,6 +2189,8 @@ function showMessageActions(id,control){
   const reply=$('#reply-message');
   if(reply)reply.hidden=messageBox.readOnly||sending.has(chat)||!$('#reply-target');
   $('#copy-message').hidden=!!row.attachment;
+  $('#recall-message').hidden=!canUseMessageRecall()||row.sender.number!==user.number||
+    !row.text.trim()||!!(row.attachment||row.task||row.imageQuestion);
   const favorite=$('#save-message-sticker');
   favorite.hidden=row.attachment?.type!=='image';
   favorite.disabled=false;favorite.textContent='收藏为表情';
@@ -2135,6 +2198,82 @@ function showMessageActions(id,control){
   messageActions.showPopover({source:control});
   positionMessageActions();
   messageActions.querySelector('button:not([hidden])').focus();
+}
+function canUseMessageRecall(){
+  return user?.kind==='human'&&Boolean(membershipRevision)&&canAttach(conversation);
+}
+function messageRecallContext(){
+  const id=chat,account=user.number,revision=membershipRevision,visit=chatVisit,epoch=generation;
+  return {
+    id,account,revision,
+    current:()=>chat===id&&chatVisit===visit&&generation===epoch&&user?.number===account&&
+      membershipRevision===revision&&canUseMessageRecall(),
+  };
+}
+$('#recall-message').addEventListener('click',()=>{
+  const row=resolveMessageAction();
+  if(!row||$('#recall-message').hidden||!canUseMessageRecall())return;
+  const {id,account,revision,current}=messageRecallContext();
+  messageActions.hidePopover();
+  const submit=button('确认撤回',()=>void perform(async()=>{
+    if(!current())return;
+    const {recalledMessage}=await api(thread(id)+'/messages/'+row.id+'/recall',{expectedAccount:account,revision});
+    if(!current())return;
+    if(dialogGeneration===scope)closeDialog();
+    merge([recalledMessage],'keep',[],Boolean(historyContext));
+    void sync();
+  },submit,scope),'primary');
+  const actions=el('div',null,'actions');
+  actions.append(button('取消',closeDialog),submit);
+  const scope=openDialog('撤回消息',[el('p','会话成员会看到你撤回了一条消息。撤回后，你可以重新编辑正文。'),actions],id);
+});
+async function editRecalledMessage(row){
+  if(!canUseMessageRecall()||row.sender.number!==user.number)return;
+  const {id,account,revision,current}=messageRecallContext();
+  const status=el('p','正在取回正文…','minor');
+  status.setAttribute('role','status');
+  const form=el('form',null,'recall-editor'),label=el('label','消息正文'),input=el('textarea');
+  input.required=true;
+  input.maxLength=4000;
+  input.rows=5;
+  label.append(input);
+  const send=el('button','发送新消息','primary');
+  send.type='submit';
+  const actions=el('div',null,'actions');
+  actions.append(button('取消',closeDialog),send);
+  form.append(label,actions);
+  form.hidden=true;
+  const scope=openDialog('重新编辑',[status,form],id);
+  const editing=()=>current()&&dialog.open&&dialogGeneration===scope;
+  try{
+    const {text}=await api(thread(id)+'/messages/'+row.id+'/recall-text',{expectedAccount:account,revision});
+    if(!editing())return;
+    input.value=text;
+    status.textContent='发送后会新增一条消息。原输入框里的草稿会保留。';
+    form.hidden=false;
+    input.focus();
+  }catch(error){
+    if(editing())status.textContent=textError(error);
+    return;
+  }
+  let attempt;
+  form.addEventListener('submit',event=>{
+    event.preventDefault();
+    const text=input.value.trim();
+    if(!editing()||!text||event.isComposing)return;
+    if(attempt?.text!==text)attempt={text,clientId:clientNonce()};
+    void perform(async()=>{
+      input.readOnly=true;
+      try{
+        const response=await api(thread(id)+'/messages',{...attempt,membershipRevision:revision},
+          {expectedAccount:account,timeoutMs:65000});
+        if(!current())return;
+        if(editing())closeDialog();
+        merge([response.message,...(response.reply?[response.reply]:[])],'end');
+        void sync();
+      }finally{input.readOnly=false;}
+    },send,scope);
+  });
 }
 messageActions.addEventListener('toggle',event=>{
   if(event.newState==='closed'){
@@ -2198,12 +2337,15 @@ $('#report-message').addEventListener('click',()=>{
 });
 window.addEventListener('resize',positionMessageActions);
 historyView.addEventListener('scroll',positionMessageActions,{passive:true});
+historyView.addEventListener('scrollend',()=>{if(historyContext?.unread)void acknowledgeRead();});
 function mergeHistoryRows(previous,rows,append){
   const known=new Map(previous.map(row=>[row.id,row]));
   let changed=false;
   for(const row of rows) {
     const previous=known.get(row.id);
-    if(!previous?append:previous.aiReply==='pending'&&['answered','failed'].includes(row.aiReply)){
+    const replaces=previous&&(row.removed&&!previous.removed||
+      previous.aiReply==='pending'&&['answered','failed'].includes(row.aiReply));
+    if(previous?replaces:append){
       known.set(row.id,previous?{...row,reactions:previous.reactions}:row);
       changed=true;
     }
@@ -2213,16 +2355,22 @@ function mergeHistoryRows(previous,rows,append){
       known.set(id,{...row,quote:{unavailable:true}});
       changed=true;
     }
-    if(!row.removed&&removedMessages.has(id)){
-      known.set(id,{...row,quote:undefined,attachment:undefined,removed:true,text:'[已移除]'});
+    const recalled=recalledMessages.has(id);
+    if(!row.removed&&removedMessages.has(id)||recalled&&!row.recalled){
+      const {sender,conversationId,createdAt}=row;
+      known.set(id,{id,sender,conversationId,createdAt,removed:true,recalled,text:recalled?'[已撤回]':'[已移除]'});
       changed=true;
     }
   }
   return changed?[...known.values()].sort((a,b)=>a.id-b.id):previous;
 }
-function merge(rows,scroll,removedIds=[],intoContext=false){
+function merge(rows,scroll,removedIds=[],intoContext=false,recalledIds=[]){
   for(const id of removedIds)removedMessages.add(id);
-  for(const row of rows)if(row.removed)removedMessages.add(row.id);
+  for(const id of recalledIds)recalledMessages.add(id);
+  for(const row of rows){
+    if(row.removed)removedMessages.add(row.id);
+    if(row.recalled)recalledMessages.add(row.id);
+  }
   if(removedIds.length)showReplyTarget();
   historyFinder?.removeResults();
   if(dialogMessage?.chatId===chat&&removedMessages.has(dialogMessage.messageId))closeDialog();
@@ -2231,6 +2379,7 @@ function merge(rows,scroll,removedIds=[],intoContext=false){
   messages=mergeHistoryRows(messages,intoContext?[]:rows,true);
   if(historyContext)historyContext.messages=mergeHistoryRows(historyContext.messages,rows,intoContext);
   if(visibleHistory()!==before||scroll==='prepend')renderHistory(historyContext&&!intoContext?'keep':scroll);
+  if(historyContext?.unread)updateUnreadPageButton();
 }
 async function syncHistory(loadOlder=false) {
   const context=historyContext;
@@ -2246,7 +2395,7 @@ async function syncHistory(loadOlder=false) {
     const pending=messages.find(row=>!row.removed&&row.aiReply==='pending');
     const after=pending?Math.min(pending.id-1,historyAfter):historyAfter;
     const cursor=loadOlder?'before='+(context?.messages??messages)[0].id:'after='+after;
-    const reactionIds=loadOlder?'':visibleReactionIds(), reactionAtStart=reactionMutation;
+    const reactionIds=loadOlder?'':visibleMessageIds().join(','), reactionAtStart=reactionMutation;
     const data=await api(thread(id)+'/messages?'+cursor+'&limit='+pageSize+'&removedAfter='+moderationCursor+
       (reactionIds?'&reactionIds='+reactionIds:''),undefined,{expectedAccount:user.number});
     if(generation!==epoch||chatVisit!==visit||loadOlder&&historyContext!==context) return false;
@@ -2265,9 +2414,9 @@ async function syncHistory(loadOlder=false) {
       olderButton.textContent='加载更早消息';
     }else historyAfter=Math.max(historyAfter,data.messages.at(-1)?.id??0);
     const nearEnd=historyView.scrollHeight-historyView.scrollTop-historyView.clientHeight<100;
-    merge(data.messages,loadOlder?'prepend':nearEnd?'end':'keep',data.moderation?.removedIds,loadOlder&&!!context);
+    merge(data.messages,loadOlder?'prepend':nearEnd?'end':'keep',data.moderation?.removedIds,loadOlder&&!!context,data.moderation?.recalledIds);
     if(reactionAtStart===reactionMutation)applyReactionUpdates(data.reactionUpdates);
-    if(!loadOlder&&nearEnd)void acknowledgeRead();
+    if(!loadOlder&&(nearEnd||historyContext?.unread))void acknowledgeRead();
     return true;
   } catch(error) {
     if(chatVisit===visit&&generation===epoch&&(!loadOlder||context===historyContext)) {
