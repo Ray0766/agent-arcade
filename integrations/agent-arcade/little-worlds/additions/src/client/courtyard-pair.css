@@ -4,3 +4,12 @@ body:not(.in-space,.building,.home-interior-active) .interaction:has(#courtyard-
 #courtyard-pair button { min-height:42px; }
 #courtyard-pair [data-pair-action="gold"] { border-bottom:4px solid #e4b63c; }
 #courtyard-pair [data-pair-action="coral"] { border-bottom:4px solid #ef8378; }
+
+#travel-guidance > #courtyard-pair:not([hidden]) {
+  position:static; pointer-events:auto;
+  max-width:min(22rem,calc(100vw - 94px)); margin:0; justify-content:flex-start;
+}
+#travel-guidance > #courtyard-pair button, #travel-guidance > #courtyard-pair select {
+  min-height:40px; padding-inline:10px; border:1px solid var(--ui-dialog-border);
+  border-radius:7px; background:var(--ui-panel); color:var(--ink);
+}

@@ -1689,7 +1689,7 @@ index 7a870819b29ebed6159a71a69de0600400265e76..bf706cd6fa139b03cabbd15bbdea1995
 +  language = saved === 'en' || saved === 'zh' ? saved : fallback;
    document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'en';
 diff --git a/src/client/main.ts b/src/client/main.ts
-index 0639a7b2e636be2963ca2599618308f12632025a..410ad1350f217365d3c5ff9f9f3443558e98afe2 100644
+index 0639a7b2e636be2963ca2599618308f12632025a..649ea54288314d5a3c7c3999e7753306a756f290 100644
 --- a/src/client/main.ts
 +++ b/src/client/main.ts
 @@ -26,20 +26,36 @@ import { mountOnboarding } from './onboarding.ts';
@@ -1943,14 +1943,15 @@ index 0639a7b2e636be2963ca2599618308f12632025a..410ad1350f217365d3c5ff9f9f344355
    if(!worldPending&&key===renderedWorldKey){
      if(!groundWorld||groundWorld.planetId!==planet.id||groundWorld.revision!==planet.revision)groundWorld=new GroundWorld(planet);
      return;
-@@ -470,6 +596,23 @@ function prepareSurface(planet:PlanetView){
+@@ -470,6 +596,24 @@ function prepareSurface(planet:PlanetView){
  }
  configureGround();
  const player = courier('clay');scene.add(player.root);
 +const watering = new VisitorWatering(scene, interaction, () => { mouseLook?.release(); clearInput(); });
 +const releaseVisitorView = () => { mouseLook?.release(); clearInput(); };
 +const bouquet = new VisitorFlowerBouquet(interaction, player.root, releaseVisitorView, () => leafHands.clear());
-+const pairControls=new CourtyardPairControls(interaction);
++let plaqueMeeting:{id:string;release:()=>void}|null=null;
++const pairControls=new CourtyardPairControls(interaction,$('travel-guidance'));
 +const pairedLamps=createCourtyardLampDuet($('travel-guidance'),scene,lampId=>{
 +  const view=presence.courtyardPair();if(view?.phase==='active'&&view.site.kind==='lamps')
 +    pairControls.send({action:'station',id:view.id,revision:view.revision,lampId});
@@ -1967,7 +1968,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..410ad1350f217365d3c5ff9f9f344355
  // The same head/coat/shoulder/satchel/parcel set as the independent upper-body
  // framing contract. Bounds follow the actual current animation, including yaw.
  const cameraUpperMeshes:T.Mesh[]=[];
-@@ -538,14 +681,23 @@ function resize() { if(photoMode?.capturing)return;qualityApplyPending=false;ren
+@@ -538,14 +682,23 @@ function resize() { if(photoMode?.capturing)return;qualityApplyPending=false;ren
  window.addEventListener('resize',resize);resize();
  function clearInput() { keys.clear();joy.set(0,0);$('stick').style.transform='';target=null;pointerStart=null;mouseLook?.release(); }
  window.addEventListener('blur',clearInput);
@@ -1993,7 +1994,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..410ad1350f217365d3c5ff9f9f344355
    }
  });
  window.addEventListener('keyup',event=>keys.delete(event.key.toLowerCase()));
-@@ -575,7 +727,7 @@ const lookButton=$<HTMLButtonElement>('mouse-look');let lookMode='ready',lookHin
+@@ -575,7 +728,7 @@ const lookButton=$<HTMLButtonElement>('mouse-look');let lookMode='ready',lookHin
  function paintLookHint(){const hint=lookMode==='locked'?'Mouse to look · Esc for cursor':lookMode==='pending'?'Starting mouse look…':lookMode==='drag'?'Drag to look · click here to retry mouse look':'Click to look · WASD to walk';if(hint!==lookHint){lookHint=hint;setText(lookButton,hint);}}
  function canSceneInput(){return !state?.appearanceRequired&&!worldGuide.talking&&!!walker&&online&&!sceneLoadingActive()&&!worldPending&&!homeInterior?.active&&!homeTransition&&!photoPaused&&!flight?.active&&!speakingResident&&!document.querySelector('dialog[open]')&&!colony?.paused&&!document.activeElement?.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"])');}
  function canLook(){return canSceneInput()&&!indoorRoomView.room;}
@@ -2002,7 +2003,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..410ad1350f217365d3c5ff9f9f344355
  const mouseLook=createMouseLook({element:renderer.domElement,canLook:()=>canLook()&&!overview,move:turnLook,released:()=>{clearInput();flight?.clear();},changed:mode=>{
    renderer.domElement.dataset.mouseLook=mode;
    lookMode=mode;paintLookHint();
-@@ -584,7 +736,7 @@ lookButton.onclick=()=>{clearInput();mouseLook?.request();lookButton.blur();};
+@@ -584,7 +737,7 @@ lookButton.onclick=()=>{clearInput();mouseLook?.request();lookButton.blur();};
  renderer.domElement.addEventListener('pointerdown',e=> {
    if(!canSceneInput()||e.button!==0)return;
    if(mouseLook.locked())return;
@@ -2011,7 +2012,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..410ad1350f217365d3c5ff9f9f344355
    pointerStart={x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY,dragged:false};renderer.domElement.setPointerCapture(e.pointerId);
  });
  renderer.domElement.addEventListener('pointermove',e=>{
-@@ -597,7 +749,12 @@ renderer.domElement.addEventListener('pointercancel',()=>pointerStart=null);
+@@ -597,7 +750,12 @@ renderer.domElement.addEventListener('pointercancel',()=>pointerStart=null);
  renderer.domElement.addEventListener('lostpointercapture',()=>pointerStart=null);
  renderer.domElement.addEventListener('pointerup',e=> {
    const released=pointerStart;pointerStart=null;
@@ -2025,7 +2026,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..410ad1350f217365d3c5ff9f9f344355
    raycaster.setFromCamera(new T.Vector2(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1),renderCamera());
    const hit=raycaster.intersectObject(world.globe)[0];
    if(hit) {target=logicalNormal(hit.point.normalize());destinationRing.position.copy(surfacePoint(target,.05));destinationRing.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),surfaceNormal(target));}
-@@ -678,6 +835,60 @@ async function savePosition(force=false):Promise<void> {
+@@ -678,6 +836,60 @@ async function savePosition(force=false):Promise<void> {
    await saving;
    if(force&&motionPending.length&&online)await savePosition(true);
  }
@@ -2086,7 +2087,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..410ad1350f217365d3c5ff9f9f344355
  async function interact() {
    if(sceneLoadingActive()||state?.location?.kind==='interior'||state?.flight.mode==='space'||photoPaused||homeTransition||document.querySelector('dialog[open]')||colony?.paused||busy||!online)return;
    near=world.npcs.find(n=>canTalkToTaskResident(n.id))?.id??null;
-@@ -698,15 +909,200 @@ async function interact() {
+@@ -698,15 +910,200 @@ async function interact() {
      player.greet(elapsed);
    }catch(error){failed(error);}finally{busy=false;action.disabled=false;}
  }
@@ -2118,7 +2119,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..410ad1350f217365d3c5ff9f9f344355
 +    !visitorWave&&!bothouseResidents.courtyardCompanion&&!watering.picking&&!watering.snapshot().active;
 +}
 +function paintPlayerWave(){
-+  const peer=canWaveWithPlayer()&&!humanWave?presence.wavePeer(walker.up):null;
++  const peer=canWaveWithPlayer()&&!humanWave?presence.wavePeer(walker.up,presence.courtyardPair()?.meetingPeerId):null;
 +  playerWaveButton.hidden=!peer;
 +  playerWaveButton.disabled=playerWaveInFlight||!!pendingPlayerWave;
 +  interaction.toggleAttribute('data-player-wave',!!peer);
@@ -2129,7 +2130,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..410ad1350f217365d3c5ff9f9f344355
 +}
 +playerWaveButton.onclick=()=>{
 +  if(playerWaveButton.hidden||playerWaveButton.disabled||!canWaveWithPlayer())return;
-+  const peer=presence.wavePeer(walker.up);
++  const peer=presence.wavePeer(walker.up,presence.courtyardPair()?.meetingPeerId);
 +  if(peer)pendingPlayerWave=peer.id;
 +};
 +function courtyardWalkInvitation() {
@@ -2291,7 +2292,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..410ad1350f217365d3c5ff9f9f344355
  },PRESENCE_INTERVAL);
  // A first visit the server could not prepare yet is retried a few times, then left to the player.
  const arrival={failures:0,next:0,stopped:false};
-@@ -721,18 +1117,100 @@ setInterval(async()=>{
+@@ -721,18 +1118,117 @@ setInterval(async()=>{
    if(online || busy || physicsMismatch || stateLoader.pending) return;
    if(!state&&(arrival.stopped||Date.now()<arrival.next))return;
    try {
@@ -2361,6 +2362,23 @@ index 0639a7b2e636be2963ca2599618308f12632025a..410ad1350f217365d3c5ff9f9f344355
 +    pairReady&&garden&&standing&&groundWorld?{planet:garden,world:groundWorld,pose:standing,interactive:canSceneInput()}:null);
 +  const walkingRelay=permitted&&pairView?.site.kind==='lamps'&&pairView.phase!=='invited'&&
 +    !flight?.active&&!homeInterior?.active&&!homeTransition;
++  const meetingRoute=permitted&&groundWorld&&!flight?.active&&!homeTransition&&!homeInterior?.active
++    ?worldGuide.plaqueMeetingRouteId(groundWorld,visitEpoch):null;
++  pairControls.setMeeting(meetingRoute,presence.meetingPeers());
++  const meeting=meetingRoute&&pairView?.phase==='active'&&pairView.site.kind==='meeting'&&
++    pairView.site.id===meetingRoute?pairView:null;
++  if(plaqueMeeting?.id!==meeting?.id){
++    plaqueMeeting?.release();plaqueMeeting=null;
++    if(meeting&&groundWorld){
++      const release=worldGuide.startPlaqueMeeting(groundWorld,visitEpoch,meeting.site.id);
++      if(release)plaqueMeeting={id:meeting.id,release};
++      else{
++        pairControls.send({action:'cancel',id:meeting.id,revision:meeting.revision});
++        notice(document.documentElement.lang.startsWith('zh')?'此处无法开始院落路线':'No courtyard route is available here.');
++        plaqueMeeting={id:meeting.id,release:()=>{}};
++      }
++    }
++  }
 +  pairControls.frame(pairReady||!!walkingRelay,pairSite,pairSite?presence.courtyardPeer(pairSite):undefined,!!garden?.mine,pairView,pairBed?.model);
 +  bouquet.frame(bouquetScope, bouquetContext, bouquetAvailable && !locked && !pairView, !locked && !overview && !benchRest && canSceneInput());
 +  if(pairReady&&bouquetScope&&pairView?.phase==='done'&&pairView.flowers&&pairView.role==='guest'&&
@@ -2396,7 +2414,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..410ad1350f217365d3c5ff9f9f344355
    if(qualityApplyPending&&!photoMode?.capturing)resize();
    observeQualityFrame(now-previous,{ready:!!walker&&!worldPending&&!homeInterior?.preparing,foreground:!document.hidden,paused:photoPaused||homeTransition||!!document.querySelector('dialog[open]')||document.body.matches('.workshop-open,.shipyard-open,.history-open,.terrain-workshop-open')});
    const dt=Math.min((now-previous)/1000,.05);previous=now;elapsed+=dt;
-@@ -767,7 +1245,8 @@ function animate(now:number) {
+@@ -767,7 +1263,8 @@ function animate(now:number) {
      if(t>=1){ship.position.copy(departure.base);world.parked.animate(0,false);departure=null;flight.presentation=false;void flight.startTravel();document.body.classList.remove('departing');delete renderer.domElement.dataset.departure;}return;
    }
    if(flight?.active){$('boarding-prompt').hidden=true;flight.frame(dt,now,renderer);readyWelcome();if(now>noticeUntil)$('notice').hidden=true;return;}
@@ -2406,7 +2424,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..410ad1350f217365d3c5ff9f9f344355
    const paused=scenePaused||!!document.activeElement?.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"])');
    homeControls?.frame(walker.up.toArray() as Vec3,groundRadius(),!paused);
    let x=joy.x+Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'));
-@@ -779,7 +1258,7 @@ function animate(now:number) {
+@@ -779,7 +1276,7 @@ function animate(now:number) {
    // A rejected isolated pose must not let unrendered motion reach the save
    // timer. Only this synchronous frame's new movement can be rolled back.
    if(groundWorld&&standing){
@@ -2415,7 +2433,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..410ad1350f217365d3c5ff9f9f344355
        physicsClock=Math.min(.05,physicsClock+dt);
        while(physicsClock>=FIXED_STEP&&motionPending.length<MAX_PATH_STEPS){
          physicsClock-=FIXED_STEP;const before=standing;
-@@ -798,8 +1277,51 @@ function animate(now:number) {
+@@ -798,8 +1295,51 @@ function animate(now:number) {
    }
    destinationRing.visible=!!target;
    const feet=walker.up.clone().multiplyScalar(standing?.radius??groundPose(walker.up.toArray() as Vec3,groundField()).radius);
@@ -2469,7 +2487,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..410ad1350f217365d3c5ff9f9f344355
    const renderUp=surfaceNormal(walker.up);
    const hub=activePlanet==='hub',phone=innerWidth<600;
    const headPoint=feet.clone().addScaledVector(renderUp,1.35);
-@@ -854,6 +1376,7 @@ function animate(now:number) {
+@@ -854,6 +1394,7 @@ function animate(now:number) {
    const frameCollision:CameraFrameCertificate['diagnostics']|null=null,rawEyeClear:boolean|null=null,exceptionsExplicit=false;
    const frameRenderEvidence:CameraRenderFrame|null=null;
    if(overview){
@@ -2477,7 +2495,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..410ad1350f217365d3c5ff9f9f344355
      avatarOcclusion.restore();
      const buildFrame=colony?.building?buildCameraFrame(renderUp,walker.north,groundRadius(),camera.fov,innerWidth,innerHeight,$('builder').getBoundingClientRect()):null;
      const pose=buildFrame??cameraPose(walker,phone,true,groundRadius());
-@@ -866,12 +1389,13 @@ function animate(now:number) {
+@@ -866,12 +1407,13 @@ function animate(now:number) {
      const room=indoorRoomView.room;
      renderer.domElement.dataset.cameraRoom=room?.id??'outdoors';
      if(room){
@@ -2492,7 +2510,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..410ad1350f217365d3c5ff9f9f344355
        // Retain the baseline hub/craft geometry checks alongside static proxies.
        const shortenAgainst=(root:T.Object3D)=>{
          const offset=pose.position.clone().sub(headPoint),length=offset.length();
-@@ -882,8 +1406,24 @@ function animate(now:number) {
+@@ -882,8 +1424,24 @@ function animate(now:number) {
          raycaster.far=Infinity;
        };
        if(hub)shortenAgainst(world.scenery);shortenAgainst(world.parked.root);
@@ -2518,7 +2536,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..410ad1350f217365d3c5ff9f9f344355
        camera.up.copy(renderUp);camera.position.lerp(pose.position,reduced?1:1-Math.exp(-7*dt));camera.quaternion.slerp(poseCamera.quaternion,reduced?1:1-Math.exp(-8*dt));
        // Recheck the interpolated eye as in 4f0d596, preserving its view quaternion.
        camera.position.copy(clipLegacyCameraBoom(headPoint,camera.position,probe));
-@@ -908,11 +1448,19 @@ function animate(now:number) {
+@@ -908,11 +1466,19 @@ function animate(now:number) {
    fitGroundSunShadowDepth(sun);
    if('setSunDirection' in world)world.setSunDirection(sun.position.clone().sub(sun.target.position).normalize().toArray() as Vec3);
    const cutawayFrame=cameraLocalExceptionB&&!overview?committedCutawayFrame:activeTownCutaway&&groundWorld?activeTownCutaway.update({world:groundWorld,camera,feet,up:renderUp,dt,enabled:cameraCutawayB&&!overview,diagnostics:measureCamera}):null;
@@ -2539,7 +2557,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..410ad1350f217365d3c5ff9f9f344355
    // Opt-in, atomic evidence from this rendered frame. Reading this snapshot can
    // never move the player, steer the camera, or write a saved position.
    if(measureCamera)renderer.domElement.dataset.cameraFrame=JSON.stringify({
-@@ -921,6 +1469,7 @@ function animate(now:number) {
+@@ -921,6 +1487,7 @@ function animate(now:number) {
      head:headPoint.toArray(),eye:camera.position.toArray(),heading:walker.north.toArray(),pitch:cameraPitch,
      up:camera.up.toArray(),forward:camera.getWorldDirection(new T.Vector3()).toArray(),quaternion:camera.quaternion.toArray(),
      facing:walker.facing.toArray(),smoothedHeading,smoothedPitch,arm:resolvedCameraArm,playerVisible:player.root.visible,avatarOpacity,
@@ -2547,7 +2565,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..410ad1350f217365d3c5ff9f9f344355
      cameraStrategy:renderer.domElement.dataset.cameraRoom==='outdoors'?'4f0d596-wall-fix':'indoor-2.5d',cutaway:cutawayFrame,
      collision:frameCollision,renderGeometry:frameRenderEvidence,collisionAccepted:frameCollision?true:null,rawEyeClear,exceptionsExplicit,
      avatarBounds:cameraAvatar?.bounds??null,avatarMeshes:cameraAvatar?.meshes??null,
-@@ -928,6 +1477,9 @@ function animate(now:number) {
+@@ -928,6 +1495,9 @@ function animate(now:number) {
    });
    uiTick+=dt;
    if(uiTick>.1) {
@@ -2557,7 +2575,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..410ad1350f217365d3c5ff9f9f344355
      renderer.domElement.dataset.publicCounts=JSON.stringify(world.scenery.userData.publicCounts??null);renderer.domElement.dataset.townStats=JSON.stringify(world.scenery.userData.townStats??null);renderer.domElement.dataset.practical=JSON.stringify(practical.stats());if(renderer.domElement.dataset.renderCpuMs!==undefined)renderer.domElement.dataset.lightLevels=JSON.stringify(practical.group.children.filter((o):o is T.Light=>o instanceof T.Light).map(o=>o.userData.fullIntensity?o.intensity/o.userData.fullIntensity:0));renderer.domElement.dataset.textureFormat=worldMaterials().textureFormat;renderer.domElement.dataset.scanFormats=JSON.stringify(worldMaterials().scanStats().map(s=>s.format));
      safeGround.hidden=state?.flight.mode!=='ground'||state?.location?.kind==='interior';safeGround.disabled=!online||sceneLoadingActive();
      renderer.domElement.dataset.appearanceRequired=String(!!state.appearanceRequired);renderer.domElement.dataset.characterVariant=String(player.root.userData.characterVariant);renderer.domElement.dataset.appearance=JSON.stringify(player.root.userData.appearance);
-@@ -964,7 +1516,25 @@ function animate(now:number) {
+@@ -964,7 +1534,25 @@ function animate(now:number) {
      nearResident=!scenePaused&&standing?.grounded&&!near&&!nearDock&&!homeControls?.canEnter&&!teleportStations?.canUse?residents?.nearest(walker.up.toArray() as Vec3,standing.radius)??null:null;
      renderer.domElement.dataset.nearResident=nearResident?.id??'';
      if(speakingResident){if(scenePaused||nearResident?.id!==speakingResident.id)closeResidentConversation();else renderResidentConversation();}
@@ -2584,7 +2602,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..410ad1350f217365d3c5ff9f9f344355
      if(near){delete action.dataset.residentPrompt;setHTML(action, (state.quest==='available'&&near==='mica'?'Collect the parcel':state.quest==='carrying'&&near==='sol'?'Deliver to Sol':`Talk to ${NPCS[near].name}`)+' <kbd>E</kbd>');setText($('nearby'), near==='mica'?'A little sunshine, ready to go.':'Something’s waiting to grow.');}
      else if(nearResident){
        const language=document.documentElement.lang.startsWith('zh')?'zh':'en';
-@@ -976,6 +1546,26 @@ function animate(now:number) {
+@@ -976,6 +1564,26 @@ function animate(now:number) {
          setText($('nearby'),`${language==='zh'?'小镇居民':'Village resident'} · ${nearResident.role[language]} · ${nearResident.place[language]}`,true);
        }
      }
@@ -2611,7 +2629,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..410ad1350f217365d3c5ff9f9f344355
      else{delete action.dataset.residentPrompt;setText($('nearby'), '');}
      if(state.quest!=='delivered') {
        const destination=new T.Vector3(...NPCS[state.quest==='available'?'mica':'sol'].position);
-@@ -1011,7 +1601,8 @@ function ensureColony() {
+@@ -1011,7 +1619,8 @@ function ensureColony() {
        if(!online)throw new Error('Offline · retrying');
        return await serial(async()=>{const next=await request<Universe>(route,body);colony?.accept(next);return next;});
      }finally{homeTransition=false;}
@@ -2621,7 +2639,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..410ad1350f217365d3c5ff9f9f344355
    homeSetup=new HomeSetup({preview:planetId=>serial(()=>request<import('../shared/home-setup.ts').HomeSetupPreview>('home/setup/preview',{planetId})),confirm:body=>serial(()=>request<Universe>('home/setup/confirm',body)),apply:next=>colony?.accept(next),ghost:addition=>{colony?.previewHome(addition);if(addition){overview=true;setAttribute($('view-mode'),'aria-label','Walking view');setHTML($('view-mode'),'↗ <span>Walking view</span>');}},notice});
    teleportStations=new TeleportStations({findShip:()=>worldGuide.findShip(),
      teleport:async(planetId,requestId)=>{
-@@ -1030,20 +1621,28 @@ function ensureColony() {
+@@ -1030,20 +1639,28 @@ function ensureColony() {
      confirm:body=>serial(()=>request<Universe>('teleport/station/confirm',body)),
      ghost:addition=>{colony?.previewHome(addition);if(addition){overview=true;setAttribute($('view-mode'),'aria-label','Walking view');setHTML($('view-mode'),'↗ <span>Walking view</span>');}},
      apply:next=>{if(colony?.universe!==next)colony?.accept(next);},notice});
@@ -2652,7 +2670,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..410ad1350f217365d3c5ff9f9f344355
  photoMode=new PhotoMode({renderer,
    ready:()=>!sceneLoadingActive()&&!!walker&&online&&!homeTransition&&!departure&&!colony?.paused,
    flush:async()=>{if(homeInterior?.active){await homeInterior.flush();await homeInterior.flush();}else if(flight?.active)await flight.flush();else await savePosition(true);await queue;},
-@@ -1059,12 +1658,94 @@ photoMode=new PhotoMode({renderer,
+@@ -1059,12 +1676,94 @@ photoMode=new PhotoMode({renderer,
        const bearing=camera.position.clone().normalize();view.position.copy(bearing.multiplyScalar(distance));view.up.copy(walker.north);view.lookAt(target);
      }
      view.updateProjectionMatrix();view.updateMatrixWorld(true);
@@ -3539,10 +3557,15 @@ index fb01ffaebf2bdb880563ee0e1fdbbc7a26ddaae6..287c1a8548eab7ccc3c0faed110f0b45
      root.visible = input.visible !== false;
      details.visible = input.quality === 'beautiful' && diagnostics.detailTriangles > 0;
 diff --git a/src/client/world-guide.ts b/src/client/world-guide.ts
-index f533e71cfc73d2be94e83498c99214dc9d9a3057..48200a46c834c3bcf36e2c04d9221a07f1d88339 100644
+index f533e71cfc73d2be94e83498c99214dc9d9a3057..96dafca3a8e9380435600eae4e5b641d04a4ef06 100644
 --- a/src/client/world-guide.ts
 +++ b/src/client/world-guide.ts
-@@ -6,21 +6,67 @@ import type { GroundWorld } from '../shared/physics/world.ts';
+@@ -1,3 +1,4 @@
++import { ownerCourtyardGuide } from './owner-courtyard-guide.ts';
+ import * as T from 'three';
+ import { courier } from './character.ts';
+ import { createTutorialRoute } from './tutorial-route.ts';
+@@ -6,21 +7,70 @@ import type { GroundWorld } from '../shared/physics/world.ts';
  import type { Universe } from '../shared/planets.ts';
  import {distance,type Vec3} from '../shared/world.ts';
  import {BOARD_RADIUS,portPoint} from '../shared/ports.ts';
@@ -3587,7 +3610,10 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..48200a46c834c3bcf36e2c04d9221a07
 +  let checkedPlanet: Universe['currentPlanet'] | undefined, checkedWorld:GroundWorld|undefined;
 +  let routes:ReturnType<typeof courtyardRoutes>=[];
 +  let courtyard: ReturnType<typeof courtyardTarget> = null, routeVisitEpoch: number | undefined;
-+  let canGuideToCourtyard = false;
++  let canGuideToCourtyard = false, ownerCourtyardOption = false;
++  let guestCourtyard: ReturnType<typeof courtyardVisit> = null;
++  let courtyardKey = '', chosenCourtyardKey = '', courtyardUnavailableUntil = 0;
++  const courtyardUnavailable = { en: 'No confirmed safe route', zh: '没有已确认的安全路线' };
 +  let courtyardWalkGuide: symbol | null = null;
 +  let minimapDockVisit: { planetId: string; epoch: number } | null = null;
 +  let visitorHome = false;
@@ -3613,7 +3639,7 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..48200a46c834c3bcf36e2c04d9221a07
    const actor=courier('fern');actor.root.name='world-guide';actor.root.visible=false;scene.add(actor.root);
    const route=createTutorialRoute(scene,{surfacePoint(normal,offset=0){const w=current?.world;return normal.clone().setLength(w?w.support(normal.toArray() as Vec3,w.radius(normal.toArray() as Vec3)+.45).radius+offset:10+offset);}});
    const open=document.createElement('button');open.id='world-guide-open';open.type='button';document.querySelector('.minimal-bar')?.append(open);
-@@ -28,69 +74,345 @@ export function createWorldGuide(scene: T.Scene, release: () => void) {
+@@ -28,69 +78,392 @@ export function createWorldGuide(scene: T.Scene, release: () => void) {
    const homeOpen=document.createElement('button');homeOpen.id='world-guide-home';homeOpen.type='button';homeOpen.hidden=true;document.body.append(homeOpen);
    const homeChat=document.createElement('button');homeChat.id='world-guide-chat-home';homeChat.type='button';homeChat.hidden=true;document.body.append(homeChat);
    const bubble=document.createElement('section');bubble.id='world-guide-dialog';bubble.hidden=true;bubble.dataset.i18nVerbatim='';bubble.setAttribute('role','dialog');bubble.setAttribute('aria-modal','false');bubble.setAttribute('aria-labelledby','world-guide-title');
@@ -3673,12 +3699,16 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..48200a46c834c3bcf36e2c04d9221a07
 +  }
 +  let visitResidentRoute: object | null = null;
 +  function select(value:Topic){
++    if (value === 'courtyard' && !canGuideToCourtyard && !ownerCourtyardOption) return;
++    courtyardUnavailableUntil = 0;
++    chosenCourtyardKey = '';
 +    visitResidentRoute = null;
 +    courtyardWalkGuide = null;
 +    minimapDockVisit=null;
 +    if (value === 'courtyard') {
-+      if (!canGuideToCourtyard) return;
 +      routeVisitEpoch = current?.universe.player.location?.visitEpoch;
++      if (ownerCourtyardOption) chosenCourtyardKey = courtyardKey;
++      if (!canGuideToCourtyard && current) courtyardUnavailableUntil = current.time + 5;
 +    }
 +    if (value !== 'resident') {
 +      residentId = null;
@@ -3686,7 +3716,7 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..48200a46c834c3bcf36e2c04d9221a07
 +    }
 +    notice = null;
 +    topic = value;
-+    selected = value === 'save' ? null : value;
++    selected = value === 'save' || (value === 'courtyard' && !canGuideToCourtyard) ? null : value;
 +    routePlanet = current?.universe.currentPlanet.id ?? '';
 +    route.root.visible = false;
 +    skipTutorialOutsideFriendVisit();
@@ -3696,6 +3726,12 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..48200a46c834c3bcf36e2c04d9221a07
 +    if (value === 'courtyard') return canGuideToCourtyard ? courtyard : null;
 +    if (value === 'resident') return residentPlan?.targets[residentPlan.index] ?? null;
 +    return current && guideTarget(current.universe, value);
++  }
++  function plaqueMeetingRouteId(world: GroundWorld, epoch: number) {
++    if (!current?.visible || !current.enabled || !current.online || current.world !== world ||
++        (current.universe.player.location?.visitEpoch ?? 0) !== epoch || !canGuideToCourtyard || !courtyardKey ||
++        (!ownerCourtyardOption && !current.friendVisitApproved)) return null;
++    return courtyard?.routeId ?? null;
 +  }
 +  function minimapVisit(world: GroundWorld, epoch: number) {
 +    return talking && !bubble.hidden && !!current?.visible && !!current.friendVisitApproved && current.online &&
@@ -3754,7 +3790,7 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..48200a46c834c3bcf36e2c04d9221a07
 +    const rosterKey = JSON.stringify([lang, roster.map(({id,name})=>[id,name])]);
 +    const activityKey = JSON.stringify(roster.map(({activityLabel})=>activityLabel));
 +    const help=el<HTMLDetailsElement>('help'), feedback=el('route-feedback');
-+    const key=[lang,topic,selected,visitorHome,help.open,canGuideToCourtyard,available,aboard,nearShip,current?.indoor,current?.online,route.diagnostics.reason,actor.root.visible,talking,ai?.revision,rosterKey,activityKey,residentId,notice?.kind,notice?.resident?.name].join('|');if(key===lastPaint)return;lastPaint=key;
++    const key=[lang,topic,selected,visitorHome,help.open,canGuideToCourtyard,ownerCourtyardOption,courtyardUnavailableUntil,available,aboard,nearShip,current?.indoor,current?.online,route.diagnostics.reason,actor.root.visible,talking,ai?.revision,rosterKey,activityKey,residentId,notice?.kind,notice?.resident?.name].join('|');if(key===lastPaint)return;lastPaint=key;
 +    el('visit-home').hidden=!visitorHome;
 +    el('intro').hidden=visitorHome;
 +    if(visitorHome&&feedback.parentElement===help)help.before(feedback,el('walk'));
@@ -3791,18 +3827,20 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..48200a46c834c3bcf36e2c04d9221a07
 -    el('topics').replaceChildren(...GUIDE_TOPICS.map((value,i)=>{const b=document.createElement('button');b.type='button';b.textContent=names[lang][i];b.dataset.topic=value;b.setAttribute('aria-pressed',String(topic===value));b.onclick=()=>select(value);return b;}));
 -    el('answer').textContent=GUIDE_HELP[topic][lang];
 +    el('intro').textContent=embedded?(zh?'选择玩法帮助或查看地面路线。':'Choose a help topic or view ground directions.'):actor.root.visible?(zh?'我在你身边。可在右侧聊天，或展开固定帮助查看地面路线。':'I am beside you. Chat on the right, or open fixed help for ground directions.'):(zh?'附近没有安全的站立空位，仍可在此聊天或查看固定帮助。':'There is no safe standing space nearby; chat and fixed help remain available here.');
-+    const topics: readonly GuideTopic[] = visitorHome?GUIDE_TOPICS.filter(value=>value!=='visit'):GUIDE_TOPICS;
-+    el('topics').replaceChildren(...topics.map(value=>{const b=document.createElement('button');b.type='button';b.textContent=topicName(value,lang);b.dataset.topic=value;b.setAttribute('aria-pressed',String(topic===value));b.onclick=()=>select(value);return b;}));
++    const topics: readonly (GuideTopic | 'courtyard')[] = ownerCourtyardOption ? [...GUIDE_TOPICS,'courtyard'] :
++      visitorHome ? GUIDE_TOPICS.filter(value=>value!=='visit') : GUIDE_TOPICS;
++    el('topics').replaceChildren(...topics.map(value=>{const b=document.createElement('button');b.type='button';b.textContent=value==='courtyard'?(zh?'前往公共院落':'Go to public courtyard'):topicName(value,lang);b.dataset.topic=value;b.setAttribute('aria-pressed',String(topic===value));b.onclick=()=>select(value);return b;}));
 +    el('answer').textContent=topic==='courtyard'?courtyardHelp[lang]:topic==='resident'?residentHelp[lang]:GUIDE_HELP[topic][lang];
      el('availability').textContent=aboard?(zh?'你已在飞船中，请使用目的地与航程控制。':'You are already aboard; use the destination and trip controls.'):!current?.online?(zh?'当前离线。可以阅读本地帮助；重连后再继续路线。':'Offline. Local help is available; reconnect before continuing the route.'):current.indoor?(topic==='visit'?(zh?'第 1 步：关闭对话，从房门出去。第 2 步：室外地面箭头会继续指向飞船。':'Step 1: close this chat and leave through the room door. Step 2: ground arrows outside continue to your ship.'):(zh?'室内可交谈；请先出门，再显示室外目的地路线。':'You can talk indoors. Go outside before showing a route to an outdoor destination.')):nearShip?(zh?'飞船就在这里。关闭对话，按 E 或点击“登上飞船”，再选择目的地。':'Your ship is here. Close this chat, press E or choose Board your ship, then pick a destination.'):!available?(zh?'这里没有可用的步行目的地；请使用固定帮助。':'There is no walking destination here; use the fixed help.'):selected?(route.diagnostics.connected?(zh?'地面箭头已显示。向导不会领路；请自己沿路线行走。':'Ground arrows are shown. Sprout stays here; walk the route yourself.'):(zh?'正在确认安全路线。若无法连通，请回到附近石板路再试。':'Checking a safe route. If no route connects, return to the nearby stone path and try again.')):(zh?'点一个目的地，显示地面导航。':'Choose a destination to show ground directions.');
 -    ai.paint();
 -    el('walk').textContent=zh?'关闭并行走':'Close and walk';el('details').textContent=zh?'与向导交谈':'Talk to guide';el('stop').textContent=zh?'清除路线':'Clear route';el('close').setAttribute('aria-label',zh?'关闭向导':'Close guide');
 -    el('status').textContent=selected?(names[lang][GUIDE_TOPICS.indexOf(selected)]+' · '+(current?.indoor?(zh?'出门后继续':'Continue outside'):!current?.online?(zh?'等待重连':'Waiting for connection'):selected==='visit'&&nearShip?(zh?'可登船':'Ready to board'):route.diagnostics.reason==='arrived'?(zh?'已到达':'Arrived'):route.diagnostics.connected?(zh?'沿地面箭头行走':'Follow the ground arrows'):route.diagnostics.reason==='checking'?(zh?'检查路线中':'Checking route'):(zh?'没有已确认的安全路线':'No confirmed safe route'))):'';
 +    if (notice) el('availability').textContent = noticeText;
++    if (courtyardUnavailableUntil) el('availability').textContent = courtyardUnavailable[lang];
 +    ai?.paint();
 +    el('walk').textContent=zh?'关闭并行走':'Close and walk';el('details').textContent=zh?'与向导交谈':'Talk to guide';el('stop').textContent=notice?(zh?'关闭提示':'Dismiss'):(zh?'清除路线':'Clear route');el('close').setAttribute('aria-label',zh?'关闭向导':'Close guide');
 +    const residentName = roster.find(entry => entry.id === residentId)?.name ?? residentHeading[lang];
-+    el('status').textContent=selected?((selected==='resident'?residentName:topicName(selected,lang))+' · '+(current?.indoor?(zh?'出门后继续':'Continue outside'):!current?.online?(zh?'等待重连':'Waiting for connection'):selected==='visit'&&nearShip?(zh?'可登船':'Ready to board'):route.diagnostics.reason==='arrived'?(zh?'已到达':'Arrived'):route.diagnostics.connected?(zh?'沿地面箭头行走':'Follow the ground arrows'):route.diagnostics.reason==='checking'?(zh?'检查路线中':'Checking route'):(zh?'没有已确认的安全路线':'No confirmed safe route'))):noticeText;
++    el('status').textContent=selected?((selected==='resident'?residentName:topicName(selected,lang))+' · '+(current?.indoor?(zh?'出门后继续':'Continue outside'):!current?.online?(zh?'等待重连':'Waiting for connection'):selected==='visit'&&nearShip?(zh?'可登船':'Ready to board'):route.diagnostics.reason==='arrived'?(zh?'已到达':'Arrived'):route.diagnostics.connected?(zh?'沿地面箭头行走':'Follow the ground arrows'):route.diagnostics.reason==='checking'?(zh?'检查路线中':'Checking route'):(zh?'没有已确认的安全路线':'No confirmed safe route'))):noticeText||(courtyardUnavailableUntil?courtyardUnavailable[lang]:'');
    }
 -  function show(panel:'help'|'chat'|'both'='both'){
 -    if(!current?.visible)return;release();document.querySelector<HTMLDialogElement>('#menu-dialog')?.close();document.querySelector<HTMLButtonElement>('.tutorial-skip')?.click();
@@ -3840,7 +3878,7 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..48200a46c834c3bcf36e2c04d9221a07
 +  el('stop').onclick=()=>{
 +    courtyardWalkGuide = null;
 +    if (topic === 'resident') finishResident();
-+    notice=null;selected=null;route.root.visible=false;hud.hidden=true;paint();
++    courtyardUnavailableUntil=0;notice=null;selected=null;route.root.visible=false;hud.hidden=true;paint();
 +  };
    let shortcutHeld=false;
    window.addEventListener('keyup',event=>{if(shortcutHeld&&(event.code==='Space'||event.key===' ')){shortcutHeld=false;event.preventDefault();event.stopImmediatePropagation();}},{capture:true});
@@ -3896,6 +3934,24 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..48200a46c834c3bcf36e2c04d9221a07
 +    close(true);
 +    return true;
 +  },
++  plaqueMeetingRouteId,
++  startPlaqueMeeting(world: GroundWorld, epoch: number, routeId: string) {
++    if (plaqueMeetingRouteId(world, epoch) !== routeId) return null;
++    select('courtyard');
++    const lease = courtyardWalkGuide = Symbol();
++    chosenCourtyardKey = courtyardKey;
++    close(true);
++    return () => {
++      if (courtyardWalkGuide !== lease) return;
++      courtyardWalkGuide = null;
++      if (selected === 'courtyard') {
++        selected = null;
++        route.root.visible = false;
++        hud.hidden = true;
++        paint();
++      }
++    };
++  },
 +  startCourtyardWalk(){
 +    if(!canGuideToCourtyard || selected || talking)return null;
 +    select('courtyard');
@@ -3939,13 +3995,27 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..48200a46c834c3bcf36e2c04d9221a07
 +    if (checkedPlanet !== currentPlanet||checkedWorld!==input.world) {
 +      checkedPlanet = currentPlanet;
 +      checkedWorld=input.world;
-+      courtyard = currentPlanet.id === friendPlanet ? courtyardVisit(currentPlanet,input.world)?.target??null : null;
++      guestCourtyard = currentPlanet.id === friendPlanet ? courtyardVisit(currentPlanet,input.world) : null;
 +      routes=courtyardRoutes(currentPlanet);
 +    }
-+    canGuideToCourtyard = !!courtyard && !!input.approvedCourtyard && !input.indoor && player.location?.kind !== 'interior' && player.flight.mode === 'ground'
-+      && !visitClosed;
-+    if (selected === 'courtyard' && (!canGuideToCourtyard || routeVisitEpoch !== player.location?.visitEpoch)) selected = null;
-+    if (topic === 'courtyard' && !canGuideToCourtyard) topic = 'home';
++    const outdoors = !input.indoor && player.location?.kind !== 'interior' && player.flight.mode === 'ground';
++    ownerCourtyardOption = outdoors && input.online && currentPlanet.kind === 'garden' && currentPlanet.mine &&
++      input.universe.ownedPlanetId === currentPlanet.id && player.planetId === currentPlanet.id;
++    const ownerCourtyard = ownerCourtyardOption ? ownerCourtyardGuide(input.universe,input.world) : null;
++    const visitorCourtyard = outdoors && input.approvedCourtyard && !visitClosed ? guestCourtyard : null;
++    courtyard = ownerCourtyard?.target ?? visitorCourtyard?.target ?? null;
++    canGuideToCourtyard = !!courtyard;
++    const landmark = ownerCourtyard?.landmark ?? visitorCourtyard?.landmark?.position;
++    courtyardKey = courtyard && landmark ? [courtyard.routeId,...courtyard.position,...landmark].join(',') : '';
++    if (courtyardUnavailableUntil && (!ownerCourtyardOption || input.time >= courtyardUnavailableUntil)) courtyardUnavailableUntil = 0;
++    if (selected === 'courtyard' && (!canGuideToCourtyard || routeVisitEpoch !== player.location?.visitEpoch ||
++        (chosenCourtyardKey && chosenCourtyardKey !== courtyardKey))) {
++      selected = null;
++      route.root.visible = false;
++      courtyardWalkGuide = null;
++      if (ownerCourtyardOption) courtyardUnavailableUntil = input.time + 5;
++    }
++    if (topic === 'courtyard' && !canGuideToCourtyard && !ownerCourtyardOption) topic = 'home';
 +    const resident = input.residentRoster.find(entry => entry.id === residentId);
 +    if (selected === 'resident') {
 +      if (routeVisitEpoch !== player.location?.visitEpoch || !input.residentRoster.length) finishResident();
@@ -3968,10 +4038,13 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..48200a46c834c3bcf36e2c04d9221a07
 +        notifyDockArrival?.();
 +      } else if (!route.diagnostics.connected) route.root.visible = false;
 +    }
-+    if (selected === 'courtyard' && route.root.visible && route.diagnostics.reason === 'arrived') {
-+      selected = null;
-+      route.root.visible = false;
-+      notifyCourtyardArrival?.();
++    if (selected === 'courtyard' && route.root.visible) {
++      if (route.diagnostics.reason === 'arrived') {
++        selected = null;
++        courtyardWalkGuide = null;
++        route.root.visible = false;
++        notifyCourtyardArrival?.();
++      } else if (chosenCourtyardKey && !route.diagnostics.connected) route.root.visible = false;
 +    }
 +    if (selected === 'resident' && route.root.visible) {
 +      const { connected, reason } = route.diagnostics;
@@ -3983,7 +4056,7 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..48200a46c834c3bcf36e2c04d9221a07
 +        }
 +      }
 +    }
-+    hud.hidden=(!selected&&!notice)||!input.visible||talking;
++    hud.hidden=(!selected&&!notice&&!courtyardUnavailableUntil)||!input.visible||talking;
      if(talking){
        if(actor.root.visible&&!input.stand(actor.root.position.clone()))actor.root.visible=false;
        actor.animate(input.time,0,input.reducedMotion);
@@ -5448,10 +5521,10 @@ index 2d9db89cef799a6eb2825d3dc785a47c72aa7296..ac77442cbb33884f647252b05e911659
 +  }finally{s.close();}
 +});
 diff --git a/src/client/presence.ts b/src/client/presence.ts
-index 1187765030e0e3a2d9971395814fd059c7280402..e626d2d8103d24d9de71aed2769c746dcb004389 100644
+index 1187765030e0e3a2d9971395814fd059c7280402..67c0582bd5bb00773462e10cf68d5c64ed346136 100644
 --- a/src/client/presence.ts
 +++ b/src/client/presence.ts
-@@ -5,21 +5,104 @@ import * as T from 'three';
+@@ -5,21 +5,109 @@ import * as T from 'three';
  import { courier,PALETTES } from './character.ts';
  import { surfacePoint,surfaceOrientation,groundRadius } from './terrain.ts';
  import { disposeGeometry } from './build-art.ts';
@@ -5487,6 +5560,11 @@ index 1187765030e0e3a2d9971395814fd059c7280402..e626d2d8103d24d9de71aed2769c746d
    private epoch=0;private requested=0;private accepted=0;
 +  private pair?:PresenceSnapshot['pair'];
 +  courtyardPair(){return performance.now()-this.receivedAt<PRESENCE_TTL?this.pair:undefined;}
++  meetingPeers(){
++    if(performance.now()-this.receivedAt>=PRESENCE_TTL)return [];
++    return [...this.people.values()].filter(p=>p.visitor.meetingPeer)
++      .map(p=>({id:p.visitor.id,coat:p.visitor.character})).sort((a,b)=>a.id.localeCompare(b.id));
++  }
 +  courtyardPeer(site:import('../shared/courtyard-pair.ts').PairSite){
 +    if(performance.now()-this.receivedAt>=PRESENCE_TTL)return;
 +    return [...this.people.values()].find(p=>p.visitor.pairSite?.kind===site.kind&&p.visitor.pairSite.id===site.id&&p.visitor.pairSite.version===site.version)?.visitor.id;
@@ -5560,7 +5638,7 @@ index 1187765030e0e3a2d9971395814fd059c7280402..e626d2d8103d24d9de71aed2769c746d
      delete this.canvas.dataset.presencePlanet;delete this.canvas.dataset.visitorRadii;delete this.canvas.dataset.visitorAppearances;
      setText(document.getElementById('presence-summary')!, 'No other visitors nearby.');
    }
-@@ -27,8 +110,9 @@ export class GroundPresence {
+@@ -27,8 +115,9 @@ export class GroundPresence {
      if(ticket.epoch!==this.epoch||ticket.request<=this.accepted||ticket.planetId!==snapshot.planetId)return false;
      this.accepted=ticket.request;
      if(snapshot.planetId!==this.planet){this.clear();this.planet=snapshot.planetId;}
@@ -5572,7 +5650,7 @@ index 1187765030e0e3a2d9971395814fd059c7280402..e626d2d8103d24d9de71aed2769c746d
      for(const visitor of snapshot.visitors.slice(0,MAX_NEIGHBOURS)){
        let r=this.people.get(visitor.id);
        if(!r){
-@@ -36,30 +120,81 @@ export class GroundPresence {
+@@ -36,30 +125,81 @@ export class GroundPresence {
          const body=applyArtMaterial(new T.MeshStandardMaterial({color:PALETTES[visitor.character],...COURIER_LOOK.surface}));body.userData.ownedResource=true;
          const torso=new T.Mesh(new T.CapsuleGeometry(.19,.64,3,6),body);torso.position.y=.74;low.add(torso);
          const helmet=new T.Mesh(new T.IcosahedronGeometry(.24,1),new T.MeshBasicMaterial({color:'#f3ecdb'}));helmet.position.y=1.39;low.add(helmet);
@@ -5580,12 +5658,12 @@ index 1187765030e0e3a2d9971395814fd059c7280402..e626d2d8103d24d9de71aed2769c746d
 -        r={visitor,root,low,body,avatar:null,position:new T.Vector3(...visitor.position),from:new T.Vector3(...visitor.position),facing:new T.Vector3(...visitor.facing),at:now,speed:0,radius:visitor.radius??groundRadius(),fromRadius:visitor.radius??groundRadius()};this.people.set(visitor.id,r);
 +        const ring=new T.Mesh(new T.RingGeometry(.28,.32,20),new T.MeshBasicMaterial({color:'#326e68',transparent:true,opacity:.65,depthWrite:false,side:T.DoubleSide}));ring.rotation.x=-Math.PI/2;ring.position.y=.03;ring.name='player-presence-ring';root.add(ring);
 +        r={hand:new BouquetHandModel(),visitor,root,low,body,avatar:null,position:new T.Vector3(...visitor.position),from:new T.Vector3(...visitor.position),facing:new T.Vector3(...visitor.facing),at:now,speed:0,radius:visitor.radius??groundRadius(),fromRadius:visitor.radius??groundRadius()};this.people.set(visitor.id,r);
-+      }
+       }
 +      if(visitor.wavePeer&&visitor.wave&&visitor.wave.id!==r.waveId&&visitor.wave.remainingMs>0){
 +        r.waveId=visitor.wave.id;
 +        r.waveUntil=now+Math.min(PLAYER_WAVE_MS,visitor.wave.remainingMs);
 +        r.replyUntil=now+4500;
-       }
++      }
 +      if(!visitor.wave)r.waveUntil=0;
 +      if(!visitor.wavePeer)r.replyUntil=0;
        const target=new T.Vector3(...visitor.position);r.speed=Math.min(SPRINT_SPEED,r.position.angleTo(target)*groundRadius()/Math.max(.1,(now-r.at)/1000));r.from.copy(r.position);r.fromRadius=r.radius;r.visitor=visitor;r.at=now;r.body.color.set(PALETTES[visitor.character]);if(r.avatar?.setAppearance(appearanceOf(visitor)))r.avatar.root.traverse(o=>{if(o instanceof T.Mesh)o.castShadow=false;});const head=r.low.children[1] as T.Mesh<T.BufferGeometry,T.MeshBasicMaterial>;head.material.color.set(SKIN_COLORS[appearanceOf(visitor).skin]);
@@ -5661,10 +5739,10 @@ index 1187765030e0e3a2d9971395814fd059c7280402..e626d2d8103d24d9de71aed2769c746d
 +  }
  }
 diff --git a/src/server/presence.ts b/src/server/presence.ts
-index 2e52112eb2e9bfaa74459f422816437680c265a7..ca6390a2cd2aa591ea9a69824fb33343d8796fe1 100644
+index 2e52112eb2e9bfaa74459f422816437680c265a7..c2ed4c7a0b8c3f2e4e3a44d110c5400f1bf9515c 100644
 --- a/src/server/presence.ts
 +++ b/src/server/presence.ts
-@@ -1,21 +1,65 @@
+@@ -1,21 +1,66 @@
 +import {CourtyardPairs,type PairGarden} from './courtyard-pair.ts';
 +import {isPairCommand,isPairSite,sameSite,type PairSite} from '../shared/courtyard-pair.ts';
 +import { isHeldBouquet, isBouquetCommand, type HeldBouquet } from '../shared/bouquet-handoff.ts';
@@ -5682,7 +5760,7 @@ index 2e52112eb2e9bfaa74459f422816437680c265a7..ca6390a2cd2aa591ea9a69824fb33343
 +type BenchLookup = (planetId:string,benchId:string)=>{position:Vec3;version:number}|undefined;
 +export interface WaveRole {kind:'owner'|'guest';until:number}
 +interface Entry {
-+  pairSite?:PairSite; pairReady:boolean;pairSequence:number;
++  meetingRoute?:string;pairSite?:PairSite; pairReady:boolean;pairSequence:number;
 +  bouquetClient?:boolean; bouquetReady?:boolean; flowers?:HeldBouquet; bouquetSequence:number;
 +  benchPose?:PlayerBenchPose;
 +  publicId:string;planetId:string;scope:string;facing:Vec3;seenAt:number;epoch?:number;
@@ -5720,10 +5798,11 @@ index 2e52112eb2e9bfaa74459f422816437680c265a7..ca6390a2cd2aa591ea9a69824fb33343
 -      if(Object.keys(body).some(k=>!['planetId','facing','scope','visitEpoch'].includes(k))||!validPosition(body.facing))throw new RequestError(400,'Send only the current planet and a finite unit facing direction.');
 +      const pairCommand=isPairCommand(body.pairCommand)?body.pairCommand:undefined;
 +      const bouquetCommand=isBouquetCommand(body.bouquetCommand)?body.bouquetCommand:undefined;
-+      if(Object.keys(body).some(k=>!['planetId','facing','scope','visitEpoch','waveClient','waveTo','photoClient','photoCommand','benchPose','bouquetReady','flowers','bouquetCommand','pairReady','pairSite','pairCommand'].includes(k))||!validPosition(body.facing)||
++      if(Object.keys(body).some(k=>!['planetId','facing','scope','visitEpoch','waveClient','waveTo','photoClient','photoCommand','benchPose','bouquetReady','flowers','bouquetCommand','pairReady','meetingRoute','pairSite','pairCommand'].includes(k))||!validPosition(body.facing)||
++        (body.meetingRoute!==undefined&&(!isWaveClient(body.waveClient)||typeof body.meetingRoute!=='string'||!body.meetingRoute.length||body.meetingRoute.length>160))||
 +        (body.pairReady!==undefined&&(body.pairReady!==true||!isWaveClient(body.waveClient)))||
 +        (body.pairSite!==undefined&&(!body.pairReady||!isPairSite(body.pairSite)))||
-+        (body.pairCommand!==undefined&&(!body.pairReady||!pairCommand))||
++        (body.pairCommand!==undefined&&(!body.pairReady&&!body.meetingRoute||!pairCommand))||
 +        (body.waveClient!==undefined&&!isWaveClient(body.waveClient))||
 +        (body.photoClient!==undefined&&(body.photoClient!==true||!isWaveClient(body.waveClient)))||
 +        (body.bouquetReady!==undefined&&(typeof body.bouquetReady!=='boolean'||!isWaveClient(body.waveClient)))||
@@ -5739,7 +5818,7 @@ index 2e52112eb2e9bfaa74459f422816437680c265a7..ca6390a2cd2aa591ea9a69824fb33343
        // A delayed request from the previous planet must not erase a newer visit.
        if(body.planetId!==self.planetId)throw new RequestError(409,'Your surface visit has changed.');
        const inside=self.location?.kind==='interior'?self.location:null,scope=inside?'home:'+inside.buildingId:'exterior';
-@@ -24,17 +68,96 @@ export function presenceStore(state:(id:string)=>PlayerState){
+@@ -24,17 +69,101 @@ export function presenceStore(state:(id:string)=>PlayerState){
        if(Math.abs(radial)>.35)throw new RequestError(400,'Facing must follow the planet surface.');
        const facing=inside?normalize([body.facing[0],0,body.facing[2]]):normalize(body.facing.map((v,i)=>v-radial*self.position[i]) as Vec3);
        if(!entries.has(id)&&entries.size>=MAX_PRESENCE)throw new RequestError(429,'This local presence service is full. Try again shortly.');
@@ -5758,11 +5837,12 @@ index 2e52112eb2e9bfaa74459f422816437680c265a7..ca6390a2cd2aa591ea9a69824fb33343
 +      const lastSequence=sameVisit?previous.bouquetSequence:0;
 +      const freshCommand=bouquetCommand?.action==='offer'&&bouquetCommand.sequence<=lastSequence?undefined:bouquetCommand;
 +      const pairReady=!!waveClient&&!!role&&body.pairReady===true;
-+      if(previous&&(!sameVisit||!pairReady))pairs.clear(previous.publicId);
++      const meetingRoute=waveClient&&role&&typeof body.meetingRoute==='string'?body.meetingRoute:undefined;
++      if(previous&&(!sameVisit||!(pairs.view(previous.publicId)?.site.kind==='meeting'?meetingRoute:pairReady)))pairs.clear(previous.publicId);
 +      const seq=sameVisit?previous.pairSequence:0;
-+      const pairAction=pairCommand?.action==='invite'&&pairCommand.sequence<=seq?undefined:pairCommand;
-+      const entry:Entry={pairSite:pairReady&&isPairSite(body.pairSite)?body.pairSite:undefined,pairReady,
-+        pairSequence:pairAction?.action==='invite'?pairAction.sequence:seq,bouquetClient,bouquetReady:body.bouquetReady===true,flowers,
++      const pairAction=(pairCommand?.action==='invite'||pairCommand?.action==='meet')&&pairCommand.sequence<=seq?undefined:pairCommand;
++      const entry:Entry={meetingRoute,pairSite:pairReady&&isPairSite(body.pairSite)?body.pairSite:undefined,pairReady,
++        pairSequence:pairAction?.action==='invite'||pairAction?.action==='meet'?pairAction.sequence:seq,bouquetClient,bouquetReady:body.bouquetReady===true,flowers,
 +        bouquetSequence:freshCommand?.action==='offer'?freshCommand.sequence:lastSequence,benchPose,publicId:sameVisit?previous.publicId:randomUUID(),planetId:self.planetId,scope,facing,seenAt:now,epoch,waveClient,
 +        role:waveClient?role:undefined,photoClient,wave:sameVisit&&waveClient&&role?previous.wave:undefined};
 +      entries.set(id,entry);
@@ -5794,11 +5874,14 @@ index 2e52112eb2e9bfaa74459f422816437680c265a7..ca6390a2cd2aa591ea9a69824fb33343
 +          else if(!loan&&e===guest)visibleFlowers=e.flowers;
 +        }
 +        const bound=pairs.peer(entry.publicId)===e.publicId;
-+        const pairMembers=entry.pairReady&&e.pairReady&&e.epoch===p.location?.visitEpoch&&party(entry,e,now);
++        const meetCompatible=!!entry.meetingRoute&&entry.meetingRoute===e.meetingRoute;
++        const meeting=bound?pairs.view(entry.publicId)?.site.kind==='meeting':pairAction?.action==='meet';
++        const bothReady=meeting?meetCompatible:entry.pairReady&&e.pairReady;
++        const pairMembers=bothReady&&e.epoch===p.location?.visitEpoch&&party(entry,e,now);
 +        // A late peer pulse may renew its lease. Freeze the round until then.
-+        if(bound&&entry.pairReady&&e.pairReady&&e.epoch===p.location?.visitEpoch&&!pairMembers)pairValidated=true;
-+        const pairSite=pairMembers&&wavePeer&&sameSite(entry.pairSite,e.pairSite)?entry.pairSite:undefined;
-+        if(pairMembers&&gardenFor&&(pairs.peer(entry.publicId)===e.publicId||pairSite&&pairAction?.action==='invite'&&pairAction.peerId===e.publicId)){
++        if(bound&&bothReady&&e.epoch===p.location?.visitEpoch&&!pairMembers)pairValidated=true;
++        const pairSite=entry.pairReady&&e.pairReady&&pairMembers&&wavePeer&&sameSite(entry.pairSite,e.pairSite)?entry.pairSite:undefined;
++        if(pairMembers&&gardenFor&&(pairs.peer(entry.publicId)===e.publicId||(pairAction?.action==='meet'&&meetCompatible||pairAction?.action==='invite'&&pairSite)&&pairAction.peerId===e.publicId)){
 +          const guest=entry.role!.kind==='guest';
 +          pairs.update(entry.role!.kind,guest?entry:e,guest?e:entry,guest?self:p,guest?p:self,
 +            ()=>gardenFor(id,self.planetId),!self.ground?.grounded&&pairAction?.action==='station'?undefined:pairAction,now);
@@ -5817,7 +5900,8 @@ index 2e52112eb2e9bfaa74459f422816437680c265a7..ca6390a2cd2aa591ea9a69824fb33343
 +          ?e.benchPose:undefined;
 +        const wave=wavePeer&&e.wave?.to===entry.publicId&&e.wave.until>now?
 +          {id:e.wave.id,remainingMs:e.wave.until-now}:undefined;
-+        nearby.push({...(pairSite?{pairSite}:{}),id:e.publicId,position:p.location?.kind==='interior'?p.location.position:p.position,facing:e.facing,character:p.character,
++        const meetingPeer=meetCompatible&&e.epoch===p.location?.visitEpoch&&party(entry,e,now);
++        nearby.push({...(meetingPeer?{meetingPeer:true as const}:{}),...(pairSite?{pairSite}:{}),id:e.publicId,position:p.location?.kind==='interior'?p.location.position:p.position,facing:e.facing,character:p.character,
 +          ...(bouquetPeer?{bouquetPeer:true as const}:{}),...(visibleFlowers?{bouquet:visibleFlowers}:{}),
 +          ...(wavePeer?{wavePeer:true}:{}),...(benchPose?{benchPose}:{}),...(wave?{wave}:{}),...(photoPeer?{photoPeer:true}:{}),
 +          ...(p.appearance?{appearance:p.appearance}:{}),...(p.ground?{radius:p.ground.radius,grounded:p.ground.grounded}:{})});
@@ -5841,7 +5925,7 @@ index 2e52112eb2e9bfaa74459f422816437680c265a7..ca6390a2cd2aa591ea9a69824fb33343
    };
  }
 diff --git a/src/shared/presence.ts b/src/shared/presence.ts
-index 7ce04b4e1c61c2007eae5e964e0bb3da7e601336..64d52e6f3296fdd64a11e4378c2652b2ee819c8e 100644
+index 7ce04b4e1c61c2007eae5e964e0bb3da7e601336..578ce557267995bf9f5db861495f06d81e064618 100644
 --- a/src/shared/presence.ts
 +++ b/src/shared/presence.ts
 @@ -1,4 +1,19 @@
@@ -5864,7 +5948,7 @@ index 7ce04b4e1c61c2007eae5e964e0bb3da7e601336..64d52e6f3296fdd64a11e4378c2652b2
 +export interface PlayerPhotoCommand { action:'invite'|'accept'|'cancel';id:string }
 +export interface PlayerPhotoSession { id:string;peerId:string;host:boolean;accepted:boolean;remainingMs:number }
 +export interface PlayerWave { id:string; remainingMs:number }
-+export interface Visitor {pairSite?:import('./courtyard-pair.ts').PairSite;bouquetPeer?:true;bouquet?:HeldBouquet;id:string;position:Vec3;facing:Vec3;character:Character;appearance?:import('./appearance.ts').SavedAppearance;radius?:number;grounded?:boolean;wavePeer?:true;wave?:PlayerWave;photoPeer?:true;benchPose?:PlayerBenchPose}
++export interface Visitor {meetingPeer?:true;pairSite?:import('./courtyard-pair.ts').PairSite;bouquetPeer?:true;bouquet?:HeldBouquet;id:string;position:Vec3;facing:Vec3;character:Character;appearance?:import('./appearance.ts').SavedAppearance;radius?:number;grounded?:boolean;wavePeer?:true;wave?:PlayerWave;photoPeer?:true;benchPose?:PlayerBenchPose}
 +export interface PresenceSnapshot {pair?:import('./courtyard-pair.ts').PairView;bouquetLoan?:BouquetLoan;bouquetPaused?:true;planetId:string;selfId:string;visitors:Visitor[];nearbyCount:number;ttlMs:number;scope?:string;visitEpoch?:number;waveSent?:PlayerWave;photoSession?:PlayerPhotoSession}
 diff --git a/src/server/blueprints.ts b/src/server/blueprints.ts
 index 694c966485bb57b8fc0308a8d4cd40323277745a..9196a7583c518d674eb3399ab52b6a167e8126d1 100644
