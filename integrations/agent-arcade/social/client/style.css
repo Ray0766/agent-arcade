@@ -490,6 +490,18 @@ button.message-quote { display:block; width:100%; font:inherit; color:inherit; b
   font-weight: 650;
   color: var(--ink);
 }
+.post-composer-audience select {
+  width:100%;
+  min-height:44px;
+  padding:0 .65rem;
+  font:inherit;
+  color:var(--ink);
+  background:var(--paper);
+  border:1px solid var(--line);
+  border-radius:8px;
+}
+.post-composer-audience select:focus-visible {outline:2px solid var(--plum);outline-offset:2px;}
+.post-private-label {color:var(--plum);}
 .post-draft-notice {
   border-inline-start: 3px solid var(--plum);
   background: var(--wash);

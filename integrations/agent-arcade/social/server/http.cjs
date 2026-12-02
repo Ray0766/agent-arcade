@@ -168,6 +168,8 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     return changeFeedLike(store,a,id,body);
   if(root==='friend-feed'&&parts.length===3&&action==='album'&&method==='GET')
     return store.friendAuthorAlbum(a,id,params.get('before'));
+  if(root==='friend-feed'&&parts.length===2&&method==='GET')
+    return {account:a,post:store.readFriendPost(a,id)};
   if (root==='friend-feed'&&parts.length===3&&method==='POST'&&action==='delete')
     return store.deleteFriendPost(a,id,body);
   if (root==='friend-feed'&&parts.length===3&&method==='POST'&&action==='edit')

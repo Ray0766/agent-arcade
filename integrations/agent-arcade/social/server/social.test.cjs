@@ -29,6 +29,67 @@ function client(base) {
   };
 }
 
+test('owner-only feed posts stay private across list, detail, album, interaction and edit',async t=>{
+  const store=new SocialStore(':memory:');
+  const server=createServer(store).listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(async()=>{
+    await new Promise(resolve=>server.close(resolve));
+    store.db.close();
+  });
+  const base=()=> 'http://127.0.0.1:'+server.address().port;
+  const author=client(base),friend=client(base);
+  const owner='audience_owner',viewer='audience_friend';
+  for(const [session,number] of [[author,owner],[friend,viewer]])
+    await session('/register',{number,password:'synthetic audience test',displayName:number});
+  const {request}=await author('/friend-requests',{number:viewer});
+  await friend('/friend-requests/'+request.id+'/accept',{});
+  const publish={expectedAccount:owner,clientId:'audience_private',text:'只给自己看的原正文',audience:'self'};
+  const oldPost=(await author('/friend-feed',{
+    expectedAccount:owner,clientId:'audience_default',text:'旧客户发布的内容',
+  })).post;
+  const privateText=(await author('/friend-feed',publish)).post;
+  const image={mime:'image/png',bytes:Buffer.from('audience image fixture'),digest:'audience-fixture'};
+  const privatePhoto=store.transaction(()=>store.publishFriendPost(owner,{...publish,text:'',clientId:'audience_image'},[image]));
+  const sharedPhoto=store.transaction(()=>store.publishFriendPost(owner,{
+    ...publish,audience:'friends',clientId:'audience_shared',text:'共享图片',
+  },[image]));
+  await author('/friend-feed',{...publish,clientId:'bad_audience',audience:null},400);
+  const listing=async (session,scope)=>(await session('/friend-feed?scope='+scope+'&comments=1')).posts;
+  assert.deepEqual((await listing(friend,'friends')).map(p=>p.id),[sharedPhoto.id,oldPost.id]);
+  assert.deepEqual((await listing(author,'mine')).map(p=>p.id),[sharedPhoto.id,privatePhoto.id,privateText.id,oldPost.id]);
+  assert.equal((await friend('/friend-feed/'+oldPost.id)).post.audience,'friends');
+  assert.equal((await author('/friend-feed/'+privateText.id)).post.text,publish.text);
+  const album='/friend-feed/'+owner+'/album';
+  assert.deepEqual((await friend(album)).photos.map(p=>p.id),[sharedPhoto.id]);
+  assert.deepEqual((await author(album)).photos.map(p=>p.id),[sharedPhoto.id,privatePhoto.id]);
+  assert.throws(()=>store.friendPostImage(viewer,String(privatePhoto.id),'1'),{code:'unknown_post_image'});
+  assert.deepEqual(store.friendPostImage(owner,String(privatePhoto.id),'1').bytes,Uint8Array.from(image.bytes));
+  const hidden='/friend-feed/'+privateText.id;
+  const missing=await friend('/friend-feed/99999999',undefined,404);
+  assert.deepEqual(await friend(hidden,undefined,404),missing);
+  assert.deepEqual(await friend(hidden+'/comments',undefined,404),missing);
+  assert.deepEqual(await friend(hidden+'/comments',{expectedAccount:viewer,clientId:'audience_comment',text:'不能评论'},404),missing);
+  assert.deepEqual(await friend(hidden+'/like',{expectedAccount:viewer,active:true},404),missing);
+  await friend(hidden+'/report',{reason:'不能举报'},404,{'X-Social-Account':viewer});
+  assert.equal((await author(hidden+'/like',{expectedAccount:owner,active:true})).likes.count,1);
+  await author(hidden+'/comments',{expectedAccount:owner,clientId:'audience_self_comment',text:'自己的记号'});
+  assert.equal((await author(hidden+'/comments')).comments[0].text,'自己的记号');
+  await friend(hidden+'/edit',{expectedAccount:viewer,expectedText:publish.text,text:'改写'},404);
+  const {post:edited}=await author(hidden+'/edit',{expectedAccount:owner,expectedText:publish.text,text:'修改后的私密文字'});
+  assert.equal(edited.audience,'self');
+  assert.equal((await author('/friend-feed',publish)).post.text,edited.text);
+  await author('/friend-feed',{...publish,audience:'friends'},409);
+  await author(hidden+'/edit',{expectedAccount:owner,expectedText:edited.text,text:'尝试公开',audience:'friends'},400);
+  assert.deepEqual(await friend(hidden,undefined,404),missing);
+  // Older service versions use removed_at IS NULL for all feed readers.
+  assert.deepEqual(store.all('SELECT id FROM friend_posts WHERE removed_at IS NULL ORDER BY id').map(p=>p.id),
+    [oldPost.id,sharedPhoto.id]);
+  await author('/friend-feed/'+privatePhoto.id+'/delete',{expectedAccount:owner});
+  assert.throws(()=>store.friendPostImage(owner,String(privatePhoto.id),'1'),{code:'unknown_post_image'});
+  assert.equal(store.one('SELECT count(*) AS n FROM friend_post_images WHERE post=?',privatePhoto.id).n,0);
+});
+
 test('author album pages contain only visible images by that author',async t=>{
   const store=new SocialStore(':memory:');
   const server=createServer(store).listen(0,'127.0.0.1');

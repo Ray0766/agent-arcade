@@ -7,13 +7,13 @@ function feedLikeSummary(store,viewer,post){
     FROM friend_post_likes l
     WHERE l.post=$post AND (
       l.account=$author OR
-      ($kind='human' AND EXISTS (
+      ($shared=1 AND $kind='human' AND EXISTS (
         SELECT 1 FROM friend_chats WHERE first_user=min(l.account,$author) AND second_user=max(l.account,$author)
       )) OR
-      ($kind='ai' AND EXISTS (
+      ($shared=1 AND $kind='ai' AND EXISTS (
         SELECT 1 FROM ai_feed_follows WHERE account=l.account AND role=$author
       ))
-    )`,{$viewer:viewer,$post:post.id,$author:post.author.number,$kind:post.author.kind});
+    )`,{$viewer:viewer,$post:post.id,$author:post.author.number,$kind:post.author.kind,$shared:Number(post.audience!=='self')});
   return {count,mine:Boolean(mine)};
 }
 

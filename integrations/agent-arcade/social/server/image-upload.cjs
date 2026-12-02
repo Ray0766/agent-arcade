@@ -65,7 +65,7 @@ async function readFeedPostUpload(req){
         if(typeof value==='string')fail(400,'feed_request','动态图片格式无效');
         files.push(value);
       }else{
-        if(!['clientId','text','expectedAccount'].includes(name)||typeof value!=='string'||Object.hasOwn(body,name))
+        if(!['clientId','text','expectedAccount','audience'].includes(name)||typeof value!=='string'||Object.hasOwn(body,name))
           fail(400,'feed_request','发布请求无效');
         body[name]=value;
       }
