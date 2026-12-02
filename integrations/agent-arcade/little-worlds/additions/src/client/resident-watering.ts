@@ -4,7 +4,8 @@ import { objectHeight, objectRadius, type PlacedObject } from '../shared/planets
 import type { GroundPose, GroundWorld } from '../shared/physics/world.ts';
 import { canWalkTutorialConnector } from '../shared/tutorial-navigation.ts';
 import { distance, type Vec3 } from '../shared/world.ts';
-import { aimWaterStream, buildWateringCan, WATER_COLOR, wateringCanMouth } from './watering-tool.ts';
+import { ART_PALETTE } from './art-profile.ts';
+import { aimWaterStream, buildWateringCan, wateringCanMouth } from './watering-tool.ts';
 
 type ModelLookup = (id: string) => T.Object3D | undefined;
 export type ResidentWateringPlan = { pot: PlacedObject; model: T.Object3D; approach: Vec3 };
@@ -51,8 +52,11 @@ export class ResidentWateringTool {
     const mesh=new T.Mesh(geometry,new T.MeshStandardMaterial({color}));
     mesh.position.set(...position);mesh.scale.set(...size);parent.add(mesh);
     return mesh;
-  });
-  private readonly stream=new T.Mesh(new T.CylinderGeometry(.5,.5,1,8),new T.MeshBasicMaterial({color:WATER_COLOR}));
+  }, {body:ART_PALETTE.cream,spout:ART_PALETTE.gold});
+  private readonly stream=new T.Mesh(new T.CylinderGeometry(.5,.5,1,8),new T.MeshBasicMaterial({color:'#b8ebe7'}));
+  private readonly wristRotation=new T.Quaternion();
+  private readonly canPitch=new T.Quaternion();
+  private readonly pitchAxis=new T.Vector3(1,0,0);
   endpoints: { start:number[]; end:number[] } | null=null;
 
   constructor(scene:T.Scene, root:T.Object3D) {
@@ -69,14 +73,19 @@ export class ResidentWateringTool {
   draw(elapsed:number, end:T.Vector3) {
     const {arm,elbow}=this;
     const lift=T.MathUtils.smoothstep(elapsed,0,.48)*(1-T.MathUtils.smoothstep(elapsed,2.1,2.65));
-    arm.rotation.set(-.88*lift,0,-.10);
-    elbow.rotation.x=-.16-.53*lift;
-    elbow.rotation.z=0;
-    this.can.rotation.x=.48-arm.rotation.x-elbow.rotation.x;
+    // Leave room between the coat and the grip without moving the hand off its joint.
+    arm.rotation.x=T.MathUtils.lerp(arm.rotation.x,-1.03,lift);
+    arm.rotation.z=T.MathUtils.lerp(arm.rotation.z,-.64,lift);
+    elbow.rotation.x=T.MathUtils.lerp(elbow.rotation.x,-.36,lift);
+    elbow.rotation.z=T.MathUtils.lerp(elbow.rotation.z,-.10,lift);
+    // Cancel the forearm's pitch and roll around the grip; tip the spout separately.
+    this.wristRotation.copy(arm.quaternion).multiply(elbow.quaternion);
+    this.canPitch.setFromAxisAngle(this.pitchAxis,.12+.50*lift);
+    this.can.quaternion.copy(this.wristRotation).invert().multiply(this.canPitch);
     this.can.visible=true;
     const mouth=wateringCanMouth(this.can);
     this.stream.visible=elapsed>=.48&&elapsed<2.1;
-    if(this.stream.visible) aimWaterStream(this.stream,mouth,end,.028);
+    if(this.stream.visible) aimWaterStream(this.stream,mouth,end,.046);
     this.endpoints=this.stream.visible?{start:mouth.toArray(),end:end.toArray()}:null;
   }
 
