@@ -1592,7 +1592,7 @@ index 7a870819b29ebed6159a71a69de0600400265e76..bf706cd6fa139b03cabbd15bbdea1995
 +  language = saved === 'en' || saved === 'zh' ? saved : fallback;
    document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'en';
 diff --git a/src/client/main.ts b/src/client/main.ts
-index 0639a7b2e636be2963ca2599618308f12632025a..3eae16691eda4438e4bd293f343e1d2ade0edb31 100644
+index 0639a7b2e636be2963ca2599618308f12632025a..26ce6e75f49e0ca33bb8ab5f9edba98fbd345576 100644
 --- a/src/client/main.ts
 +++ b/src/client/main.ts
 @@ -26,14 +26,25 @@ import { mountOnboarding } from './onboarding.ts';
@@ -1798,7 +1798,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..3eae16691eda4438e4bd293f343e1d2a
 +  const recommendation=landmark&&exhibit?.planet.courtyardRecommendation;
 +  const zh=document.documentElement.lang.startsWith('zh');
 +  const recommendationLabel=recommendation
-+    ? recommendation.kind==='bed' ? (zh?'推荐 · 搭花':'HOST · FLOWERS') : (zh?'推荐 · 拾叶':'HOST · LEAF')
++    ? recommendation.kind==='bed' ? (zh?'推荐 · 搭花':'HOST · FLOWERS') : recommendation.kind==='radio' ? (zh?'推荐 · 接奏':'HOST · RADIO') : (zh?'推荐 · 拾叶':'HOST · LEAF')
 +    : undefined;
 +  const plaqueButton=!!recommendation&&friendVisitApproved&&!!standing?.grounded&&!overview&&
 +    !!landmark&&distance(walker.up.toArray() as Vec3,landmark.position,groundRadius())<2.55&&
@@ -2474,7 +2474,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..3eae16691eda4438e4bd293f343e1d2a
  async function startInitialVisit(){
    initialStateReady=false;welcomeCommitted=false;welcome.stage('connecting');
 diff --git a/src/client/messages.ts b/src/client/messages.ts
-index d70699bd82d9f5a8977872996503a0f5100d8343..5678980209a1869f1093e9d87a14015ae19b24c0 100644
+index d70699bd82d9f5a8977872996503a0f5100d8343..fd0a292b3048a114d534bc882c5b9ce44c4177a0 100644
 --- a/src/client/messages.ts
 +++ b/src/client/messages.ts
 @@ -1,6 +1,27 @@
@@ -2489,8 +2489,8 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..5678980209a1869f1093e9d87a14015a
 +  "That note was different. Try the phrase again.": "这一音对不上，再听一遍就能重试。",
 +  "You echoed the whole phrase!": "接上了，三音都对！",
 +  "Your planet changed. Choose a recommendation again.": "星球布局已更新，请重新选择推荐。",
-+  "Choose a saved courtyard planting.": "请选择一项已摆放的院落花木。",
-+  "No safe route to this planting. Choose another courtyard planting.": "这项花木当前没有安全路线，请换一项推荐。",
++  "Choose a saved courtyard destination.": "请选择已摆放的院落推荐物件。",
++  "No safe route to this destination. Choose another courtyard item.": "当前没有安全路线可到这件物品，请换一项推荐。",
 +  "Gently shake the tree": "轻摇金叶树",
 +  "A leaf is falling.": "一片金叶正落下来。",
 +  "Walk to the fallen leaf.": "金叶落地了，走近就能拾起。",
@@ -3230,7 +3230,7 @@ index fb01ffaebf2bdb880563ee0e1fdbbc7a26ddaae6..f18a5dd6ff659caa6912fa5b4f404896
      root.visible = input.visible !== false;
      details.visible = input.quality === 'beautiful' && diagnostics.detailTriangles > 0;
 diff --git a/src/client/world-guide.ts b/src/client/world-guide.ts
-index f533e71cfc73d2be94e83498c99214dc9d9a3057..cb738135851dc9bdc1d9f15ffde70eeae31002c1 100644
+index f533e71cfc73d2be94e83498c99214dc9d9a3057..b1854bdaeae7517bfc542a57be7b90c6ac9b76ff 100644
 --- a/src/client/world-guide.ts
 +++ b/src/client/world-guide.ts
 @@ -6,21 +6,73 @@ import type { GroundWorld } from '../shared/physics/world.ts';
@@ -3310,7 +3310,7 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..cb738135851dc9bdc1d9f15ffde70eea
    const actor=courier('fern');actor.root.name='world-guide';actor.root.visible=false;scene.add(actor.root);
    const route=createTutorialRoute(scene,{surfacePoint(normal,offset=0){const w=current?.world;return normal.clone().setLength(w?w.support(normal.toArray() as Vec3,w.radius(normal.toArray() as Vec3)+.45).radius+offset:10+offset);}});
    const open=document.createElement('button');open.id='world-guide-open';open.type='button';document.querySelector('.minimal-bar')?.append(open);
-@@ -28,69 +80,388 @@ export function createWorldGuide(scene: T.Scene, release: () => void) {
+@@ -28,69 +80,394 @@ export function createWorldGuide(scene: T.Scene, release: () => void) {
    const homeOpen=document.createElement('button');homeOpen.id='world-guide-home';homeOpen.type='button';homeOpen.hidden=true;document.body.append(homeOpen);
    const homeChat=document.createElement('button');homeChat.id='world-guide-chat-home';homeChat.type='button';homeChat.hidden=true;document.body.append(homeChat);
    const bubble=document.createElement('section');bubble.id='world-guide-dialog';bubble.hidden=true;bubble.dataset.i18nVerbatim='';bubble.setAttribute('role','dialog');bubble.setAttribute('aria-modal','false');bubble.setAttribute('aria-labelledby','world-guide-title');
@@ -3462,7 +3462,7 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..cb738135851dc9bdc1d9f15ffde70eea
 +    const rosterKey = JSON.stringify([lang, roster.map(({id,name})=>[id,name])]);
 +    const activityKey = JSON.stringify(roster.map(({activityLabel})=>activityLabel));
 +    const help=el<HTMLDetailsElement>('help'), feedback=el('route-feedback');
-+    const key=[lang,topic,selected,visitorHome,help.open,canGuideToCourtyard,available,aboard,nearShip,current?.indoor,current?.online,route.diagnostics.reason,actor.root.visible,talking,ai?.revision,rosterKey,activityKey,residentId,recommendation?.objectId,recommendationArrival,notice?.kind,notice?.resident?.name].join('|');if(key===lastPaint)return;lastPaint=key;
++    const key=[lang,topic,selected,visitorHome,help.open,canGuideToCourtyard,available,aboard,nearShip,current?.indoor,current?.online,route.diagnostics.reason,actor.root.visible,talking,ai?.revision,rosterKey,activityKey,residentId,recommendation?.objectId,recommendation?.kind,recommendationArrival,notice?.kind,notice?.resident?.name].join('|');if(key===lastPaint)return;lastPaint=key;
 +    el('visit-home').hidden=!visitorHome;
 +    el('intro').hidden=visitorHome;
 +    if(visitorHome&&feedback.parentElement===help)help.before(feedback,el('walk'));
@@ -3505,7 +3505,10 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..cb738135851dc9bdc1d9f15ffde70eea
 +    el('intro').textContent=embedded?(zh?'选择玩法帮助或查看地面路线。':'Choose a help topic or view ground directions.'):actor.root.visible?(zh?'我在你身边。可在右侧聊天，或展开固定帮助查看地面路线。':'I am beside you. Chat on the right, or open fixed help for ground directions.'):(zh?'附近没有安全的站立空位，仍可在此聊天或查看固定帮助。':'There is no safe standing space nearby; chat and fixed help remain available here.');
 +    const topics: readonly GuideTopic[] = visitorHome?GUIDE_TOPICS.filter(value=>value!=='visit'):GUIDE_TOPICS;
 +    el('topics').replaceChildren(...topics.map(value=>{const b=document.createElement('button');b.type='button';b.textContent=topicName(value,lang);b.dataset.topic=value;b.setAttribute('aria-pressed',String(topic===value));b.onclick=()=>select(value);return b;}));
-+    el('answer').textContent=topic==='courtyard'?courtyardHelp[lang]:topic==='resident'?residentHelp[lang]:topic==='recommendation'?(zh?'沿地面箭头走到推荐地点。':'Follow the arrows to the recommended spot.'):GUIDE_HELP[topic][lang];
++    const recommendationHelp = recommendation?.kind === 'radio'
++      ? (zh ? '沿地面箭头走到收音机旁，再选一首曲子，点「接奏一句」。' : 'Follow the ground arrows to the radio, then choose a track and select “Play a phrase”.')
++      : (zh ? '沿地面箭头走到推荐地点。' : 'Follow the arrows to the recommended spot.');
++    el('answer').textContent=topic==='courtyard'?courtyardHelp[lang]:topic==='resident'?residentHelp[lang]:topic==='recommendation'?recommendationHelp:GUIDE_HELP[topic][lang];
      el('availability').textContent=aboard?(zh?'你已在飞船中，请使用目的地与航程控制。':'You are already aboard; use the destination and trip controls.'):!current?.online?(zh?'当前离线。可以阅读本地帮助；重连后再继续路线。':'Offline. Local help is available; reconnect before continuing the route.'):current.indoor?(topic==='visit'?(zh?'第 1 步：关闭对话，从房门出去。第 2 步：室外地面箭头会继续指向飞船。':'Step 1: close this chat and leave through the room door. Step 2: ground arrows outside continue to your ship.'):(zh?'室内可交谈；请先出门，再显示室外目的地路线。':'You can talk indoors. Go outside before showing a route to an outdoor destination.')):nearShip?(zh?'飞船就在这里。关闭对话，按 E 或点击“登上飞船”，再选择目的地。':'Your ship is here. Close this chat, press E or choose Board your ship, then pick a destination.'):!available?(zh?'这里没有可用的步行目的地；请使用固定帮助。':'There is no walking destination here; use the fixed help.'):selected?(route.diagnostics.connected?(zh?'地面箭头已显示。向导不会领路；请自己沿路线行走。':'Ground arrows are shown. Sprout stays here; walk the route yourself.'):(zh?'正在确认安全路线。若无法连通，请回到附近石板路再试。':'Checking a safe route. If no route connects, return to the nearby stone path and try again.')):(zh?'点一个目的地，显示地面导航。':'Choose a destination to show ground directions.');
 -    ai.paint();
 -    el('walk').textContent=zh?'关闭并行走':'Close and walk';el('details').textContent=zh?'与向导交谈':'Talk to guide';el('stop').textContent=zh?'清除路线':'Clear route';el('close').setAttribute('aria-label',zh?'关闭向导':'Close guide');
@@ -3710,7 +3713,10 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..cb738135851dc9bdc1d9f15ffde70eea
 +      if (route.diagnostics.reason === 'arrived') {
 +        selected = null;
 +        route.root.visible = false;
-+        recommendationArrival = language()==='zh'?'已抵达推荐地点':'Arrived at the recommended spot';
++        const zh = language() === 'zh';
++        recommendationArrival = recommendation?.kind === 'radio'
++          ? (zh ? '已到收音机旁 · 选曲后点「接奏一句」' : 'At the radio · choose a track and select “Play a phrase”')
++          : (zh ? '已抵达推荐地点' : 'Arrived at the recommended spot');
 +      } else if (!route.diagnostics.connected) route.root.visible = false;
 +    }
 +    if (selected === 'resident' && route.root.visible) {
@@ -3980,7 +3986,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..2c8040f72606b333b106dd4a392c9124
        type = ({ '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg':'image/jpeg', '.jpeg':'image/jpeg','.webp':'image/webp','.ktx2':'image/ktx2','.wasm':'application/wasm','.json':'application/json','.hdr':'image/vnd.radiance' } as Record<string, string>)[extname(path)] ?? 'application/octet-stream';
      }
 diff --git a/src/server/store.ts b/src/server/store.ts
-index 78de6a6d453b52aed7cc7567eac6ad492a624c92..96320206e3c433f48d11883fedfa23ad6ceddd13 100644
+index 78de6a6d453b52aed7cc7567eac6ad492a624c92..f8b7c2e40ce715b1b6f9556197d25f9c5d89cdf8 100644
 --- a/src/server/store.ts
 +++ b/src/server/store.ts
 @@ -1,3 +1,8 @@
@@ -4111,13 +4117,13 @@ index 78de6a6d453b52aed7cc7567eac6ad492a624c92..96320206e3c433f48d11883fedfa23ad
 +        throw new RequestError(403,'Only the planet owner can change the courtyard recommendation.');
 +      if (Object.keys(body).some(key=>!['planetId','objectId','expectedObjectId','expectedRevision','visitEpoch'].includes(key)) ||
 +          !(objectId === null || typeof objectId === 'string') || !(expectedObjectId === null || typeof expectedObjectId === 'string') ||
-+          !Number.isSafeInteger(body.expectedRevision)) throw new RequestError(400,'Choose a saved courtyard planting.');
++          !Number.isSafeInteger(body.expectedRevision)) throw new RequestError(400,'Choose a saved courtyard destination.');
 +      homes.exterior(id,body.visitEpoch);
 +      if (row(id).planet_id !== planetId || navigation.flight(id).mode !== 'ground')
 +        throw new RequestError(409,'Land on your home planet first.');
 +      const planet = planets.view(id,planetId);
 +      if (objectId && !courtyardRecommendation(planet,ground.world(planetId),objectId))
-+        throw new RequestError(409,'No safe route to this planting. Choose another courtyard planting.');
++        throw new RequestError(409,'No safe route to this destination. Choose another courtyard item.');
 +      recommendations.save(planetId,Number(expectedRevision),expectedObjectId,objectId);
 +      return universe(id);
 +    },
