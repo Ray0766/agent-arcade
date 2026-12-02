@@ -361,6 +361,7 @@ dialog{border:1px solid var(--line);border-radius:20px;padding:16px;color:var(--
 .row[data-chat-id][aria-current=true] {background:#f1e0e9; box-shadow:none;}
 .conversation-copy {min-width:0; display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:baseline; gap:3px 6px;}
 .conversation-copy > small {grid-column:1/-1; font-size:13px;}
+.conversation-summary-photo {display:inline-block;width:36px;height:26px;object-fit:contain;vertical-align:middle;margin-inline-end:6px;border-radius:3px;}
 .conversation-copy > small.conversation-draft-match {
   display:-webkit-box;
   -webkit-box-orient:vertical;

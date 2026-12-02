@@ -45,6 +45,19 @@ function build(tag, className, text = '') {
   return element;
 }
 
+function summaryPhoto(item,account){
+  const id=item.lastPhotoId,revision=item.draftAnchor?.revision;
+  if(!account||!revision||!id||id!==item.lastMessage?.id||item.friendRemoved)return;
+  const image=build('img','conversation-summary-photo');
+  image.alt='';
+  image.loading='lazy';
+  image.decoding='async';
+  image.addEventListener('error',()=>image.remove(),{once:true});
+  image.src='./api/v1/conversations/'+encodeURIComponent(item.id)+'/messages/'+id+'/thumbnail?'+
+    new URLSearchParams({account,revision});
+  return image;
+}
+
 export function mountConversationList(directory, render, savePin, hasUnread, markUnread, markRead, saveMute) {
   const search = build('div','conversation-search');
   search.hidden = true;
@@ -230,13 +243,15 @@ export function mountConversationList(directory, render, savePin, hasUnread, mar
 
   function paintDraft(row,text) {
     const preview=previews.get(row);
-    if(!preview||preview.draft===text)return;
+    if(!preview||Object.hasOwn(preview,'draft')&&preview.draft===text)return;
     preview.draft=text;
     if(text){
       preview.small.replaceChildren(build('span','conversation-draft-label','草稿'),' ',text);
       row.removeAttribute('aria-label');
     }else{
       preview.small.textContent=preview.original;
+      const image=summaryPhoto(preview.item,account);
+      if(image)preview.small.prepend(image);
       if(preview.label!==null)row.setAttribute('aria-label',preview.label);
     }
   }
@@ -312,7 +327,7 @@ export function mountConversationList(directory, render, savePin, hasUnread, mar
         const small=row.querySelector('.conversation-copy > small');
         if(small&&draftOf){
           const draft=visibleDrafts.get(item.id);
-          previews.set(row,{small,original:small.textContent,label:row.getAttribute('aria-label')});
+          previews.set(row,{small,item,original:small.textContent,label:row.getAttribute('aria-label')});
           small.classList.toggle('conversation-draft-match',Boolean(draftQuery&&normalName(draft).includes(draftQuery)));
           paintDraft(row,draftExcerpt(draft,draftQuery));
         }
