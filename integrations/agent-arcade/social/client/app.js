@@ -1840,6 +1840,28 @@ function sameRun(a,b){
   const first=new Date(a.createdAt),last=new Date(b.createdAt);
   return first.toDateString()===last.toDateString()&&last-first>=0&&last-first<300000;
 }
+function emptyGroupHistory(group,account) {
+  const panel=empty('还没有可见消息。先打个招呼。');
+  panel.classList.add('empty-group-history');
+  const members=el('ul',null,'empty-group-members');
+  members.setAttribute('aria-label','群成员');
+  const owner=group.members.find(member=>member.number===group.ownerNumber);
+  const self=group.members.find(member=>member.number===account&&member!==owner);
+  const others=group.members.filter(member=>member!==owner&&member!==self);
+  const preview=[owner,...others.slice(0,4-Number(Boolean(owner))-Number(Boolean(self))),self].filter(Boolean);
+  for(const member of preview){
+    const name=groupMemberName(member);
+    const flags=[member.number===group.ownerNumber&&'群主',member.number===account&&'我',member.kind==='ai'&&'AI'].filter(Boolean);
+    const item=el('li');
+    item.append(member.kind==='human'?personAvatar(member):avatar(name,member.number),el('strong',name));
+    if(flags.length)item.append(el('span',flags.join(' · '),'minor'));
+    members.append(item);
+  }
+  panel.append(members);
+  if(group.members.length>preview.length)
+    panel.append(button('查看全部 '+group.members.length+' 位成员',()=>showGroupMembers(conversation)));
+  return panel;
+}
 function renderHistory(scroll) {
   const oldTop=historyView.scrollTop, oldHeight=historyView.scrollHeight;
   const imageButtons=new Map([...historyView.querySelectorAll('[data-image-id]')]
@@ -1856,7 +1878,10 @@ function renderHistory(scroll) {
   const rows=visibleHistory();
   if(historyContext)nodes.push(latestHistoryButton);
   if(historyContext?.older??older) nodes.push(olderButton);
-  if(!rows.length) nodes.push(empty(conversation?.requiresAiCloudConsent?'在上方开启云聊天后，就可以和她打招呼。':'还没有消息。先打个招呼。'));
+  if(!rows.length){
+    if(conversation?.type==='group'&&!historyContext&&!older)nodes.push(emptyGroupHistory(conversation,user.number));
+    else nodes.push(empty(conversation?.requiresAiCloudConsent?'在上方开启云聊天后，就可以和她打招呼。':'还没有消息。先打个招呼。'));
+  }
   for(const [index,message] of rows.entries()) {
     const previous=rows[index-1], next=rows[index+1];
     const day=new Date(message.createdAt).toDateString();
@@ -2279,7 +2304,7 @@ async function sync() {
           })||conversation.members.some(member=>member.groupNickname&&!currentMembers.has(member.number));
           conversation=active;showChatHeader();
           if(dialog.open&&dialog.dataset.memberPanel===active.id)showGroupMembers(active);
-          if(memberAppearanceChanged)renderHistory('keep');
+          if(memberAppearanceChanged||active.type==='group'&&!visibleHistory().length)renderHistory('keep');
         }
       }
 
