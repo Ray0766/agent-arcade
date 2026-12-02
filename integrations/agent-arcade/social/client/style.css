@@ -552,7 +552,8 @@ button.message-quote { display:block; width:100%; font:inherit; color:inherit; b
   resize: vertical;
   line-height: 1.6;
 }
-.feed-image-preview .post-photo-caption-toggle {min-height:36px;padding:0 .25rem;font-size:.8rem;}
+.post-composer[data-composing] > :not(.photo-compose) {display:none;}
+.post-composer-gallery :is(.post-photo-caption-toggle,.post-photo-adjust) {min-height:36px;padding:0 .25rem;font-size:.8rem;}
 .post-photo-caption-toggle[aria-expanded=true] {color:var(--plum);background:var(--select);border-color:var(--plum);}
 .post-photo-caption-editor {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:6px 8px;padding:8px 10px;background:var(--wash);border-inline-start:2px solid var(--plum);}
 .post-photo-caption-editor label {grid-column:1/-1;}
