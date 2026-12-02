@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "83a6abf5329c20d93ed2531f1406f04a8f794ae5",
-  "worldTree": "0226f5c2a42c41e72879a2c308c6ee158dfe78ea",
-  "patchSHA256": "3dca6426ebdcbe7c0a222a379f463aa1edbd450114246e223070ded12874d672",
+  "worldRevision": "833abc61f64658d0b9dce2b98d0238d5d7366a2e",
+  "worldTree": "8b55a00d364d406c0be70af3f64ec573fa795882",
+  "patchSHA256": "9ccc0615f0c4dad4a93f66c54c4e6dfe96171a95ef970ac4083be65ac46ee87e",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -707,6 +707,24 @@
       "sha256": "1d85ad5104bc1b6f40aaa5d2f7238278d181c59c59bdffc1cbd7b3d47e2f59e5"
     },
     {
+      "path": "src/client/home-chair-seat.ts",
+      "action": "A",
+      "blob": "a0413122c466e377406b952aea643ad6ff463b5a",
+      "sha256": "efb5b1c1c464cd7c1417885edb56a953631e01330da12452c9c0455e7d644d07"
+    },
+    {
+      "path": "src/client/home-courtyard-puzzle.css",
+      "action": "A",
+      "blob": "a01bb71ac6e96d0c40b0858b9705c316dbbf7383",
+      "sha256": "8e63f00e55559556bba84ff0d14103a841184517b34490913e291ed91a123a91"
+    },
+    {
+      "path": "src/client/home-courtyard-puzzle.ts",
+      "action": "A",
+      "blob": "40529d7bfa3a9c1745e73df5a693a140c9bf397b",
+      "sha256": "d96be69b7f51a07b1a68ee95e69af5223bf8798aae34652a49392d9b0dbd782e"
+    },
+    {
       "action": "A",
       "path": "src/client/home-furniture-models.ts",
       "blob": "744112358c9bde70352b60d9b71e13cf59549567",
@@ -721,8 +739,8 @@
     {
       "action": "M",
       "path": "src/client/home-interior.ts",
-      "blob": "32484394bb4e9a7fb83ed89d14065b710c765e2e",
-      "sha256": "219a74537f7f8c52bb91b313fb7ff6591685a182f4591bf6305ed771a0654921"
+      "blob": "faaa8d2c33ad1a7fb6d502ea550641540fe14b94",
+      "sha256": "7521dc114349c50cbb918680ee2d77122ad851410a897a96a4a4348032f8d33c"
     },
     {
       "path": "src/client/home-journal.css",
@@ -769,8 +787,8 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "aa9eb3e3f00ec4bbb7b2a16504fbdf5e3499597d",
-      "sha256": "fc1b838b1ac95f260f2906b778cbeb54868c201cd8a9ad27cc67778bb9845b72"
+      "blob": "170c5304818ece59b0a94beda95f68ae283f9947",
+      "sha256": "1c8f13ed175d30802dd7ef3b5237b36dbf53ba78a9febd8afcd499c4690df964"
     },
     {
       "action": "M",
@@ -1105,8 +1123,8 @@
     {
       "path": "src/server/home.ts",
       "action": "M",
-      "blob": "dbc81f8e99c73cd9436560867ae68874d6b02090",
-      "sha256": "7d92705ea13ead721fba4243c090b583fc8cfee47674252dd038f5b2394943e4"
+      "blob": "f0c4f681c2e724ae8ce50727e1241cd2b9b60c08",
+      "sha256": "b89cb051436b8834a35977420bef20c6c29c552b041d4474b2a87dbf03a5336f"
     },
     {
       "action": "M",
@@ -1177,8 +1195,8 @@
     {
       "path": "src/shared/home.ts",
       "action": "M",
-      "blob": "6e5702f0649eaee503697d44d8b556933254e8a0",
-      "sha256": "5a0cd3ef91c96640bf8a65cb3124877020a71009343c705206fae8b31e51fce9"
+      "blob": "4bf486557b5742997934003a2b70a8ee0fc7f1c5",
+      "sha256": "2bf47b68b127aec7f5fbeb71c59020c703cc77b67edd19955d10b1cf52165e48"
     },
     {
       "action": "A",
