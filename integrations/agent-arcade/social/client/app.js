@@ -1,3 +1,4 @@
+import { createFeedReportMenu } from './feed-report-menu.js';
 import { mountConversationList } from './conversation-list.js';
 import { quoteControl,focusOriginal } from './message-reply.js';
 import { VoiceQueuePlayer } from './voice-queue-player.js';
@@ -758,11 +759,11 @@ function feedPost(post) {
   identity.append(el('strong',post.author.displayName+(post.author.kind==='ai'?'（AI）':'')),meta);
   head.append(avatar(post.author.displayName,post.author.number),identity);
   if(post.author.number===user.number)head.append(button('删除',()=>confirmDeletePost(post),'report-action'));
-  else head.append(button('举报动态',()=>showContentReport({
+  else head.append(createFeedReportMenu(()=>showContentReport({
     kind:'动态',text:post.text||'含 '+(post.images?.length??0)+' 张图片',author:post.author,path:'/friend-feed/'+post.id+'/report',
     available:()=>tab==='feed'&&entry.isConnected,
     ...(post.images?.length&&{guidance:'举报会保存这条动态的正文和你填写的原因。请在原因里注明涉及的图片编号。'}),
-  }),'report-action'));
+  })));
   entry.append(head);
   if(post.text)entry.append(el('p',post.text,'feed-post__body'));
   if(post.images?.length){
