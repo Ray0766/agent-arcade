@@ -1,0 +1,4 @@
+body:not(.in-space,.building,.home-interior-active) .interaction[data-visit-resident-chat] { display:block !important; }
+#visit-resident-chat:not([hidden]) { display:flex; flex-wrap:wrap; justify-content:center; gap:6px; margin-top:6px; }
+#visit-resident-chat button { min-height:44px; }
+#visit-resident-chat [role=status]:not(:empty) { padding:6px 10px; background:var(--ui-panel); color:var(--ink); border-radius:4px; }
