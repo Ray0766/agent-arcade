@@ -468,6 +468,44 @@ class SocialStore {
     if(person.kind==='ai')Object.assign(person,this.one('SELECT owner AS aiOwner FROM personal_ai WHERE ai=?',account));
     return person;
   }
+  humanContact(account,person,sendRequest) {
+    const target=person.number;
+    const direct=this.direct(account,target);
+    if(direct)return {person,chat:direct.id};
+    const pending=this.one(`SELECT * FROM requests WHERE state='pending'
+      AND min(sender,recipient)=? AND max(sender,recipient)=?`,...[account,target].sort());
+    if(pending)return {person,[pending.sender===account?'outgoing':'incoming']:this.requestView(pending)};
+    return sendRequest?{person,outgoing:this.request(account,target)}:{person};
+  }
+  shareOwnCard(account,id,{expectedAccount,revision,clientId,...extra}) {
+    if(expectedAccount!==account)fail(409,'contact_card_session','账号已切换，请重新打开会话');
+    const chat=this.writableChat(account,id);
+    if(revision!==chat.membershipRevision)fail(409,'contact_card_session','会话权限已变更，请重新打开会话');
+    if(this.user(account).kind!=='human'||!this.one(
+      "SELECT 1 FROM members m JOIN users u ON u.number=m.account WHERE m.chat=? AND m.account<>? AND u.kind='human'",id,account))
+      fail(403,'contact_card_human','请在有真人好友或群成员的会话中分享本人名片');
+    if(Object.keys(extra).length)fail(400,'contact_card_fields','分享名片只使用当前账号的公开资料');
+    let inserted=false;
+    const message=this.send(account,id,{clientId,text:'[本人名片]'},row=>{
+      this.run('INSERT INTO message_self_cards(message) VALUES(?)',row.id);
+      inserted=true;
+    });
+    if(inserted)return this.message(this.one('SELECT * FROM messages WHERE id=?',message.id));
+    if(!this.one('SELECT 1 FROM message_self_cards WHERE message=?',message.id))
+      fail(409,'message_conflict','此编号已被使用');
+    return message;
+  }
+  contactSharedCard(account,id,message,expected,revision,sendRequest) {
+    if(expected!==account)fail(409,'contact_card_session','账号已切换，请重新打开会话');
+    const chat=this.access(account,id);
+    if(revision!==chat.membershipRevision)fail(409,'contact_card_session','会话权限已变更，请重新打开会话');
+    const person=Number.isSafeInteger(message)&&this.one(`SELECT u.number,u.name AS displayName
+      FROM message_self_cards c JOIN messages m ON m.id=c.message JOIN users u ON u.number=m.sender
+      WHERE m.id=? AND m.chat=? AND m.id>? AND m.removed=0 AND u.kind='human' AND u.number<>?`,
+      message,id,chat.since,account);
+    if(!person||this.user(account).kind!=='human')fail(404,'contact_card_unavailable','这张名片已不可联系');
+    return this.humanContact(account,person,sendRequest);
+  }
   message(r) {
     const task=!r.removed&&this.one('SELECT prompt AS messageId,ai AS target,state,attempt,board_id AS boardId FROM bothouse_work_orders WHERE prompt=?',r.id);
     const pictureQuestion=this.one('SELECT state,image,ai FROM ai_image_turns WHERE prompt=?',r.id);
@@ -494,7 +532,10 @@ class SocialStore {
       voice?{type:'voice',mime:'audio/wav',...voice}:file&&{type:'file',...file};
     const webResults=!r.removed&&r.nonce.startsWith('ai-reply-')&&
       this.one('SELECT sources FROM message_web_results WHERE message=?',r.id)?.sources;
+    const selfCard=!r.removed&&r.body==='[本人名片]'&&
+      this.one('SELECT 1 FROM message_self_cards WHERE message=?',r.id)&&this.profileCard(r.sender);
     return {id:r.id, conversationId:r.chat, sender:this.messagePerson(r.sender), clientId:r.nonce,
+      ...(selfCard&&{selfCard}),
       ...(webResults&&{webResults:JSON.parse(webResults)}),
       text:r.removed ? '[已移除]' : image?(drawing!==null?'[AI 绘图]':label?'[表情图]':'[图片]'):voice?'[语音]':file?'[文件] '+file.name:r.body,
       createdAt:r.created, removed:Boolean(r.removed),

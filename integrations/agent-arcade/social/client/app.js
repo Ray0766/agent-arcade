@@ -1423,6 +1423,7 @@ function showChatHeader() {
     !mentionAvailable(drafts.get(meta.id)?.target);
   $('#composer-media').hidden=!canSendPhoto(meta);
   stickerButton.hidden=!canSendPhoto(meta);
+  $('#share-own-card').hidden=!canShareOwnCard();
   $('#record-voice').hidden=!canAttach(meta);
   if($('#attach-file'))$('#attach-file').hidden=!canAttach(meta);
   if($('#chat-screenshot'))$('#chat-screenshot').hidden=!canSendPhoto(meta);
@@ -1888,7 +1889,9 @@ function renderHistory(scroll) {
       control.setAttribute('aria-expanded',String(messageActions.matches(':popover-open')&&messageAction?.id===message.id));
       meta.append(control);
     }
-    if(message.attachment?.type==='image'&&!message.removed){
+    if(message.selfCard&&!message.removed){
+      content.append(meta,paintSharedContactCard(message,mine));
+    }else if(message.attachment?.type==='image'&&!message.removed){
       let open=imageButtons.get(message.id);
       if(!open){
         const preview=el('img');preview.alt=message.attachment.sticker?.label||
@@ -2585,6 +2588,98 @@ stickerButton.setAttribute('aria-label','表情包');
 stickerButton.setAttribute('aria-haspopup','dialog');
 stickerButton.classList.add('sticker-trigger');
 $('#composer-media').prepend(stickerButton);
+function canShareOwnCard(){
+  return user?.kind==='human'&&Boolean(membershipRevision)&&!messageBox.readOnly&&canAttach(conversation)&&
+    conversation.members.some(person=>person.kind==='human'&&person.number!==user.number);
+}
+function contactCardContext(id){
+  if(!user||!id||id!==chat||!membershipRevision)return;
+  const account=user.number,epoch=generation,visit=chatVisit,revision=membershipRevision;
+  return {account,revision,current:()=>socialVisible&&generation===epoch&&chatVisit===visit&&chat===id&&
+    routeId()===id&&membershipRevision===revision};
+}
+function contactCardDetails(card){
+  const cardBody=el('div',null,'chat-contact-card');
+  const identity=el('div',null,'chat-contact-identity');
+  const profile=el('div',null,'chat-contact-profile');
+  profile.append(el('strong',card.displayName),el('p','好友号 '+card.number,'chat-contact-number'));
+  identity.append(personAvatar({...card,kind:'human'}),profile);
+  cardBody.append(el('p','个人名片','chat-contact-label'),identity);
+  if(card.intro)cardBody.append(el('p',card.intro,'chat-contact-intro'));
+  return cardBody;
+}
+async function previewOwnCard(control){
+  if(!canShareOwnCard())return;
+  const id=chat,context=contactCardContext(id),previousScope=dialogGeneration;
+  if(!context)return;
+  const {account,revision,current}=context;
+  const options={expectedAccount:account};
+  await perform(async()=>{
+    const {card}=await api('/profile-card?account='+encodeURIComponent(account),undefined,options);
+    if(!current()||previousScope!==dialogGeneration||card.number!==account)return;
+    const clientId=clientNonce();
+    const actions=el('div',null,'actions');
+    const cancel=button('取消',()=>closeDialog(),'outline');
+    const confirm=button('确认分享',()=>void perform(async()=>{
+      if(!current()||dialogGeneration!==scope)return;
+      await api(thread(id)+'/contact-card',{...options,revision,clientId},options);
+      if(!current()||dialogGeneration!==scope)return;
+      closeDialog();
+      await syncHistory();
+    },confirm,scope),'primary');
+    actions.append(cancel,confirm);
+    const scope=openDialog('分享我的名片',[
+      contactCardDetails(card),el('p','将这张名片分享给当前会话。','minor'),actions
+    ],id);
+    cancel.focus();
+  },control);
+}
+$('#share-own-card').addEventListener('click',event=>void previewOwnCard(event.currentTarget));
+
+function paintSharedContactCard(row,mine){
+  const node=contactCardDetails(row.selfCard);
+  if(mine||user?.kind!=='human')return node;
+  const open=button('联系 '+row.selfCard.displayName,()=>void perform(async()=>{
+    const id=row.conversationId,context=contactCardContext(id),previousScope=dialogGeneration;
+    if(!context)return;
+    const {account,revision,current}=context;
+    const path=thread(id)+'/contact-card/'+row.id;
+    const options={expectedAccount:account};
+    const params=new URLSearchParams({account,revision});
+    const state=await api(path+'?'+params,undefined,options);
+    if(!current()||previousScope!==dialogGeneration||state.person.number!==row.selfCard.number)return;
+    showHumanContact(state,id,account,current,()=>api(path,{...options,revision},options));
+  },open),'outline chat-contact-open');
+  node.append(open);
+  return node;
+}
+
+function showHumanContact(state,id,account,current,request,back){
+  const openDirect=direct=>{closeDialog();void goChat(direct,false,account);};
+  if(state.chat){openDirect(state.chat);return;}
+  const identity=el('div',null,'request'),actions=el('div');
+  identity.append(el('strong',state.person.displayName),el('p',state.person.number,'minor'));
+  const scope=openDialog('好友申请',[identity,actions,...(back?[back]:[])],id);
+  const render=({chat:direct,incoming:received,outgoing:sent})=>{
+    if(direct){openDirect(direct);return;}
+    if(received){
+      actions.replaceChildren(el('p','对方已向你发来好友请求。','minor'),
+        friendRequestActions(received,scope,node=>node.replaceWith(el('p','已拒绝这条好友请求。','minor'))));
+    }else if(sent){
+      actions.replaceChildren(el('p','已发送好友请求，等待对方接受。','minor'));
+    }else{
+      const send=button('发送好友请求',()=>void perform(async()=>{
+        if(!current()||scope!==dialogGeneration)return;
+        const next=await request();
+        if(current()&&scope===dialogGeneration)render(next);
+        void sync();
+      },send,scope),'primary');
+      actions.replaceChildren(send);
+    }
+  };
+  render(state);
+}
+
 function showStickerPicker() {
   if(!canSendPhoto(conversation))return;
   const id=chat,epoch=generation,visit=chatVisit,account=user.number,revision=membershipRevision;
