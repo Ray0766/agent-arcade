@@ -496,7 +496,7 @@ $('#auth-form').addEventListener('submit', async event => {
     if(focusLogin)authSwitch.focus();
   }
 });
-function row(name, description, seed, action, extra = '', identity = '', unread = false, person) {
+function row(name, description, seed, action, extra = '', identity = '', unread = false, person, {standaloneIdentity=false}={}) {
   const unreadLabel=unread===true?'未读':unread;
   const content = el('span');
   const title = el('strong',name);
@@ -504,9 +504,10 @@ function row(name, description, seed, action, extra = '', identity = '', unread 
     const heading = el('span',null,'row-heading');
     heading.append(title);
     if(unreadLabel)heading.append(el('span',unreadLabel,unread===true?'row-unread':'row-unread row-manual-unread'));
-    if(identity)heading.append(el('span',identity,'row-identity'));
+    if(identity&&!standaloneIdentity)heading.append(el('span',identity,'row-identity'));
     content.append(heading);
   } else content.append(title);
+  if(identity&&standaloneIdentity)content.append(el('span',identity,'row-identity conversation-ai-account'));
   content.append(el('small',description));
   const node = button('',action,'row');
   node.append(person?personAvatar(person):avatar(name,seed),content);
@@ -660,19 +661,21 @@ function renderDirectory() {
       const latest=item.lastMessage, summary=latest?latest.text:item.type==='group'?'群聊已建立':'开始发消息';
       const peer=directPeers.get(item.id),remark=directRemarks.get(item.id);
       const sameName=peer&&[peer.displayName,remark].some(name=>directNames.get(contactText(name))>1);
-      const identity=peer?.stableNumber??(peer?.kind==='ai'?'AI 联系人':
-        sameName?peer.number:'');
+      const stableAiAccount=peer?.kind==='ai'&&(peer.stableNumber||item.sharedRole||(sameName?peer.number:''));
+      const identity=stableAiAccount||(peer?.kind==='ai'?'AI 联系人':sameName?peer.number:'');
       const unread=hasUnread(item)||(item.manualUnread?'手动未读':false);
-      const node=row(remark||item.title,summary,peer?.kind==='ai'?peer.number:item.id,event=>goChat(item.id,event.detail===0),listTime(latest?.createdAt),identity,unread,peer);
+      const node=row(remark||item.title,summary,peer?.kind==='ai'?peer.number:item.id,event=>goChat(item.id,event.detail===0),
+        listTime(latest?.createdAt),identity,unread,peer,{standaloneIdentity:Boolean(stableAiAccount)});
       // OpenIM ConversationItem's two-line grid: name/time above, preview across the second line.
       const content=node.children[1], stamp=node.querySelector('time');
       content.classList.add('conversation-copy');
-      if(stamp)content.insertBefore(stamp,content.lastElementChild);
+      if(stamp)content.insertBefore(stamp,content.children[1]);
       if(identity&&peer?.kind==='human'){
         const accountLabel=content.querySelector('.row-identity');
         accountLabel.title=identity;
         content.insertBefore(accountLabel,content.lastElementChild);
       }
+      if(stableAiAccount)content.querySelector('.conversation-ai-account').title=stableAiAccount;
       if(sameGroupName){
         const owner=item.members.find(member=>member.number===item.ownerNumber);
         const groupRef='群尾号 '+item.id.slice(-8);
