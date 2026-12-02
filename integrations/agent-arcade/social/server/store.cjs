@@ -25,6 +25,7 @@ const feedbackColumns = `id,body AS text,created AS createdAt,client_type AS cli
   (SELECT desktop_version FROM feedback_desktop_versions WHERE feedback_id=feedback.id) AS desktopVersion`;
 const feedbackWithReplies = `SELECT ${feedbackColumns},reply_text AS replyText,retest_version AS retestVersion,replied_at AS repliedAt
   FROM feedback LEFT JOIN feedback_replies ON feedback_replies.feedback_id=feedback.id`;
+const groupPollPrefix='[群投票] ';
 const feedPageSize = 30;
 const isPostId=id=>/^[1-9]\d*$/u.test(id)&&Number.isSafeInteger(Number(id));
 // Both the timeline and the report endpoint use the same audience.
@@ -686,7 +687,7 @@ class SocialStore {
     const search=hasAi&&this.webSearchSetting(id);
     const webSearch=hasAi&&{enabled:!!search?.enabled,revision:search?.revision??0,canManage:c.type==='direct'||c.owner===a};
     return {id, type:c.type, title:c.type === 'direct' ? members.find(m => m.number !== a).displayName : c.title,
-      ownerNumber:c.owner, members, lastMessage:last ? this.message(last) : null, readThrough, unreadThrough, ...(cloudChat&&{cloudChat}),
+      ownerNumber:c.owner, members, lastMessage:last ? this.withGroupPolls(a,id,[this.message(last)])[0] : null, readThrough, unreadThrough, ...(cloudChat&&{cloudChat}),
       ...(c.friendRemoved&&{friendRemoved:true}),
       ...(aiProvider&&{aiProvider}),...(requiresAiCloudConsent&&{requiresAiCloudConsent}),...(webSearch&&{webSearch}),
       ...(personal&&{personalAi:true,personalAiOwner:personal.owner===a,
@@ -729,7 +730,7 @@ class SocialStore {
       const before=this.all('SELECT * FROM messages WHERE chat=? AND id>? AND id<? ORDER BY id DESC LIMIT 26',id,chat.since,target);
       const after=this.all('SELECT * FROM messages WHERE chat=? AND id>? ORDER BY id LIMIT 24',id,target);
       return {...scope,anchor:target,older:before.length>25,
-        messages:[...before.slice(0,25).reverse(),original,...after].map(row=>this.message(row))};
+        messages:this.withGroupPolls(a,id,[...before.slice(0,25).reverse(),original,...after].map(row=>this.message(row)))};
     }
     const query=string(params.get('q'),100,'搜索关键词');
     const before=readId('before',Number.MAX_SAFE_INTEGER), limit=20;
@@ -770,8 +771,35 @@ class SocialStore {
       moderation = {cursor,removedIds,historyFloor:chat.since,membershipRevision:chat.membershipRevision};
     }
     const rows = this.all('SELECT * FROM messages WHERE chat=? AND id>? AND id<? ORDER BY id ' + (forward ? 'ASC' : 'DESC') + ' LIMIT ?',id,start,end,limit);
-    const messages = (forward ? rows : rows.reverse()).map(r => this.message(r));
+    const messages = this.withGroupPolls(a,id,(forward ? rows : rows.reverse()).map(r => this.message(r)));
     return moderation ? {messages,moderation} : {messages};
+  }
+  pollSummaries(account,chat,ids){
+    const polls={};
+    if(!ids.length)return polls;
+    const rows=this.all(`SELECT m.id,m.body,p.version,o.option_id,o.text,count(v.account) AS count,
+        max(CASE WHEN v.account=viewer.account THEN o.option_id END) AS mine
+      FROM group_message_polls p JOIN messages m ON m.id=p.message
+      JOIN members viewer ON viewer.chat=m.chat AND viewer.account=?
+      JOIN group_poll_options o ON o.message=m.id
+      LEFT JOIN group_poll_votes v ON v.message=m.id AND v.option_id=o.option_id
+      WHERE m.chat=? AND m.id>viewer.since AND m.removed=0 AND m.id IN (${ids.map(()=>'?').join(',')})
+      GROUP BY m.id,o.option_id ORDER BY m.id,o.option_id`,account,chat,...ids);
+    for(const row of rows){
+      const poll=polls[row.id]??={question:row.body.slice(groupPollPrefix.length),options:[],myOptionId:null,total:0,version:row.version};
+      poll.options.push({id:row.option_id,text:row.text,count:row.count});
+      poll.total+=row.count;
+      if(row.mine!==null)poll.myOptionId=row.mine;
+    }
+    return polls;
+  }
+  withGroupPolls(account,chat,messages){
+    // The text prefix is a readable fallback for older clients. Only a stored
+    // poll row can attach choices or counts, even if a user types that prefix.
+    const ids=messages.filter(row=>!row.removed&&row.text.startsWith(groupPollPrefix)).map(row=>row.id);
+    if(!ids.length)return messages;
+    const polls=this.pollSummaries(account,chat,ids);
+    return messages.map(row=>polls[row.id]?{...row,poll:polls[row.id]}:row);
   }
   reactionSummaries(a,id,ids) {
     const summaries=Object.fromEntries(ids.map(message=>[message,[]]));
@@ -872,4 +900,4 @@ class SocialStore {
     return {id:receipt,status:'open',...(includeMedia&&{sharedMedia:r.mediaMime})};
   }
 }
-module.exports = { SocialStore, fail, number, string, AI_NUMBER, AI_DRAGON_NUMBER, feedbackWithReplies };
+module.exports = { SocialStore, fail, number, string, AI_NUMBER, AI_DRAGON_NUMBER, feedbackWithReplies,groupPollPrefix };
