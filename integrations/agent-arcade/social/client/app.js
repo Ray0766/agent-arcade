@@ -1412,7 +1412,8 @@ function showChatHeader() {
   const cloudAction=$('#ai-cloud'),cloudHolder=paused||awaitingAiConsent?$('#chat-consent-action'):chatSettings;
   if(cloudAction.parentElement!==cloudHolder)cloudHolder.prepend(cloudAction);
   if(directPhotoAlbumButton)directPhotoAlbumButton.hidden=!humanPeer||Boolean(meta.friendRemoved);
-  if(meta.friendRemoved&&directPhotoAlbumScope===dialogGeneration)closeDialog();
+  if(groupPhotoAlbumButton)groupPhotoAlbumButton.hidden=meta.type!=='group';
+  if(meta.friendRemoved&&photoAlbumScope===dialogGeneration)closeDialog();
   const hasSettings=!!chatSettings.querySelector('button:not([hidden])');
   $('#chat-settings-toggle').hidden=!hasSettings;
   if(!hasSettings)chatSettings.hidePopover();
@@ -2168,6 +2169,11 @@ function merge(rows,scroll,removedIds=[],intoContext=false){
   for(const id of removedIds)removedMessages.add(id);
   for(const row of rows)if(row.removed)removedMessages.add(row.id);
   if(removedIds.length)showReplyTarget();
+  if(photoAlbumScope===dialogGeneration){
+    for(const tile of dialog.querySelectorAll('[data-album-message]')){
+      if(removedMessages.has(Number(tile.dataset.albumMessage)))tile.remove();
+    }
+  }
   historyFinder?.removeResults();
   if(dialogMessage?.chatId===chat&&removedMessages.has(dialogMessage.messageId))closeDialog();
   if(inlineVoice&&removedMessages.has(inlineVoice.id))stopVoicePlayback();
@@ -3075,7 +3081,7 @@ function showOriginalImage(message,album) {
   resend.hidden=true;
   image.addEventListener('load',()=>{loaded=true;save.hidden=false;resend.hidden=!available;},{once:true});
   image.addEventListener('error',()=>{loaded=false;image.hidden=save.hidden=ask.hidden=resend.hidden=true;status.textContent='原图目前不可查看。';});
-  const albumActions=album?[button('返回共享照片',()=>void album.back(),'text-button'),
+  const albumActions=album?[button('返回'+album.title,()=>void album.back(),'text-button'),
     button('查看原消息',()=>void album.locate(),'outline')]:[];
   const scope=openDialog('原图',[...albumActions,image,save,ask,resend,note,status],chat);
   albumActions[0]?.focus();
@@ -3113,12 +3119,16 @@ function showOriginalImage(message,album) {
   }
 }
 const directPhotoAlbumButton=$('#direct-photo-album');
-let directPhotoAlbumScope;
-directPhotoAlbumButton?.addEventListener('click',showDirectPhotoAlbum);
+const groupPhotoAlbumButton=$('#group-photo-album');
+let photoAlbumScope;
+directPhotoAlbumButton?.addEventListener('click',()=>showPhotoAlbum(false));
+groupPhotoAlbumButton?.addEventListener('click',()=>showPhotoAlbum(true));
 
-function showDirectPhotoAlbum(){
-  if(!user||!chat||conversation?.type!=='direct'||conversation.friendRemoved||
-    conversation.members.some(member=>member.kind!=='human')||!membershipRevision)return;
+function showPhotoAlbum(group){
+  if(!user||!chat||conversation?.type!==(group?'group':'direct')||!membershipRevision)return;
+  if(!group&&(conversation.friendRemoved||conversation.members.some(member=>member.kind!=='human')))return;
+  const title=group?'群相册':'共享照片';
+  const unavailable=group?'这段群聊的照片已不可查看。':'这段私聊的共享照片已不可查看。';
   const id=chat,account=user.number,epoch=generation,visit=chatVisit,revision=membershipRevision;
   const list=el('div',null,'direct-photo-album');
   const status=el('p',null,'minor');
@@ -3131,16 +3141,23 @@ function showDirectPhotoAlbum(){
     membershipRevision===revision&&!conversation?.friendRemoved;
   const current=()=>scope===dialogGeneration&&sameConversation();
   function openAlbum(){
-    scope=directPhotoAlbumScope=openDialog('共享照片',[list,status,more],id);
+    scope=photoAlbumScope=openDialog(title,[list,status,more],id);
   }
-  async function verifyAccess(active){
+  async function verifyAccess(active,messageId){
     try{
-      const {conversation:latest}=await api(thread(id),undefined,{expectedAccount:account});
-      if(!active())return false;
-      if(latest?.id===id&&!latest.friendRemoved)return true;
+      if(group){
+        const params=new URLSearchParams({account,around:messageId});
+        const page=await api(thread(id)+'/history-search?'+params,undefined,{expectedAccount:account});
+        if(!active())return false;
+        if(page.anchor===messageId&&page.membershipRevision===revision&&!removedMessages.has(messageId))return true;
+      }else{
+        const {conversation:latest}=await api(thread(id),undefined,{expectedAccount:account});
+        if(!active())return false;
+        if(latest?.id===id&&!latest.friendRemoved)return true;
+      }
     }catch{if(!active())return false;}
     closeDialog();
-    $('#send-error').textContent='这段私聊的共享照片已不可查看。';
+    $('#send-error').textContent=unavailable;
     return false;
   }
   function appendPhoto(message){
@@ -3159,25 +3176,27 @@ function showDirectPhotoAlbum(){
       if(!current()||opening||removedMessages.has(message.id))return;
       opening=true;
       try{
-        if(!await verifyAccess(current)||removedMessages.has(message.id))return;
+        if(!await verifyAccess(current,message.id)||removedMessages.has(message.id))return;
         const position=dialog.scrollTop;
         const fromOriginal=()=>originalScope===dialogGeneration&&sameConversation();
         showOriginalImage(message,{
+          title,
           async back(){
-            if(!await verifyAccess(fromOriginal))return;
+            if(!await verifyAccess(fromOriginal,message.id))return;
             openAlbum();
             dialog.scrollTop=position;
             tile.focus({preventScroll:true});
           },
           async locate(){
-            if(!await verifyAccess(fromOriginal))return;
+            if(!fromOriginal())return;
             closeDialog();
             await locateQuotedMessage(message.id);
           }
         });
-        const originalScope=directPhotoAlbumScope=dialogGeneration;
+        const originalScope=photoAlbumScope=dialogGeneration;
       }finally{opening=false;}
     },'direct-photo-tile');
+    tile.dataset.albumMessage=message.id;
     tile.setAttribute('aria-label','查看原图，'+message.sender.displayName+'，'+date+' '+time(message.createdAt,clockTime));
     photo.addEventListener('error',()=>{
       tile.replaceChildren(el('span','缩略图不可用','minor'));
@@ -3194,20 +3213,20 @@ function showDirectPhotoAlbum(){
     try{
       const params=new URLSearchParams({expectedAccount:account});
       if(before!==null)params.set('before',before);
-      const page=await api(thread(id)+'/shared-media/direct-photos?'+params,undefined,{expectedAccount:account});
+      const page=await api(thread(id)+'/shared-media/'+(group?'photos':'direct-photos')+'?'+params,undefined,{expectedAccount:account});
       if(!current())return;
       if(page.membershipRevision!==revision)throw Error('membership_changed');
       for(const message of page.items)appendPhoto(message);
       before=page.nextBefore;
       more.hidden=before===null;
-      status.textContent=list.childElementCount?'':'暂无双方共享的照片。';
+      status.textContent=list.childElementCount?'':group?'群里还没有可查看的照片。':'暂无双方共享的照片。';
     }catch(error){
       if(!current())return;
       if([403,404,409].includes(error.status)||error.message==='membership_changed'){
         list.replaceChildren();
         sections.clear();
         more.hidden=true;
-        status.textContent='这段私聊的共享照片已不可查看。';
+        status.textContent=unavailable;
       }else{
         status.textContent=textError(error);
         more.hidden=false;
