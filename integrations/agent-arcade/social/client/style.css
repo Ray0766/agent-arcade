@@ -464,15 +464,38 @@ button.message-quote { display:block; width:100%; font:inherit; color:inherit; b
 #call-menu summary { cursor: pointer; white-space: nowrap; }
 #call-menu > div { position: absolute; z-index: 4; right: 0; min-width: 7rem; padding: .4rem; background: Canvas; border: 1px solid #aaa; border-radius: .6rem; }
 #call-menu button { display: block; width: 100%; }
-#live-call { position: fixed; z-index: 15; right: 1rem; bottom: 1rem; max-width: min(24rem, calc(100vw - 2rem)); max-height: 90vh; overflow: auto; padding: 1rem; border-radius: .85rem; background: Canvas; color: CanvasText; border: 1px solid #aaa; box-shadow: 0 4px 20px #0002; }
-#call-status { margin: 0 0 .7rem; overflow-wrap: anywhere; }
-#live-call video { display: block; max-width: 100%; max-height: 38vh; background: #151515; border-radius: .45rem; margin-bottom: .5rem; }
-#live-call #call-local { width: 5rem; }
+#live-call { position: fixed; z-index: 15; right: 1rem; bottom: 1rem; max-width: min(24rem, calc(100vw - 2rem)); max-height: 90vh; overflow: auto; padding: .8rem; border-radius: .85rem; background: var(--paper); color: var(--ink); border: 1px solid var(--line); box-shadow: 0 4px 20px #0002; }
+#call-status { margin: 0 0 .6rem; overflow-wrap: anywhere; font-weight: 650; }
+#live-call:not([data-collapsed="true"]):has(#call-video-stage:not([hidden])) { width: 24rem; }
+#call-video-stage { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 10; max-height: 33vh; margin-bottom: .55rem; border: 1px solid var(--line); border-radius: .55rem; overflow: hidden; background: var(--rail); }
+#call-remote { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #2c2229; opacity: 0; }
+#call-video-stage[data-picture="true"] #call-remote { opacity: 1; }
+#call-peer-card { display: grid; justify-items: center; gap: .28rem; width: 100%; padding: .4rem; text-align: center; overflow-wrap: anywhere; }
+#call-peer-avatar .avatar { width: 3.15rem; height: 3.15rem; font-size: 1.2rem; }
+#call-peer-camera { color: var(--muted); font-size: .82rem; }
+#call-local { position: absolute; inset: auto .4rem .4rem auto; width: 21%; max-width: 4.25rem; aspect-ratio: 4 / 3; object-fit: cover; border: 1px solid var(--paper); border-radius: .4rem; background: var(--ink); }
 #call-media-error { margin: 0 0 .65rem; color: var(--ink); font-size: .85rem; }
 #call-media-error:empty { display: none; }
 .call-actions { align-items: stretch; }
-.call-toggle { display: grid; gap: .12rem; text-align: start; padding: .45rem .65rem; }
+.call-toggle { display: grid; gap: .06rem; justify-items: center; padding: .3rem .65rem; }
+.call-toggle[aria-disabled="true"] { cursor: wait; }
 .call-toggle span { font-size: .78rem; }
 .call-toggle[data-off="true"] { background: var(--wash); border-color: var(--plum); }
 #live-call[data-connected="true"] #call-end { margin-inline-start: auto; color: light-dark(#932c3f, #ff9eac); }
 #live-call[hidden], #live-call [hidden], #call-menu[hidden] { display: none; }
+#live-call[data-collapsed="true"] { inset: auto; width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); pointer-events: none; }
+.chat:has(> #call-compact-dock:not([hidden])) { grid-template-rows: auto auto minmax(0,1fr) auto; }
+#call-compact-dock { padding: .35rem clamp(.65rem,2.25vw,2rem); background: var(--paper); }
+#call-compact { display: flex; align-items: center; gap: .45rem; min-width: 0; padding: .25rem .4rem .25rem .55rem; background: var(--wash); color: var(--ink); border: 1px solid var(--line); border-radius: .65rem; }
+#call-compact-dock > #call-compact { max-width: 26rem; margin-inline-start: auto; }
+body > #call-compact { position: fixed; z-index: 15; top: max(.65rem, env(safe-area-inset-top)); right: .65rem; width: min(22rem, calc(100vw - 1.3rem)); box-shadow: 0 4px 20px #0002; }
+#call-compact-avatar .avatar { width: 2.05rem; height: 2.05rem; border-radius: .6rem; }
+.call-compact-person { display: grid; flex: 1; min-width: 0; gap: .1rem; line-height: 1.25; }
+#call-compact-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .9rem; }
+#call-compact-status { color: var(--muted); font-size: .78rem; overflow-wrap: anywhere; }
+#call-compact button { padding-inline: .55rem; }
+#call-compact-end { color: light-dark(#932c3f, #ff9eac); }
+@media (max-width: 480px) {
+  #live-call { right: .65rem; bottom: .65rem; max-width: calc(100vw - 1.3rem); padding: .65rem; }
+  #call-status { font-size: .94rem; }
+}
