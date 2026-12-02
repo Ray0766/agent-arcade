@@ -200,6 +200,8 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     return store.deleteFriendPost(a,id,body);
   if (root==='friend-feed'&&parts.length===3&&method==='POST'&&action==='edit')
     return {post:store.editFriendPost(a,id,body)};
+  if (root==='friend-feed'&&parts.length===3&&method==='POST'&&action==='make-private')
+    return {post:store.makeFriendPostPrivate(a,id,body)};
   if (root==='friend-feed'&&parts.length===3&&method==='POST'&&action==='report')
     return {report:store.reportFriendPost(a,id,body.reason)};
   if (root === 'friend-requests' && parts.length === 3 && method === 'POST' && ['accept','decline'].includes(action))
@@ -528,6 +530,7 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
         if(req.headers['x-social-account']!==undefined&&req.headers['x-social-account']!==account)
           fail(409,'feed_session','账号已切换，请重新打开好友动态');
         const file=store.friendPostImage(account,chat,message);
+        if(file.caption)res.setHeader('X-Social-Image-Caption',encodeURIComponent(file.caption));
         res.setHeader('Content-Type',file.mime);
         res.setHeader('Content-Length',file.bytes.byteLength);
         res.setHeader('Cross-Origin-Resource-Policy','same-origin');

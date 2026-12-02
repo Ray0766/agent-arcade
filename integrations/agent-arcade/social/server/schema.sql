@@ -81,6 +81,10 @@ CREATE TABLE IF NOT EXISTS friend_posts (
   UNIQUE(author,nonce)
 );
 CREATE INDEX IF NOT EXISTS visible_friend_posts ON friend_posts(author,id DESC) WHERE removed_at IS NULL;
+CREATE TABLE IF NOT EXISTS friend_post_narrowings (
+  post INTEGER PRIMARY KEY REFERENCES friend_posts(id) ON DELETE CASCADE,
+  original_audience TEXT NOT NULL CHECK(original_audience IN ('friends','group'))
+);
 -- Publication snapshots survive renaming, moving contacts, and deleting the private group.
 CREATE TABLE IF NOT EXISTS friend_post_groups (
   post INTEGER PRIMARY KEY REFERENCES friend_posts(id) ON DELETE CASCADE,
@@ -92,11 +96,6 @@ CREATE TABLE IF NOT EXISTS friend_post_recipients (
   revision TEXT NOT NULL,
   PRIMARY KEY(post,account)
 );
-CREATE TRIGGER IF NOT EXISTS clear_removed_post_recipients AFTER UPDATE OF removed_at ON friend_posts
-WHEN OLD.removed_at='contact-group' AND NEW.removed_at IS NOT OLD.removed_at
-BEGIN
-  DELETE FROM friend_post_recipients WHERE post=NEW.id;
-END;
 CREATE TABLE IF NOT EXISTS friend_post_images (
   post INTEGER NOT NULL REFERENCES friend_posts(id) ON DELETE CASCADE,
   position INTEGER NOT NULL CHECK(position BETWEEN 1 AND 3),
@@ -105,11 +104,13 @@ CREATE TABLE IF NOT EXISTS friend_post_images (
   bytes BLOB NOT NULL CHECK(length(bytes) BETWEEN 1 AND 4194304),
   PRIMARY KEY(post,position)
 );
-CREATE TRIGGER IF NOT EXISTS clear_removed_post_images AFTER UPDATE OF removed_at ON friend_posts
-WHEN NEW.removed_at IS NOT NULL
-BEGIN
-  DELETE FROM friend_post_images WHERE post=NEW.id;
-END;
+CREATE TABLE IF NOT EXISTS friend_post_image_captions (
+  post INTEGER NOT NULL,
+  position INTEGER NOT NULL,
+  caption TEXT NOT NULL CHECK(length(caption) BETWEEN 1 AND 500),
+  PRIMARY KEY(post,position),
+  FOREIGN KEY(post,position) REFERENCES friend_post_images(post,position) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS friend_post_comments (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   post INTEGER NOT NULL REFERENCES friend_posts(id) ON DELETE CASCADE,
@@ -128,27 +129,12 @@ CREATE TABLE IF NOT EXISTS friend_post_edit_origins (
   post INTEGER PRIMARY KEY REFERENCES friend_posts(id) ON DELETE CASCADE,
   published_digest TEXT NOT NULL
 );
-CREATE TRIGGER IF NOT EXISTS clear_removed_post_edit_origin AFTER UPDATE OF removed_at ON friend_posts
-WHEN NEW.removed_at IS NOT NULL
-BEGIN
-  DELETE FROM friend_post_edit_origins WHERE post=NEW.id;
-END;
 CREATE INDEX IF NOT EXISTS comments_by_post ON friend_post_comments(post,id DESC);
-CREATE TRIGGER IF NOT EXISTS clear_removed_post_comments AFTER UPDATE OF removed_at ON friend_posts
-WHEN NEW.removed_at IS NOT NULL
-BEGIN
-  DELETE FROM friend_post_comments WHERE post=NEW.id;
-END;
 CREATE TABLE IF NOT EXISTS friend_post_likes (
   post INTEGER NOT NULL REFERENCES friend_posts(id) ON DELETE CASCADE,
   account TEXT NOT NULL REFERENCES users(number),
   PRIMARY KEY(post,account)
 );
-CREATE TRIGGER IF NOT EXISTS clear_removed_post_likes AFTER UPDATE OF removed_at ON friend_posts
-WHEN NEW.removed_at IS NOT NULL
-BEGIN
-  DELETE FROM friend_post_likes WHERE post=NEW.id;
-END;
 CREATE TABLE IF NOT EXISTS ai_feed_follows (
   account TEXT NOT NULL REFERENCES users(number),
   role TEXT NOT NULL REFERENCES users(number),

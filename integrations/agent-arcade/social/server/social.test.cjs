@@ -34,6 +34,118 @@ function client(base) {
   };
 }
 
+test('authors can narrow existing Friends and group posts without losing photos or interaction history',async t=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'arcade-narrow-post-'));
+  const file=path.join(dir,'social.sqlite');
+  let store=new SocialStore(file);
+  let server;
+  t.after(async()=>{
+    if(server?.listening)await new Promise(resolve=>server.close(resolve));
+    store.db.close();
+    await fs.rm(dir,{recursive:true,force:true});
+  });
+  async function start(){
+    server=createServer(store).listen(0,'127.0.0.1');
+    await once(server,'listening');
+  }
+  await start();
+  const base=()=> 'http://127.0.0.1:'+server.address().port;
+  const [a,b,c]=Array.from({length:3},()=>client(base));
+  const [owner,reader,other]=['narrow_owner','narrow_reader','narrow_other'];
+  for(const [session,number] of [[a,owner],[b,reader],[c,other]])
+    await session('/register',{number,password:'synthetic narrow post',displayName:number});
+  async function link(session,number){
+    const {request}=await a('/friend-requests',{number});
+    await session('/friend-requests/'+request.id+'/accept',{});
+  }
+  await link(b,reader);
+  await link(c,other);
+  const {id:groupId}=await a('/contact-groups/create',{expectedAccount:owner,name:'摄影伙伴'});
+  await a('/contact-groups/assign',{expectedAccount:owner,id:groupId,number:reader});
+  const group={audience:'group',groupId,expectedRecipients:[reader]},feed='/friend-feed';
+  const image=await fs.readFile(path.join(__dirname,'../client/art/whale.png'));
+  const digest=createHash('sha256').update(image).digest('hex');
+  const ownerRequest={expectedAccount:owner};
+  const inbox=feed+'/replies-inbox',album=feed+'/'+owner+'/album';
+  const list=async session=>(await session(feed+'?comments=1')).posts;
+  const cases=[];
+  for(const [type,extra] of [['friends',{}],['group',group]]){
+    const body={...ownerRequest,clientId:'narrow_photo_'+type,text:'原始正文',...extra};
+    const post=store.transaction(()=>store.publishFriendPost(owner,body,[{mime:'image/png',bytes:image,digest}]));
+    const route=feed+'/'+post.id;
+    await a(route+'/edit',{...ownerRequest,expectedText:body.text,text:'拍摄当天的笔记'});
+    const root=(await b(route+'/comments',{expectedAccount:reader,clientId:'narrow_comment',text:'周末见'})).commentId;
+    const reply=(await a(route+'/comments',{...ownerRequest,clientId:'narrow_reply',text:'九点到',replyTo:root})).commentId;
+    const back=(await b(route+'/comments',{expectedAccount:reader,clientId:'narrow_answer',text:'收到',replyTo:reply})).commentId;
+    await b(route+'/like',{expectedAccount:reader,active:true});
+    assert.deepEqual(await b(route+'/images/1'),image);
+    assert.equal((await b(inbox+'/'+reply)).targetId,root);
+    assert.equal((await c(route,undefined,type==='group'?404:200)).post?.audience,type==='group'?undefined:'friends');
+    cases.push({body,post,route,root,reply,back});
+  }
+  // Simulate the earlier trigger on a populated DB, then reopen through the upgrade path.
+  await new Promise(resolve=>server.close(resolve));
+  store.db.exec(`DROP TRIGGER clear_removed_post_images;
+    CREATE TRIGGER clear_removed_post_images AFTER UPDATE OF removed_at ON friend_posts WHEN NEW.removed_at IS NOT NULL
+    BEGIN DELETE FROM friend_post_images WHERE post=NEW.id; END;
+    PRAGMA user_version=3;`);
+  store.db.close();
+  store=new SocialStore(file);
+  await start();
+  for(const {body,post,route,root,reply,back} of cases){
+    const action=route+'/make-private';
+    await b(action,ownerRequest,409);
+    const unavailable=await b(feed+'/99999999/make-private',{expectedAccount:reader},404);
+    assert.deepEqual(await b(action,{expectedAccount:reader},404),unavailable);
+    assert.equal((await b(route)).post.id,post.id);
+    const writes=await Promise.all([a(action,ownerRequest),a(action,ownerRequest)]);
+    assert.deepEqual(writes[0],writes[1]);
+    assert.equal(writes[0].post.id,post.id);
+    assert.equal(writes[0].post.audience,'self');
+    assert.equal(writes[0].post.createdAt,post.createdAt);
+    assert.deepEqual(await a(route+'/images/1'),image);
+    assert((await a(album)).photos.some(p=>p.id===post.id));
+    assert.deepEqual((await a(route+'/comments')).comments.map(r=>r.id),[back,reply,root]);
+    assert.equal((await a(inbox+'/'+back)).targetId,reply);
+    assert.deepEqual((await list(a)).find(p=>p.id===post.id).likes,{count:1,mine:false});
+    for(const [session,account] of [[b,reader],[c,other]]){
+      assert(!(await list(session)).some(p=>p.id===post.id));
+      assert(!(await session(album)).photos.some(p=>p.id===post.id));
+      const missing=await session(feed+'/99999999',undefined,404);
+      assert.deepEqual(await session(route,undefined,404),missing);
+      assert.deepEqual(await session(route+'/images/1',undefined,404),await session(feed+'/99999999/images/1',undefined,404));
+      assert.deepEqual(await session(route+'/comments?comment='+root,undefined,404),missing);
+      assert.deepEqual(await session(route+'/comments',{expectedAccount:account,clientId:'narrow_denied',text:'不可达'},404),missing);
+      assert.deepEqual(await session(route+'/like',{expectedAccount:account,active:true},404),missing);
+      assert(!(await session(inbox)).replies.some(r=>r.id===reply));
+      await session(inbox+'/'+reply,undefined,404);
+      await session(route+'/report',{reason:'旧链'},404,{'X-Social-Account':account});
+    }
+    assert.equal((await a(route+'/edit',{...ownerRequest,expectedText:'拍摄当天的笔记',text:'收起后的笔记'})).post.audience,'self');
+    await a(action,{...ownerRequest,audience:'friends'},400);
+    await a(route+'/edit',{...ownerRequest,expectedText:'收起后的笔记',text:'公开',audience:'friends'},400);
+    const retry=store.transaction(()=>store.publishFriendPost(owner,body,[{mime:'image/png',bytes:image,digest}]));
+    assert.equal(retry.audience,'self');
+    assert.equal(retry.text,'收起后的笔记');
+    await b(route,undefined,404);
+  }
+  const {post:privatePost}=await a(feed,{...ownerRequest,clientId:'private_from_birth',text:'只有自己',audience:'self'});
+  assert.equal((await a(feed+'/'+privatePost.id+'/make-private',ownerRequest)).post.audience,'self');
+  assert.equal(store.one('SELECT count(*) AS n FROM friend_post_narrowings').n,2);
+  await new Promise(resolve=>server.close(resolve));
+  store.db.close();
+  store=new SocialStore(file);
+  await start();
+  for(const {post,route} of cases){
+    assert.equal((await a(route)).post.audience,'self');
+    await b(route,undefined,404);
+    await a(route+'/delete',ownerRequest);
+    await a(route+'/make-private',ownerRequest,404);
+    assert.equal(store.one('SELECT count(*) AS n FROM friend_post_images WHERE post=?',post.id).n,0);
+    assert.equal(store.one('SELECT count(*) AS n FROM friend_post_comments WHERE post=?',post.id).n,0);
+  }
+});
+
 test('group feed snapshots use confirmed recipients and the original friendship revision on every entry',async t=>{
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'arcade-group-feed-'));
   const file=path.join(dir,'social.sqlite');
