@@ -24,6 +24,7 @@ const reportDate = new Intl.DateTimeFormat('zh-CN', {dateStyle:'medium',timeStyl
 let user, generation = 0, tab = 'messages', chat, conversation, chatPortrait, messages = [], older = false;
 let friends = [], incoming = [], outgoing = [], conversations = [], syncFlight, historyFlight, olderFlight, dialogGeneration = 0;
 let chatVisit=0, moderationCursor=0, historyFloor=0, historyAfter=0, dialogMessage, dialogGroup, dialogCleanup;
+let preserveChatReadState=false;
 let membershipRevision, historyContext, historyFinder;
 let socialVisible=true;
 const readThrough=new Map(), readFlights=new Map();
@@ -672,11 +673,11 @@ function routeId() {
   if(!location.hash.startsWith('#chat/')) return undefined;
   try { return decodeURIComponent(location.hash.slice(6)) || undefined; } catch {return undefined;}
 }
-async function goChat(id,focusEditor=false,expectedAccount) {
+async function goChat(id,focusEditor=false,expectedAccount,{preserveRead=false}={}) {
   tab='messages';
   const route='#chat/'+encodeURIComponent(id);
   if(location.hash!==route) window.history.pushState(null,'',route);
-  await openChat(id,expectedAccount);
+  await openChat(id,expectedAccount,preserveRead,{preserveRead});
   const active=document.activeElement;
   if(focusEditor&&chat===id&&conversation&&!dialog.open&&
      (active===document.body||active.id==='back'||active.dataset.chatId===id)){
@@ -1704,8 +1705,9 @@ $('#ai-proactive').addEventListener('click',async()=>{
     if(current())body.textContent=textError(error);
   }
 });
-async function openChat(id,expectedAccount,reload=false) {
+async function openChat(id,expectedAccount,reload=false,{preserveRead=false}={}) {
   if(!user) return;
+  preserveChatReadState=preserveRead;
   if(!reload&&id===chat && (conversation||!id)) {renderDirectory();showChatHeader();return;}
   stopVoicePlayback();
   if(dialogMessage||chat&&dialogGroup===chat)closeDialog();
@@ -1783,7 +1785,7 @@ async function loadChatPortrait(id,visit) {
   }
 }
 async function acknowledgeRead() {
-  if(!user||!chat||historyContext||historyFinder||!Number.isSafeInteger(conversation?.readThrough)||!socialVisible||document.hidden||readFlights.has(chat))return;
+  if(!user||!chat||preserveChatReadState||historyContext||historyFinder||!Number.isSafeInteger(conversation?.readThrough)||!socialVisible||document.hidden||readFlights.has(chat))return;
   const id=chat, epoch=generation, expectedAccount=user.number;
   const through=messages.findLast(row=>row.id<=historyAfter&&row.sender.number!==expectedAccount&&!row.removed)?.id;
   if(!(through>(readThrough.get(id)??0)))return;
@@ -1845,11 +1847,55 @@ function receivedPairCodeControl(message,code){
   const current=()=>generation===epoch&&user?.number===account&&chatVisit===visit&&chat===source.chat&&
     membershipRevision===source.revision&&conversation&&!conversation.friendRemoved&&
     !removedMessages.has(id);
+  if(message.pairClaimed)return claimedPairCodeControl(account,source,current);
   const entry=button('使用角色配对码',()=>{
     if(entry.isConnected&&current())
       showBothousePair(account,false,{source,code,sender:message.sender.displayName,current});
   },'text-button chat-pair-code');
   return entry;
+}
+function claimedPairCodeControl(account,source,current){
+  const area=el('span',null,'chat-pair-claim'),status=el('span','已领取，正在核对角色…','minor');
+  const actions=el('span',null,'chat-pair-claim-roles');
+  area.append(status,actions);
+  const active=()=>area.isConnected&&current();
+  const route=thread(source.chat)+'/messages/'+source.id+'/pair-claim?'+new URLSearchParams({revision:source.revision});
+  const read=()=>api(route,undefined,{expectedAccount:account});
+  function render(data){
+    actions.replaceChildren();
+    status.textContent=!data.claimed?'无可查看的领取记录。':data.offline?'已领取，暂时无法核对角色。':
+      data.roles.length?'已领取':'已领取，当前角色不可用。';
+    for(const role of data.roles){
+      if(!role.chatId){
+        actions.append(el('span',role.displayName+' · '+role.number));
+        continue;
+      }
+      const open=button('打开 '+role.displayName+' 私聊',async()=>{
+        if(!active()||open.disabled)return;
+        open.disabled=true;
+        try{
+          const latest=await read();
+          if(!active())return;
+          if(latest.roles.some(row=>row.number===role.number&&row.chatId===role.chatId))
+            await goChat(role.chatId,false,account,{preserveRead:true});
+          else render(latest);
+        }catch{
+          if(active()){
+            actions.replaceChildren();
+            status.textContent='当前无法查看领取记录。';
+          }
+        }finally{open.disabled=false;}
+      },'text-button chat-pair-code');
+      open.setAttribute('aria-label','打开 '+role.displayName+' 的原私聊，'+role.number);
+      actions.append(open);
+    }
+  }
+  queueMicrotask(async()=>{
+    if(!active())return;
+    try{const result=await read();if(active())render(result);}
+    catch{if(active())status.textContent='当前无法查看领取记录。';}
+  });
+  return area;
 }
 function sharedRoleNumberButton(text,message){
   const number=text.toLowerCase(),account=user.number,epoch=generation,visit=chatVisit,source=chat;
@@ -4002,6 +4048,12 @@ function showBothousePair(account,paired,received) {
         if(received)body.source=received.source;
         const result=await api('/ai-contacts/pair',body,{expectedAccount:account});
         if(result.paired===true)pairResult='confirmed';
+        if(result.pairClaimed&&received&&current()){
+          const mark=rows=>rows.map(row=>row.id===received.source.id?{...row,pairClaimed:true}:row);
+          messages=mark(messages);
+          if(historyContext)historyContext.messages=mark(historyContext.messages);
+          renderHistory('keep');
+        }
       }catch(error){
         if(error.message==='account_changed'&&current()){
           leaveSession({expired:true});

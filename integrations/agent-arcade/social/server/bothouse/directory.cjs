@@ -43,12 +43,13 @@ function bothouseDirectory(store, request) {
   function nativeNumber(number) {
     return store.one('SELECT native FROM bothouse_native_numbers WHERE legacy=?',number)?.native || number;
   }
-  async function list(account, number) {
+  async function list(account, number, {readOnly=false}={}) {
     const data = await request({action:'list',account,link:pairing.active(store,account),...(number && {number:nativeNumber(number)})});
     if (!Array.isArray(data?.contacts)) return {contacts:[],directoryStatus:'offline'};
     const contacts=data.contacts.filter(role=>{
       if (role.legacyNumber) {
         if (nativeNumber(role.legacyNumber)===role.number) return true;
+        if (readOnly)return false;
         store.run('INSERT OR IGNORE INTO bothouse_native_numbers(legacy,native) VALUES(?,?)',role.legacyNumber,role.number);
         return nativeNumber(role.legacyNumber)===role.number;
       }

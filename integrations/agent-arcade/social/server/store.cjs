@@ -832,8 +832,12 @@ class SocialStore {
   // and turn staging continue to receive the original, unexpanded message bodies.
   withReplyPreviews(a,id,messages) {
     if(!messages.length)return messages;
-    const {since}=this.access(a,id);
+    const chat=this.access(a,id),{since}=chat;
     const slots=messages.map(()=>'?').join(',');
+    const claims=chat.type==='direct'&&!chat.friendRemoved?new Set(this.all(`SELECT c.message FROM bothouse_pair_claims c
+      JOIN messages m ON m.id=c.message WHERE c.account=? AND c.source_revision=? AND m.chat=? AND m.id>?
+      AND m.removed=0 AND m.id IN (${slots})`,
+      a,chat.membershipRevision,id,since,...messages.map(message=>message.id)).map(row=>row.message)):null;
     const rows=this.all(`SELECT r.message,m.id,u.name,
       CASE WHEN v.message IS NOT NULL THEN '[语音]' WHEN i.message IS NOT NULL THEN '[图片]'
         WHEN length(m.body)>120 THEN substr(m.body,1,120)||'…' ELSE m.body END AS text
@@ -845,7 +849,10 @@ class SocialStore {
       since,id,since,...messages.map(message=>message.id));
     const quotes=new Map(rows.map(row=>[row.message,row.id===null?{unavailable:true}:
       {id:row.id,name:row.name,text:row.text}]));
-    return messages.map(message=>quotes.has(message.id)?{...message,quote:quotes.get(message.id)}:message);
+    return messages.map(message=>{
+      const preview=quotes.has(message.id)?{...message,quote:quotes.get(message.id)}:message;
+      return claims?.has(message.id)?{...preview,pairClaimed:true}:preview;
+    });
   }
   send(a,id,body,onInsert) {
     const chat = this.writableChat(a,id);
