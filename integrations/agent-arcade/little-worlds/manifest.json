@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "895ea59fec0ea99320ce467226e86a22aee4fe54",
-  "worldTree": "31997aa2147af378aa3032fbf6efb4fb4fd72e03",
-  "patchSHA256": "135bd36936545576085d28c3fc245a96dfb3b106a5e39d6d72186f5eaf3e7874",
+  "worldRevision": "c0ca31a328d2ae0dda2c4a74efbcfead03a0cfab",
+  "worldTree": "e2322b6b0701096186cafe9c9f3968b46eaa97b7",
+  "patchSHA256": "d52d1bd5c378e2959946a56a2585d4b57765b1b27bbed7149bf42d304d30f411",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -641,6 +641,18 @@
       "sha256": "efb5b1c1c464cd7c1417885edb56a953631e01330da12452c9c0455e7d644d07"
     },
     {
+      "path": "src/client/home-courtyard-puzzle.css",
+      "action": "A",
+      "blob": "a05d62b5601069cdcc61eb9ff410eade8493f60c",
+      "sha256": "48c88dfe9a5f9a18e558a2308ff56d9902c5ea53df732a46a20daaf0f1ab3d90"
+    },
+    {
+      "path": "src/client/home-courtyard-puzzle.ts",
+      "action": "A",
+      "blob": "8945fb86e1de3ad22b0a806cd17ef699eeda79ec",
+      "sha256": "8829eadcc2c87c8f78e204de853154188a2315c0a4e2e23fae5909533deeeb42"
+    },
+    {
       "action": "A",
       "path": "src/client/home-furniture-models.ts",
       "blob": "744112358c9bde70352b60d9b71e13cf59549567",
@@ -655,8 +667,8 @@
     {
       "action": "M",
       "path": "src/client/home-interior.ts",
-      "blob": "1133e6ac6ea0e63d5095c16afb7c5e1475435ca2",
-      "sha256": "0329ec7cc5e520e9c6ba0cb4cc9b83dbcd272291fca45315a18d4b495c6b9116"
+      "blob": "6c969a3006ae56d9c35a9ef7e467e8fe9fe2fb9d",
+      "sha256": "b2f259db81ff5ee1029b1a69e449b825fd87f37cbffbbe4c3edd8d0fa6803b93"
     },
     {
       "action": "A",
@@ -685,8 +697,8 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "a2a751e036f8246b4f4f05d1a9a85bff069973c4",
-      "sha256": "199c040a048f5b7aed15baeb7d5773dec0ad030187ac58f6ebcfdf2431b1a34d"
+      "blob": "98335c04226fe411fbd1ffe04618ebea737c5d3f",
+      "sha256": "f8d253090a20786f5466dfd740a3097f06a1dd20b423721139fb4c63d3f31ffa"
     },
     {
       "action": "M",
