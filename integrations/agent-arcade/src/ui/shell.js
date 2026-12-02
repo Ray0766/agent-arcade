@@ -50,6 +50,7 @@
   let socialButton, socialStatus, socialCopy, socialRetry, socialMore, socialMenu, imageReturn, imageFeedbackReturn;
   let supportData, supportPanel, supportLabel, supportAddress, supportCopy, supportStatus;
   const socialTools=[];
+  let worldHomeHint;
   let bothouseActive=false,bothouseEpoch=0,bothousePanel,bothouseBack,bothouseCopy,bothouseRetry,bothouseChoose;
   let worldActive=false,residentStrip,residentButton,residentRetry,residentNote,residentState,residentBusy=false;
   let worldFriend,visitsButton,visitsNote,visitSharing;
@@ -233,7 +234,24 @@
       socialMenu.append(entry);
       const world=el('button','shell-ws-button');world.type='button';world.id='store-world';
       world.onclick=()=>void showBothouse('world');
-      socialTools.push({label:['小星球','Little Worlds'],button:world});socialMenu.append(world);
+      socialTools.push({label:['小星球','Little Worlds'],button:world});
+      const worldEntry=el('div','store-world-entry');
+      const help=el('details','store-world-home-help');
+      const summary=el('summary','');
+      const first=el('p',''), returning=el('p','');
+      help.append(summary,first,returning);
+      help.addEventListener('toggle',fitSocial);
+      worldHomeHint=()=>{
+        setText(summary,tr('怎么进自己的家？','How do I get home?'));
+        setText(first,tr(
+          '还没建家园：先创建旅人。可跟村庄引导投递包裹，等家园准备好；也可跳过引导，乘飞船到未认领星球，再从暂停菜单选「认领这颗星球」。',
+          'First home: create your traveller. Follow the optional village delivery and wait for your home to be ready, or skip it, fly to an unclaimed world and claim it from Pause.'));
+        setText(returning,tr(
+          '家园就绪后：走到主星球的传送门，选「返回我的家园」。到自家门口，先开门，再选「进入家园」。',
+          'Once your home is ready, use the main planet’s gate to return. At your front door, open it and choose Enter home.'));
+      };
+      worldEntry.append(world,help);
+      socialMenu.append(worldEntry);
       bothouseBack=el('button','shell-ws-button');bothouseBack.type='button';bothouseBack.id='store-bothouse-back';
       bothouseBack.hidden=true;bothouseBack.onclick=()=>void showSocial(true);ws.append(bothouseBack);
       residentStrip=el('div','store-resident-controls');residentStrip.hidden=true;
@@ -531,6 +549,7 @@
       setText(socialRetry,tr('重试','Retry'));
       socialMenu.setAttribute('aria-label',tr('更多功能','More features'));
       for(const item of socialTools)setText(item.button,pair(item.label));
+      worldHomeHint?.();
       drawSupport();
     }
     paintSocialButtons();
