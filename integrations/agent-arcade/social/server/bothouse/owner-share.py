@@ -1,6 +1,7 @@
 """Private desktop tool for the operator of the local Friends service."""
 import json
 import os
+import runpy
 import subprocess
 import tkinter as tk
 from concurrent.futures import ThreadPoolExecutor
@@ -45,6 +46,7 @@ class Panel:
         self.issue.pack(side="left")
         self.withdraw = ttk.Button(actions, text="撤回配对授权", command=self.withdraw_current)
         self.withdraw.pack(side="left", padx=8)
+        self.append = ttk.Button(actions, text="追加角色", command=self.append_role)
         ttk.Entry(frame, textvariable=self.code, state="readonly").grid(row=6, column=0, sticky="ew", pady=12)
         self.copy = ttk.Button(frame, text="复制配对码", command=self.copy_code)
         self.copy.grid(row=6, column=1, padx=(8, 0))
@@ -70,6 +72,17 @@ class Panel:
         self.withdraw.configure(text="撤回本次码" if has_code else "撤回配对授权",
                                 state="normal" if selected and (has_code or self.data["paired"]) else "disabled")
         self.copy.configure(state="normal" if has_code and not self.busy else "disabled")
+        if self.data and self.data["paired"]:
+            self.append.pack(side="left")
+            self.append.configure(state="disabled" if self.busy else "normal")
+        else:
+            self.append.pack_forget()
+
+    def append_role(self):
+        if self.busy or not self.data or not self.data["paired"]:
+            return
+        open_append = runpy.run_path(str(Path(__file__).with_name("owner_append.py")))["open_append"]
+        open_append(self.root, self.execute, self.data["account"], on_applied=self.lookup)
 
     def copy_code(self):
         code = self.code.get()
@@ -113,7 +126,7 @@ class Panel:
             self.data = data
             self.roles.configure(values=[r["name"] + "  ·  " + r["number"] for r in data["roles"]])
             self.status.set(data["recipient"] + "（" + data["account"] + "）" +
-                            (" 已有配对。如需追加角色，请使用本机 pair.cjs share。" if data["paired"] else
+                            (" 已有配对，可核对是否能追加角色。" if data["paired"] else
                              "  请选择要授权的角色。" if data["roles"] else "  当前实例没有可签码的角色。"))
         self.run({"action": "list", "account": self.account.get().strip()}, loaded)
 
