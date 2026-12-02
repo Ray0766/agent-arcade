@@ -192,7 +192,7 @@ function postAttemptFor(account) {
   try { saved??=JSON.parse(sessionStorage.getItem(postDraftKey)); } catch {}
   return saved?.expectedAccount===account?saved:null;
 }
-const postAudienceLabels={friends:'好友可见',self:'仅自己可见'};
+const postAudienceLabels={friends:'好友可见',self:'仅自己可见',group:'好友分组'};
 function postDraftStorageKey(account){
   return 'arcade.feed.local.v1:'+account+':'+(draftScope?.epoch??'');
 }
@@ -306,6 +306,7 @@ function textError(error) {
   if (error.message === 'feed_conflict') return '发布编号冲突，请重新打开发布窗口。';
   if (error.message === 'feed_edit_conflict') return '这条动态已在别处更新。请先复制当前文字，再刷新动态后编辑。';
   if (error.message === 'feed_audience') return '请选择动态可见范围。';
+  if (error.message === 'feed_group_changed') return '分组名单已变化，请核对刷新后的名单再确认发布。';
   if (error.message === 'feed_image_limit') return '每条动态最多 3 张图片，每张不超过 4 MB。';
   if (error.message === 'feed_upload_busy') return '动态图片上传正忙，请稍后重试。';
   if (error.message === 'image_format') return '请选择静态 PNG 或 JPEG。';
@@ -1110,8 +1111,8 @@ function feedPost(post) {
   const meta=el('p',null,'minor'), published=el('time',time(post.createdAt));
   published.dateTime=post.createdAt;
   meta.append(el('span',post.author.number),published);
-  if(post.audience==='self'&&post.author.number===user.number)
-    meta.append(el('span',postAudienceLabels.self,'post-private-label'));
+  if(['self','group'].includes(post.audience)&&post.author.number===user.number)
+    meta.append(el('span',postAudienceLabels[post.audience],'post-private-label'));
   identity.append(el('strong',post.author.displayName+(post.author.kind==='ai'?'（AI）':'')),meta);
   head.append(avatar(post.author.displayName,post.author.number),identity);
   const body=el('p',post.text,'feed-post__body');
@@ -1278,8 +1279,20 @@ function showPostComposer() {
     option.value=value;
     visibility.append(option);
   }
+  visibility.setAttribute('aria-label','可见范围');
   audience.append(visibility);
   const audienceHint=el('p',null,'minor');
+  const groupPanel=el('section',null,'post-group-audience');
+  const groupLabel=el('label','选择分组'),groupSelect=el('select');
+  groupSelect.setAttribute('aria-label','选择分组');
+  groupLabel.append(groupSelect);
+  const groupStatus=el('p',null,'minor');groupStatus.setAttribute('role','status');
+  const roster=el('ol',null,'post-group-roster');
+  const approve=el('input');approve.type='checkbox';
+  const approveLabel=el('label',null,'post-group-approve');
+  approveLabel.append(approve,'我已核对本次收件名单');
+  const refreshGroups=button('重新读取分组',()=>void loadGroups());
+  groupPanel.append(groupLabel,groupStatus,roster,approveLabel,refreshGroups);
   const note=el('p','最多 1000 字、3 张静态 PNG 或 JPEG，每张不超过 4 MB。'+
     '草稿保存在本机。原图可能含拍摄时间或位置。','minor');
   const draftNotice=el('p',null,'post-draft-notice');
@@ -1327,16 +1340,17 @@ function showPostComposer() {
   let record=readPostDraft(account);
   const retry=postAttemptFor(account);
   if(!record&&retry?.text){
-    record={text:retry.text,id:retry.clientId,audience:retry.audience??'friends'};
+    record={text:retry.text,id:retry.clientId,audience:retry.audience??'friends',groupId:retry.groupId};
     writePostDraft(account,record);
   }
   input.value=record?.text??'';
   visibility.value=record?.audience??'friends';
+  let groupId=typeof record?.groupId==='string'?record.groupId:'',groups,members,people,groupRead=0,groupLoading=false,recipients=[];
   discard.hidden=!record;
   draftNotice.hidden=!record;
   draftNotice.textContent='已恢复草稿。';
   label.htmlFor=input.id;
-  form.append(author,audience,audienceHint,draftNotice,label,input,files,selectionControls,note,gallery,actions,discardCheck);
+  form.append(author,audience,audienceHint,groupPanel,draftNotice,label,input,files,selectionControls,note,gallery,actions,discardCheck);
   const scope=openDialog('发动态',[form]);
   const sameSession=()=>epoch===generation&&user?.number===account;
   const current=()=>scope===dialogGeneration&&sameSession();
@@ -1348,21 +1362,90 @@ function showPostComposer() {
 
   function saveDraft(){
     validatePostText(input);
-    audienceHint.textContent=visibility.value==='self'?'正文和图片仅你的账号可查看。':
-      '你和当前好友可查看，以后互加的好友也能查看这条动态。';
-    if(!current()||input.value===(record?.text??'')&&visibility.value===(record?.audience??'friends'))return;
-    record={...record,text:input.value,id:clientNonce(),audience:visibility.value};
+    const audience=visibility.value,group=audience==='group'?groupId:undefined;
+    if(!current()||input.value===(record?.text??'')&&audience===(record?.audience??'friends')&&group===record?.groupId)return;
+    const retrying=groupRetry();
+    record={...record,text:input.value,id:clientNonce(),audience,groupId:group};
+    if(retrying&&audience==='group')paintGroup();
     writePostDraft(account,record);
     discard.hidden=false;
     draftNotice.hidden=false;
     draftNotice.textContent=postDraftFallback===undefined?'已保存为草稿。':'草稿暂存在此页面。';
   }
 
+  function groupRetry(){
+    const prior=postAttemptFor(account);
+    return prior?.audience==='group'&&prior.clientId===record?.id&&prior.groupId===groupId&&
+      Array.isArray(prior.expectedRecipients)&&prior.expectedRecipients.length?prior:null;
+  }
+  function refreshSubmit(){
+    submit.disabled=reading||unavailable||Boolean(postPublishFlight)||
+      (visibility.value==='group'&&(groupLoading||!approve.checked||!recipients.length));
+  }
+  function paintGroup(message){
+    const grouped=visibility.value==='group';
+    groupPanel.hidden=!grouped;
+    audienceHint.textContent=grouped?'正文和图片仅向本次名单中的好友分享。':
+      visibility.value==='self'?'正文和图片仅你的账号可查看。':
+        '你和当前好友可查看，以后互加的好友也能查看这条动态。';
+    approve.checked=false;
+    const prior=grouped?groupRetry():null;
+    const group=groups?.find(item=>item.id===groupId);
+    recipients=prior?.expectedRecipients??(group?members.filter(item=>item.groupId===groupId&&people.has(item.number))
+      .map(item=>item.number).sort():[]);
+    approveLabel.hidden=!recipients.length;
+    approve.disabled=groupLoading;
+    roster.hidden=!recipients.length;
+    groupSelect.disabled=!groups;
+    groupStatus.textContent=message??(prior?'按原收件名单重试，'+recipients.length+' 位好友。':
+      recipients.length?recipients.length+' 位好友可查看。':
+      group?'此分组没有可发布的好友。':groupId?'所选分组已不存在，请重新选择。':
+        groups?.length?'请选择分组并核对名单。':'请先在通讯录建立好友分组。');
+    roster.replaceChildren(...recipients.map(number=>{
+      const name=people?.get(number);
+      return el('li',name?name+'（'+number+'）':number);
+    }));
+    refreshSubmit();
+  }
+  async function loadGroups(){
+    const request=++groupRead;
+    groupLoading=true;
+    groups=members=people=undefined;
+    paintGroup('正在读取好友分组…');
+    refreshGroups.disabled=true;
+    try{
+      const data=await api('/friends',undefined,{expectedAccount:account});
+      if(!current()||request!==groupRead||visibility.value!=='group')return;
+      if(data.account!==account)throw Error('session');
+      groups=data.contactGroups.groups;
+      members=data.contactGroups.members;
+      people=new Map(data.friends.filter(item=>item.kind==='human').map(item=>[item.number,item.displayName]));
+      const options=[el('option','选择好友分组'),...groups.map(item=>{
+        const option=el('option',item.name);option.value=item.id;return option;
+      })];
+      options[0].value='';
+      if(groupId&&!groups.some(item=>item.id===groupId)){
+        const missing=el('option','此前选择的分组已不可用');missing.value=groupId;missing.disabled=true;
+        options.push(missing);
+      }
+      groupSelect.replaceChildren(...options);
+      groupSelect.value=groupId;
+      paintGroup();
+    }catch{
+      if(current()&&request===groupRead)paintGroup('暂时无法读取分组，请重试。');
+    }finally{
+      if(current()&&request===groupRead){
+        groupLoading=false;
+        approve.disabled=refreshGroups.disabled=false;
+        refreshSubmit();
+      }
+    }
+  }
   function renderPreviews(){
     selectionStatus.textContent=unavailable?'草稿图片暂无法读取。正文仍在。':
       selected.length?'已选 '+selected.length+' 张图片':'未添加图片';
     clearUnavailable.hidden=!unavailable;
-    submit.disabled=reading||unavailable;
+    refreshSubmit();
     gallery.replaceChildren();
     selected.forEach(({url},index)=>{
       const tile=el('div',null,'feed-image-preview'), preview=el('img');
@@ -1398,7 +1481,9 @@ function showPostComposer() {
     picker.disabled=false;
     selected=next;
     record=next.length||input.value||visibility.value!=='friends'?
-      {id:clientNonce(),text:input.value,audience:visibility.value,...(id&&{imageId:id})}:null;
+      {id:clientNonce(),text:input.value,audience:visibility.value,
+        ...(visibility.value==='group'&&{groupId}),...(id&&{imageId:id})}:null;
+    if(visibility.value==='group')paintGroup();
     writePostDraft(account,record);
     releaseImages(oldId);
     discard.hidden=draftNotice.hidden=!record;
@@ -1448,8 +1533,16 @@ function showPostComposer() {
   }
   input.addEventListener('input',event=>{if(!event.isComposing)saveDraft();});
   input.addEventListener('compositionend',saveDraft);
-  visibility.addEventListener('change',saveDraft);
+  visibility.addEventListener('change',()=>{
+    saveDraft();
+    if(visibility.value==='group')void loadGroups();
+    else paintGroup();
+  });
+  groupSelect.addEventListener('change',()=>{groupId=groupSelect.value;saveDraft();paintGroup();});
+  approve.addEventListener('change',refreshSubmit);
   saveDraft();
+  if(visibility.value==='group')void loadGroups();
+  else paintGroup();
   if(record?.imageId)void restoreImages(record.imageId);
   files.addEventListener('change',async()=>{
     const picked=[...files.files];files.value='';
@@ -1472,7 +1565,8 @@ function showPostComposer() {
     }catch(error){
       if(current())status.textContent=error.message;
     }finally{
-      reading=files.disabled=picker.disabled=submit.disabled=false;
+      reading=files.disabled=picker.disabled=false;
+      refreshSubmit();
       if(current()&&restorePickerFocus&&document.activeElement===document.body)picker.focus();
     }
   });
@@ -1488,15 +1582,17 @@ function showPostComposer() {
     const draft=postAttemptFor(account);
     const audience=visibility.value;
     const submittedRecord=record;
-    const attempt=selected.length?
-      {text,audience,selection:selected,expectedAccount:account,clientId:record.id}:
-      draft?.text===text&&(draft.audience??'friends')===audience?draft:
-        {text,audience,expectedAccount:account,clientId:record?.id??clientNonce()};
-    if(!selected.length)savePostAttempt(attempt);
+    if(audience==='group'&&(groupLoading||!approve.checked||!recipients.length))return;
+    const fresh={text,audience,expectedAccount:account,clientId:record?.id??clientNonce()};
+    const payload=audience==='group'?groupRetry()??{...fresh,groupId,expectedRecipients:recipients}:
+      !selected.length&&draft?.text===text&&(draft.audience??'friends')===audience?draft:fresh;
+    if(!selected.length||audience==='group')savePostAttempt(payload);
+    const attempt=selected.length?{...payload,selection:selected}:payload;
     postPublishFlight=attempt;
     renderPostDraftEntry();
     discardCheck.hidden=true;
     input.readOnly=visibility.disabled=files.disabled=picker.disabled=discard.disabled=cancel.disabled=true;
+    groupSelect.disabled=approve.disabled=refreshGroups.disabled=true;
     const removals=gallery.querySelectorAll('button');
     removals.forEach(control=>control.disabled=true);
     void perform(async()=>{
@@ -1507,13 +1603,22 @@ function showPostComposer() {
           upload.append('expectedAccount',account);
           upload.append('clientId',attempt.clientId);
           upload.append('audience',attempt.audience);
+          if(attempt.audience==='group'){
+            upload.append('groupId',attempt.groupId);
+            upload.append('expectedRecipients',JSON.stringify(attempt.expectedRecipients));
+          }
           for(const {file} of attempt.selection)
             upload.append('images',file,file.type==='image/png'?'image.png':'image.jpg');
           await api('/friend-feed',upload,{expectedAccount:account,timeoutMs:60000});
         }else await api('/friend-feed',attempt);
       }catch(error){
+        if(sameSession()&&error.message==='feed_group_changed'&&pendingPost===payload){
+          savePostAttempt(null);
+          if(current())void loadGroups();
+          throw error;
+        }
         if(epoch===generation&&['feed_removed','feed_conflict'].includes(error.message)){
-          if(pendingPost===attempt)savePostAttempt(null);
+          if(pendingPost===payload)savePostAttempt(null);
           if(record?.id===attempt.clientId&&readPostDraft(account)?.id===record.id){
             record={...record,id:clientNonce()};
             writePostDraft(account,record);
@@ -1523,13 +1628,15 @@ function showPostComposer() {
       }finally{
         input.readOnly=visibility.disabled=files.disabled=picker.disabled=discard.disabled=cancel.disabled=false;
         removals.forEach(control=>control.disabled=false);
+        groupSelect.disabled=!groups;
+        approve.disabled=refreshGroups.disabled=groupLoading;
         if(postPublishFlight===attempt){
           postPublishFlight=undefined;
           renderPostDraftEntry();
         }
       }
       if(epoch!==generation)return;
-      if(pendingPost===attempt||attempt.selection&&draft&&postAttemptFor(account)?.clientId===draft.clientId)
+      if(pendingPost===payload||attempt.selection&&draft&&postAttemptFor(account)?.clientId===draft.clientId)
         savePostAttempt(null);
       if(submittedRecord&&readPostDraft(account)?.id===submittedRecord.id){
         writePostDraft(account,null);
@@ -1538,7 +1645,7 @@ function showPostComposer() {
       renderPostDraftEntry();
       if(current())closeDialog();
       if(tab==='feed')await loadFeed(null,'动态已发布。');
-    },submit,scope);
+    },submit,scope).finally(()=>{if(current())refreshSubmit();});
   });
 }
 

@@ -1,6 +1,7 @@
 'use strict';
 
 const {attribution}=require('./public-reactions.cjs');
+const {privatePostMarker,groupPostMarker,feedAudienceMarker,feedPostAudience,feedAudienceAllows}=require('./feed-audience.cjs');
 
 const { DatabaseSync } = require('node:sqlite');
 const { createHash, randomUUID } = require('node:crypto');
@@ -31,11 +32,8 @@ const postBodyDigest=text=>createHash('sha256').update(text).digest('hex');
 function friendPostText(value,hasImages){
   return hasImages&&typeof value==='string'&&!value.trim()?'':string(value,1000,'动态');
 }
-// The reserved marker keeps owner-only posts hidden from older services that
-// read the same database after a rollback. Actual removals use ISO timestamps.
-const privatePostMarker='owner-only';
-const feedPostVisible=`(p.removed_at IS NULL OR (p.removed_at='${privatePostMarker}' AND p.author=$viewer))`;
-const feedPostAudience=marker=>marker===privatePostMarker?'self':'friends';
+const feedPostVisible=feedAudienceAllows('$viewer',{post:'p.id',owner:'p.author',marker:'p.removed_at'});
+const sameRecipients=(rows,numbers)=>rows.length===numbers.length&&rows.every((row,i)=>row.account===numbers[i]);
 const feedAuthors=`WITH authors(number,kind) AS (
   SELECT $viewer,'human'
   UNION
@@ -367,25 +365,51 @@ class SocialStore {
     if(body.expectedAccount!==a)fail(409,'feed_session','账号已切换，请重新打开好友动态');
     const author=this.user(a);
     if(author.kind!=='human')fail(403,'feed_human_only','此入口仅供真人账号发布');
-    if(Object.keys(body).some(key=>!['clientId','text','expectedAccount','audience'].includes(key))||
+    if(Object.keys(body).some(key=>!['clientId','text','expectedAccount','audience','groupId','expectedRecipients'].includes(key))||
         typeof body.clientId!=='string'||!/^[A-Za-z0-9_-]{8,100}$/u.test(body.clientId))
       fail(400,'feed_request','发布请求无效');
     const audience=body.audience===undefined?'friends':body.audience;
-    if(audience!=='friends'&&audience!=='self')fail(400,'feed_audience','请选择动态可见范围');
+    if(!['friends','self','group'].includes(audience))fail(400,'feed_audience','请选择动态可见范围');
+    let recipients;
+    if(audience==='group'){
+      if(typeof body.groupId!=='string'||!body.groupId||!Array.isArray(body.expectedRecipients)||
+         body.expectedRecipients.some(n=>typeof n!=='string'||!/^[a-z0-9_]{4,24}$/u.test(n))||
+         new Set(body.expectedRecipients).size!==body.expectedRecipients.length)
+        fail(400,'feed_audience','请选择分组并确认收件好友');
+      recipients=[...body.expectedRecipients].sort();
+    }else if('groupId' in body||'expectedRecipients' in body)fail(400,'feed_audience','请选择分组可见范围');
     const text=friendPostText(body.text,images.length>0);
     const existing=this.one('SELECT id,body,created,removed_at FROM friend_posts WHERE author=? AND nonce=?',a,body.clientId);
     if(existing) {
-      if(existing.removed_at&&existing.removed_at!==privatePostMarker)fail(409,'feed_removed','这条动态已经删除');
+      if(existing.removed_at&&![privatePostMarker,groupPostMarker].includes(existing.removed_at))fail(409,'feed_removed','这条动态已经删除');
       const saved=this.all('SELECT digest FROM friend_post_images WHERE post=? ORDER BY position',existing.id);
       const original=this.one('SELECT published_digest FROM friend_post_edit_origins WHERE post=?',existing.id);
       const sameText=original?original.published_digest===postBodyDigest(text):existing.body===text;
       if(audience!==feedPostAudience(existing.removed_at)||!sameText||saved.length!==images.length||saved.some(({digest},index)=>digest!==images[index].digest))
         fail(409,'feed_conflict','此编号已用于另一条动态');
+      if(audience==='group'){
+        const group=this.one('SELECT group_id FROM friend_post_groups WHERE post=?',existing.id);
+        const snapshot=this.all('SELECT account FROM friend_post_recipients WHERE post=? ORDER BY account',existing.id);
+        if(group?.group_id!==body.groupId||!sameRecipients(snapshot,recipients))fail(409,'feed_conflict','此编号已用于另一条动态');
+      }
       return this.friendPostView(existing.id,existing.body,existing.created,author,audience);
+    }
+    let members;
+    if(audience==='group'){
+      const group=this.one('SELECT 1 FROM friend_contact_groups WHERE account=? AND id=?',a,body.groupId);
+      members=this.all(`SELECT f.account,f.revision FROM friend_contact_group_members m
+        JOIN active_feed_friendships f ON f.owner=m.account AND f.account=m.friend
+        WHERE m.account=? AND m.group_id=? ORDER BY f.account`,a,body.groupId);
+      if(!group||!sameRecipients(members,recipients))fail(409,'feed_group_changed','分组成员已变化，请刷新并重新确认收件好友');
     }
     const createdAt=now();
     const {lastInsertRowid:id}=this.run('INSERT INTO friend_posts(author,nonce,body,created,removed_at) VALUES(?,?,?,?,?)',
-      a,body.clientId,text,createdAt,audience==='self'?privatePostMarker:null);
+      a,body.clientId,text,createdAt,feedAudienceMarker(audience));
+    if(audience==='group'){
+      this.run('INSERT INTO friend_post_groups(post,group_id) VALUES(?,?)',id,body.groupId);
+      for(const {account,revision} of members)
+        this.run('INSERT INTO friend_post_recipients(post,account,revision) VALUES(?,?,?)',id,account,revision);
+    }
     images.forEach(({mime,bytes,digest},index)=>this.run(
       'INSERT INTO friend_post_images(post,position,mime,digest,bytes) VALUES(?,?,?,?,?)',id,index+1,mime,digest,bytes));
     return this.friendPostView(id,text,createdAt,author,audience);
@@ -418,18 +442,20 @@ class SocialStore {
     return this.friendPostView(post.id,updated,post.created,author,feedPostAudience(post.removed_at));
   }
   hideFriendPost(id) {
-    this.run("UPDATE friend_posts SET body='',removed_at=? WHERE id=? AND (removed_at IS NULL OR removed_at=?)",
-      now(),id,privatePostMarker);
+    this.run("UPDATE friend_posts SET body='',removed_at=? WHERE id=? AND (removed_at IS NULL OR removed_at IN (?,?))",
+      now(),id,privatePostMarker,groupPostMarker);
   }
   reportFriendPost(a,id,reason) {
     const post=isPostId(id)&&this.one(`${feedAuthors}
       SELECT p.author,p.body,p.removed_at ${feedAuthorPosts}
-      WHERE p.id=$id AND p.author<>$viewer AND p.removed_at IS NOT '${privatePostMarker}'`,
+      WHERE p.id=$id AND p.author<>$viewer AND (${feedPostVisible} OR (
+        p.removed_at NOT IN ('${privatePostMarker}','${groupPostMarker}') AND
+        NOT EXISTS (SELECT 1 FROM friend_post_groups WHERE post=p.id)))`,
       {$viewer:a,$includeOthers:1,$id:id});
     if(!post||this.user(a).kind!=='human')fail(404,'unknown_post','没有找到这条动态');
     const existing=this.one('SELECT id,status FROM friend_post_reports WHERE reporter=? AND post=?',a,id);
     if(existing)return existing;
-    if(post.removed_at)fail(404,'unknown_post','没有找到这条动态');
+    if(post.removed_at&&post.removed_at!==groupPostMarker)fail(404,'unknown_post','没有找到这条动态');
     const receipt='post-'+randomUUID();
     this.run(`INSERT INTO friend_post_reports(id,reporter,post,reason,reported_text,status,created)
       VALUES(?,?,?,?,?,'open',?)`,receipt,a,id,string(reason,500,'举报原因'),post.body,now());

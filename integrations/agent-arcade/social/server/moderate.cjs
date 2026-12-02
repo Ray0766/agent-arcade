@@ -4,6 +4,7 @@ const path = require('node:path');
 const {DatabaseSync} = require('node:sqlite');
 const {databasePath} = require('./config.cjs');
 const {SocialStore,fail,string,feedbackWithReplies} = require('./store.cjs');
+const {groupPostMarker,privatePostMarker}=require('./feed-audience.cjs');
 const {summarizeFeedback} = require('./feedback-summary.cjs');
 const reportTargets=`
   SELECT r.id,r.reporter,r.reason,r.created,m.sender,r.status,r.reviewed,
@@ -14,7 +15,7 @@ const reportTargets=`
     LEFT JOIN report_media a ON a.report=r.id
   UNION ALL
   SELECT r.id,r.reporter,r.reason,r.created,p.author,r.status,r.reviewed,
-    'friend_post',p.id,p.removed_at IS NOT NULL,r.reported_text,NULL
+    'friend_post',p.id,p.removed_at IS NOT NULL AND p.removed_at NOT IN ('${privatePostMarker}','${groupPostMarker}'),r.reported_text,NULL
   FROM friend_post_reports r JOIN friend_posts p ON p.id=r.post`;
 
 function reportById(store,id) {

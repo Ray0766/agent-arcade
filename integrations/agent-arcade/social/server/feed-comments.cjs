@@ -1,14 +1,13 @@
 'use strict';
 
 const {fail,string,feedAuthors,feedAuthorPosts,feedPostVisible}=require('./store.cjs');
+const {feedParticipantVisible,feedAudienceMarker}=require('./feed-audience.cjs');
 
 const validId=id=>/^[1-9]\d*$/u.test(id)&&Number.isSafeInteger(Number(id));
 const friends=(a,b)=>`EXISTS (SELECT 1 FROM friend_chats WHERE first_user=min(${a},${b}) AND second_user=max(${a},${b}))`;
-const visibleComment=(author,{owner='$owner',kind='$kind',shared='$shared=1'}={})=>
-  `(${author}=$viewer OR ${author}=${owner} OR ${friends(author,'$viewer')})
-  AND (${author}=${owner} OR ${shared} AND (
-    (${kind}='human' AND ${friends(author,owner)}) OR
-    (${kind}='ai' AND EXISTS (SELECT 1 FROM ai_feed_follows WHERE account=${author} AND role=${owner}))))`;
+const visibleComment=(author,context={owner:'$owner',post:'$post',kind:'$kind',marker:'$marker'})=>
+  `(${author}=$viewer OR ${author}=${context.owner} OR ${friends(author,'$viewer')})
+  AND ${feedParticipantVisible(author,context)}`;
 
 // Keep both the reader and the commenter inside the current post audience.
 // Resolve the parent independently: a reader may see a reply but not its target.
@@ -23,7 +22,7 @@ function commentPage(store,viewer,post,before=null,limit=20,comment=null){
     WHERE c.post=$post AND ($before IS NULL OR c.id<$before)
       ${comment===null?'':'AND c.id=$comment'} AND ${visibleComment('c.author')}
     ORDER BY c.id DESC LIMIT $limit`,
-    {$post:post.id,$owner:post.author.number,$kind:post.author.kind,$viewer:viewer,$shared:Number(post.audience!=='self'),
+    {$post:post.id,$owner:post.author.number,$kind:post.author.kind,$viewer:viewer,$marker:feedAudienceMarker(post.audience),
       $before:before===null?null:Number(before),...(comment!==null&&{$comment:comment}),$limit:limit+1});
   return {comments:rows.slice(0,limit).map(({id,text,createdAt,number,displayName,reply,targetId,targetNumber,targetName})=>({
       id,text,createdAt,author:{number,displayName},
@@ -37,7 +36,7 @@ function visibleCommentById(store,viewer,post,id){
   return comment;
 }
 function repliesToViewer(store,viewer,{before=null,reply=null,limit=20}){
-  const audience={owner:'p.author',kind:'u.kind',shared:'p.removed_at IS NULL'};
+  const audience={owner:'p.author',post:'p.id',kind:'u.kind',marker:'p.removed_at'};
   return store.all(`${feedAuthors}
     SELECT c.id,c.post AS postId,parent.id AS targetId,c.created AS createdAt,
       sender.number,sender.name AS displayName,substr(c.body,1,160) AS excerpt,length(c.body)>160 AS clipped

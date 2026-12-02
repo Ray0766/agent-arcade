@@ -65,9 +65,12 @@ async function readFeedPostUpload(req){
         if(typeof value==='string')fail(400,'feed_request','动态图片格式无效');
         files.push(value);
       }else{
-        if(!['clientId','text','expectedAccount','audience'].includes(name)||typeof value!=='string'||Object.hasOwn(body,name))
+        if(!['clientId','text','expectedAccount','audience','groupId','expectedRecipients'].includes(name)||typeof value!=='string'||Object.hasOwn(body,name))
           fail(400,'feed_request','发布请求无效');
-        body[name]=value;
+        if(name==='expectedRecipients'){
+          try{body[name]=JSON.parse(value);}
+          catch{fail(400,'feed_audience','请选择分组并确认收件好友');}
+        }else body[name]=value;
       }
     }
     if(files.length<1||files.length>maxPostImages)
