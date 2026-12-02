@@ -1,3 +1,4 @@
+import type { NearbyResidentAction } from './nearby-resident-actions.ts';
 import { workshopPhotoCommission, type WorkshopPhotoClue } from './workshop-photo-commission.ts';
 import './workshop-resident-task.css';
 
@@ -25,6 +26,10 @@ export class WorkshopResidentTask {
   private readonly cancel = document.createElement('button');
   private displayed: { url: string; until: number; task: Task } | null = null;
   private lastPaint = '';
+  private giver: Resident | null = null;
+  get nearbyAction(): NearbyResidentAction | null {
+    return this.giver && {...this.giver, button:this.clue};
+  }
 
   constructor(host: HTMLElement, cameraEntry: HTMLElement, private readonly actions: {
     visit: () => Visit | null;
@@ -76,7 +81,7 @@ export class WorkshopResidentTask {
         this.actions.focusExploration();
       }
     });
-    this.nearby.append(this.clue, this.show, this.thanks);
+    this.nearby.append(this.show, this.thanks);
     host.append(this.nearby);
     this.reminder.append(this.note, this.cancel);
     cameraEntry.after(this.reminder);
@@ -173,18 +178,18 @@ export class WorkshopResidentTask {
     const task = this.task;
     const ready = !!task && workshopPhotoCommission.canShow(task.scope, task.residentId);
     const ask = !task && scope && scope !== this.completedVisit ? this.actions.nearby() : null;
-    const giver = ask && this.actions.visit() ? ask : null;
+    const giver = this.giver = ask && this.actions.visit() ? ask : null;
     const show = ready && !!this.actions.nearby(task.residentId);
     const key = JSON.stringify([this.zh, giver?.id, giver?.name, task?.name, ready, show, !!this.displayed]);
     if (key === this.lastPaint) return;
     this.lastPaint = key;
-    this.nearby.hidden = !giver && !show && !this.displayed;
+    this.nearby.hidden = !show && !this.displayed;
     this.thanks.hidden = !this.displayed;
     this.clue.hidden = !giver;
     this.show.hidden = !show;
     if (giver) {
       this.clue.dataset.keeper = giver.id;
-      this.clue.textContent = this.zh ? `问${giver.name}工坊线索` : `Ask ${giver.name} about the workshop`;
+      this.clue.textContent = this.zh ? '工坊线索' : 'Workshop clue';
     }
     if (task) {
       this.show.textContent = this.zh ? `把工坊照片给${task.name}看` : `Show the workshop photo to ${task.name}`;

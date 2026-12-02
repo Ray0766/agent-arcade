@@ -1,3 +1,4 @@
+import type { NearbyResidentAction } from './nearby-resident-actions.ts';
 import type { HideSeekStatus } from './resident-hide-seek.ts';
 import './resident-hide-seek.css';
 
@@ -25,7 +26,10 @@ const endings = {
 } as const;
 
 export class ResidentHideSeekControls {
-  private invitation:string|null=null;
+  private invitation:HideSeekFrame['invitation']=null;
+  get nearbyAction(): NearbyResidentAction | null {
+    return this.invitation && {...this.invitation, button:this.invite};
+  }
   private readonly root=document.createElement('section');
   private readonly status=document.createElement('p');
   private readonly buttons=document.createElement('div');
@@ -47,11 +51,11 @@ export class ResidentHideSeekControls {
     for(const button of [this.invite,this.find,this.reveal,this.cancel])button.type='button';
     this.invite.className=this.find.className='primary';
     this.reveal.className=this.cancel.className='quiet';
-    this.invite.onclick=()=>{if(this.invitation)actions.invite(this.invitation);};
+    this.invite.onclick=()=>{if(this.invitation)actions.invite(this.invitation.id);};
     this.find.onclick=actions.find;
     this.reveal.onclick=actions.reveal;
     this.cancel.onclick=actions.cancel;
-    this.buttons.append(this.invite,this.find,this.reveal,this.cancel);
+    this.buttons.append(this.find,this.reveal,this.cancel);
     this.root.append(this.status,this.buttons);
     host.append(this.root);
   }
@@ -61,11 +65,11 @@ export class ResidentHideSeekControls {
     const active=!!round&&round.phase!=='ended';
     const invitation=!active?frame?.invitation:null;
     const chinese=document.documentElement.lang.startsWith('zh');
-    this.invitation=invitation?.id??null;
+    this.invitation=invitation??null;
     if(round!==this.previousRound&&round?.phase==='ended')this.resultUntil=now+4800;
     this.previousRound=round;
     const result=round?.phase==='ended'&&now<this.resultUntil;
-    this.root.hidden=!active&&!invitation&&!result;
+    this.root.hidden=!active&&!result;
     this.invite.hidden=!invitation;
     this.find.hidden=!frame?.canFind||round?.phase!=='seeking';
     this.reveal.hidden=round?.phase!=='seeking';
@@ -78,7 +82,7 @@ export class ResidentHideSeekControls {
     }else if(result){text=endings[round.result][chinese?0:1];}
     this.status.hidden=!text;
     this.label(this.status,text);
-    this.label(this.invite,chinese?'邀请'+(invitation?.name??'')+'捉迷藏':'Play hide-and-seek with '+(invitation?.name??''));
+    this.label(this.invite,chinese?'捉迷藏':'Hide-and-seek');
     this.label(this.find,chinese?'找到你了':'Found you');
     this.label(this.reveal,chinese?'揭晓':'Reveal');
     this.label(this.cancel,chinese?'结束捉迷藏':'End hide-and-seek');

@@ -1,0 +1,40 @@
+body:not(.in-space,.building,.home-interior-active) .interaction[data-nearby-resident-actions] { display:block !important; }
+#nearby-resident-actions {
+  display:grid;
+  justify-content:center;
+  gap:5px;
+  margin:6px auto 0;
+  max-width:calc(100vw - 34px);
+  max-height:35dvh;
+  overflow:auto;
+}
+.nearby-resident {
+  min-width:0;
+  padding:5px 7px 7px;
+  border:1px solid var(--ui-dialog-border);
+  border-radius:8px;
+  color:var(--ink);
+  background:var(--ui-panel);
+  text-align:center;
+}
+.nearby-resident strong {
+  display:block;
+  margin:0 0 4px;
+  font-size:13px;
+  overflow-wrap:anywhere;
+}
+.nearby-resident-buttons { display:flex; justify-content:center; flex-wrap:wrap; gap:4px; }
+.nearby-resident-buttons .primary {
+  min-width:44px;
+  min-height:44px;
+  padding:5px 11px;
+  font-size:12px;
+  box-shadow:none;
+}
+.nearby-resident-buttons .primary:focus-visible { outline:2px solid var(--ui-teal); outline-offset:1px; }
+.nearby-resident-buttons [aria-disabled="true"] { opacity:.65; }
+.nearby-resident [role="status"]:not(:empty) { padding:5px 2px 0; font-size:12px; }
+@media (max-width:600px) {
+  #nearby-resident-actions { width:min(12.75rem, calc(100vw - 34px)); }
+  .nearby-resident-buttons .primary { min-width:44px; padding-inline:6px; }
+}

@@ -1,4 +1,4 @@
-import './visit-resident-chat.css';
+import type { NearbyResidentAction } from './nearby-resident-actions.ts';
 
 interface ResidentChatBridge {
   openChat(residentId: string): Promise<{ok: boolean}>;
@@ -11,47 +11,19 @@ export interface NearbyResidentChat {
   residents: { id: string; name: string }[]; // ordered left to right in the current view
 }
 
-export function visitResidentChat(host: HTMLElement, current: () => NearbyResidentChat | null) {
-  const panel = document.createElement('div'), feedback = document.createElement('span');
-  panel.id = 'visit-resident-chat';
-  panel.dataset.i18nVerbatim = '';
-  feedback.setAttribute('role','status');
-  panel.hidden = true;
-  host.append(panel);
-  let scope = '', contents = '', generation = 0;
+export function visitResidentChat(current: () => NearbyResidentChat | null) {
+  const buttons = new Map<string, HTMLButtonElement>();
+  let scope = '', generation = 0;
   let pending: string | undefined, failed: string | undefined;
   const bridge = () => typeof window.arcadeVisitResident?.openChat === 'function' ? window.arcadeVisitResident : undefined;
   const matches = (view: NearbyResidentChat | null, expected: string, id: string) =>
     view?.scope === expected && view.residents.some(row => row.id === id);
 
-  function update(view: NearbyResidentChat | null) {
-    if ((view?.scope ?? '') !== scope || pending && !matches(view, scope, pending)) {
-      generation++;
-      pending = undefined;
-    }
-    if (!view || scope !== view.scope || failed && !matches(view, scope, failed)) failed = undefined;
-    scope = view?.scope ?? '';
-    const rows = view?.residents ?? [];
-    const zh = document.documentElement.lang.startsWith('zh');
-    const key = JSON.stringify([scope, rows, pending, failed, zh]);
-    if (key === contents) return;
-    contents = key;
-    panel.hidden = !rows.length;
-    host.toggleAttribute('data-visit-resident-chat', !!rows.length);
-    const buttons = rows.map(row => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'primary';
-      const group = rows.filter(r=>r.name===row.name);
-      const position = group.length > 1 ? (zh ? ' · 左起' : ' · from left ') + (group.findIndex(r=>r.id===row.id)+1) : '';
-      button.textContent = (zh ? '与' + row.name + '私聊' : 'Chat with ' + row.name) + position;
-      button.dataset.residentId = row.id;
-      button.disabled = !!pending;
-      button.onclick = () => void open(view!.scope, row.id);
-      return button;
-    });
-    feedback.textContent = failed ? (zh ? '暂时无法打开这位居民的私聊' : 'This resident’s chat is unavailable right now.') : '';
-    panel.replaceChildren(...buttons, feedback);
+  function clear() {
+    if (scope) generation++;
+    scope = '';
+    pending = failed = undefined;
+    buttons.clear();
   }
 
   async function open(expected: string, id: string) {
@@ -60,18 +32,45 @@ export function visitResidentChat(host: HTMLElement, current: () => NearbyReside
     const token = ++generation;
     pending = id;
     failed = undefined;
-    update(view);
     let ok = false;
-    try { ok = (await api.openChat(id))?.ok === true; } catch { /* Generic feedback keeps the visit open. */ }
+    try { ok = (await api.openChat(id))?.ok === true; } catch { /* Keep exploration open on failure. */ }
     if (token !== generation) return;
     pending = undefined;
-    const latest = current();
-    if (!ok && matches(latest, expected, id)) failed = id;
-    update(latest);
-    if (!ok && matches(latest, expected, id)) panel.querySelector<HTMLButtonElement>('button[data-resident-id="' + id + '"]')?.focus({preventScroll:true});
+    if (!ok && matches(current(), expected, id)) failed = id;
   }
+
   return {
-    frame() { if (bridge()) update(current()); else if (scope) update(null); },
-    clear() { if (scope) update(null); },
+    actions(): NearbyResidentAction[] {
+      const view = bridge() ? current() : null;
+      if ((view?.scope ?? '') !== scope) clear();
+      if (!view) return [];
+      scope = view.scope;
+      if (pending && !matches(view, scope, pending)) {
+        generation++;
+        pending = undefined;
+      }
+      if (failed && !matches(view, scope, failed)) failed = undefined;
+      const active = new Set(view.residents.map(row=>row.id));
+      for (const id of buttons.keys()) if (!active.has(id)) buttons.delete(id);
+      const label = document.documentElement.lang.startsWith('zh') ? '私聊' : 'Private chat';
+      return view.residents.map(row => {
+        let button = buttons.get(row.id);
+        if (!button) {
+          button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'primary';
+          button.dataset.residentId = row.id;
+          button.dataset.residentAction = 'chat';
+          button.onclick = () => void open(view.scope, row.id);
+          buttons.set(row.id, button);
+        }
+        const disabled = String(!!pending);
+        if (button.getAttribute('aria-disabled') !== disabled) button.setAttribute('aria-disabled', disabled);
+        if (button.textContent !== label) button.textContent = label;
+        return {...row, button};
+      });
+    },
+    get feedback() { return failed ?? null; },
+    clear,
   };
 }
