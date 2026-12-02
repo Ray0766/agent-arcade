@@ -2663,7 +2663,14 @@ historySearchButton?.addEventListener('click',()=>{
   sender.append(new Option('全部发送人',''));
   senderLabel.append(sender);
   dateLabel.append(day);
-  form.append(label,input,senderLabel,dateLabel,submit);
+  const typeLabel=el('label','消息类型'),messageType=el('select');
+  messageType.append(new Option('全部类型',''),new Option('语音','voice'));
+  typeLabel.append(messageType);
+  const listenStatusLabel=el('label','收听状态'),listenStatus=el('select');
+  listenStatus.append(new Option('全部状态',''),new Option('已听完','listened'),new Option('还没听完','unlistened'));
+  listenStatusLabel.append(listenStatus);
+  listenStatusLabel.hidden=true;
+  form.append(label,input,senderLabel,dateLabel,typeLabel,listenStatusLabel,submit);
   const status=el('p',null,'minor');status.setAttribute('role','status');
   const results=el('ul',null,'history-search-results');
   const more=button('更多结果',()=>void search(true),'outline');more.hidden=true;
@@ -2715,6 +2722,8 @@ historySearchButton?.addEventListener('click',()=>{
       const query=input.value.trim();
       if(query)filters.q=query;
       if(sender.value)filters.sender=sender.value;
+      if(messageType.value)filters.type=messageType.value;
+      if(filters.type==='voice'&&listenStatus.value)filters.listenStatus=listenStatus.value;
       if(day.value){
         if(!/^\d{4}-\d{2}-\d{2}$/u.test(day.value)){
           status.textContent='请选择有效日期。';return;
@@ -2743,9 +2752,16 @@ historySearchButton?.addEventListener('click',()=>{
       for(const hit of data.results){
         if(removedMessages.has(hit.id))continue;
         const snippet=el('span',null,'history-search-snippet');
-        highlightHistoryHit(snippet,hit.text,filters.q);
+        if(hit.category==='voice'&&!hit.text){
+          snippet.textContent=hit.durationMs<1000?'不到 1 秒':voiceTime(Math.floor(hit.durationMs/1000));
+        }else highlightHistoryHit(snippet,hit.text,filters.q);
         const open=button('',()=>void jumpTo(hit.id),'history-search-hit');
-        open.append(el('span',hit.sender+'　'+time(hit.createdAt),'minor'),snippet);
+        const author=el('span',hit.sender+'　'+time(hit.createdAt),'minor');
+        if(hit.category==='voice'){
+          author.append(' · 语音');
+          if(typeof hit.listened==='boolean')author.append(' · '+(hit.listened?'已听完':'还没听完'));
+        }
+        open.append(author,snippet);
         const entry=el('li');
         entry.dataset.historyHit=hit.id;
         entry.append(open);results.append(entry);
@@ -2762,6 +2778,7 @@ historySearchButton?.addEventListener('click',()=>{
   }
   form.addEventListener('submit',event=>{event.preventDefault();void search(false);});
   form.addEventListener('input',()=>{
+    listenStatusLabel.hidden=messageType.value!=='voice';
     ++searchSeq;locateFlight=undefined;next=null;results.replaceChildren();more.hidden=true;status.textContent='';
   });
 });
