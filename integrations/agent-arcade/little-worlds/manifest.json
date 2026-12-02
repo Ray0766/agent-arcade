@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "a03ef116e724ec9e75e249569e537074021e0c9e",
-  "worldTree": "925f3e24db8521602cf89c4f4658574cb9a68832",
-  "patchSHA256": "702d49b447192d570adc84f71759335f64a8428869ee6f3b589c907087fd25cf",
+  "worldRevision": "1d4db02d31262d7e75598b177f77cd3de3a3c5d5",
+  "worldTree": "79fe64a0fa65fb8f90d7621d95308935ac53f277",
+  "patchSHA256": "8eb5cd0fe89ce58052b98b3e25fdafe6cde29418c2f7469393491acefadba14f",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -103,8 +103,8 @@
     {
       "action": "A",
       "path": "scripts/verify-friends-world.mjs",
-      "blob": "dece79c8a91d4e8d7e8d5a7896af6e1263963603",
-      "sha256": "9835ce5cdd725ae2c4ea01c9b4134ffc4c6ee128268b04faf01846cddf24bd03"
+      "blob": "7340ab600f7bc7503a5ad93515a095fdf1d2b18a",
+      "sha256": "cf58ff5a674fb3b6a0cff21212baeb026045c7ccd28b7562283e7208b7cb2d54"
     },
     {
       "action": "A",
@@ -523,8 +523,8 @@
     {
       "action": "A",
       "path": "src/client/bothouse-residents.ts",
-      "blob": "6b5468c5294258ee5f6e6a4bcf1e75ad734210b4",
-      "sha256": "3a4ed80e080acdd4e95c135c2ce0730b668b4529b83a6d4b31f20258de2041cb"
+      "blob": "71d4d81968eb6132f1a6006d7550cf481832926d",
+      "sha256": "36d7895e2621765448fbdab51876af7dfc8a0b5b1f525627b7146c21c38a629f"
     },
     {
       "action": "A",
@@ -589,14 +589,14 @@
     {
       "action": "M",
       "path": "src/client/flight.css",
-      "blob": "044eb69124dbd394fcdf96bfbdd5145f969e5101",
-      "sha256": "4aa4c1bfba67e1297c36af80d721cf12bce75cb562cd788f91629c9ce19d54f9"
+      "blob": "431c9c7fcb46481d0dad9b9db8301f4fc32b35e5",
+      "sha256": "41da68ab788a8b1c3f892b01a8ed36e0a0d6cd17dfbe9ddca82dcd3e42db69cc"
     },
     {
       "action": "M",
       "path": "src/client/flight.ts",
-      "blob": "7b499e2157dd600fbcbf208a63b09c652cb61e55",
-      "sha256": "8692d09cccf6396fda0f704c0719aff2859dddf79b271209ea89ab74c582c8de"
+      "blob": "9f573f8a38940de60ae1646d88f63da3ba792f1c",
+      "sha256": "681f108f6ce7aee2a07d743ae11b81dd8f3768419ba3cb0af5f3337484bf122a"
     },
     {
       "action": "M",
@@ -637,14 +637,14 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "281e01bcdabc57b2775c9a55487d6b80a30a09b7",
-      "sha256": "ca939d226cb1f331e57ed89a5ed7dcff776196b5c968721edb2966f0f669a9a6"
+      "blob": "ad9e2e80d6bf2bf7918c6896943e20651eefe307",
+      "sha256": "ce27577a63837cebc9dcebca4c8cec7edbc4f419dbaa4f51309e1eb88f4c38b4"
     },
     {
       "action": "M",
       "path": "src/client/messages.ts",
-      "blob": "992cafe704edc69412e8a22d704386db99b6f449",
-      "sha256": "46428718fd216b2e9ace2a49ebe4772e0c3dfafd785737db0beb1123a0a4556d"
+      "blob": "b7b05f42f3a20c9d663ba2c0fe3b26f35a2bce50",
+      "sha256": "2d32165f0d2a164b7ce044ad8bc49b2c959b07dcc36e6d9eb6e7d734104a5ecb"
     },
     {
       "action": "A",
@@ -659,6 +659,48 @@
       "sha256": "436d55f2bf265cec128bd6a242205026d8c36e55d0bf90caf5e74a083850159a"
     },
     {
+      "action": "A",
+      "path": "src/client/paired-flight-visual.css",
+      "blob": "bcd3127ee71672a85c08ea43273eaefe2405f21e",
+      "sha256": "d98b82ba651fdb6c32b707243dd2a991cbc2fc5fd9a12870e988468208ce0bb0"
+    },
+    {
+      "action": "A",
+      "path": "src/client/paired-flight-visual.ts",
+      "blob": "18553d8050f63650641f5d6e5d3b91d7665a91d2",
+      "sha256": "cb091820804f822112b2dda94b86d2698e551e918fa9cbe0d88d65636ed40a4c"
+    },
+    {
+      "action": "A",
+      "path": "src/client/paired-public-flight-session.ts",
+      "blob": "514930afc8edce6b1748f7a6f129f1aad9c10647",
+      "sha256": "37f2cc03e5a5557a1816f44582384b834ffeb87814155302ac5a037bf2296f11"
+    },
+    {
+      "action": "A",
+      "path": "src/client/paired-public-flight.css",
+      "blob": "fdc5b7c7c039baa57a2933c2e4eaf32d77b9b815",
+      "sha256": "a26e2f667ae33a996ab214686c84d169cf5f2ff3daa1bb3e613f248d714680ad"
+    },
+    {
+      "action": "A",
+      "path": "src/client/paired-public-flight.ts",
+      "blob": "b40e10b02fe269eb5ca7175682112fbf6603381b",
+      "sha256": "b4c1563c36bf45d89e080c2f7a14caa5c027abd2dcbb8380a2a3e80a2ab25867"
+    },
+    {
+      "action": "A",
+      "path": "src/client/paired-quay-repair-controls.css",
+      "blob": "7af66b73ac1083dc7dfd570d8fabca4bd5533397",
+      "sha256": "6b98a29ddf6760a93dfdda512f1799f46de04cbc037b30bc54abee432823370e"
+    },
+    {
+      "action": "A",
+      "path": "src/client/paired-quay-repair-controls.ts",
+      "blob": "f1adc4a2a99d4b8c263dde358eae3d1d292cce43",
+      "sha256": "7d5528bff522a6e52568820b6d35964d68100b53a5b00b705daaf6e6e20823ec"
+    },
+    {
       "action": "M",
       "path": "src/client/photo-mode.css",
       "blob": "2e44da8cc037900e2f2cfbad0c57a04420d83cb8",
@@ -669,6 +711,12 @@
       "path": "src/client/photo-mode.ts",
       "blob": "b827ccc218a09106f5a68c9da855fa10b73cc7eb",
       "sha256": "c1ede7c5fe6c639d06bd755e1a042187d68a7e0ddd4fdd0717b3ffba99ebe63c"
+    },
+    {
+      "action": "M",
+      "path": "src/client/presence.ts",
+      "blob": "1f91acbf841efb7e3b775855db7601711ed2b981",
+      "sha256": "e56cf3d79ae667ba0c28c457ad0ad90b1ae5c8798751bf9304e20b46a2495f9c"
     },
     {
       "action": "M",
@@ -769,8 +817,8 @@
     {
       "action": "A",
       "path": "src/client/town-quay-repair-prop.ts",
-      "blob": "32ee888af1cc9a44ba0126aafa5604e5919bdee4",
-      "sha256": "0f9c293f004134ccfe6ea6d6b58ba04a3325a2551dc7f83207d3cff8d25ad2ef"
+      "blob": "450b552deab75b14ab83af5400ef36a611a8bb1f",
+      "sha256": "144fac3aebf2f235becd9c2f883997933c91a941fedba4d9fb954ea6e1d0f2c1"
     },
     {
       "action": "A",
@@ -793,8 +841,8 @@
     {
       "action": "M",
       "path": "src/client/town-residents.ts",
-      "blob": "44cfd6652bccee1056edcd2039753f5eba5d4450",
-      "sha256": "916582d3f2b2e5daedc3870f51510683e2dcd98c4a0a06229d675ff5f94ccd10"
+      "blob": "74d90245788a4784b3d3158007253ff06026f556",
+      "sha256": "d606db99592a0312aa925adf84fe76b5a99c65980dab5c4c92c703da709a6a48"
     },
     {
       "action": "A",
@@ -817,8 +865,8 @@
     {
       "action": "M",
       "path": "src/client/village-polish.ts",
-      "blob": "bf4d8e88fe0c25f7f3003c3c214d217801d7039f",
-      "sha256": "7c0c17219dd76923d05b5e11f75224f471ef2b2c624519140f0a007e76e86d2b"
+      "blob": "8e7ab01455c3c800d0378f1ab2f4b520dc0a536c",
+      "sha256": "390e2983cfb1621abaac55255ad0ee24f479ffcdaf44e82c5d1687f612ff5ef5"
     },
     {
       "action": "A",
@@ -865,20 +913,32 @@
     {
       "action": "A",
       "path": "src/server/friends-session.ts",
-      "blob": "986ea594b03eb325dc0b00be582d9d45b492f7cc",
-      "sha256": "54aac812a80ce1486c4f5bc0069e3b99969c56dccd595019d0a208f2435b58b1"
+      "blob": "ddcab5c8711d1dd1f7a4e250b11356a7ad3f0dcf",
+      "sha256": "4864f071dfd002d540d86a2f87241df034efa9ac6e6f640847f34887abdfab03"
     },
     {
       "action": "M",
       "path": "src/server/index.ts",
-      "blob": "c64f48d42da1855a6cfdc7959bfc56fb49bea7b6",
-      "sha256": "d4e5a1059a235c16d6a15771371c85723dc5f1b507a51c2182f5d5bd3b33b2b5"
+      "blob": "caba30a08a08355e847e1db1563db479ad1de9f7",
+      "sha256": "4ae267e16b8a683897106d84efc769922a31794fc21b51fa79117c5c3ad71816"
     },
     {
       "action": "A",
       "path": "src/server/nell-seedlings.ts",
       "blob": "2ab367bf8c0151d25612d28d0876e7e485150cd5",
       "sha256": "ca362f21e6fe3aa2cc501fe2d1388d0623139f64a1f693d27d5474a126322161"
+    },
+    {
+      "action": "A",
+      "path": "src/server/paired-public-flight.ts",
+      "blob": "6f58aa278de5790c525990f3a7994f692067b7ce",
+      "sha256": "f1eb506c457db075866e726b681c296a5fa8003546a2914f3034a28a47939e39"
+    },
+    {
+      "action": "A",
+      "path": "src/server/paired-quay-repair.ts",
+      "blob": "d812ee0f2c9157bca708f6fb80ce0e5a8a6f7072",
+      "sha256": "fc7bf0cb8e803d1815db53f2c0e11ab0f8f1f86a81ffa7560aa16c37bffc566d"
     },
     {
       "action": "A",
@@ -891,6 +951,12 @@
       "path": "src/server/planets.ts",
       "blob": "b4fb62da4c54828ab8fd282430162c771bd0d2b4",
       "sha256": "d0bbf37531cd37fee908f3971eaf4b7a7f295376b11d292cf4516d17566a6f73"
+    },
+    {
+      "action": "M",
+      "path": "src/server/presence.ts",
+      "blob": "44eac4831315af01fc982b85d1008ac7a063de85",
+      "sha256": "995e012f9c6c96559fd70e278ac2cead4eea9c8ebd7dafb2f53ba34265181b42"
     },
     {
       "action": "A",
@@ -907,8 +973,8 @@
     {
       "action": "M",
       "path": "src/server/store.ts",
-      "blob": "5828fb75f9275c113e1c2383fe6877fb4db19f99",
-      "sha256": "7318000691caffecd1fd4e62503e2d6e44dea7eb27576c795423d832fa6ee0c2"
+      "blob": "3df3ac8b4f235e091ae40e19cc1064728e69c7e3",
+      "sha256": "8a6f3ae13d01047512dcc7dd29da875562b52682ac04ebcd709800ba8e1b7f0d"
     },
     {
       "action": "A",
@@ -930,9 +996,27 @@
     },
     {
       "action": "A",
+      "path": "src/shared/main-town-dock-board.ts",
+      "blob": "705d062a1c3de666ed2699094c03afab7b14ab85",
+      "sha256": "a2dac55952b74b5a584acb75188131843291e1488be4f0cf9b9024e26d5b41e8"
+    },
+    {
+      "action": "A",
       "path": "src/shared/nell-seedlings.ts",
       "blob": "7857ccba93a7a13ff6ff14ad3a9a2d1a1aa32887",
       "sha256": "e33b60150a8a32c1d91bb9f3af693295b2263ae59a119e67d8f79914c3cbefb9"
+    },
+    {
+      "action": "A",
+      "path": "src/shared/paired-public-flight.ts",
+      "blob": "dfe0e5bdf0329a49912c11ef59dd4d2c12a6f0ec",
+      "sha256": "0a8b0eceef9bc740b308d78bb2ef98a0415eb295c9237f2aed7ee94a6f5fae76"
+    },
+    {
+      "action": "A",
+      "path": "src/shared/paired-quay-repair.ts",
+      "blob": "620ead66e99ca1610f7165a0b4c64186d05bd366",
+      "sha256": "04f5b0a8b54757279bc33ecdd3275f268ea52e1c569dc5f95fc98e250e6d2346"
     },
     {
       "action": "A",
