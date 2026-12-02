@@ -45,9 +45,52 @@ test('same code, QQ executable and account do not let another installation adopt
  await assert.rejects(other.manager.recover(f.config.expectedQQ),e=>{f.evidence.foreignInstallationRefusalCode=e.code;return e.code==='ownership_lost';});assert(fs.readFileSync(f.leasePath).equals(old));assert.equal((await f.observer.inspect(w.ready.rows.map(x=>x.pid))).length,2);assert.equal(other.manager.runs.size,0);
  const next=f.reload();assert.equal((await next.manager.recover(f.config.expectedQQ)).recovery,'adopted');await next.manager.stop(f.config.expectedQQ);await absent(f,w.ready.rows);retained(f,marker);await finish(t,f);
 });
+// Record the original manager's existing observation pair without exposing native rows.
+async function observeRecovery(t, manager, account, original) {
+ const snapshot = manager._processes, inspect = manager._inspect;
+ const observations = [];
+ let listed;
+ const samePath = (a, b) => typeof a === 'string' && typeof b === 'string'
+  && path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+ function comparison(row, reference) {
+  if (!row) return {present: false};
+  return {present: true, sameCreation: row.createdAt === reference.createdAt,
+   samePath: samePath(row.executable, reference.executable), sameParent: row.parentPid === reference.parentPid};
+ }
+ manager._processes = async function(...args) {
+  const rows = await snapshot.apply(this, args);
+  listed = rows.find(row => row.pid === original.pid);
+  return rows;
+ };
+ manager._inspect = async function(pids, ...args) {
+  const rows = await inspect.call(this, pids, ...args);
+  if (pids.length === 1 && pids[0] === original.pid) {
+   const targeted = rows.find(row => row.pid === original.pid);
+   observations.push({round: observations.length + 1, listed: comparison(listed, original),
+    targeted: comparison(targeted, original), pair: listed && targeted ? comparison(targeted, listed) : null});
+  }
+  return rows;
+ };
+ try {
+  return await manager.recover(account);
+ } catch (error) {
+  t.diagnostic(JSON.stringify({phase: 'recover after private control left', managerObservations: observations}));
+  throw error;
+ } finally {
+  delete manager._processes;
+  delete manager._inspect;
+ }
+}
 test('an ordinary private QQ-named process at the same path is never adopted or terminated',options,async t=>{
- const f=await fixture(t,{detached:true}),w=await f.worker(),marker=f.addMarker();await w.crash();const foreign=spawn(f.descriptor.qq.file,[],{windowsHide:true,stdio:'ignore',detached:true});await new Promise((resolve,reject)=>{foreign.once('spawn',resolve);foreign.once('error',reject);});const proof=f.remember(await f.observer.inspect([foreign.pid]))[0];assert(proof);const next=f.reload(),before=hash(fs.readFileSync(f.leasePath));await assert.rejects(next.manager.recover(f.config.expectedQQ),e=>{f.evidence.externalProcessRefusalCode=e.code;return e.code==='external_qq_unknown';});assert.equal(hash(fs.readFileSync(f.leasePath)),before);const foreignAfter=(await f.observer.inspect([foreign.pid]))[0];assert(same(foreignAfter,proof));f.evidence.foreignPreserved.push(proof.pid);assert.equal((await f.observer.inspect(w.ready.rows.map(x=>x.pid))).length,2);
- await f.observer.stop([proof]);await absent(f,[proof]);assert.equal((await next.manager.recover(f.config.expectedQQ)).recovery,'adopted');await next.manager.stop(f.config.expectedQQ);await absent(f,w.ready.rows);retained(f,marker);await finish(t,f);
+ const f=await fixture(t,{detached:true}),w=await f.worker(),marker=f.addMarker();
+ const lease=JSON.parse(fs.readFileSync(f.leasePath));
+ assert(same(w.proof,lease.manager),'expected the worker to be the recorded lease manager');
+ // Reserve only the manager PID across both recovery observations.
+ const holder=await privateControl(f,{managerProof:w.proof});
+ await w.crash();const foreign=spawn(f.descriptor.qq.file,[],{windowsHide:true,stdio:'ignore',detached:true});await new Promise((resolve,reject)=>{foreign.once('spawn',resolve);foreign.once('error',reject);});const proof=f.remember(await f.observer.inspect([foreign.pid]))[0];assert(proof);const next=f.reload(),before=hash(fs.readFileSync(f.leasePath));await assert.rejects(next.manager.recover(f.config.expectedQQ),e=>{f.evidence.externalProcessRefusalCode=e.code;return e.code==='external_qq_unknown';});assert.equal(hash(fs.readFileSync(f.leasePath)),before);const foreignAfter=(await f.observer.inspect([foreign.pid]))[0];assert(same(foreignAfter,proof));f.evidence.foreignPreserved.push(proof.pid);assert.equal((await f.observer.inspect(w.ready.rows.map(x=>x.pid))).length,2);
+ await f.observer.stop([proof]);await absent(f,[proof]);assert.equal((await observeRecovery(t,next.manager,f.config.expectedQQ,w.proof)).recovery,'adopted');await next.manager.stop(f.config.expectedQQ);await absent(f,w.ready.rows);retained(f,marker);
+ assert(same((await f.observer.inspect([holder.pid]))[0],holder),'original holder must survive both recoveries');
+ await finish(t,f);
 });
 test('actual native Stop preserves a production-helper two-link marker and two-link journal',options,async t=>{
  const {QQPendingUpdateRecovery}=require('../src/bot/qq-pending-update-recovery.cjs'),f=await fixture(t),marker=f.addMarker(),io=Object.create(fs);let linked=false;
