@@ -451,7 +451,34 @@ class SocialStore {
     if(person.kind==='ai')Object.assign(person,this.one('SELECT owner AS aiOwner FROM personal_ai WHERE ai=?',account));
     return person;
   }
+  recordPrivateCall(call) {
+    this.transaction(()=>{
+      for(const account of [call.caller,call.callee]){
+        let chat;
+        try{chat=this.access(account,call.chat);}
+        catch(error){if(error.code==='unknown_chat')return;throw error;}
+        if(chat.friendRemoved||chat.membershipRevision!==call.revisions[account])return;
+      }
+      if(this.one('SELECT 1 FROM private_call_records WHERE call_id=?',call.id))return;
+      const status=call.calleeOwner?'accepted':'missed';
+      const text=(status==='missed'?'未接':'已接听')+(call.kind==='video'?'视频':'语音')+'通话';
+      const row=this.run('INSERT INTO messages(chat,sender,nonce,body,created) VALUES(?,?,?,?,?)',
+        call.chat,call.caller,'call-record-'+randomUUID(),text,now());
+      this.run('INSERT INTO private_call_records(message,call_id,kind,status) VALUES(?,?,?,?)',
+        row.lastInsertRowid,call.id,call.kind,status);
+    });
+  }
+  privateCallRedial(account,chat,callId){
+    if(typeof callId!=='string')fail(400,'call_record','未接来电编号无效');
+    const record=this.one(`SELECT r.kind FROM private_call_records r JOIN messages m ON m.id=r.message
+      WHERE r.call_id=? AND r.status='missed' AND m.chat=? AND m.id>? AND m.removed=0 AND m.sender<>?`,
+      callId,chat.id,chat.since,account);
+    if(!record)fail(404,'call_record','没有找到可回拨的未接来电');
+    return record.kind;
+  }
   message(r) {
+    const callRecord=!r.removed&&r.nonce.startsWith('call-record-')&&this.one(
+      'SELECT call_id AS id,kind,status FROM private_call_records WHERE message=?',r.id);
     const task=!r.removed&&this.one('SELECT prompt AS messageId,ai AS target,state,attempt,board_id AS boardId FROM bothouse_work_orders WHERE prompt=?',r.id);
     const pictureQuestion=this.one('SELECT state,image,ai FROM ai_image_turns WHERE prompt=?',r.id);
     const aiReply = pictureQuestion?.state??this.one('SELECT state FROM ai_direct_turns WHERE prompt=? UNION ALL SELECT state FROM ai_group_turns WHERE prompt=?',r.id,r.id)?.state;
@@ -478,6 +505,7 @@ class SocialStore {
     const webResults=!r.removed&&r.nonce.startsWith('ai-reply-')&&
       this.one('SELECT sources FROM message_web_results WHERE message=?',r.id)?.sources;
     return {id:r.id, conversationId:r.chat, sender:this.messagePerson(r.sender), clientId:r.nonce,
+      ...(callRecord&&{callRecord}),
       ...(webResults&&{webResults:JSON.parse(webResults)}),
       text:r.removed ? '[已移除]' : image?(drawing!==null?'[AI 绘图]':label?'[表情图]':'[图片]'):voice?'[语音]':file?'[文件] '+file.name:r.body,
       createdAt:r.created, removed:Boolean(r.removed),

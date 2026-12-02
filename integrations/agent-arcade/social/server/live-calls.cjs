@@ -9,33 +9,49 @@ function createLiveCalls(store){
     byAccount.delete(call.caller);
     byAccount.delete(call.callee);
   };
+  function finish(call){
+    store.recordPrivateCall(call);
+    remove(call);
+  }
+  const expired=call=>Date.now()>Math.min(call.callerUntil,call.calleeUntil);
   function active(account){
     const call=byAccount.get(account);
     if(!call)return;
-    const chat=store.access(account,call.chat);
-    if(Date.now()>Math.min(call.callerUntil,call.calleeUntil)||chat.friendRemoved||
-       chat.membershipRevision!==call.revisions[account]){
+    if(expired(call)){
+      finish(call);
+      return;
+    }
+    let chat;
+    try{chat=store.access(account,call.chat);}
+    catch(error){if(error.code!=='unknown_chat')throw error;}
+    if(!chat||chat.friendRemoved||chat.membershipRevision!==call.revisions[account]){
       remove(call);
       return;
     }
     return call;
   }
   const sweep=setInterval(()=>{
-    for(const call of byAccount.values())
-      if(Date.now()>Math.min(call.callerUntil,call.calleeUntil))remove(call);
+    for(const [account,call] of byAccount){
+      if(account!==call.caller||!expired(call))continue;
+      try{finish(call);}
+      catch{console.error('Could not save expired private call record');}
+    }
   },30000);
   sweep.unref();
   function handle(account,session,device,body,known){
     if(!/^[a-f0-9-]{36}$/u.test(device))fail(400,'call_device','通话窗口无效');
     const owner=session+'/'+device;
     let call=active(account);
-    if(body?.action==='dial'){
+    const starting=body?.action==='dial'||body?.action==='redial';
+    if(starting){
       const chat=store.writableChat(account,body.chat);
       const peer=chat.first_user===account?chat.second_user:chat.first_user;
-      if(chat.type!=='direct'||store.user(peer).kind!=='human'||!['audio','video'].includes(body.kind))
+      if(chat.type!=='direct'||store.user(peer).kind!=='human')
         fail(403,'call_unavailable','只能呼叫真人好友');
+      const kind=body.action==='redial'?store.privateCallRedial(account,chat,body.id):body.kind;
+      if(!['audio','video'].includes(kind))fail(403,'call_unavailable','通话类型无效');
       if(call||active(peer))fail(409,'call_busy','已有通话，请稍后重试');
-      call={id:randomUUID(),chat:chat.id,kind:body.kind,caller:account,callee:peer,callerOwner:owner,
+      call={id:randomUUID(),chat:chat.id,kind,caller:account,callee:peer,callerOwner:owner,
         cameras:new Map(),
         revisions:{[account]:chat.membershipRevision,[peer]:store.access(peer,chat.id).membershipRevision},
         callerUntil:Date.now()+45000,calleeUntil:Date.now()+45000};
@@ -49,14 +65,14 @@ function createLiveCalls(store){
       if(body)fail(409,'call_device','其他窗口正在通话');
       return {call:null};
     }
-    if(body&&body.action!=='dial'){
+    if(body&&!starting){
       switch(body.action){
         case 'accept':
           if(outgoing)fail(403,'call_direction','仅接听方可操作');
           call.calleeOwner=owner;
           break;
         case 'end':
-          remove(call);
+          finish(call);
           return {call:null};
         case 'signal': {
           const field=outgoing?'offer':'answer';
@@ -89,7 +105,7 @@ function createLiveCalls(store){
   function disconnect(session){
     if(!session)return;
     for(const call of byAccount.values()){
-      if([call.callerOwner,call.calleeOwner].some(owner=>owner?.startsWith(session+'/')))remove(call);
+      if([call.callerOwner,call.calleeOwner].some(owner=>owner?.startsWith(session+'/')))finish(call);
     }
   }
   return {handle,disconnect,close:()=>clearInterval(sweep)};
