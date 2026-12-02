@@ -53,6 +53,10 @@ dialog:has(.ai-role-library) #dialog-body > button {
   border-color: rgb(var(--ui-hairline));
   border-radius: 8px;
 }
+.ai-onboarding-number{display:grid;gap:.55rem;padding:.8rem;background:var(--wash);border-radius:10px}
+.ai-onboarding-number p{margin:0}
+.ai-onboarding-number button{justify-self:start}
+.ai-onboarding-number small:empty{display:none}
 .ai-role-library .ai-role-notices {
   display: grid;
   gap: .35rem;

@@ -519,26 +519,29 @@ function renderUnreadNavigation() {
   setUnreadBadge($('#message-count'),'消息',unread.length,'未读会话');
   setUnreadBadge($('#back-message-count'),'返回',others,'其他未读会话');
 }
-function ownNumberControls() {
-  const number=field('我的用户号','profile-number',24,user.number);
+function ownNumberControls(label='用户号') {
+  const account=user.number,epoch=generation;
+  const number=field('我的'+label,'profile-number',24,account);
   number.node.classList.add('profile-number');
   number.input.readOnly=true;
   const status=el('small',null,'minor');
   status.setAttribute('role','status');
-  const copy=button('复制用户号',async()=>{
+  const current=()=>number.input.isConnected&&generation===epoch&&user?.number===account;
+  const copy=button('复制'+label,async()=>{
+    if(!current())return;
     if(!/\bElectron\//.test(navigator.userAgent)&&navigator.clipboard?.writeText){
       try {
-        await navigator.clipboard.writeText(number.input.value);
-        status.textContent='已复制用户号。';
+        await navigator.clipboard.writeText(account);
+        if(current())status.textContent='已复制'+label+'。';
         return;
       } catch { /* Fall back to the selected user number. */ }
     }
-    if(!number.input.isConnected)return;
+    if(!current())return;
     number.input.focus();
     number.input.select();
     let copied=false;
     try {copied=document.execCommand('copy');} catch {}
-    status.textContent=copied?'已复制用户号。':'已选中用户号，可按 Ctrl+C 或用系统菜单复制。';
+    status.textContent=copied?'已复制'+label+'。':'已选中'+label+'，可按 Ctrl+C 或用系统菜单复制。';
   });
   return [number.node,copy,status];
 }
@@ -3927,14 +3930,15 @@ function showAiContacts() {
     const {contacts,directoryStatus,directoryReason}=await api('/ai-contacts',undefined,{expectedAccount:account});
     if(generation!==epoch||dialogGeneration!==scope)return;
     const roles=contacts.filter(contact=>contact.kind==='ai'&&contact.source==='bothouse'&&contact.configured===true);
+    const canUsePairCode=directoryStatus==='empty'&&directoryReason!=='no_roles'&&!contacts.length;
     if(directoryStatus)void perform(async()=>{
       let state;
       try{state=await api('/ai-contacts/pair',undefined,{expectedAccount:account});}
       catch(error){if(error.status===404)return;throw error;}
       if(generation!==epoch||dialogGeneration!==scope)return;
       if(state.paired===true)pairing.append(button('解除角色配对',()=>showBothousePair(account,true)));
-      else if(state.paired===false&&directoryStatus==='empty'&&directoryReason!=='no_roles'&&!contacts.length)
-        pairing.append(button('使用角色配对码',()=>showBothousePair(account,false)));
+      else if(state.paired===false&&canUsePairCode)
+        pairing.prepend(button('使用角色配对码',()=>showBothousePair(account,false)));
     },null,scope);
     if(!roles.length){
       if(directoryStatus==='offline'){
@@ -3946,10 +3950,14 @@ function showAiContacts() {
           el('p','如果你负责管理这台 Bothouse，请到「更多 → Bothouse」添加一个支持好友聊天的角色。普通朋友可以请管理员添加并分享，之后在这里查看。','minor'),
           button('刷新 AI 联系人',showAiContacts));
       }else if(directoryStatus==='empty'){
+        const numberPanel=el('div',null,'ai-onboarding-number');
+        numberPanel.append(el('p','把完整好友号告诉分享人，请对方为这个账号分享角色或生成配对码。','minor'),
+          ...ownNumberControls('好友号'));
         list.replaceChildren(el('p',directoryReason==='not_shared'?
           '还没有角色分享给当前账号。':'当前账号还没有可用的 AI 联系人。'),
-          el('p','请把自己的用户号告诉分享人。有配对码后在这里使用。如果已获直接授权，刷新即可。','minor'),
-          button('刷新 AI 联系人',showAiContacts));
+          numberPanel);
+        pairing.classList.add('actions');
+        pairing.append(button('刷新 AI 联系人',showAiContacts));
       }else{
         list.replaceChildren(el('p','当前好友服务没有提供可用的 Bothouse 角色目录，请联系管理员。'));
       }
