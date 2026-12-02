@@ -25,7 +25,7 @@ function localInstance(env = process.env,settings=instanceSettings(env)) {
       return await new Promise(resolve => {
         const child = execFile(python, ['-I','-B','-X','utf8',path.join(__dirname,'instance.py'),config],
           {windowsHide:true, signal,
-            timeout:isTask ? 300000 : data.action === 'chat' ? 70000 : 9000,
+            timeout:isTask ? 300000 : ['chat','greeting'].includes(data.action) ? 70000 : 9000,
             maxBuffer:data.action === 'portrait' ? 3 * 1024 * 1024 : 256 * 1024}, (error,out) => {
             if (!error) try {return resolve(JSON.parse(out));} catch {}
             resolve({error:isTask ? 'receipt_unknown' : 'unavailable'});
@@ -179,6 +179,15 @@ function bothouseDirectory(store, request) {
   function runTextTask(turn,signal) {
     return request(taskRequest(turn),{signal});
   }
-  return {list,resolveMember,start,group,portrait,stage,finish,runTextTask,textTaskCapability,isRole:number=>typeof number==='string' && targetNumber.test(number.toLowerCase())};
+  async function generateGreeting(row,day,signal){
+    const {human:account,ai:number,chat}=row;
+    const link=pairing.active(store,account);
+    const data=await request({action:'greeting',account,link,number:nativeNumber(number),direct:true,
+      scope:['greeting',chat,day,row.revision,link?.revision],messageId:'greeting-'+chat+'-'+day,
+      text:'用户同意在这个时段收到你的问候。只用你的角色口吻写一句不超过80字的日常问候。不要执行任务或用工具。只回复 JSON {"message":"问候文字"}，也可回复 {"message":null} 保持安静。'},{signal});
+    if(signal.aborted||!data?.text)throw Error('Greeting unavailable');
+    return data.text;
+  }
+  return {list,resolveMember,start,group,portrait,stage,finish,generateGreeting,runTextTask,textTaskCapability,isRole:number=>typeof number==='string' && targetNumber.test(number.toLowerCase())};
 }
 module.exports = {localInstance,bothouseDirectory,instanceSettings};

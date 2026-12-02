@@ -126,6 +126,8 @@ dialog:has(.ai-role-library) #dialog-body > button {
 .bubble{display:flex;align-items:start;gap:8px;align-self:start;max-width:min(88%,43rem);min-width:0}.bubble.mine{align-self:end;flex-direction:row-reverse}
 .bubble>.avatar{width:34px;height:34px;border-radius:11px;font-size:.8rem;margin-top:13px}
 .bubble-content{min-width:0}
+.shared-greeting-origin{margin-top:4px;padding-inline:4px;overflow-wrap:anywhere}
+.shared-greeting-origin button{min-height:44px;padding-inline:0}
 .bubble .meta{display:flex;align-items:center;gap:3px;color:var(--muted);font-size:.72rem;overflow-wrap:anywhere}.bubble.mine .meta{justify-content:flex-end;text-align:right}
 .message-action-trigger{min-width:36px;min-height:30px;padding:0 .28rem;line-height:1;color:var(--muted);font-size:1.12rem;font-weight:700}
 .message-action-trigger:hover,.message-action-trigger[aria-expanded=true]{color:var(--plum);background:var(--select)}

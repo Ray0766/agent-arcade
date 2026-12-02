@@ -1433,7 +1433,7 @@ function showChatHeader() {
   search.hidden=!meta.webSearch;
   search.textContent='公开网页搜索 · '+(meta.webSearch?.enabled?'已开启':'已关闭');
   $('#ai-voice').hidden=meta.personalAi||!(cloud?.enabled||meta.type==='group'&&aiCount);
-  $('#ai-proactive').hidden=meta.personalAi||!(meta.type==='direct'&&cloud&&peer?.kind==='ai');
+  $('#ai-proactive').hidden=meta.personalAi||!(meta.type==='direct'&&(cloud||meta.sharedRole)&&peer?.kind==='ai');
   $('#ai-appointments').hidden=!(meta.type==='direct'&&peer?.number==='arcade_whale'&&peer.kind==='ai'&&(cloud||awaitingAiConsent));
   $('#ai-cloud').textContent=awaitingAiConsent?'开启云聊天':paused?'恢复云聊天':'关闭云聊天';
   const cloudAction=$('#ai-cloud'),cloudHolder=paused||awaitingAiConsent?$('#chat-consent-action'):chatSettings;
@@ -1631,23 +1631,25 @@ $('#ai-appointments').addEventListener('click',()=>{
   void perform(load,null,scope);
 });
 
-$('#ai-proactive').addEventListener('click',async()=>{
-  if(!chat||!conversation?.cloudChat)return;
-  const id=chat,account=user.number,epoch=generation;
+$('#ai-proactive').addEventListener('click',()=>void showProactiveSettings(chat));
+async function showProactiveSettings(id){
+  if(!id||chat!==id||!(conversation?.cloudChat||conversation?.sharedRole))return;
+  const account=user.number,epoch=generation;
+  const shared=Boolean(conversation.sharedRole);
   const route=thread(id)+'/ai-proactive';
   const body=el('div');
   body.append(el('p','正在读取设置…','minor'));
   const scope=openDialog('主动联系',[body],id);
   const current=()=>chat===id&&generation===epoch&&scope===dialogGeneration;
   try {
-    let {settings}=await api(route);
+    let {settings}=await api(route,undefined,{expectedAccount:account});
     if(!current())return;
     const form=el('form');
     const consent=el('label',null,'choice'), enabled=el('input');
     enabled.type='checkbox';
     enabled.checked=settings.enabled;
     enabled.disabled=!settings.enabled&&!(settings.available&&settings.cloudEnabled);
-    consent.append(enabled,'允许它主动找我');
+    consent.append(enabled,shared?'允许这位角色在以下时段问候我':'允许它主动找我');
     const hours=el('div',null,'proactive-hours'), start=el('input'), end=el('input');
     const timeText=minute=>String(Math.floor(minute/60)).padStart(2,'0')+':'+String(minute%60).padStart(2,'0');
     const hourField=(input,label,minute)=>{
@@ -1668,23 +1670,54 @@ $('#ai-proactive').addEventListener('click',async()=>{
       useDevice.hidden=true;
     });
     useDevice.hidden=timeZone===deviceZone;
-    const notice=el('p','选定时段内，这段私聊满 6 小时没有新消息时，角色每天最多尝试一次，也可以保持安静。关掉窗口仍可收到。'+
-      '开启后，'+aiService(conversation.aiProvider)+'只会收到公开角色设定和固定的问候提示。','minor');
+    const notice=el('p',shared?'私聊安静满 6 小时后，每天最多问候一次。关掉聊天窗口也可以收到。好友服务只向角色的独立会话发送固定问候提示。':
+      '选定时段内，这段私聊满 6 小时没有新消息时，角色每天最多尝试一次，也可以保持安静。关掉窗口仍可收到。开启后，'+aiService(conversation.aiProvider)+'只会收到公开角色设定和固定的问候提示。','minor');
     const readiness=el('p',settings.cloudEnabled?'云服务暂时无法主动联系。':
       '请先恢复云聊天，再到这里开启主动联系。','minor');
     readiness.hidden=settings.cloudEnabled&&settings.available;
     const status=el('p',null,'minor');
     status.setAttribute('role','status');
     const submit=el('button','保存设置','primary');submit.type='submit';
-    form.append(consent,readiness,hours,clock,useDevice,notice,submit,status);
+    form.append(consent,hours,clock,useDevice,readiness,notice,submit,status);
     body.replaceChildren(form);
+    const deliveryText={
+      ready:'房主服务当前可用，可以在你允许的时段投递问候。',
+      offline:'房主服务暂时连不上，问候目前无法送达。',
+      not_shared:'房主当前没有向你分享这位角色，问候无法送达。',
+      unknown:'暂时无法确认房主服务能否投递问候。'
+    };
+    let check=0,delivery='checking';
+    function showDelivery(){
+      readiness.textContent=delivery==='checking'?'正在查看房主服务能否投递问候…':
+        (deliveryText[delivery]||deliveryText.unknown)+(delivery!=='ready'&&settings.enabled?'你仍可在这里关闭主动联系。':'');
+    }
+    async function checkDelivery(){
+      const attempt=++check;
+      readiness.hidden=false;
+      readiness.setAttribute('role','status');
+      delivery='checking';
+      showDelivery();
+      let latest='unknown';
+      try {latest=(await api(route+'/delivery',undefined,{expectedAccount:account})).delivery;} catch {}
+      if(current()&&attempt===check){delivery=latest;showDelivery();}
+    }
+    if(shared)void checkDelivery();
     const toMinute=value=>Number(value.slice(0,2))*60+Number(value.slice(3,5));
     form.addEventListener('submit',event=>{
       event.preventDefault();
       if(!current())return;
       void perform(async()=>{
-        const result=await api(route,{expectedAccount:account,revision:settings.revision,enabled:enabled.checked,
-          startMinute:toMinute(start.value),endMinute:toMinute(end.value),timeZone});
+        let result;
+        try{
+          result=await api(route,{expectedAccount:account,revision:settings.revision,enabled:enabled.checked,
+            startMinute:toMinute(start.value),endMinute:toMinute(end.value),timeZone},{expectedAccount:account});
+        }catch(error){
+          if(shared&&current()&&error.message==='bothouse_unavailable'){
+            enabled.checked=settings.enabled;
+            void checkDelivery();
+          }
+          throw error;
+        }
         if(!current())return;
         settings=result.settings;
         enabled.checked=settings.enabled;
@@ -1694,12 +1727,16 @@ $('#ai-proactive').addEventListener('click',async()=>{
         clock.textContent='时区 '+timeZone;
         useDevice.hidden=timeZone===deviceZone;
         status.textContent=settings.enabled?'已允许主动联系。':'主动联系已关闭。';
+        if(shared){
+          if(settings.enabled){check++;delivery='ready';}
+          showDelivery();
+        }
       },submit,scope);
     });
   } catch(error) {
     if(current())body.textContent=textError(error);
   }
-});
+}
 async function openChat(id,expectedAccount,reload=false) {
   if(!user) return;
   if(!reload&&id===chat && (conversation||!id)) {renderDirectory();showChatHeader();return;}
@@ -1961,6 +1998,12 @@ function renderHistory(scroll) {
       results.append(info);
       content.append(meta,results);
     }else content.append(meta,textBubble(message,text));
+    if(message.sharedGreeting&&!message.removed&&conversation?.sharedRole===message.sender.number){
+      const origin=el('div',null,'shared-greeting-origin');
+      origin.append(el('p','主动问候 · 发送时，本会话已允许在联系时段内主动问候。','minor'),
+        button('调整或关闭主动联系',()=>void showProactiveSettings(message.conversationId),'text-button'));
+      content.append(origin);
+    }
     if(message.quote&&!message.removed)meta.after(quoteControl(message.quote,locateQuotedMessage));
     if(mine&&!message.removed&&message.personalVoiceOffer)content.append(voiceOfferControls(message));
     if(message.imageQuestion){

@@ -43,6 +43,11 @@ def bridge(ws):
         assert message["user_id"] == "arcade:fixture_reader" and message["direct"] is True
         with (root / "messages.jsonl").open("a", encoding="utf-8") as log:
             log.write(json.dumps(message) + "\n")
+        if message["msg_id"].startswith("greeting-"):
+            assert register["capabilities"] == ["text"]
+            ws.send(json.dumps({"type":"reply", "session_key":message["session_key"], "reply_ctx":message["reply_ctx"],
+                                "content":json.dumps({"message":"Hello from Harbor."})}))
+            return
         ws.send(json.dumps({
             "type": "reply", "session_key": message["session_key"], "reply_ctx": message["reply_ctx"],
             "content": "Two names: Tide Readers and Shoreline Shelf.",

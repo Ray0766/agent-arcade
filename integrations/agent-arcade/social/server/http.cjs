@@ -231,7 +231,7 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
             guard(row.mention?.number);
             return;
           }
-          if(bothouse){bothouseTurn=bothouse.stage(a,row);return;}
+          if(bothouse){abortProactive=proactive.cancelPending(id);bothouseTurn=bothouse.stage(a,row);return;}
           markPrivateWebLookup(store,id,row.id,row.text);
           abortProactive=proactive.cancelPending(id);
           if(appointments.stage(a,row,body.timeZone))return;
@@ -343,7 +343,7 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
     store.acceptPendingAiFriendRequests();
   }
   const vision=createImageQuestions(store,[...groupAiProviders,aiProvider,openaiProvider,juAvailable?claudeProvider:undefined]);
-  const proactive = createAiProactive(store,directProviders);
+  const proactive = createAiProactive(store,directProviders,bothouse);
   const appointments = createAiAppointments(store,appointmentClock);
   function voiceRoles(account,chat){
     if(store.access(account,chat).type==='group')
@@ -558,8 +558,14 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
         if(req.method==='GET'&&req.headers['x-social-account']!==undefined&&
            req.headers['x-social-account']!==account&&
            (['ai-contacts','ai-contacts/pair','personal-ai','conversations','stickers'].includes(key)||
-            collection==='conversations'&&(!action||action==='messages')))
+            collection==='conversations'&&(!action||action==='messages'||action==='ai-proactive')))
           fail(409,'account_changed','请回到当前账号');
+        if(req.method==='GET'&&collection==='conversations'&&action==='ai-proactive'&&parts.length===4&&message==='delivery'){
+          const delivery=await proactive.deliveryStatus(account,chat);
+          if(current(store,req)!==account)fail(409,'account_changed','请回到当前账号');
+          res.setHeader('Content-Type','application/json; charset=utf-8');
+          return res.end(JSON.stringify({delivery}));
+        }
         if((key==='world-session-ticket'&&req.method==='POST')||key==='planet-visits'){
           const answer=key==='world-session-ticket'?residents.issueTicket(account,sessionDigest(req),body):
             req.method==='GET'?residents.visits(account):await residents.shareVisits(account,sessionDigest(req),body);
@@ -703,6 +709,12 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
           res.setHeader('Content-Type','application/json; charset=utf-8');
           res.setHeader('Cache-Control','no-store');
           return res.end(JSON.stringify(capability));
+        }
+        if(req.method==='POST'&&collection==='conversations'&&parts.length===3&&
+            action==='ai-proactive'&&body.enabled===true){
+          const role=store.conversation(account,chat).sharedRole;
+          if(role&&(!(await bothouse?.resolveMember(account,role))?.configured||current(store,req)!==account))
+            fail(403,'bothouse_unavailable','请先确认这位角色仍分享给你');
         }
         const preparedTask=req.method==='POST'&&collection==='conversations'&&action==='messages'&&parts.length===3
           ? await workOrders.prepare(account,chat,body):undefined;
