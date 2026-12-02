@@ -25,7 +25,7 @@ function build(tag, className, text = '') {
   return element;
 }
 
-export function mountConversationList(directory, render, savePin, hasUnread, markUnread) {
+export function mountConversationList(directory, render, savePin, hasUnread, markUnread, markRead, saveMute) {
   const search = build('div','conversation-search');
   search.hidden = true;
   const input = build('input','');
@@ -56,19 +56,23 @@ export function mountConversationList(directory, render, savePin, hasUnread, mar
   menu.setAttribute('aria-label','会话操作');
   const pin = build('button','');
   const mark = build('button','','标为未读');
-  menu.append(pin,mark);
+  const read = build('button','','标为已读');
+  const mute = build('button','');
+  menu.append(pin,mark,read,mute);
   document.body.append(menu);
 
-  let account, visible = false, query = '', unreadOnly = false, pinned = new Set(), target, saving, marking;
+  let account, visible = false, query = '', unreadOnly = false, pinned = new Set(), target, targetRevision, saving, changingRow;
   const opened = () => menu.matches(':popover-open');
   const findRow = id => [...directory.querySelectorAll('.conversation-row')].find(row => row.dataset.id === id);
   const triggerOf = row => row?.querySelector('.conversation-row-actions');
   const previews = new WeakMap();
+  const rowItems = new WeakMap();
   const setExpanded = (id,on) => triggerOf(findRow(id))?.setAttribute('aria-expanded',String(on));
   function close() {
     if (opened()) menu.hidePopover();
     setExpanded(target,false);
     target = undefined;
+    targetRevision = undefined;
   }
   menu.addEventListener('toggle',()=>{ if (!opened()) close(); });
   function place(row) {
@@ -79,14 +83,21 @@ export function mountConversationList(directory, render, savePin, hasUnread, mar
     menu.style.left = left+'px';
     menu.style.top = top+'px';
   }
+  function paintMenu(row){
+    const item=rowItems.get(row),unreadRow=row.dataset.unread!==undefined;
+    pin.textContent = pinned.has(item.id) ? '取消置顶' : '置顶会话';
+    mark.hidden = unreadRow;
+    read.hidden = !unreadRow;
+    mute.textContent = item.muted?'关闭免打扰':'开启免打扰';
+  }
   function open(row) {
     const id = row.dataset.id;
     if (row.dataset.pinUnavailable!==undefined) return;
     if (opened() && id === target) { close(); return; }
     close();
     target = id;
-    pin.textContent = pinned.has(id) ? '取消置顶' : '置顶会话';
-    mark.hidden = row.dataset.unread!==undefined;
+    targetRevision=rowItems.get(row)?.draftAnchor?.revision;
+    paintMenu(row);
     menu.showPopover({source:triggerOf(row)});
     setExpanded(id,true);
     place(row);
@@ -135,27 +146,36 @@ export function mountConversationList(directory, render, savePin, hasUnread, mar
       if(saving===lock){saving=undefined;pin.disabled=false;}
     }
   };
-  mark.onclick = async()=>{
-    const id=target,owner=account;
-    if(!owner||!visible||mark.hidden||marking)return;
+  async function changeRow(control,apply,failure){
+    const row=findRow(target),item=rowItems.get(row),owner=account;
+    if(!owner||!visible||control.hidden||changingRow||!item?.draftAnchor?.revision||item.draftAnchor.revision!==targetRevision)return;
     const lock={};
-    marking=lock;
+    changingRow=lock;
     close();
-    triggerOf(findRow(id))?.focus({preventScroll:true});
+    triggerOf(row)?.focus({preventScroll:true});
     problem.hidden=true;
-    mark.disabled=true;
+    mark.disabled=read.disabled=mute.disabled=true;
     try{
-      const saved=await markUnread(owner,id);
-      if(marking===lock)status.textContent=saved?'已标为未读。':'会话已有新消息。';
+      const message=await apply(owner,item);
+      if(changingRow===lock)status.textContent=message;
     }catch{
-      if(marking===lock){
-        problem.textContent='未能标为未读，请重试。';
+      if(changingRow===lock){
+        problem.textContent=failure+'，请刷新会话后重试。';
         problem.hidden=false;
       }
     }finally{
-      if(marking===lock){marking=undefined;mark.disabled=false;}
+      if(changingRow===lock){changingRow=undefined;mark.disabled=read.disabled=mute.disabled=false;}
     }
-  };
+  }
+  mark.onclick=()=>changeRow(mark,async(owner,item)=>
+    await markUnread(owner,item.id,item.draftAnchor.revision)?'已标为未读。':'会话已有新消息。','未能标为未读');
+  read.onclick=()=>changeRow(read,async(owner,item)=>{
+    await markRead(owner,item);return '已读到点击时的消息。';
+  },'未能标为已读');
+  mute.onclick=()=>changeRow(mute,async(owner,item)=>{
+    await saveMute(owner,item.id,!item.muted,item.draftAnchor.revision);
+    return item.muted?'已关闭免打扰。':'已开启免打扰。';
+  },'未能设置免打扰');
   function updateQuery() {
     query = normalName(input.value);
     clear.hidden = !input.value;
@@ -208,8 +228,8 @@ export function mountConversationList(directory, render, savePin, hasUnread, mar
       if(next!==account){
         close();
         account=next;
-        saving=marking=undefined;
-        pin.disabled=mark.disabled=false;
+        saving=changingRow=undefined;
+        pin.disabled=mark.disabled=read.disabled=mute.disabled=false;
         pinned.clear();
         input.value = query = status.textContent = '';
         unreadOnly = false;
@@ -235,20 +255,23 @@ export function mountConversationList(directory, render, savePin, hasUnread, mar
         const name = row.querySelector('strong');
         const wrapper = build('div','conversation-row');
         wrapper.dataset.id = item.id;
+        rowItems.set(wrapper,item);
         if(hasUnread(item))wrapper.dataset.unread='';
         if(item.friendRemoved)wrapper.dataset.pinUnavailable='';
-        if (pinned.has(item.id)) {
-          wrapper.dataset.pinned = '';
+        if (pinned.has(item.id)||item.muted) {
+          if(pinned.has(item.id))wrapper.dataset.pinned = '';
           const time = row.querySelector('time');
           const meta = build('span','conversation-row-meta');
           if (time) {
             time.replaceWith(meta);
             meta.append(time);
           } else row.append(meta);
-          const badge = build('span','conversation-pin','置顶');
-          badge.setAttribute('aria-hidden','true');
-          meta.append(badge);
-          row.setAttribute('aria-description','已置顶');
+          const labels=build('span','conversation-row-labels');
+          if(pinned.has(item.id))labels.append(build('span','conversation-pin','置顶'));
+          if(item.muted)labels.append(build('span','conversation-muted','免打扰'));
+          labels.setAttribute('aria-hidden','true');
+          meta.append(labels);
+          row.setAttribute('aria-description',[pinned.has(item.id)&&'已置顶',item.muted&&'消息免打扰'].filter(Boolean).join('，'));
         }
         const small=row.querySelector('.conversation-copy > small');
         if(small&&draftOf){
@@ -271,9 +294,8 @@ export function mountConversationList(directory, render, savePin, hasUnread, mar
       directory.replaceChildren(...(rows.length?rows:[empty(emptyMessage)]));
       if (opened()) {
         const current = findRow(target);
-        if (current&&triggerOf(current)) {
-          pin.textContent = pinned.has(target) ? '取消置顶' : '置顶会话';
-          mark.hidden = current.dataset.unread!==undefined;
+        if (current&&triggerOf(current)&&rowItems.get(current)?.draftAnchor?.revision===targetRevision) {
+          paintMenu(current);
           place(current);
         } else close();
       }

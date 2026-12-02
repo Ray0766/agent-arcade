@@ -463,6 +463,8 @@ dialog{border:1px solid var(--line);border-radius:20px;padding:16px;color:var(--
 .conversation-row-actions{width:44px;padding:0;color:var(--muted);font-size:1.15rem}
 .conversation-row-actions:is(:hover,[aria-expanded=true]){background:var(--select);color:var(--plum)}
 .conversation-pin{flex:none;color:var(--plum);font-size:.68rem;font-weight:600}
+.conversation-row-labels{display:inline-flex;flex-wrap:wrap;justify-content:flex-end;gap:.3rem}
+.conversation-muted{color:var(--muted);font-size:.68rem;white-space:nowrap}
 .conversation-pin-error{grid-column:1/-1;font-size:.8rem}
 .message-quote,.reply-target { border-inline-start:3px solid currentColor; padding:.3rem .6rem; text-align:start; overflow-wrap:anywhere; }
 button.message-quote { display:block; width:100%; font:inherit; color:inherit; background:transparent; border-block:0; border-inline-end:0; cursor:pointer; }

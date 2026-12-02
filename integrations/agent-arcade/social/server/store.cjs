@@ -717,9 +717,11 @@ class SocialStore {
       ...(personal&&{personalAi:true,personalAiOwner:personal.owner===a,
         personalCloudAllowed:personal.owner===a||Boolean(personal.guestCloud)})};
   }
-  setConversationMute(a,id,{expectedAccount,muted}) {
+  setConversationMute(a,id,{expectedAccount,muted,membershipRevision}) {
     if(expectedAccount!==a)fail(409,'notice_session','账号已切换，请重新打开会话');
-    this.access(a,id);
+    const chat=this.access(a,id);
+    if(membershipRevision!==undefined&&membershipRevision!==chat.membershipRevision)
+      fail(409,'notice_session','成员身份已变化，请重新打开会话');
     if(typeof muted!=='boolean')fail(400,'notice_mute','免打扰状态无效');
     if(muted)this.run('INSERT OR IGNORE INTO muted_conversations(chat,account) VALUES(?,?)',id,a);
     else this.run('DELETE FROM muted_conversations WHERE chat=? AND account=?',id,a);
@@ -728,9 +730,11 @@ class SocialStore {
   manualUnreadMarker(a,id) {
     return this.one('SELECT marker FROM conversation_manual_unread WHERE chat=? AND account=?',id,a)?.marker??null;
   }
-  setConversationManualUnread(a,id,{expectedAccount,mark,marker}){
+  setConversationManualUnread(a,id,{expectedAccount,mark,marker,membershipRevision}){
     if(expectedAccount!==a)fail(409,'read_session','账号已切换，请重新打开会话');
-    this.writableChat(a,id);
+    const chat=this.writableChat(a,id);
+    if(membershipRevision!==undefined&&membershipRevision!==chat.membershipRevision)
+      fail(409,'read_session','成员身份已变化，请重新打开会话');
     if(mark===true){
       if(!this.conversation(a,id).unreadThrough)
         this.run('INSERT OR IGNORE INTO conversation_manual_unread(chat,account,marker) VALUES(?,?,?)',id,a,randomUUID());
@@ -750,6 +754,16 @@ class SocialStore {
     this.run(`INSERT INTO conversation_reads(chat,account,through) VALUES(?,?,?)
       ON CONFLICT(chat,account) DO UPDATE SET through=max(through,excluded.through)`,id,a,through);
     return {readThrough:this.one('SELECT through FROM conversation_reads WHERE chat=? AND account=?',id,a).through};
+  }
+  markListedConversationRead(account,id,body){
+    if(typeof body.membershipRevision!=='string'||body.through==null&&!body.marker)
+      fail(400,'read_marker','请重新选择未读会话');
+    // Both operations share the POST transaction. Only clear the manual marker
+    // actually present on the clicked row, even without unread messages.
+    const receipt=body.through==null?{}:this.markConversationRead(account,id,body);
+    if(body.marker)this.setConversationManualUnread(account,id,{expectedAccount:body.expectedAccount,
+      membershipRevision:body.membershipRevision,marker:body.marker});
+    return receipt;
   }
   conversations(a) {
     return this.all(`SELECT c.id FROM members m JOIN chats c ON c.id=m.chat WHERE m.account=?

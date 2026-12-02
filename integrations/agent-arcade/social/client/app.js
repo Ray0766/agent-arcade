@@ -9,7 +9,8 @@ if(startupUrl.searchParams.has('friends-reload')){
 }
 const $ = selector => document.querySelector(selector);
 const root = $('#workspace'), auth = $('#auth'), dialog = $('#dialog'), directory = $('#directory-body');
-const conversationList = mountConversationList(directory,renderDirectory,saveConversationPin,isUnreadConversation,markConversationUnread);
+const conversationList = mountConversationList(directory,renderDirectory,saveConversationPin,isUnreadConversation,
+  markConversationUnread,markListedConversationRead,saveConversationMute);
 const feed = $('#friend-feed'), feedPosts = $('#feed-posts'), feedStatus = $('#feed-status');
 const historyView = $('#history'), messageBox = $('#message'), composer = $('#composer');
 const chatSettings=$('#chat-settings'), messageActions=$('#message-actions');
@@ -367,6 +368,8 @@ function leaveSession({discardFeedback=false,expired=false}={}) {
   friends = incoming = outgoing = conversations = messages = [];
   readThrough.clear();
   readFlights.clear();
+  muteFlight=undefined;
+  muteControl.disabled=false;
   removedMessages.clear();
   recalledMessages.clear();
   drafts.clear();
@@ -1393,17 +1396,12 @@ const remarkControl=button('好友备注',()=>{
 });
 remarkControl.hidden=true;chatSettings.append(remarkControl);
 const muteControl=button('消息免打扰',async()=>{
-  if(!user||!conversation||muteFlight)return;
+  if(!user||!conversation)return;
   const id=chat,expectedAccount=user.number,epoch=generation;
-  const lock={};muteFlight=lock;muteControl.disabled=true;
   try{
-    const {muted}=await api(thread(id)+'/mute',{expectedAccount,muted:!conversation.muted});
-    if(epoch!==generation)return;
-    if(chat===id&&conversation){conversation={...conversation,muted};showChatHeader();}
+    await saveConversationMute(expectedAccount,id,!conversation.muted,membershipRevision);
   }catch(error){
     if(epoch===generation)$('#sync-status').textContent=textError(error);
-  }finally{
-    if(muteFlight===lock){muteFlight=undefined;muteControl.disabled=false;}
   }
 });
 muteControl.hidden=true;
@@ -2449,13 +2447,47 @@ async function saveConversationManualUnread(account,id,change){
   const epoch=generation;
   const {manualUnread}=await api(thread(id)+'/manual-unread',{expectedAccount:account,...change});
   if(epoch!==generation||account!==user?.number)return;
+  if(change.membershipRevision&&conversations.find(row=>row.id===id)?.draftAnchor?.revision!==change.membershipRevision)return;
   ++conversationPreferenceRevision;
   conversations=conversations.map(item=>item.id===id?{...item,manualUnread:manualUnread??undefined}:item);
   if(conversation?.id===id)conversation={...conversation,manualUnread:manualUnread??undefined};
   if(tab==='messages')renderDirectory();
   return manualUnread;
 }
-function markConversationUnread(account,id){return saveConversationManualUnread(account,id,{mark:true});}
+function markConversationUnread(account,id,revision){return saveConversationManualUnread(account,id,{mark:true,membershipRevision:revision});}
+
+async function markListedConversationRead(account,item){
+  const epoch=generation,id=item.id,revision=item.draftAnchor.revision;
+  const {readThrough:through}=await api(thread(id)+'/list-read',{expectedAccount:account,membershipRevision:revision,
+    through:hasUnread(item)?item.unreadThrough:null,marker:item.manualUnread});
+  const current=conversations.find(row=>row.id===id);
+  if(epoch!==generation||user?.number!==account||current?.draftAnchor?.revision!==revision)return;
+  if(through)readThrough.set(id,Math.max(readThrough.get(id)??0,through));
+  if(item.manualUnread&&current.manualUnread===item.manualUnread){
+    conversations=conversations.map(row=>row.id===id?{...row,manualUnread:undefined}:row);
+    if(conversation?.id===id&&conversation.manualUnread===item.manualUnread)conversation={...conversation,manualUnread:undefined};
+  }
+  ++conversationPreferenceRevision;
+  if(tab==='messages')renderDirectory();
+}
+
+async function saveConversationMute(account,id,value,revision){
+  const epoch=generation;
+  if(muteFlight?.epoch===epoch)throw Error('notice_busy');
+  const lock={epoch};muteFlight=lock;muteControl.disabled=true;
+  try{
+    const {muted}=await api(thread(id)+'/mute',{expectedAccount:account,muted:value,membershipRevision:revision});
+    if(epoch!==generation||user?.number!==account)return;
+    const item=conversations.find(row=>row.id===id);
+    if(item&&item.draftAnchor?.revision!==revision)return;
+    ++conversationPreferenceRevision;
+    conversations=conversations.map(row=>row.id===id?{...row,muted}:row);
+    if(chat===id&&conversation&&membershipRevision===revision){conversation={...conversation,muted};showChatHeader();}
+    if(tab==='messages')renderDirectory();
+  }finally{
+    if(muteFlight===lock){muteFlight=undefined;muteControl.disabled=false;}
+  }
+}
 
 async function sync() {
   if(!user||syncFlight) return;
@@ -2471,6 +2503,7 @@ async function sync() {
       ...(foreground?[api('/friends'),api('/friend-requests')]:[])]);
     if(generation!==epoch||syncFlight!==lock) return;
     if(people?.account!==undefined&&people.account!==user.number){leaveSession();return;}
+    if(preferenceSnapshot!==conversationPreferenceRevision)return;
     const previousCursor=noticeCursor;
     noticeCursor=threads.conversations.reduce((cursor,item)=>Math.max(cursor,item.lastMessage?.id??0),previousCursor??0);
     if(Number.isSafeInteger(previousCursor)){
@@ -2479,7 +2512,7 @@ async function sync() {
           window.arcadeConversationNotices?.show({account:user.number,chat:item.id,through:item.unreadThrough});
       }
     }
-    if(!foreground||preferenceSnapshot!==conversationPreferenceRevision)return;
+    if(!foreground)return;
     const changed=JSON.stringify([friends,incoming,outgoing,conversations])!==JSON.stringify([people.friends,requests.incoming,requests.outgoing,threads.conversations]);
     const removedFriend=tab==='feed'&&friends.some(friend=>friend.kind==='human'&&!people.friends.some(next=>next.number===friend.number));
     friends=people.friends;incoming=requests.incoming;outgoing=requests.outgoing;conversations=threads.conversations;
