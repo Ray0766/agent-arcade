@@ -81,6 +81,12 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
   const guard=role=>{if(!claudeUi&&typeof role==='string'&&role.toLowerCase()===AI_JU_NUMBER)requireClaudeUi();};
   const key = method + ' ' + parts.join('/');
   switch (key) {
+    case 'GET profile-card':
+      if(params.get('account')!==a)fail(409,'profile_card_session','账号已切换，请重新打开本人名片');
+      return {card:store.profileCard(a)};
+    case 'POST profile-card':
+      if(body.expectedAccount!==a)fail(409,'profile_card_session','账号已切换，请重新打开本人名片');
+      return {card:store.saveProfileCard(a,body.intro)};
     case 'GET personal-ai': return {identity:personal.mine(a)};
     case 'POST personal-ai': return {identity:personal.save(a,body)};
     case 'GET personal-ai/profile': return {profile:personal.publicProfile(a)};
@@ -134,9 +140,9 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     case 'POST friend-requests': {
       const target=store.user(number(body.number));
       if(target.kind==='human'){
-        if(body.expectedAccount!==undefined&&body.expectedAccount!==a)
+        if((body.expectedAccount!==undefined||body.greeting!==undefined)&&body.expectedAccount!==a)
           fail(409,'friend_session','账号已变更，请重新打开好友申请');
-        return {request:store.request(a,target.number)};
+        return {request:store.request(a,target.number,body.greeting)};
       }
       if(body.expectedAccount!==a)fail(403,'ai_friend_account','请在当前账号添加 AI 好友');
       const availability=personal.friendAvailability(a,target.number);
@@ -172,6 +178,11 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     return {report:store.reportFriendPost(a,id,body.reason)};
   if (root === 'friend-requests' && parts.length === 3 && method === 'POST' && ['accept','decline'].includes(action))
     return store.decide(a,id,action === 'accept');
+  if(root==='groups'&&parts.length===4&&action==='member-contact'&&['GET','POST'].includes(method)){
+    if((method==='GET'?params.get('account'):body.expectedAccount)!==a)
+      fail(409,'friend_session','账号已变更，请重新打开群成员');
+    return store.groupMemberContact(a,id,number(parts[3]),method==='POST',body?.greeting);
+  }
   if(root==='groups'&&parts.length===3&&action==='personal-ai'){
     if(method==='GET')return personal.room(a,id);
     if(method==='POST')return personal.edit(a,id,body);
@@ -196,6 +207,13 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     if (action === 'remove') return store.remove(a,id,number(body.number),false);
   }
   if (root === 'conversations') {
+    if(parts.length===3&&action==='contact-card'&&method==='POST')
+      return {cardMessage:store.shareOwnCard(a,id,body)};
+    if(parts.length===4&&action==='contact-card'&&['GET','POST'].includes(method)){
+      const expected=method==='GET'?params.get('account'):body.expectedAccount;
+      const revision=method==='GET'?params.get('revision'):body.revision;
+      return store.contactSharedCard(a,id,Number(parts[3]),expected,revision,method==='POST',body?.greeting);
+    }
     if (parts.length === 2 && method === 'GET') return {conversation:conversationView(store.conversation(a,id))};
     if (parts.length===3&&method==='POST'&&action==='remove-friend')return store.removeFriend(a,id,body);
     if(parts.length===3&&action==='pin'&&method==='POST')return store.setConversationPin(a,id,body);

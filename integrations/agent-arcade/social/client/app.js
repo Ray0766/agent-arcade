@@ -541,26 +541,29 @@ function renderUnreadNavigation() {
   setUnreadBadge($('#message-count'),'消息',unread.length,'未读会话');
   setUnreadBadge($('#back-message-count'),'返回',others,'其他未读会话');
 }
-function ownNumberControls() {
-  const number=field('我的用户号','profile-number',24,user.number);
+function ownNumberControls(label='用户号') {
+  const account=user.number,epoch=generation;
+  const number=field('我的'+label,'profile-number',24,account);
   number.node.classList.add('profile-number');
   number.input.readOnly=true;
   const status=el('small',null,'minor');
   status.setAttribute('role','status');
-  const copy=button('复制用户号',async()=>{
+  const current=()=>number.input.isConnected&&generation===epoch&&user?.number===account;
+  const copy=button('复制'+label,async()=>{
+    if(!current())return;
     if(!/\bElectron\//.test(navigator.userAgent)&&navigator.clipboard?.writeText){
       try {
-        await navigator.clipboard.writeText(number.input.value);
-        status.textContent='已复制用户号。';
+        await navigator.clipboard.writeText(account);
+        if(current())status.textContent='已复制'+label+'。';
         return;
       } catch { /* Fall back to the selected user number. */ }
     }
-    if(!number.input.isConnected)return;
+    if(!current())return;
     number.input.focus();
     number.input.select();
     let copied=false;
     try {copied=document.execCommand('copy');} catch {}
-    status.textContent=copied?'已复制用户号。':'已选中用户号，可按 Ctrl+C 或用系统菜单复制。';
+    status.textContent=copied?'已复制'+label+'。':'已选中'+label+'，可按 Ctrl+C 或用系统菜单复制。';
   });
   return [number.node,copy,status];
 }
@@ -712,7 +715,7 @@ function renderDirectory() {
   if(tab==='profile') {
     const profile=el('div',null,'profile');
     profile.append(personAvatar(user),el('h2',user.displayName),button('更换头像',()=>showAvatarEditor(profile)),
-      ...ownNumberControls(),button('意见反馈',showFeedback),button('我的举报',showMyReports),
+      ...ownNumberControls(),...(user.kind==='human'?[button('本人名片',showOwnProfileCard)]:[]),button('意见反馈',showFeedback),button('我的举报',showMyReports),
       policyLink('内容准则','./conduct.html'),policyLink('隐私说明','./privacy.html'),
       policyLink('开源与版本','./source.html'),
       button('退出登录',()=>perform(async()=>{await api('/logout',{});leaveSession({discardFeedback:true});})));
@@ -1530,6 +1533,7 @@ function showChatHeader() {
     !mentionAvailable(drafts.get(meta.id)?.target);
   $('#composer-media').hidden=!canSendPhoto(meta);
   stickerButton.hidden=!canSendPhoto(meta);
+  $('#share-own-card').hidden=!canShareOwnCard();
   $('#record-voice').hidden=!canAttach(meta);
   if($('#attach-file'))$('#attach-file').hidden=!canAttach(meta);
   if($('#chat-screenshot'))$('#chat-screenshot').hidden=!canSendPhoto(meta);
@@ -2084,6 +2088,8 @@ function renderHistory(scroll) {
       if(mine&&canUseMessageRecall())
         notice.append(button('重新编辑',()=>void editRecalledMessage(message)));
       content.append(meta,notice);
+    }else if(message.selfCard&&!message.removed){
+      content.append(meta,paintSharedContactCard(message,mine));
     }else if(message.attachment?.type==='image'&&!message.removed){
       let open=imageButtons.get(message.id);
       if(!open){
@@ -3071,6 +3077,77 @@ function openDialog(title, nodes, groupId, memberPanel=false) {
   if(!dialog.open){if(dock)dialog.show();else dialog.showModal();}
   return dialogGeneration;
 }
+function showOwnProfileCard(){
+  const account=user.number,epoch=generation;
+  const identity=el('div',null,'own-profile-card');
+  const status=el('p',null,'minor');
+  status.setAttribute('role','status');
+  const scope=openDialog('本人名片',[identity,status]);
+  const current=()=>dialog.open&&dialogGeneration===scope&&generation===epoch&&user?.number===account;
+
+  function display(card){
+    $('#dialog-error').textContent='';
+    const header=el('div',null,'own-profile-card-identity');
+    header.append(personAvatar({...card,kind:'human'}),el('h3',card.displayName));
+    const intro=el('p',card.intro||'尚未填写自我介绍。','own-profile-card-intro');
+    const edit=button('编辑自我介绍',()=>showEditor(card),'outline');
+    identity.replaceChildren(header,...ownNumberControls('好友号'),intro,edit);
+    return edit;
+  }
+  function showEditor(card){
+    if(!current())return;
+    status.textContent='';
+    const form=el('form',null,'own-profile-card-editor');
+    const label=el('label','自我介绍');
+    const input=el('input');
+    input.type='text';input.maxLength=160;input.value=card.intro;
+    label.append(input);
+    const hint=el('p','可选，最多 80 字。保存后会显示在对外名片上。','minor');
+    hint.id='own-profile-card-hint';input.setAttribute('aria-describedby',hint.id);
+    const actions=el('div',null,'actions');
+    const save=el('button','保存介绍','primary');save.type='submit';
+    const cancel=button('取消编辑',()=>display(card).focus(),'outline');
+    const clear=button('清空介绍',()=>{input.value='';input.focus();},'text-button');
+    actions.append(cancel,clear,save);
+    form.append(label,hint,actions);
+    identity.replaceChildren(form);
+    form.addEventListener('submit',event=>{
+      event.preventDefault();
+      if(!current()||save.disabled)return;
+      const intro=input.value.trim();
+      if(Array.from(intro).length>80){
+        $('#dialog-error').textContent='自我介绍须为 80 字以内的单行文字。';
+        input.focus();return;
+      }
+      void perform(async()=>{
+        input.readOnly=cancel.disabled=clear.disabled=true;
+        try{
+          const {card:saved}=await api('/profile-card',{expectedAccount:account,intro},{expectedAccount:account});
+          if(!current()||saved.number!==account)return;
+          display(saved).focus();
+          status.textContent=saved.intro?'自我介绍已保存。':'自我介绍已清空。';
+        }finally{input.readOnly=cancel.disabled=clear.disabled=false;}
+      },save,scope);
+    });
+    input.focus();
+  }
+  const retry=button('重新读取名片',()=>void load(),'outline');
+  async function load(){
+    status.textContent='正在读取本人名片…';
+    await perform(async()=>{
+      try{
+        const {card}=await api('/profile-card?'+new URLSearchParams({account}),undefined,{expectedAccount:account});
+        if(!current()||card.number!==account)return;
+        display(card);
+      }catch(error){
+        if(current())identity.replaceChildren(retry);
+        throw error;
+      }finally{if(current())status.textContent='';}
+    },retry,scope);
+  }
+  void load();
+}
+
 function showAvatarEditor(profile) {
   const account=user.number,epoch=generation;
   const form=el('form'),label=el('label','选择图片（PNG 或 JPEG，4 MB 以内）');
@@ -3119,6 +3196,98 @@ stickerButton.setAttribute('aria-label','表情包');
 stickerButton.setAttribute('aria-haspopup','dialog');
 stickerButton.classList.add('sticker-trigger');
 $('#composer-media').prepend(stickerButton);
+function canShareOwnCard(){
+  return user?.kind==='human'&&Boolean(membershipRevision)&&!messageBox.readOnly&&canAttach(conversation)&&
+    conversation.members.some(person=>person.kind==='human'&&person.number!==user.number);
+}
+function contactCardContext(id){
+  if(!user||!id||id!==chat||!membershipRevision)return;
+  const account=user.number,epoch=generation,visit=chatVisit,revision=membershipRevision;
+  return {account,revision,current:()=>socialVisible&&generation===epoch&&chatVisit===visit&&chat===id&&
+    routeId()===id&&membershipRevision===revision};
+}
+function contactCardDetails(card){
+  const cardBody=el('div',null,'chat-contact-card');
+  const identity=el('div',null,'chat-contact-identity');
+  const profile=el('div',null,'chat-contact-profile');
+  profile.append(el('strong',card.displayName),el('p','好友号 '+card.number,'chat-contact-number'));
+  identity.append(personAvatar({...card,kind:'human'}),profile);
+  cardBody.append(el('p','个人名片','chat-contact-label'),identity);
+  if(card.intro)cardBody.append(el('p',card.intro,'chat-contact-intro'));
+  return cardBody;
+}
+async function previewOwnCard(control){
+  if(!canShareOwnCard())return;
+  const id=chat,context=contactCardContext(id),previousScope=dialogGeneration;
+  if(!context)return;
+  const {account,revision,current}=context;
+  const options={expectedAccount:account};
+  await perform(async()=>{
+    const {card}=await api('/profile-card?account='+encodeURIComponent(account),undefined,options);
+    if(!current()||previousScope!==dialogGeneration||card.number!==account)return;
+    const clientId=clientNonce();
+    const actions=el('div',null,'actions');
+    const cancel=button('取消',()=>closeDialog(),'outline');
+    const confirm=button('确认分享',()=>void perform(async()=>{
+      if(!current()||dialogGeneration!==scope)return;
+      await api(thread(id)+'/contact-card',{...options,revision,clientId},options);
+      if(!current()||dialogGeneration!==scope)return;
+      closeDialog();
+      await syncHistory();
+    },confirm,scope),'primary');
+    actions.append(cancel,confirm);
+    const scope=openDialog('分享我的名片',[
+      contactCardDetails(card),el('p','将这张名片分享给当前会话。','minor'),actions
+    ],id);
+    cancel.focus();
+  },control);
+}
+$('#share-own-card').addEventListener('click',event=>void previewOwnCard(event.currentTarget));
+
+function paintSharedContactCard(row,mine){
+  const node=contactCardDetails(row.selfCard);
+  if(mine||user?.kind!=='human')return node;
+  const open=button('联系 '+row.selfCard.displayName,()=>void perform(async()=>{
+    const id=row.conversationId,context=contactCardContext(id),previousScope=dialogGeneration;
+    if(!context)return;
+    const {account,revision,current}=context;
+    const path=thread(id)+'/contact-card/'+row.id;
+    const options={expectedAccount:account};
+    const params=new URLSearchParams({account,revision});
+    const state=await api(path+'?'+params,undefined,options);
+    if(!current()||previousScope!==dialogGeneration||state.person.number!==row.selfCard.number)return;
+    showHumanContact(state,id,account,current,greeting=>api(path,{...options,revision,greeting},options));
+  },open),'outline chat-contact-open');
+  node.append(open);
+  return node;
+}
+
+function showHumanContact(state,id,account,current,request,back){
+  const openDirect=direct=>{closeDialog();void goChat(direct,false,account);};
+  if(state.chat){openDirect(state.chat);return;}
+  const identity=el('div',null,'request'),actions=el('div');
+  identity.append(el('strong',state.person.displayName),el('p',state.person.number,'minor'));
+  const scope=openDialog('好友申请',[identity,actions,...(back?[back]:[])],id);
+  const render=({chat:direct,incoming:received,outgoing:sent})=>{
+    if(direct){openDirect(direct);return;}
+    if(received){
+      actions.replaceChildren(el('p','对方已向你发来好友请求。','minor'),
+        friendRequestActions(received,scope,node=>node.replaceWith(el('p','已拒绝这条好友请求。','minor'))));
+    }else if(sent){
+      actions.replaceChildren(el('p','已发送好友请求，等待对方接受。','minor'));
+    }else{
+      const active=()=>current()&&scope===dialogGeneration;
+      const send=button('发送好友请求',()=>openFriendRequestForm(send,scope,active,async greeting=>{
+        const next=await request(greeting);
+        if(active())render(next);
+        void sync();
+      }),'primary');
+      actions.replaceChildren(send);
+    }
+  };
+  render(state);
+}
+
 function showStickerPicker() {
   if(!canSendPhoto(conversation))return;
   const id=chat,epoch=generation,visit=chatVisit,account=user.number,revision=membershipRevision;
@@ -4322,8 +4491,51 @@ async function perform(task,control,scope=0) {
   finally {if(control)control.disabled=false;}
 }
 let friendSearchDraft;
+function openFriendRequestForm(trigger,scope,current,send){
+  if(!current()||trigger.hidden||!trigger.isConnected)return;
+  const form=el('form',null,'friend-request-form');
+  const node=el('label','本次来意（可选）'),input=el('textarea');
+  input.rows=2;input.maxLength=160;
+  input.autocomplete='off';
+  node.append(input);
+  const hint=el('small','对方接受前可查看，最多 80 字。','minor');
+  input.setAttribute('aria-describedby','friend-request-hint');
+  hint.id='friend-request-hint';
+  const actions=el('div',null,'actions');
+  const save=el('button','发送申请','primary');save.type='submit';
+  const close=focus=>{
+    form.remove();
+    trigger.hidden=false;
+    $('#dialog-error').textContent='';
+    if(focus&&trigger.isConnected)trigger.focus();
+  };
+  const cancel=button('取消',()=>close(true),'outline');
+  actions.append(cancel,save);
+  form.append(node,hint,actions);
+  form.addEventListener('submit',event=>{
+    event.preventDefault();
+    if(!current()||!form.isConnected||save.disabled)return;
+    const greeting=input.value.trim();
+    if(/[\r\n\u2028\u2029]/u.test(input.value)||Array.from(greeting).length>80){
+      $('#dialog-error').textContent='来意须为 80 字以内的单行文字。';
+      input.focus();
+      return;
+    }
+    void perform(async()=>{
+      input.readOnly=cancel.disabled=true;
+      try{
+        await send(greeting);
+        if(current()&&form.isConnected)close(false);
+      }finally{input.readOnly=cancel.disabled=false;}
+    },save,scope);
+  });
+  trigger.hidden=true;
+  trigger.after(form);
+  input.focus();
+}
 function showSearch() {
   if(friendSearchDraft?.session!==generation)friendSearchDraft={session:generation,value:''};
+  const account=user.number;
   const draft=friendSearchDraft;
   const form=el('form'), result=el('div'), number=field('对方的用户号','number',undefined,draft.value);
   // Validate after trimming, without truncating pasted numbers before validation.
@@ -4333,6 +4545,7 @@ function showSearch() {
   const submit=el('button','查找','primary');submit.type='submit';
   form.append(number.node,submit);
   const scope=openDialog('添加朋友',[form,result,...ownNumberControls()]);
+  const active=()=>scope===dialogGeneration&&user?.number===account;
   number.input.focus();
   const feedback=$('#dialog-error');
   const reset=()=>{
@@ -4372,9 +4585,12 @@ function showSearch() {
       } else if(incoming.some(request=>request.from.number===person.number)) box.append(button('查看对方的请求',showRequests));
       else if(outgoing.some(request=>request.to.number===person.number)) box.append(el('p','已发送好友请求。','minor'));
       else if(person.personalFriendAvailability!=='private'){
-        const add=button(person.kind==='ai'?'添加 AI 好友':'发送好友请求',()=>void perform(async()=>{
+        const sendRequest=async greeting=>{
           try{
-            const {request,conversation:accepted}=await api('/friend-requests',{number:person.number,expectedAccount:user.number});
+            const {request,conversation:accepted}=await api('/friend-requests',{
+              number:person.number,expectedAccount:account,...(greeting!==undefined&&{greeting}),
+            },{expectedAccount:account});
+            if(!active())return;
             if(accepted){
               if(scope===dialogGeneration){closeDialog();goChat(accepted.id);}
               void sync();
@@ -4396,7 +4612,11 @@ function showSearch() {
             renderDirectory();
           }
           void sync();
-        },add,scope),'primary');
+        };
+        const add=button(person.kind==='ai'?'添加 AI 好友':'发送好友请求',()=>{
+          if(person.kind==='ai')void perform(sendRequest,add,scope);
+          else openFriendRequestForm(add,scope,active,sendRequest);
+        },'primary');
         box.append(add);
       }
       result.replaceChildren(box);
@@ -4661,6 +4881,7 @@ function showAiContacts() {
 }
 function friendRequestActions(request,scope,afterDecline){
   const actions=el('div',null,'actions');
+  if(request.greeting)actions.append(el('p',request.greeting,'friend-request-greeting'));
   for(const [label,action] of [['接受','accept'],['拒绝','decline']]){
     const control=button(label,()=>void perform(async()=>{
       const response=await api('/friend-requests/'+encodeURIComponent(request.id)+'/'+action,{});
@@ -5153,6 +5374,18 @@ function editMyGroupNickname(group,member){
   });
 }
 
+async function contactGroupMember(group,member,control,memberScope) {
+  const account=user.number,visit=chatVisit;
+  const active=()=>user?.number===account&&chatVisit===visit&&chat===group.id;
+  const path='/groups/'+encodeURIComponent(group.id)+'/member-contact/'+encodeURIComponent(member.number);
+  await perform(async()=>{
+    const state=await api(path+'?account='+encodeURIComponent(account),undefined,{expectedAccount:account});
+    if(!active()||memberScope!==dialogGeneration)return;
+    showHumanContact(state,group.id,account,active,greeting=>api(path,{expectedAccount:account,greeting},{expectedAccount:account}),
+      button('返回群成员',()=>showGroupMembers(conversation)));
+  },control,memberScope);
+}
+
 function showGroupMembers(group,{mentionOnly=false}={}) {
   if(!group||group.type!=='group')return;
   const list=el('div'), actions=el('div',null,'actions');
@@ -5162,6 +5395,11 @@ function showGroupMembers(group,{mentionOnly=false}={}) {
     card.append(el('strong',groupMemberName(member)+(member.kind==='ai'?' · AI':'')),
       el('p',member.number+(member.number===group.ownerNumber?'　群主':''),'minor'),
       button(mentionLabel(member),()=>pickMention(member,group.id,scope)));
+    if(!mentionOnly&&member.kind==='human'&&member.number!==user.number){
+      const contact=button('联系',()=>void contactGroupMember(group,member,contact,scope));
+      contact.setAttribute('aria-label','联系 '+groupMemberName(member)+'（'+member.number+'）');
+      card.append(contact);
+    }
     if(!mentionOnly&&member.number===user.number&&member.kind==='human'){
       const edit=button('我的群名片',()=>editMyGroupNickname(group,member));
       edit.dataset.myGroupNickname='';

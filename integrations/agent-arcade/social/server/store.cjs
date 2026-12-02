@@ -135,6 +135,23 @@ class SocialStore {
     if (!user) fail(404, 'unknown_user', '没有找到该用户号');
     return user;
   }
+  profileCard(account) {
+    const {number,displayName,avatarRevision,kind}=this.profile(account);
+    if(kind!=='human')fail(403,'profile_card_human','个人名片仅供真人账号使用');
+    const intro=this.one('SELECT intro FROM human_profile_intros WHERE account=?',account)?.intro??'';
+    return {number,displayName,...(avatarRevision&&{avatarRevision}),intro};
+  }
+  saveProfileCard(account,intro) {
+    if(this.user(account).kind!=='human')fail(403,'profile_card_human','个人名片仅供真人账号使用');
+    if(typeof intro!=='string'||!intro.isWellFormed()||/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(intro)||
+      Array.from(intro.trim()).length>80)
+      fail(400,'profile_card_intro','自我介绍须为 80 字以内的单行文字');
+    const value=intro.trim();
+    if(value)this.run(`INSERT INTO human_profile_intros(account,intro) VALUES(?,?)
+      ON CONFLICT(account) DO UPDATE SET intro=excluded.intro`,account,value);
+    else this.run('DELETE FROM human_profile_intros WHERE account=?',account);
+    return this.profileCard(account);
+  }
   profile(account) {
     const {avatarRevision,...user}=this.one(`SELECT u.number,u.name AS displayName,u.kind,a.revision AS avatarRevision
       FROM users u LEFT JOIN human_avatars a ON a.account=u.number AND u.kind='human'
@@ -385,25 +402,34 @@ class SocialStore {
       VALUES(?,?,?,?,?,'open',?)`,receipt,a,id,string(reason,500,'举报原因'),post.body,now());
     return {id:receipt,status:'open'};
   }
-  requestView(r) {
+  requestView(r,viewer) {
     const from=this.user(r.sender);
+    const greeting=r.recipient===viewer&&r.state==='pending'&&
+      this.one('SELECT greeting FROM friend_request_greetings WHERE request=?',r.id)?.greeting;
     return { id:r.id, from, to:this.user(r.recipient), createdAt:r.created,
-      ...(from.kind==='ai'&&providerForRole.has(from.number)&&{reason:'group_interaction'}) };
+      ...(greeting&&{greeting}),...(from.kind==='ai'&&providerForRole.has(from.number)&&{reason:'group_interaction'}) };
   }
   requests(a) {
-    const list = (column) => this.all("SELECT * FROM requests WHERE state='pending' AND " + column + "=? ORDER BY created DESC", a).map(r => this.requestView(r));
+    const list = (column) => this.all("SELECT * FROM requests WHERE state='pending' AND " + column + "=? ORDER BY created DESC", a).map(r => this.requestView(r,a));
     return { incoming:list('recipient'), outgoing:list('sender') };
   }
-  request(a,b) {
-    this.user(b);
+  request(a,b,note='') {
+    const target=this.user(b);
     if (a === b || this.direct(a,b)) fail(409, 'already_connected', '无法向自己或已有好友发申请');
     const existing = this.one("SELECT * FROM requests WHERE state='pending' AND min(sender,recipient)=? AND max(sender,recipient)=?", ...[a,b].sort());
     if (existing) {
       if (existing.sender !== a) fail(409, 'incoming_request', '对方已经发来申请，请到好友申请中处理');
       return this.requestView(existing);
     }
+    if(typeof note!=='string'||!note.isWellFormed()||/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(note)||
+      Array.from(note.trim()).length>80)
+      fail(400,'friend_greeting','来意须为 80 字以内的单行文字');
+    const greeting=note.trim();
+    if(greeting&&(target.kind!=='human'||this.user(a).kind!=='human'))
+      fail(403,'friend_greeting_human','来意仅适用于真人好友申请');
     const id = randomUUID();
     this.run("INSERT INTO requests VALUES(?,?,?,'pending',?)", id,a,b,now());
+    if(greeting)this.run('INSERT INTO friend_request_greetings(request,greeting) VALUES(?,?)',id,greeting);
     return this.requestView(this.one('SELECT * FROM requests WHERE id=?',id));
   }
   acceptAiFriendRequest(a,b) {
@@ -433,6 +459,7 @@ class SocialStore {
     const state = accept ? 'accepted' : 'declined';
     if (r.state !== 'pending' && r.state !== state) fail(409, 'request_closed', '申请已处理');
     this.run('UPDATE requests SET state=? WHERE id=?',state,id);
+    this.run('DELETE FROM friend_request_greetings WHERE request=?',id);
     if (!accept) return {ok:true};
     let conversation=this.openDirect(a,r.sender);
     // Replaying a previously accepted request must not restore a removed friend.
@@ -472,6 +499,13 @@ class SocialStore {
     const chat = this.access(a,id);
     if (chat.type !== 'group') fail(400, 'group_required', '此操作仅用于群聊');
     return chat;
+  }
+  groupMemberContact(account,id,target,sendRequest,greeting) {
+    this.group(account,id);
+    const person=this.one(`SELECT u.number,u.name AS displayName FROM members m
+      JOIN users u ON u.number=m.account AND u.kind='human' WHERE m.chat=? AND m.account=?`,id,target);
+    if(!person||target===account)fail(404,'unknown_group_member','这位成员已不可联系');
+    return this.humanContact(account,person,sendRequest,greeting);
   }
   saveGroupNickname(a,id,{expectedAccount,revision,groupNickname}) {
     if(expectedAccount!==a)fail(409,'group_nickname_session','账号或群成员身份已变化，请重新打开群聊');
@@ -513,6 +547,44 @@ class SocialStore {
     if(person.kind==='ai')Object.assign(person,this.one('SELECT owner AS aiOwner FROM personal_ai WHERE ai=?',account));
     return person;
   }
+  humanContact(account,person,sendRequest,greeting) {
+    const target=person.number;
+    const direct=this.direct(account,target);
+    if(direct)return {person,chat:direct.id};
+    const pending=this.one(`SELECT * FROM requests WHERE state='pending'
+      AND min(sender,recipient)=? AND max(sender,recipient)=?`,...[account,target].sort());
+    if(pending)return {person,[pending.sender===account?'outgoing':'incoming']:this.requestView(pending,account)};
+    return sendRequest?{person,outgoing:this.request(account,target,greeting)}:{person};
+  }
+  shareOwnCard(account,id,{expectedAccount,revision,clientId,...extra}) {
+    if(expectedAccount!==account)fail(409,'contact_card_session','账号已切换，请重新打开会话');
+    const chat=this.writableChat(account,id);
+    if(revision!==chat.membershipRevision)fail(409,'contact_card_session','会话权限已变更，请重新打开会话');
+    if(this.user(account).kind!=='human'||!this.one(
+      "SELECT 1 FROM members m JOIN users u ON u.number=m.account WHERE m.chat=? AND m.account<>? AND u.kind='human'",id,account))
+      fail(403,'contact_card_human','请在有真人好友或群成员的会话中分享本人名片');
+    if(Object.keys(extra).length)fail(400,'contact_card_fields','分享名片只使用当前账号的公开资料');
+    let inserted=false;
+    const message=this.send(account,id,{clientId,text:'[本人名片]'},row=>{
+      this.run('INSERT INTO message_self_cards(message) VALUES(?)',row.id);
+      inserted=true;
+    });
+    if(inserted)return this.message(this.one('SELECT * FROM messages WHERE id=?',message.id));
+    if(!this.one('SELECT 1 FROM message_self_cards WHERE message=?',message.id))
+      fail(409,'message_conflict','此编号已被使用');
+    return message;
+  }
+  contactSharedCard(account,id,message,expected,revision,sendRequest,greeting) {
+    if(expected!==account)fail(409,'contact_card_session','账号已切换，请重新打开会话');
+    const chat=this.access(account,id);
+    if(revision!==chat.membershipRevision)fail(409,'contact_card_session','会话权限已变更，请重新打开会话');
+    const person=Number.isSafeInteger(message)&&this.one(`SELECT u.number,u.name AS displayName
+      FROM message_self_cards c JOIN messages m ON m.id=c.message JOIN users u ON u.number=m.sender
+      WHERE m.id=? AND m.chat=? AND m.id>? AND m.removed=0 AND u.kind='human' AND u.number<>?`,
+      message,id,chat.since,account);
+    if(!person||this.user(account).kind!=='human')fail(404,'contact_card_unavailable','这张名片已不可联系');
+    return this.humanContact(account,person,sendRequest,greeting);
+  }
   message(r) {
     const task=!r.removed&&this.one('SELECT prompt AS messageId,ai AS target,state,attempt,board_id AS boardId FROM bothouse_work_orders WHERE prompt=?',r.id);
     const pictureQuestion=this.one('SELECT state,image,ai FROM ai_image_turns WHERE prompt=?',r.id);
@@ -540,10 +612,13 @@ class SocialStore {
       voice?{type:'voice',mime:'audio/wav',...voice}:file&&{type:'file',...file};
     const webResults=!r.removed&&r.nonce.startsWith('ai-reply-')&&
       this.one('SELECT sources FROM message_web_results WHERE message=?',r.id)?.sources;
+    const selfCard=!r.removed&&r.body==='[本人名片]'&&
+      this.one('SELECT 1 FROM message_self_cards WHERE message=?',r.id)&&this.profileCard(r.sender);
     const recalled=r.removed&&this.one('SELECT 1 FROM recalled_message_text WHERE message=?',r.id);
     return {id:r.id, conversationId:r.chat, sender:this.messagePerson(r.sender), clientId:r.nonce,
       ...(recalled&&{recalled:true}),
       ...(!r.removed&&r.nonce.startsWith('forward-')&&this.one('SELECT 1 FROM forwarded_messages WHERE message=?',r.id)&&{forwarded:true}),
+      ...(selfCard&&{selfCard}),
       ...(webResults&&{webResults:JSON.parse(webResults)}),
       text:r.removed ? (recalled?'[已撤回]':'[已移除]') : image?(drawing!==null?'[AI 绘图]':label?'[表情图]':caption?'[图片] '+caption:'[图片]'):voice?'[语音]':file?'[文件] '+file.name:r.body,
       createdAt:r.created, removed:Boolean(r.removed),

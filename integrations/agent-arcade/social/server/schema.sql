@@ -56,6 +56,10 @@ CREATE TABLE IF NOT EXISTS requests (
   id TEXT PRIMARY KEY, sender TEXT NOT NULL REFERENCES users, recipient TEXT NOT NULL REFERENCES users,
   state TEXT NOT NULL, created TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS friend_request_greetings (
+  request TEXT PRIMARY KEY REFERENCES requests(id) ON DELETE CASCADE,
+  greeting TEXT NOT NULL
+);
 CREATE UNIQUE INDEX IF NOT EXISTS pending_pair ON requests(min(sender,recipient),max(sender,recipient)) WHERE state='pending';
 CREATE INDEX IF NOT EXISTS requests_sender_recipient ON requests(sender,recipient);
 CREATE TABLE IF NOT EXISTS ai_friend_preferences (
@@ -118,6 +122,10 @@ CREATE TABLE IF NOT EXISTS ai_feed_turns (
   started INTEGER NOT NULL,
   state TEXT NOT NULL CHECK(state IN ('pending','published','quiet','failed')),
   PRIMARY KEY(role,day)
+);
+CREATE TABLE IF NOT EXISTS human_profile_intros (
+  account TEXT PRIMARY KEY REFERENCES users(number) ON DELETE CASCADE,
+  intro TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS chats (
   id TEXT PRIMARY KEY, type TEXT NOT NULL, title TEXT, owner TEXT REFERENCES users,
@@ -623,3 +631,7 @@ CREATE TABLE IF NOT EXISTS bothouse_task_claims (
   PRIMARY KEY(prompt,attempt)
 );
 CREATE INDEX IF NOT EXISTS bothouse_work_due ON bothouse_work_orders(state,next_check);
+
+CREATE TABLE IF NOT EXISTS message_self_cards (
+  message INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE
+);
