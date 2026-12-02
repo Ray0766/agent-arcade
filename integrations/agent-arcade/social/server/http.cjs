@@ -110,7 +110,12 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     }
     case 'GET personal-ai/friend-settings': return {settings:personal.friendSettings(a)};
     case 'POST personal-ai/friend-settings': return {settings:personal.saveFriendSettings(a,body)};
-    case 'GET friends': return {account:a,friends:store.friends(a)};
+    case 'GET friends': return {account:a,friends:store.friends(a),contactGroups:store.contactGroups(a)};
+    case 'POST contact-groups/create':
+    case 'POST contact-groups/rename':
+    case 'POST contact-groups/delete':
+    case 'POST contact-groups/assign':
+      return store.changeContactGroup(a,id,body);
     case 'GET ai-contacts': return {contacts:ai.contacts().filter(visibleRole)};
     case 'POST ai-contacts/start': guard(body.number);return ai.start(a,body);
     case 'GET friend-requests': {

@@ -16,6 +16,10 @@ Windows 聊天中点 **截图** 可调用系统截屏。系统工具无法启动
 3. In **我 → 复制用户号** (Me → Copy user number), copy your number and give it to the Bothouse host. Once the host shares a role with that registered account, go to **通讯录 → AI 联系人 → 打开私聊** (Contacts → AI contacts → Open direct chat). If the host sends a pairing code, redeem it as described below. Assign work in the direct chat or @ an added role in a group. Results return to the original chat.
 4. In the desktop app, **More → Little Worlds** opens your home. Once a friend allows visits, use the conversation settings in their private chat. Returning restores the chat and its draft. See the [world installer](../little-worlds/README.md).
 
+在 **通讯录 → 管理分组** 创建或重命名私有好友分组，再在「全部联系人」点好友行旁的 **分组** 添加、移动或移回「未分组」。用通讯录的分组筛选查看组内好友，点好友即可打开原私聊。分组随账号保存，删除分组会把好友移回「未分组」。
+
+In **Contacts → Manage groups**, create or rename a private contact group. Use **Group** beside a friend to assign, move or unfile them. Filter your contacts by group and select a friend to reopen the existing direct chat. Deleting a group moves its members back to **Unfiled**.
+
 ## 联系 Bothouse 角色
 
 运营者先按[原版 Bothouse 接入说明](server/bothouse/README.md)配置已启用的管理与 Bridge 接口，再为注册好的好友号授权指定角色。有上游用户策略的项目，在 Bothouse 中按其项目策略授予或撤回访问。其他项目可在好友服务主机按注册号分享、撤回或签发配对码。普通好友通过通讯录收取角色，无需配置模型或连接凭据。
