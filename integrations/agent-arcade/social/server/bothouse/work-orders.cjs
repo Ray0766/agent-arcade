@@ -57,9 +57,9 @@ function createWorkOrders(store,receiver){
     if(direct&&direct.revision!==body.aiConsentRevision)
       fail(409,'ai_consent_changed','云聊天设置已变化，请重新确认');
     if(retryText){
-      const prior=store.one('SELECT attempt,ai FROM bothouse_work_orders WHERE prompt=? AND chat=? AND human=?',
+      const prior=store.one('SELECT attempt,ai,identity FROM bothouse_work_orders WHERE prompt=? AND chat=? AND human=?',
         Number(retryText[1]),chat,account);
-      if(!prior||prior.ai!==ai)fail(404,'unknown_task','没有可重试的任务');
+      if(!prior||prior.ai!==ai||prior.identity!==identity)fail(404,'unknown_task','没有可重试的任务');
       retry(account,chat,Number(retryText[1]),{expectedAccount:account,attempt:prior.attempt});
       return true;
     }
@@ -74,14 +74,19 @@ function createWorkOrders(store,receiver){
     try{return roleScope(job.human,job.chat,job.ai,job.identity)===job.scope;}catch(error){if(error.status===404)return false;throw error;}
   }
   function save(job,state,text,boardId){
-    store.run('UPDATE bothouse_work_orders SET state=?,board_id=coalesce(?,board_id),next_check=? WHERE prompt=?',
-      state,boardId??null,Date.now()+(state.startsWith('waiting_')?8000:3000),job.prompt);
+    const changed=store.run(`UPDATE bothouse_work_orders SET state=?,board_id=coalesce(?,board_id),next_check=?
+      WHERE prompt=? AND request=? AND attempt=? AND state=?`,
+      state,boardId??null,Date.now()+(state.startsWith('waiting_')?8000:3000),job.prompt,job.request,job.attempt,job.state);
+    if(!changed.changes)return;
+    if(state==='returned')store.run("UPDATE bothouse_task_claims SET state='returned' WHERE prompt=? AND attempt=? AND state='verified'",job.prompt,job.attempt);
+    if(state==='cancelled')store.run("UPDATE bothouse_task_claims SET state='cancelled',result=NULL WHERE prompt=? AND attempt=? AND state IN ('verified','running')",job.prompt,job.attempt);
     if(text)store.send(job.ai,job.chat,{clientId:'work_'+job.request+'_'+job.attempt+'_'+state,
       text:'任务 #'+job.prompt+' · '+text});
+    return true;
   }
   function cancel(job){
     receiver.cancel?.(job.request,job);
-    save(job,'cancelled');
+    store.transaction(()=>save(job,'cancelled'));
   }
   async function advance(job){
     if(!current(job)){if(!closed)cancel(job);return;}
@@ -122,11 +127,19 @@ function createWorkOrders(store,receiver){
       failed:'执行失败。请发送「重试任务 #'+job.prompt+'」。',
       uncertain:'暂时无法核实这项任务是否交回。原任务已保留。',
       returned:'已交回\n'+(receipt.text||'')};
-    store.transaction(()=>save(job,receipt.state,job.state===receipt.state?null:label[receipt.state],receipt.boardId));
+    const saved=store.transaction(()=>{
+      if(current(job))return save(job,receipt.state,job.state===receipt.state?null:label[receipt.state],receipt.boardId);
+      else save(job,'cancelled');
+    });
+    if(saved&&receipt.state==='returned')console.info('Bothouse task delivered',job.prompt,job.attempt);
   }
   function poll(){
     if(closed||!receiver||active.size>=4)return;
-    for(const job of store.all("SELECT * FROM bothouse_work_orders WHERE state IN ('queued','accepted','running','waiting_external','waiting_backend') AND next_check<=? ORDER BY next_check,prompt LIMIT 8",Date.now())){
+    for(const job of store.all(`SELECT w.* FROM bothouse_work_orders w WHERE next_check<=? AND
+      (w.state IN ('queued','accepted','running','waiting_external','waiting_backend') OR
+       (w.state='uncertain' AND EXISTS(SELECT 1 FROM bothouse_task_claims c WHERE
+        c.prompt=w.prompt AND c.attempt=w.attempt AND c.state='verified')))
+      ORDER BY next_check,prompt LIMIT 8`,Date.now())){
       if(active.has(job.prompt))continue;
       active.add(job.prompt);
       void advance(job).catch(error=>console.error('Social task polling failed',error.code||error.name))
@@ -142,10 +155,36 @@ function createWorkOrders(store,receiver){
       store.run("UPDATE bothouse_work_orders SET state='queued',attempt=attempt+1,next_check=0 WHERE prompt=?",id);
     return {task:view(id)};
   }
+  async function authorizeAction(account,chat,id,attempt,retrying){
+    const member=store.access(account,chat);
+    const job=store.one('SELECT * FROM bothouse_work_orders WHERE chat=? AND prompt=? AND prompt>?',chat,id,member.since);
+    const unavailable=()=>fail(404,'unknown_task','任务已移除或不可访问');
+    if(!job||!current(job)||retrying&&job.human!==account)unavailable();
+    // The group history floor may change while the directory checks the role binding.
+    const viewerScope=roleScope(account,chat,job.ai,job.identity);
+    if(!viewerScope)unavailable();
+    let identities;
+    try{identities=await Promise.all([...new Set([job.human,account])].map(a=>receiver?.identity(a,job.ai)));}
+    catch{fail(503,'task_unavailable','暂时无法核对角色授权，请稍后再试');}
+    if(identities.some(identity=>identity!==job.identity))unavailable();
+    if(!current(job)||roleScope(account,chat,job.ai,job.identity)!==viewerScope)unavailable();
+    if(retrying)return true;
+    const result=store.one(`SELECT m.id FROM bothouse_work_orders w JOIN messages m ON m.chat=w.chat AND m.sender=w.ai
+      AND m.nonce='work_'||w.request||'_'||w.attempt||'_returned'
+      WHERE w.prompt=? AND w.state='returned' AND w.attempt=? AND m.removed=0`,id,attempt);
+    if(!result)unavailable();
+    return result.id;
+  }
+  function summaries(chat,floor,ids){
+    return store.all(`SELECT w.prompt AS messageId,w.ai AS target,w.state,w.attempt,w.board_id AS boardId
+      FROM bothouse_work_orders w JOIN messages m ON m.id=w.prompt
+      WHERE w.chat=? AND w.prompt>? AND m.removed=0 AND w.prompt IN (SELECT value FROM json_each(?))`,
+      chat,floor,JSON.stringify(ids));
+  }
   function view(id){
     return store.one('SELECT prompt AS messageId,ai AS target,state,attempt,board_id AS boardId FROM bothouse_work_orders WHERE prompt=?',id);
   }
-  return {prepare,stage,retry,view,start(){if(receiver)timer=setInterval(poll,500).unref();},
+  return {prepare,stage,retry,view,authorizeAction,summaries,start(){if(receiver)timer=setInterval(poll,500).unref();},
     stop(){closed=true;clearInterval(timer);receiver?.stop?.();},wake(){setImmediate(poll);}};
 }
 module.exports={createWorkOrders,isAssignment};
