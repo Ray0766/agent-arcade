@@ -1,0 +1,30 @@
+#courtyard-bouquet-tools:not([hidden]) {
+  width: fit-content;
+  max-width: min(16rem, calc(100vw - 36px));
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  pointer-events: auto;
+}
+#courtyard-bouquet-tools p {
+  flex-basis: 100%;
+  margin: 0;
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: var(--ui-panel);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.4;
+}
+#courtyard-bouquet-tools button {
+  min-height: 38px;
+  padding-inline: 10px;
+  border: 1px solid var(--ui-dialog-border);
+  border-radius: 7px;
+  background: var(--ui-panel);
+  color: var(--ink);
+}
+#courtyard-bouquet-tools [data-exhibit="confirm"] {
+  background: #365e48;
+  color: white;
+}

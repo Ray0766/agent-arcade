@@ -62,6 +62,11 @@ export function createHomeBouquetDisplay(choice: Flowers | null | undefined, lay
   root.position.set(mount.x, mount.y, mount.z);
   if (mount.ledge) addLedge(root);
 
+  root.add(buildStudyBouquetVase(choice));
+  return handleFor(root);
+}
+
+export function buildStudyBouquetVase(choice: Flowers) {
   const vase = buildHomePottery({ belly: .60, mouth: .72, glaze: 'celadon' });
   const lip = new T.Box3().setFromObject(vase).max.y;
   const flowers = makeBouquet(choice, false);
@@ -80,6 +85,5 @@ export function createHomeBouquetDisplay(choice: Flowers | null | undefined, lay
     flowers.add(stem);
   }
   vase.add(flowers);
-  root.add(vase);
-  return handleFor(root);
+  return vase;
 }
