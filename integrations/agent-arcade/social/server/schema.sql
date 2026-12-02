@@ -164,6 +164,10 @@ CREATE TABLE IF NOT EXISTS message_web_results (
   message INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
   sources TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS message_web_queries (
+  message INTEGER PRIMARY KEY REFERENCES message_web_results(message) ON DELETE CASCADE,
+  query TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS ai_appointments (
   id TEXT PRIMARY KEY, chat TEXT NOT NULL REFERENCES chats(id), human TEXT NOT NULL REFERENCES users(number),
   task TEXT NOT NULL, wall TEXT NOT NULL, time_zone TEXT NOT NULL, due INTEGER NOT NULL, updated INTEGER NOT NULL,

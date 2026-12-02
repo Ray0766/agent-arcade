@@ -181,7 +181,8 @@ function bothouseDirectory(store, request) {
       const result=await web.reply(turn.chat,intent,{signal:controller.signal,assertCurrent,authorize});
       if(!await authorize())return {bothouseStatus:'cancelled'};
       const reply=web.send(bindAi(store,turn.number,turn.chat),'ai-reply-bh-'+turn.messageId,result,assertCurrent);
-      return {reply,bothouseStatus:'replied'};
+      const visible=reply.webResults?.length?store.withReplyPreviews(turn.account,turn.chat,[reply])[0]:reply;
+      return {reply:visible,bothouseStatus:'replied'};
     }catch(error){
       if(controller.signal.aborted||!allowed())return {bothouseStatus:'cancelled'};
       throw error;

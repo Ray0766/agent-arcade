@@ -1917,6 +1917,8 @@ function renderHistory(scroll) {
       content.append(meta,control);
     }else if(message.webResults?.length&&!message.removed){
       const results=el('div',null,'body web-results');
+      if(message.quote?.query)results.append(el('p','公开查询词：'+message.quote.query,'web-query'));
+      results.append(el('small','搜索索引 · Mwmbl','minor web-index'));
       const info=el('details');
       info.append(el('summary','来源说明'),el('p','搜索索引由 Mwmbl 提供，结果许可为 CC BY-NC-SA 4.0。'));
       const license='https://creativecommons.org/licenses/by-nc-sa/4.0/';
@@ -1930,6 +1932,7 @@ function renderHistory(scroll) {
         source.target='_blank';
         source.rel='noopener noreferrer';
         source.dataset.searchMessage=String(message.id);
+        if(source.hostname)row.append(el('small','来源网站 · '+source.hostname,'minor'));
         row.append(source,button('复制网址',async()=>{
           try{await navigator.clipboard.writeText(url);status.textContent='已复制网址';}
           catch{status.textContent='可手动复制下方网址';}
