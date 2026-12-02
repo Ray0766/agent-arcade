@@ -79,11 +79,23 @@ async function shareProject(store,request,operation,account,project) {
   });
 }
 
+function verifyReceivedCode(store,account,source,code){
+  const unavailable=()=>fail(409,'pair_source','这条配对码消息已移除或不可查看');
+  if(!source||typeof source.chat!=='string'||!Number.isSafeInteger(source.id)||typeof source.revision!=='string')unavailable();
+  const chat=store.access(account,source.chat);
+  if(chat.type!=='direct'||chat.friendRemoved||chat.membershipRevision!==source.revision)unavailable();
+  const peer=chat.first_user===account?chat.second_user:chat.first_user;
+  const message=store.one(`SELECT m.body FROM messages m JOIN users u ON u.number=m.sender AND u.kind='human'
+    WHERE m.id=? AND m.chat=? AND m.sender=? AND m.id>? AND m.removed=0`,source.id,source.chat,peer,chat.since);
+  if(message?.body.trim().toLowerCase()!==code)unavailable();
+}
+
 function redeem(store,account,body) {
   checkAccount(account,body.expectedAccount);
   const code=typeof body.code==='string' ? body.code.trim().toLowerCase() : '';
   if (!/^[a-f0-9]{32}$/.test(code)) fail(400,'pair_code','请核对本机生成的配对码');
   return store.transaction(() => {
+    if(body.source!==undefined)verifyReceivedCode(store,account,body.source,code);
     const pending=store.one('SELECT scope FROM bothouse_pair_codes WHERE account=? AND digest=? AND expires>?',
       account,hash(code),Date.now());
     if (!pending) fail(409,'invalid_pair','配对码已过期、已使用或属于其他账号');

@@ -13,8 +13,44 @@ const identity=value=>({pid:value.pid,createdAt:value.createdAt,executable:value
 const matches=(a,b)=>proof(a)&&proof(b)&&a.pid===b.pid&&a.createdAt===b.createdAt&&same(a.executable,b.executable);
 function present(file){try{fs.lstatSync(file);return true;}catch(error){if(error.code==='ENOENT')return false;fail('unsafe_lock');}}
 function cleanupPresence(file){try{return present(file);}catch{return null;}}
-function safe(file){let current=path.resolve(file);for(;;){const st=fs.lstatSync(current);if(st.isSymbolicLink())fail('unsafe_lock');if(current===path.resolve(file)){if(!st.isFile()||st.nlink!==1||st.size>4096)fail('unsafe_lock');}else if(!st.isDirectory())fail('unsafe_lock');const parent=path.dirname(current);if(parent===current)break;current=parent;}if(!same(fs.realpathSync(file),file))fail('unsafe_lock');return fs.lstatSync(file);}
-function read(file){const before=safe(file),fd=fs.openSync(file,'r');try{const opened=fs.fstatSync(fd);const sameStat=(a,b)=>a.ino===b.ino&&a.dev===b.dev&&a.size===b.size&&a.mtimeMs===b.mtimeMs&&a.ctimeMs===b.ctimeMs&&b.nlink===1;if(!sameStat(before,opened))fail('component_lock_changed');const bytes=Buffer.alloc(opened.size);let offset=0;while(offset<bytes.length){const count=fs.readSync(fd,bytes,offset,bytes.length-offset,offset);if(!count)fail('component_lock_changed');offset+=count;}const after=safe(file);if(!sameStat(opened,fs.fstatSync(fd))||!sameStat(opened,after))fail('component_lock_changed');return {bytes,stat:after,digest:sha(Buffer.from(JSON.stringify({bytes:sha(bytes),ino:String(after.ino),dev:String(after.dev)})))};}finally{fs.closeSync(fd);}}
+function safe(file){
+  const target=path.resolve(file);
+  let current=target, targetStat;
+  for(;;){
+    const stat=fs.lstatSync(current,{bigint:true});
+    if(stat.isSymbolicLink())fail('unsafe_lock');
+    if(current===target){
+      if(!stat.isFile()||stat.nlink!==1n||stat.size>4096n)fail('unsafe_lock');
+      targetStat=stat;
+    }else if(!stat.isDirectory())fail('unsafe_lock');
+    const parent=path.dirname(current);
+    if(parent===current)break;
+    current=parent;
+  }
+  if(!same(fs.realpathSync(file),file))fail('unsafe_lock');
+  return targetStat;
+}
+function sameStat(a,b){
+  return a.ino===b.ino&&a.dev===b.dev&&a.size===b.size&&a.mtimeNs===b.mtimeNs&&
+    a.ctimeNs===b.ctimeNs&&b.nlink===1n;
+}
+function read(file){
+  const before=safe(file),fd=fs.openSync(file,'r');
+  try{
+    const opened=fs.fstatSync(fd,{bigint:true});
+    if(!sameStat(before,opened))fail('component_lock_changed');
+    const bytes=Buffer.alloc(Number(opened.size));
+    let offset=0;
+    while(offset<bytes.length){
+      const count=fs.readSync(fd,bytes,offset,bytes.length-offset,offset);
+      if(!count)fail('component_lock_changed');
+      offset+=count;
+    }
+    const after=safe(file);
+    if(!sameStat(opened,fs.fstatSync(fd,{bigint:true}))||!sameStat(opened,after))fail('component_lock_changed');
+    return {bytes,stat:after,digest:sha(Buffer.from(JSON.stringify({bytes:sha(bytes),ino:String(after.ino),dev:String(after.dev)})))};
+  }finally{fs.closeSync(fd);}
+}
 async function observe(host,pid){
   if(typeof host?.snapshot!=='function'||typeof host?.inspect!=='function')fail('process_check_failed');let rows,direct;
   try{rows=await host.snapshot();direct=await host.inspect([pid]);}catch{fail('process_check_failed');}
@@ -113,7 +149,7 @@ class QQComponentLockRecovery{
     const owner=await observeOwnProcess(this.host);check();let fd,guardStat;const token=randomUUID(),guardBytes=Buffer.from(JSON.stringify({schema:'qq_component_recovery_guard_v1',installationId:this.selection.installationId,owner,token,at:new Date().toISOString()}));
     let committed=false,result,failure,recoveryIssue=null;
     try{
-      try{fd=fs.openSync(this.guard,'wx',0o600);fs.writeFileSync(fd,guardBytes);fs.fsyncSync(fd);guardStat=fs.fstatSync(fd);}catch(error){if(error.code==='EEXIST')fail('recovery_in_progress');throw error;}
+      try{fd=fs.openSync(this.guard,'wx',0o600);fs.writeFileSync(fd,guardBytes);fs.fsyncSync(fd);guardStat=fs.fstatSync(fd,{bigint:true});}catch(error){if(error.code==='EEXIST')fail('recovery_in_progress');throw error;}
       const assertGuard=()=>{const current=read(this.guard);if(current.stat.ino!==guardStat.ino||current.stat.dev!==guardStat.dev||!current.bytes.equals(guardBytes))fail('component_lock_changed');};
       assertGuard();await this._eligible(expected);check();await this._dead(expected.value);check();await this.selection._stopped();check();this.selection._leases();assertGuard();this._same(expected);check();
       try{fs.unlinkSync(this.file);committed=true;}catch(error){if(!present(this.file)){committed=true;const out=new QQComponentRecoveryError('recovery_readback_failed');out.committed=true;throw out;}throw error;}
@@ -132,7 +168,7 @@ async function createConfigurationMarker({selection,processHost}={}){
   const recovery=new QQComponentLockRecovery({selection,processHost}),primary=recovery._read(),owner=await observeOwnProcess(processHost);
   if(!matches(primary.value.owner,owner))fail('owner_identity_changed');if(present(recovery.guard))fail('recovery_in_progress');recovery._same(primary);
   const bytes=Buffer.from(JSON.stringify({schema:'qq_configuration_lock_v2',installationId:selection.installationId,owner,componentToken:primary.value.token,componentLockDigest:primary.digest,token:randomUUID(),at:new Date().toISOString()}));let fd,stat;
-  try{fd=fs.openSync(selection.configLock,'wx',0o600);fs.writeFileSync(fd,bytes);fs.fsyncSync(fd);stat=fs.fstatSync(fd);}catch(error){if(fd!==undefined)try{fs.closeSync(fd);}catch{}if(error.code==='EEXIST')fail('operation_in_progress');throw error;}
+  try{fd=fs.openSync(selection.configLock,'wx',0o600);fs.writeFileSync(fd,bytes);fs.fsyncSync(fd);stat=fs.fstatSync(fd,{bigint:true});}catch(error){if(fd!==undefined)try{fs.closeSync(fd);}catch{}if(error.code==='EEXIST')fail('operation_in_progress');throw error;}
   const assertOwned=()=>{recovery._same(primary);if(present(recovery.guard))fail('recovery_in_progress');const current=read(selection.configLock);if(current.stat.ino!==stat.ino||current.stat.dev!==stat.dev||!current.bytes.equals(bytes))fail('component_lock_changed');};
   let closed=false;
   return {assertOwned,close(){if(closed)return {released:false};closed=true;let issue=null;try{fs.closeSync(fd);}catch{issue='configuration_handle_close_failed';}try{const current=read(selection.configLock);if(current.stat.ino===stat.ino&&current.stat.dev===stat.dev&&current.bytes.equals(bytes))fs.unlinkSync(selection.configLock);else issue='configuration_marker_retained';}catch{if(cleanupPresence(selection.configLock)!==false)issue='configuration_marker_retained';}const remaining=cleanupPresence(selection.configLock);if(remaining===null)issue='configuration_marker_retained';return {released:remaining===false,...(issue?{issue}:{})};}};

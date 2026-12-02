@@ -27,7 +27,10 @@ test('default production launch after manager exit leaves an incomplete tree and
  await f.observer.stop(live);f.evidence.testObserverStoppedOrphan=true;await absent(f,live);assert.equal((await next.manager.recover(f.config.expectedQQ)).recovery,'cleared');retained(f,marker);await finish(t,f);
 });
 test('real fully dead tree after manager crash clears only its exact bound account lease',options,async t=>{
- const f=await fixture(t,{detached:true}),w=await f.worker(),marker=f.addMarker(),lock=f.addDeadComponentLock(w.proof);await f.observer.stop(w.ready.rows);await absent(f,w.ready.rows);await w.crash();const next=f.reload(),before=fs.readFileSync(f.leasePath),lease=JSON.parse(before);assert.equal(lease.version,2);
+ const f=await fixture(t,{detached:true}),w=await f.worker(),marker=f.addMarker(),lock=f.addDeadComponentLock(w.proof);
+ // Keep the recorded process IDs reserved while recovery verifies the dead tree.
+ const control=await privateControl(f,{worker:w});
+ await f.observer.stop(w.ready.rows);await absent(f,w.ready.rows);await w.crash();const next=f.reload(),before=fs.readFileSync(f.leasePath),lease=JSON.parse(before);assert.equal(lease.version,2);
  // Bounded observations use only the production calls already made below.
  // Keep an original refusal visible: no extra query, retry or weakened check.
  const ids=new Set([w.proof.pid,...w.ready.rows.map(row=>row.pid)]),observations=[];
@@ -37,7 +40,7 @@ test('real fully dead tree after manager crash clears only its exact bound accou
   next.manager.host[method]=async(...args)=>{try{const rows=await original(...args);observations.push({method,requested:method==='inspect'?args[0]:null,total:rows.length,rows:rows.filter(row=>ids.has(row.pid)||ids.has(row.parentPid)).slice(0,32).map(project)});if(observations.length>32)observations.shift();return rows;}catch(error){observations.push({method,code:error.code||'unknown'});if(observations.length>32)observations.shift();throw error;}};
  }
  let recoveryError=null;
- try{const result=await next.manager.recover(f.config.expectedQQ);assert.equal(result.recovery,'cleared');assert.equal(result.processRunning,false);assert.equal(result.canStart,false);assert.equal(fs.existsSync(f.leasePath),false);retained(f,marker,lock);await finish(t,f);}catch(error){recoveryError=error.code||error.name;throw error;}
+ try{const result=await next.manager.recover(f.config.expectedQQ);assert.equal(result.recovery,'cleared');assert.equal(result.processRunning,false);assert.equal(result.canStart,false);assert.equal(fs.existsSync(f.leasePath),false);retained(f,marker,lock);assert(same((await f.observer.inspect([control.pid]))[0],control));await finish(t,f);}catch(error){recoveryError=error.code||error.name;throw error;}
  finally{t.diagnostic(JSON.stringify({kind:'dead-tree-existing-observations',productionCallsOnly:true,recoveryError,proofs:[lease.runtime,...(lease.runtimeTree||[])].map(project),manager:project(w.proof),observations}));}
 });
 test('same code, QQ executable and account do not let another installation adopt a surviving tree',options,async t=>{
