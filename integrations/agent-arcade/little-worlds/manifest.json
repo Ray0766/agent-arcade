@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "9d264d0e6772abb7cca33a5c75ff2e28ae027a14",
-  "worldTree": "7505826f61c164981b74fffca0acea3037127ba0",
-  "patchSHA256": "c98fe8530f9b0261894926453c1c4dbd46a52876291c4de636d6229b836c7a77",
+  "worldRevision": "a421d8bbe83535f239c655bfdf460ab3881a77c5",
+  "worldTree": "218c0252064465fc251029626a4625b7462c9f94",
+  "patchSHA256": "6eb687689325ddb083ba448d7f0a981a27d32d39c13a6b43a58d4d42c19ba9b1",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -625,8 +625,8 @@
     {
       "path": "src/client/group-photo-framing.ts",
       "action": "A",
-      "blob": "00c57a5fd8de341c65965b307b0f291fb09bca0a",
-      "sha256": "ebe994b0d93e69cf3eda0d08c7c7050c84ac9168972cb1c438b99583effb3d88"
+      "blob": "3323f2679f13d0c1112fdabf6c03cdd816e3bdc0",
+      "sha256": "317f5a5efc29de5d4109968ed9ebfaaab4ac9e241e7af3cbce9f3169426645c6"
     },
     {
       "action": "M",
@@ -667,14 +667,14 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "092a1a75f0c8de767bcd26a5c6cff2e63008657f",
-      "sha256": "dc470b5cdac86d8372654853c031f5dcc4f57eb2f0b8f708c95d238d6c8cb65f"
+      "blob": "8b52403cf912b0d75136f740ecb10a822caa6b5f",
+      "sha256": "9366fc65cbffd1465bdb83d61104a76c6a523ec83a56ad70d9a2699f3ddcf885"
     },
     {
       "action": "M",
       "path": "src/client/messages.ts",
-      "blob": "41844ff674b45bc707dbaa0eb6e314fe18d350c8",
-      "sha256": "b63332b46e51fa706467ea37e55df00b8b000ff640c476d4915f2dc4e6e1886d"
+      "blob": "1ee5d370c24e44fee674e387847222b677df788b",
+      "sha256": "f4794a017992c326435deb952c75dd2a27d10ef045e1ffe378aedfe632f7e991"
     },
     {
       "action": "A",
