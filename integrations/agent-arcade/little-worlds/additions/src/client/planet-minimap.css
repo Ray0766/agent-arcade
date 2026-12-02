@@ -34,3 +34,9 @@ button.planet-minimap-pin:focus-visible{z-index:3}
 #planet-minimap-panel #planet-minimap-courtyard{width:100%;background:#294e39;color:#fff4d8}
 #planet-minimap-panel button:focus-visible,#planet-minimap-open:focus-visible{outline:3px solid #165567;outline-offset:2px}
 @media(max-width:700px){#planet-minimap-panel{padding:6px}}
+
+.planet-minimap-plot .planet-minimap-ways{position:absolute;inset:0;pointer-events:none}
+.planet-minimap-pin[data-kind=you][data-bearing]::after{content:"";position:absolute;inset:-2px;transform:rotate(var(--planet-bearing));background:#20506e;clip-path:polygon(50% 0,77% 48%,23% 48%);transform-origin:center}
+.planet-minimap-key li[data-kind=stone]::before,.planet-minimap-key li[data-kind=courtWay]::before{width:13px;height:4px;border-radius:3px;background:#f1e5cc;border-color:#4d574b}
+.planet-minimap-key li[data-kind=courtWay]::before{background:#e8b16d}
+.planet-minimap-key li[data-kind=plaque]::before{background:#fff2cf;border:2px solid #63432e;width:9px;height:6px}
