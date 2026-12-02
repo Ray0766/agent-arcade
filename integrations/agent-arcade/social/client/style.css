@@ -264,6 +264,11 @@ dialog:has(:is(.group-album,.author-album))>header{padding-bottom:10px;border-bo
 .album-original-header button{padding-inline:.4rem}
 dialog:has(.album-original-header){width:min(94vw,770px)}
 dialog:has(.album-original-header) .original-image{max-height:55dvh}
+.album-original-stage{height:min(55dvh,590px);display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;background:var(--wash);border-radius:8px}
+.album-original-stage .original-image{max-height:100%;object-fit:contain}
+.album-original-navigation{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px;text-align:center}
+.album-original-navigation button[aria-disabled=true]{opacity:.6;cursor:default}
+.album-original-navigation + p:empty{display:none}
 @media(max-width:620px){.album-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}}
 @media(max-width:340px){.album-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:680px){.feed-post .feed-images{margin-inline-start:0}}

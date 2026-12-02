@@ -954,6 +954,19 @@ async function openFeed(scope,author=null) {
 const feedImageUrl=(post,position)=>'./api/v1/friend-feed/'+post.id+'/images/'+position;
 
 function openFeedImage(post,position,album) {
+  if(!album&&post.images.length>1){
+    const account=user.number,epoch=generation,author=feedAuthor;
+    const active=()=>user?.number===account&&generation===epoch&&tab==='feed'&&feedAuthor===author;
+    const photos=post.images.map(({position})=>({id:post.id,createdAt:post.createdAt,position}));
+    const page={index:0,photos,nextBefore:null};
+    const index=photos.findIndex(photo=>photo.position===position);
+    openFeedPhotoViewer(post.author,page,index,{account,active,restoreFocus:photo=>{
+      const tile=feedPosts.querySelector('[data-feed-post="'+photo.id+'"] [data-feed-photo="'+photo.position+'"]');
+      tile?.focus({preventScroll:true});
+      tile?.scrollIntoView({block:'nearest'});
+    }});
+    return;
+  }
   const image=el('img',null,'original-image');
   image.alt='动态原图 '+position;
   const status=el('p',null,'minor');status.setAttribute('role','status');
@@ -968,9 +981,8 @@ function openFeedImage(post,position,album) {
     header.append(button('返回作者相册',album.back,'text-button'),el('span',time(post.createdAt,albumYearStamp),'minor'));
   }
   const scope=openDialog('动态原图',header?[header,image,status]:[image,status]);
-  const source=feedImageUrl(post,position);
   if(!album){
-    image.src=source;
+    image.src=feedImageUrl(post,position);
     return;
   }
   header.querySelector('button').focus();
@@ -978,21 +990,9 @@ function openFeedImage(post,position,album) {
   status.textContent='正在读取原图…';
   const controller=new AbortController(),account=user.number;
   dialogCleanup=()=>controller.abort();
-  // A same-URL img can reuse its decoded thumbnail inside the document.
-  // Recheck access with the service whenever the original is opened.
   void (async()=>{
     try{
-      const response=await fetch(source,{cache:'no-store',credentials:'same-origin',
-        headers:{'X-Social-Account':account},signal:AbortSignal.any([controller.signal,AbortSignal.timeout(12000)])});
-      if(!response.ok)throw new Error('original_unavailable');
-      const bytes=await response.blob();
-      if(scope!==dialogGeneration||controller.signal.aborted)return;
-      const reader=new FileReader();
-      const dataUrl=await new Promise((resolve,reject)=>{
-        reader.addEventListener('load',()=>resolve(reader.result),{once:true});
-        reader.addEventListener('error',()=>reject(reader.error),{once:true});
-        reader.readAsDataURL(bytes);
-      });
+      const dataUrl=await readAlbumOriginal({id:post.id,position},account,controller.signal);
       if(scope!==dialogGeneration||controller.signal.aborted)return;
       image.src=dataUrl;
       image.hidden=false;
@@ -1001,6 +1001,92 @@ function openFeedImage(post,position,album) {
       if(scope===dialogGeneration&&!controller.signal.aborted)unavailable();
     }
   })();
+}
+
+async function readAlbumOriginal(photo,account,signal) {
+  // A same-URL img can reuse its decoded thumbnail inside the document.
+  // Recheck access with the service whenever the original is opened.
+  const response=await fetch(feedImageUrl(photo,photo.position),{cache:'no-store',credentials:'same-origin',
+    headers:{'X-Social-Account':account},signal:AbortSignal.any([signal,AbortSignal.timeout(12000)])});
+  if(!response.ok)throw new Error('original_unavailable');
+  const bytes=await response.blob();
+  signal.throwIfAborted();
+  const reader=new FileReader();
+  return new Promise((resolve,reject)=>{
+    reader.addEventListener('load',()=>resolve(reader.result),{once:true});
+    reader.addEventListener('error',()=>reject(reader.error),{once:true});
+    reader.readAsDataURL(bytes);
+  });
+}
+
+function openFeedPhotoViewer(author,initialPage,initialIndex,{account,active,restoreFocus}) {
+  const {photos}=initialPage;
+  let index=initialIndex,request;
+  const stage=el('div',null,'album-original-stage'),status=el('p',null,'minor');
+  status.setAttribute('role','status');
+  const header=el('div',null,'album-original-header'),date=el('time',null,'minor');
+  header.dataset.albumAuthor=author.number;
+  header.append(date);
+  const navigation=el('div',null,'album-original-navigation');
+  const previous=button('上一张',()=>move(-1)),next=button('下一张',()=>move(1));
+  const position=el('p',null,'minor');
+  position.setAttribute('aria-live','polite');
+  navigation.append(previous,position,next);
+  const scope=openDialog('动态原图',[header,stage,navigation,status]);
+  const current=()=>active()&&scope===dialogGeneration;
+  function move(step){
+    const target=index+step;
+    if(!current()||target<0||target>=photos.length)return;
+    index=target;
+    void show();
+  }
+  function onKey(event){
+    if(!current()||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
+    if(event.key!=='ArrowLeft'&&event.key!=='ArrowRight')return;
+    event.preventDefault();
+    void move(event.key==='ArrowLeft'?-1:1);
+  }
+  dialog.addEventListener('keydown',onKey);
+  dialogCleanup=()=>{
+    request?.abort();
+    dialog.removeEventListener('keydown',onKey);
+    if(restoreFocus&&dialogGeneration===scope+1){
+      // closeDialog runs cleanup before releasing the modal and its focus trap.
+      requestAnimationFrame(()=>{
+        if(!dialog.open&&dialogGeneration===scope+1&&active())restoreFocus(photos[index]);
+      });
+    }
+  };
+  $('#dialog-close').focus();
+  async function show(){
+    request?.abort();
+    const controller=new AbortController();
+    request=controller;
+    const photo=photos[index],image=el('img',null,'original-image');
+    date.dateTime=photo.createdAt;
+    date.textContent=time(photo.createdAt,albumYearStamp);
+    position.textContent=(index+1)+' / '+photos.length;
+    previous.setAttribute('aria-disabled',String(index===0));
+    next.setAttribute('aria-disabled',String(index===photos.length-1));
+    image.alt=date.textContent+'的第 '+photo.position+' 张动态原图';
+    stage.replaceChildren();
+    status.textContent='正在读取原图…';
+    const stillSelected=()=>current()&&!controller.signal.aborted;
+    const showUnavailable=()=>{
+      if(!stillSelected())return;
+      stage.replaceChildren();
+      status.textContent='这张动态原图已不可查看。';
+    };
+    image.addEventListener('error',showUnavailable,{once:true});
+    try{
+      const dataUrl=await readAlbumOriginal(photo,account,controller.signal);
+      if(!stillSelected())return;
+      image.src=dataUrl;
+      stage.replaceChildren(image);
+      status.textContent='';
+    }catch{showUnavailable();}
+  }
+  void show();
 }
 
 function feedCommentsContext(account,epoch){
@@ -1195,6 +1281,7 @@ function feedPost(post) {
     const gallery=el('div',null,'feed-images');
     for(const {position} of post.images){
       const view=button('',()=>openFeedImage(post,position),'feed-image-button');
+      view.dataset.feedPhoto=position;
       view.setAttribute('aria-label','查看第 '+position+' 张原图');
       const thumbnail=el('img');
       thumbnail.alt='';thumbnail.loading='lazy';thumbnail.src=feedImageUrl(post,position);
