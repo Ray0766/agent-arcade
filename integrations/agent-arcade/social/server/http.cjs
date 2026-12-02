@@ -567,15 +567,21 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
           res.setHeader('Content-Type','application/json; charset=utf-8');
           return res.end(JSON.stringify(answer));
         }
+        const ownInvite=parts.length===5&&asset==='home'&&req.method==='GET'&&
+          /^[1-9]\d*$/u.test(message)&&Number.isSafeInteger(Number(message));
         if(collection==='conversations'&&action==='planet-invite'&&
-          (parts.length===3||parts.length===4&&req.method==='GET'&&/^[1-9]\d*$/.test(message))){
+          (parts.length===3||parts.length===4&&req.method==='GET'&&/^[1-9]\d*$/.test(message)||ownInvite)){
           if(req.headers['x-social-account']!==account)fail(409,'planet_session','账号已切换，请重新打开私聊。');
           const scope=store.humanAttachmentAccess(account,chat,'planet_invite');
           if(scope.type!=='direct')fail(403,'friends_only','请从真人好友的私聊打开。');
           const peer=scope.first_user===account?scope.second_user:scope.first_user;
           const binding=message&&store.one(`SELECT i.world,i.planet FROM planet_visit_invites i JOIN messages m ON m.id=i.message
-            WHERE m.id=? AND m.chat=? AND m.sender=? AND m.removed=0 AND m.id>?`,Number(message),chat,peer,scope.since);
+            WHERE m.id=? AND m.chat=? AND m.sender=? AND m.removed=0 AND m.id>?`,Number(message),chat,ownInvite?account:peer,scope.since);
           if(message&&!binding)fail(404,'invite_unavailable','这张邀请卡已不可用。');
+          if(ownInvite){
+            res.setHeader('Content-Type','application/json; charset=utf-8');
+            return res.end(JSON.stringify({account,number:peer}));
+          }
           const destination=await residents.availableFriendPlanet(message?account:peer,message?peer:account);
           if(current(store,req)!==account||store.access(account,chat).membershipRevision!==scope.membershipRevision)
             fail(409,'planet_session','好友或账号已变更，请重新打开私聊。');
