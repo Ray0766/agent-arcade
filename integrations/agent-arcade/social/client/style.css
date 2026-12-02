@@ -502,3 +502,9 @@ button.message-quote { display:block; width:100%; font:inherit; color:inherit; b
 .group-event-joined {color:var(--plum);font-weight:700}
 .group-event-form {display:grid;gap:12px}
 .group-event-form input {display:block;width:100%;min-width:0}
+.group-event-source {display:grid;gap:6px}
+.group-event-source p {margin:0}
+.group-event-source .announcement-copy {max-block-size:9rem;overflow:auto;padding:8px 10px}
+.group-event-source-review {display:flex;align-items:center;gap:8px}
+.group-event-source-review input {width:auto;flex:none}
+.group-event-source-reload {justify-self:start}

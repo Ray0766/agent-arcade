@@ -569,7 +569,8 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
         if(req.method==='GET'&&req.headers['x-social-account']!==undefined&&
            req.headers['x-social-account']!==account&&
            (['ai-contacts','ai-contacts/pair','personal-ai','conversations','stickers'].includes(key)||
-            collection==='conversations'&&(!action||action==='messages')))
+            collection==='conversations'&&(!action||action==='messages')||
+            collection==='groups'&&action==='announcement'&&parts.length===3))
           fail(409,'account_changed','请回到当前账号');
         if((key==='world-session-ticket'&&req.method==='POST')||key==='planet-visits'){
           const answer=key==='world-session-ticket'?residents.issueTicket(account,sessionDigest(req),body):

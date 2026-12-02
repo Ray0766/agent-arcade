@@ -4551,7 +4551,13 @@ function eventInstant(wall,timeZone){
     if(eventWallMinute(instant,timeZone)===wall)return instant.toISOString();
   }
 }
-function openGroupEventForm(message){
+function announcementEventField(text,pattern,max){
+  const values=text.split(/\r?\n/u).map(line=>pattern.exec(line.trim())?.[1].trim()).filter(Boolean);
+  return values.length===1&&Array.from(values[0]).length<=max?values[0]:'';
+}
+const groupAnnouncementRoute=id=>'/groups/'+encodeURIComponent(id)+'/announcement';
+
+function openGroupEventForm(message,{announcement}={}){
   const context=groupMessageContext();
   const event=message?.event;
   if(!context||(message&&(!event?.canEdit||message.conversationId!==context.id)))return;
@@ -4569,31 +4575,85 @@ function openGroupEventForm(message){
     starts.input.value=originalMinute;
     location.input.value=event.location;
   }
+  const source=announcement&&el('section',null,'group-event-source');
+  const sourceTitle=el('strong','公告原文');
+  const sourceText=el('p',null,'announcement-copy');
+  const sourceStatus=el('p',null,'minor');
+  sourceStatus.setAttribute('role','status');
+  const review=el('input');
+  review.type='checkbox';
+  const reviewLabel=el('label',null,'group-event-source-review');
+  reviewLabel.append(review,'我已核对本版公告和集合信息');
+  const reloadSource=button('重新读取公告',()=>void refreshAnnouncement(),'outline group-event-source-reload');
+  reloadSource.hidden=true;
+  let sourceVersion=announcement,readingSource=false;
+  if(source){
+    title.input.value=announcementEventField(announcement.text,/^(?:活动名称|活动主题)[：:]\s*(.+)$/u,80);
+    location.input.value=announcementEventField(announcement.text,/^(?:集合地点|活动地点|地点)[：:]\s*(.+)$/u,160);
+    paintAnnouncement(announcement);
+    source.append(sourceTitle,sourceText,sourceStatus,reloadSource);
+  }
   const action=event?'保存更正':'发布活动';
   const send=el('button',action,'primary');
   send.type='submit';
   const cancel=button('取消',()=>{if(!busy)closeDialog();});
   const actions=el('div',null,'actions');
   actions.append(cancel,send);
-  form.append(title.node,starts.node,location.node,actions);
-  const scope=openDialog(event?'更正时间或地点':'发起群活动',[form],context.id);
+  if(source)form.append(source);
+  form.append(title.node,starts.node,location.node);
+  if(source)form.append(reviewLabel);
+  form.append(actions);
+  const scope=openDialog(event?'更正时间或地点':source?'从公告起草活动':'发起群活动',[form],context.id);
   const current=()=>context.current()&&scope===dialogGeneration;
   const feedback=$('#dialog-error');
   let busy=false,prepared,stale=false;
   const inputs=[title.input,starts.input,location.input];
   function paint(){
     for(const input of inputs)input.readOnly=stale||busy||Boolean(prepared)||(input===title.input&&Boolean(event));
-    send.disabled=busy||stale;
+    send.disabled=busy||stale||Boolean(source&&(!sourceVersion||!review.checked));
+    review.disabled=busy||Boolean(prepared)||!sourceVersion;
     cancel.disabled=busy;
     send.textContent=busy?'正在提交…':prepared?'重试提交':action;
   }
+  function paintAnnouncement(version){
+    sourceText.textContent=version?.text??'';
+    sourceText.hidden=!version;
+    sourceTitle.textContent=version?'公告原文 · '+version.author+' · '+time(version.updatedAt,reportDate):'公告原文';
+  }
+  async function refreshAnnouncement(){
+    if(!current()||readingSource)return;
+    readingSource=true;
+    sourceVersion=undefined;
+    review.checked=false;
+    reloadSource.hidden=true;
+    sourceStatus.textContent='正在读取最新公告…';
+    paintAnnouncement(undefined);
+    paint();
+    try{
+      const {announcement:latest}=await api(groupAnnouncementRoute(context.id),undefined,{expectedAccount:context.account});
+      if(!current())return;
+      sourceVersion=latest;
+      paintAnnouncement(latest);
+      sourceStatus.textContent=latest?'公告有新版本。草稿已保留，请对照新公告重新核对。':
+        '公告已撤下。草稿已保留，恢复公告后可重新读取。';
+      reloadSource.hidden=Boolean(latest);
+    }catch{
+      if(!current())return;
+      sourceStatus.textContent='暂时无法读取公告。草稿已保留。';
+      reloadSource.hidden=false;
+    }finally{
+      readingSource=false;
+      if(current())paint();
+    }
+  }
   dialogDismiss=()=>{if(!busy)closeDialog();};
+  review.addEventListener('change',paint);
   form.addEventListener('input',()=>{feedback.textContent='';});
   paint();
   (event?starts.input:title.input).focus();
   form.addEventListener('submit',async e=>{
     e.preventDefault();
-    if(!current()||busy||stale)return;
+    if(!current()||send.disabled)return;
     feedback.textContent='';
     if(!prepared){
       const name=title.input.value.trim(),place=location.input.value.trim();
@@ -4604,6 +4664,7 @@ function openGroupEventForm(message){
         return;
       }
       prepared={...(event?{expectedRevision:event.editRevision}:{title:name}),
+        ...(sourceVersion&&{sourceAnnouncementRevision:sourceVersion.revision}),
         startsAt:instant,timeZone,location:place,
         expectedAccount:context.account,membershipRevision:context.revision,clientId:clientNonce()};
     }
@@ -4623,6 +4684,11 @@ function openGroupEventForm(message){
       void sync();
     }catch(error){
       if(!current())return;
+      if(source&&error.message==='event_announcement_changed'){
+        prepared=undefined;
+        void refreshAnnouncement();
+        return;
+      }
       if(['event_edit_conflict','unknown_event','event_session','event_creator_only'].includes(error.message)){
         stale=true;
         void sync();
@@ -4827,7 +4893,8 @@ function confirmRemoveMember(group, member) {
 async function showGroupAnnouncement(){
   if(conversation?.type!=='group'||!chat)return;
   const id=chat,account=user.number,visit=chatVisit,epoch=generation;
-  const route='/groups/'+encodeURIComponent(id)+'/announcement';
+  const sourceMembership=membershipRevision;
+  const route=groupAnnouncementRoute(id);
   const panel=el('div',null,'announcement-reader');
   const actions=el('div',null,'actions announcement-controls');
   const error=el('p',null,'feedback');
@@ -4845,6 +4912,8 @@ async function showGroupAnnouncement(){
         el('p',announcement.author+'　'+time(announcement.updatedAt,dayStamp)+' '+time(announcement.updatedAt,clockTime),'minor'));
     }else panel.append(el('p','本群还没有公告。','minor'));
     actions.replaceChildren();
+    if(announcement&&groupMessageContext()?.revision===sourceMembership)
+      actions.append(button('从公告起草活动',()=>openGroupEventForm(undefined,{announcement})));
     if(!canManage)return;
     actions.append(button(announcement?'编辑公告':'发布公告',edit,'primary'));
     if(announcement)actions.append(button('撤下公告',confirmWithdrawal));
