@@ -10,7 +10,7 @@ if(startupUrl.searchParams.has('friends-reload')){
 const $ = selector => document.querySelector(selector);
 const root = $('#workspace'), auth = $('#auth'), dialog = $('#dialog'), directory = $('#directory-body');
 const conversationList = mountConversationList(directory,renderDirectory,saveConversationPin,isUnreadConversation,
-  markConversationUnread,markListedConversationRead,saveConversationMute);
+  markConversationUnread,markListedConversationRead,saveConversationMute,showSearch);
 const feed = $('#friend-feed'), feedPosts = $('#feed-posts'), feedStatus = $('#feed-status');
 const historyView = $('#history'), messageBox = $('#message'), composer = $('#composer');
 const messageSelectionBar=$('#message-selection');

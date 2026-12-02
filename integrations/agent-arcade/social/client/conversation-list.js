@@ -58,7 +58,7 @@ function summaryPhoto(item,account){
   return image;
 }
 
-export function mountConversationList(directory, render, savePin, hasUnread, markUnread, markRead, saveMute) {
+export function mountConversationList(directory, render, savePin, hasUnread, markUnread, markRead, saveMute, addFriend) {
   const search = build('div','conversation-search');
   search.hidden = true;
   const input = build('input','');
@@ -342,9 +342,14 @@ export function mountConversationList(directory, render, savePin, hasUnread, mar
         if(!item.friendRemoved)wrapper.append(trigger);
         return wrapper;
       });
-      const emptyMessage = unreadOnly?query?'没有匹配的未读会话。':'没有未读会话。':
-        query?'未找到会话，请试试其他备注、名称、账号、成员或草稿关键词。':'暂无消息。添加朋友后就能开始聊天。';
-      directory.replaceChildren(...(rows.length?rows:[empty(emptyMessage)]));
+      if(!rows.length){
+        const onboarding=!items.length&&!query&&!unreadOnly;
+        const message=unreadOnly?query?'没有匹配的未读会话。':'没有未读会话。':
+          query?'未找到会话，请试试其他备注、名称、账号、成员或草稿关键词。':'输入对方的用户号，发送好友申请。';
+        const action=onboarding?build('button','primary','添加好友'):undefined;
+        if(action)action.onclick=addFriend;
+        directory.replaceChildren(empty(message,action));
+      }else directory.replaceChildren(...rows);
       if (opened()) {
         const current = findRow(target);
         if (current&&triggerOf(current)&&rowItems.get(current)?.draftAnchor?.revision===targetRevision) {
