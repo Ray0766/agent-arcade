@@ -31,6 +31,7 @@ let chatVisit=0, moderationCursor=0, historyFloor=0, historyAfter=0, dialogMessa
 let membershipRevision, historyContext, historyFinder;
 let preserveChatReadState=false;
 let socialVisible=true;
+let socialActivation=0;
 const calls=mountLiveCalls({api,account:()=>user?.number,chat:()=>chat,goChat,groupVoiceBusy:()=>groupVoice.isBusy()});
 const groupVoice=mountGroupVoicePanel({
   api,account:()=>user?.number,privateCallBusy:calls.isBusy,openChat:id=>goChat(id,false,user?.number),
@@ -1417,23 +1418,66 @@ chatSettings.addEventListener('toggle',async()=>{
     if(chatVisit===visit&&user?.number===account&&chatSettings.matches(':popover-open'))inviteFriendPlanet.hidden=!result.available;
   }catch{}
 });
-inviteFriendPlanet.addEventListener('click',async()=>{
-  const id=chat,visit=chatVisit,account=user.number,revision=membershipRevision;
-  const current=()=>chatVisit===visit&&user?.number===account&&membershipRevision===revision;
+function humanInvitePeer(meta,account,number){
+  if(meta?.type!=='direct'||meta.friendRemoved||meta.members.length!==2||
+    !meta.members.every(member=>member.kind==='human')||!meta.members.some(member=>member.number===account))return;
+  return meta.members.find(member=>member.number!==account&&(!number||member.number===number));
+}
+
+inviteFriendPlanet.addEventListener('click',()=>{
   chatSettings.hidePopover();
+  void showPlanetInvite();
+});
+
+async function showPlanetInvite(expected){
+  const id=chat,visit=chatVisit,account=user?.number,revision=membershipRevision,activation=socialActivation;
+  const peer=humanInvitePeer(conversation,account,expected?.number);
+  if(!id||!account||!revision||!peer||expected&&expected.account!==account)return;
+  const dialogVisit=dialogGeneration;
+  const current=()=>socialVisible&&socialActivation===activation&&chatVisit===visit&&routeId()===id&&
+    user?.number===account&&membershipRevision===revision&&humanInvitePeer(conversation,account,peer.number);
   try{
     const destination=await api(thread(id)+'/planet-invite',undefined,{expectedAccount:account});
-    if(!current())return;
+    if(!current()||dialogGeneration!==dialogVisit)return;
+    if(!destination.available||destination.account!==peer.number||destination.number!==account||
+      expected&&destination.worldOrigin!==expected.worldOrigin){
+      $('#send-error').textContent='这位好友目前无法来访，请返回小星球核对来访权限。';
+      return;
+    }
     const clientId=clientNonce();
     const send=button('发送邀请',()=>void perform(async()=>{
+      if(!current()||dialogGeneration!==scope)return;
       const {message}=await api(thread(id)+'/planet-invite',{expectedAccount:account,revision,clientId,planet:destination.planetId,world:destination.worldOrigin},{expectedAccount:account});
       if(current()&&dialogGeneration===scope){closeDialog();merge([message],'end');void sync();}
     },send,scope),'primary');
     const actions=el('div',null,'actions');actions.append(button('取消',closeDialog,'outline'),send);
-    const peer=conversation.members.find(p=>p.number!==account);
-    const scope=openDialog('邀请'+peer.displayName+'来访',[planetInviteCard(user.displayName),actions],id);
-  }catch(error){if(current())$('#send-error').textContent=textError(error);}
-});
+    const recipient=el('p','收件好友号 '+peer.number,'minor');
+    const scope=openDialog('邀请'+peer.displayName+'来访',[recipient,planetInviteCard(user.displayName),actions],id);
+  }catch(error){if(current()&&dialogGeneration===dialogVisit)$('#send-error').textContent=textError(error);}
+}
+
+async function openWorldVisitInvite(target){
+  await initialSession;
+  const {account,number}=target??{};
+  if(!account||!socialVisible||user?.number!==account)return;
+  const epoch=generation,activation=socialActivation,route=location.hash,visit=chatVisit,dialogVisit=dialogGeneration;
+  const active=()=>socialVisible&&socialActivation===activation&&generation===epoch&&user?.number===account;
+  const current=()=>active()&&location.hash===route&&chatVisit===visit&&dialogGeneration===dialogVisit;
+  try{
+    // The existing direct route looks up the account pair without creating a chat or sending a message.
+    const {conversation:direct}=await api('/direct',{number},{expectedAccount:account});
+    if(!current())return;
+    if(!humanInvitePeer(direct,account,number)){
+      $('#sync-status').textContent='这位好友的私聊已不可用。';
+      return;
+    }
+    const opening=goChat(direct.id,false,account,{preserveRead:true});
+    const nextVisit=chatVisit,nextDialog=dialogGeneration;
+    await opening;
+    if(active()&&chatVisit===nextVisit&&dialogGeneration===nextDialog&&chat===direct.id&&
+      routeId()===direct.id&&tab==='messages')await showPlanetInvite(target);
+  }catch(error){if(current())$('#sync-status').textContent=textError(error);}
+}
 const removeFriendControl=$('#remove-human-friend');
 removeFriendControl?.addEventListener('click',()=>{
   const account=user?.number,id=chat,revision=membershipRevision;
@@ -2476,7 +2520,7 @@ async function sync() {
 setInterval(()=>{if(socialVisible&&!document.hidden)void sync();},2500);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)void sync();});
 window.addEventListener('arcade-social-deactivate',()=>{socialVisible=false;});
-window.addEventListener('arcade-social-activate',()=>{socialVisible=true;void sync();});
+window.addEventListener('arcade-social-activate',()=>{socialVisible=true;++socialActivation;void sync();});
 window.addEventListener('online',()=>void sync());
 messageBox.addEventListener('input',()=>{
   if(!chat||!conversation||refreshLocalDraft(chat))return;
@@ -4703,6 +4747,7 @@ async function restoreInitialSession() {
 }
 const initialSession=restoreInitialSession();
 window.addEventListener('arcade-world-ai-chat',event=>void openWorldAiChat(event.detail));
+window.addEventListener('arcade-world-visit-invite',event=>void openWorldVisitInvite(event.detail));
 let imageFeedbackVisit=0;
 window.addEventListener('arcade-social-deactivate',()=>{imageFeedbackVisit++;});
 window.addEventListener('arcade-social-image-feedback',async()=>{

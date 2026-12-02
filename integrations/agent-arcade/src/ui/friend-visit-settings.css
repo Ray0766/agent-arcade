@@ -18,7 +18,9 @@
 .friend-visit-allowed{display:flex;justify-content:space-between;align-items:center;gap:.4rem;min-height:41px}
 .friend-visit-allowed+.friend-visit-allowed{border-top:1px solid var(--line)}
 .friend-visit-identity{display:grid;min-width:0;overflow-wrap:anywhere}
-.friend-visit-allowed button,.friend-visit-allowed>span:last-child{flex-shrink:0}
+.friend-visit-row-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:.25rem;flex:none;max-inline-size:60%}
+.friend-visit-invite:not(:disabled){color:var(--text);background:var(--accent-soft)}
+.friend-visit-allowed>span.friend-visit-muted{flex-shrink:0}
 .friend-visit-feedback{font-size:.87rem}
 .friend-visit-feedback:empty,.friend-visit-current:empty,.friend-visit-settings h3:empty,.friend-visit-list:empty{display:none}
 .friend-visit-actions{justify-content:flex-end;margin-top:.7rem}

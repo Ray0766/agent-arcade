@@ -337,6 +337,18 @@ function createSocialView({ WebContentsView, session, configuration, saveImage, 
         contents.removeListener('did-navigate', capture);
       }
     },
+    async openWorldVisitInvite({account,number,worldOrigin},current) {
+      const validNumber=value=>typeof value==='string'&&/^[a-z0-9_]{4,24}$/u.test(value);
+      if(!validNumber(account)||!validNumber(number)||account===number||typeof worldOrigin!=='string')return;
+      const onAppPage=()=>!contents.isDestroyed()&&isTrusted(contents.mainFrame?.url)&&
+        new URL(contents.mainFrame.url).pathname==='/';
+      try {
+        if(!onAppPage()&&current()&&isActive())await this.load();
+        if(onAppPage()&&current()&&isActive())await contents.executeJavaScript(
+          'window.dispatchEvent(new CustomEvent("arcade-world-visit-invite",{detail:'+
+          JSON.stringify({account,number,worldOrigin})+'}))');
+      }catch { /* The service or page may have closed while opening Friends. */ }
+    },
     async openImageFeedback(current) {
       const onAppPage=()=>!contents.isDestroyed()&&isTrusted(contents.mainFrame?.url)&&
         new URL(contents.mainFrame.url).pathname==='/';

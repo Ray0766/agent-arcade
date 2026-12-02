@@ -39,7 +39,7 @@ function mountSocial({window, WebContentsView, session, configuration, saveImage
     if (mainFrame && !inPlace) hide();
   });
 
-  return async ({active, headerBottom, focus = false, imageFeedback = false, aiChatAccount, photoReceipt,verifyVisitReturn} = {}) => {
+  return async ({active, headerBottom, focus = false, imageFeedback = false, aiChatAccount, photoReceipt,verifyVisitReturn,worldVisitInvite} = {}) => {
     if(verifyVisitReturn){
       const departure=visitReturn;
       if(wanted||!departure||!['account','number','visitId'].every(key=>departure.request[key]===verifyVisitReturn[key]))return;
@@ -90,9 +90,10 @@ function mountSocial({window, WebContentsView, session, configuration, saveImage
       guest.view.setVisible(true);
       if(!wasWanted)guest.activate();
       if(focus===true)guest.view.webContents.focus();
-      if(photoReceipt&&!aiChatAccount&&!imageFeedback)visitPhotos?.receive(photoReceipt);
+      if(photoReceipt&&!aiChatAccount&&!imageFeedback&&!worldVisitInvite)visitPhotos?.receive(photoReceipt);
       if(imageFeedback===true)await guest.openImageFeedback(()=>wanted&&epoch===visibilityEpoch);
       if(aiChatAccount)await guest.openWorldAiChat(aiChatAccount,()=>wanted&&epoch===visibilityEpoch);
+      if(worldVisitInvite)await guest.openWorldVisitInvite(worldVisitInvite,()=>wanted&&epoch===visibilityEpoch);
       return true;
     }
     if (!loading) {
@@ -113,6 +114,8 @@ function mountSocial({window, WebContentsView, session, configuration, saveImage
       await guest.openImageFeedback(()=>wanted&&epoch===visibilityEpoch);
     if(ready&&wanted&&aiChatAccount&&epoch===visibilityEpoch)
       await guest.openWorldAiChat(aiChatAccount,()=>wanted&&epoch===visibilityEpoch);
+    if(ready&&wanted&&worldVisitInvite&&epoch===visibilityEpoch)
+      await guest.openWorldVisitInvite(worldVisitInvite,()=>wanted&&epoch===visibilityEpoch);
     return ready;
   };
 }

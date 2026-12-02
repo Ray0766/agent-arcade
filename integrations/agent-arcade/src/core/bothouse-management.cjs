@@ -229,7 +229,7 @@ function mountBothouse({window,WebContentsView,session,dialog,profile,language,i
     if(['residents-open','residents-connect','residents-disconnect'].includes(value?.action)){
       return guest?.residents ? guest.residents(value.action.slice('residents-'.length)) : {state:'closed'};
     }
-    if(['visits-status','visits-save'].includes(value?.action)){
+    if(['visits-status','visits-save','visits-invite'].includes(value?.action)){
       return guest?.visits?guest.visits(value.action,value):{state:'closed'};
     }
     if(value?.action==='world-host-overlay'){

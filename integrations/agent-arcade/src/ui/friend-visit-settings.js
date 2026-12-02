@@ -1,7 +1,7 @@
 'use strict';
 
 // Keeps the Friends picker pattern of a name, stable account and a local search.
-window.ArcadeFriendVisitSettings=({request,setOverlay,current,tr,opener,announce})=>{
+window.ArcadeFriendVisitSettings=({request,setOverlay,current,openInvite,tr,opener,announce})=>{
   const normalize=value=>value.normalize('NFKC').trim().toLowerCase();
   const names={
     closed:()=>tr('关闭','Closed'),
@@ -37,11 +37,17 @@ window.ArcadeFriendVisitSettings=({request,setOverlay,current,tr,opener,announce
   }
 
   dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
-  function paintControls(){
+  function settingsDirty(){
     const before=snapshot?.selectedNumbers??[];
-    const dirty=snapshot&&(mode!==snapshot.mode||mode==='selected'&&
+    return snapshot&&(mode!==snapshot.mode||mode==='selected'&&
       (before.length!==selected.size||before.some(number=>!selected.has(number))));
+  }
+
+  function paintControls(){
+    const dirty=settingsDirty();
     save.disabled=busy||!dirty;
+    for(const control of allowed.querySelectorAll('button'))control.disabled=
+      busy||control.classList.contains('friend-visit-invite')&&dirty;
     closeButton.disabled=busy;
     reloadButton.disabled=busy;
     form.disabled=busy||!snapshot;
@@ -91,7 +97,12 @@ window.ArcadeFriendVisitSettings=({request,setOverlay,current,tr,opener,announce
           paintSelection();search.focus({preventScroll:true});
         });
         remove.setAttribute('aria-label',tr('收回 '+friend.displayName+' 的来访权限，','Remove visit access for '+friend.displayName+', ')+friend.number);
-        row.append(remove);
+        const invite=button(tr('邀请来访','Invite'),()=>void inviteFriend(friend.number),
+          'shell-ws-button friend-visit-invite');
+        invite.setAttribute('aria-label',tr('邀请 '+friend.displayName+' 来访，','Invite '+friend.displayName+' to visit, ')+friend.number);
+        const actions=node('div','friend-visit-row-actions');
+        actions.append(invite,remove);
+        row.append(actions);
       }
       allowed.append(row);
     }
@@ -135,6 +146,28 @@ window.ArcadeFriendVisitSettings=({request,setOverlay,current,tr,opener,announce
     }else{
       feedback.textContent=failure(data?.state);
       paintControls();
+    }
+  }
+
+  async function inviteFriend(number){
+    if(busy||settingsDirty()||!current())return;
+    const mark=epoch;
+    busy=true;
+    feedback.textContent=tr('正在核对这位好友的来访权限…','Checking this friend’s visit access…');
+    paintControls();
+    let data;
+    try{data=await request({action:'visits-invite',number});}catch{}
+    if(mark!==epoch||!dialog.open||!current())return;
+    busy=false;
+    if(data?.state==='ready'&&data.invite?.number===number){
+      openInvite(data.invite);
+    }else if(data?.state==='changed'){
+      await read(tr('这位好友的来访权限已变化，请查看当前名单。','This friend’s visit access changed. Review the current list.'));
+      if(mark===epoch&&dialog.open)reloadButton.focus({preventScroll:true});
+    }else{
+      feedback.textContent=failure(data?.state);
+      paintControls();
+      reloadButton.focus({preventScroll:true});
     }
   }
 
