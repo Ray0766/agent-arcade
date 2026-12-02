@@ -29,6 +29,11 @@ const feedbackWithReplies = `SELECT ${feedbackColumns},reply_text AS replyText,r
 const feedPageSize = 30;
 const isPostId=id=>/^[1-9]\d*$/u.test(id)&&Number.isSafeInteger(Number(id));
 const postBodyDigest=text=>createHash('sha256').update(text).digest('hex');
+function friendImageCaption(value){
+  if(typeof value!=='string'||!value.isWellFormed()||value.includes('\0')||value.trim().length>500)
+    fail(400,'feed_image_caption','请逐张核对图片说明，每张最多 500 字');
+  return value.trim();
+}
 function friendPostText(value,hasImages){
   return hasImages&&typeof value==='string'&&!value.trim()?'':string(value,1000,'动态');
 }
@@ -397,22 +402,23 @@ class SocialStore {
       recipients=[...body.expectedRecipients].sort();
     }else if('groupId' in body||'expectedRecipients' in body)fail(400,'feed_audience','请选择分组可见范围');
     const captions=body.imageCaptions===undefined?images.map(()=>''):body.imageCaptions;
-    if(!Array.isArray(captions)||captions.length!==images.length||captions.some(value=>
-      typeof value!=='string'||!value.isWellFormed()||value.includes('\0')||value.trim().length>500))
+    if(!Array.isArray(captions)||captions.length!==images.length)
       fail(400,'feed_image_caption','请逐张核对图片说明，每张最多 500 字');
-    const imageCaptions=captions.map(value=>value.trim());
+    const imageCaptions=captions.map(friendImageCaption);
     const text=friendPostText(body.text,images.length>0);
     const existing=this.one(`SELECT p.id,p.body,p.created,p.removed_at,n.original_audience FROM friend_posts p
       LEFT JOIN friend_post_narrowings n ON n.post=p.id WHERE p.author=? AND p.nonce=?`,a,body.clientId);
     if(existing) {
       if(existing.removed_at&&![privatePostMarker,groupPostMarker].includes(existing.removed_at))fail(409,'feed_removed','这条动态已经删除');
-      const saved=this.all(`SELECT i.digest,c.caption FROM friend_post_images i
-        LEFT JOIN friend_post_image_captions c USING(post,position) WHERE i.post=? ORDER BY i.position`,existing.id);
+      const saved=this.all(`SELECT i.digest,c.caption,o.published_digest FROM friend_post_images i
+        LEFT JOIN friend_post_image_captions c USING(post,position)
+        LEFT JOIN friend_post_caption_origins o USING(post,position) WHERE i.post=? ORDER BY i.position`,existing.id);
       const original=this.one('SELECT published_digest FROM friend_post_edit_origins WHERE post=?',existing.id);
       const sameText=original?original.published_digest===postBodyDigest(text):existing.body===text;
       const currentAudience=feedPostAudience(existing.removed_at);
       if(audience!==(existing.original_audience??currentAudience)||!sameText||saved.length!==images.length||
-        saved.some(({digest,caption},index)=>digest!==images[index].digest||(caption??'')!==imageCaptions[index]))
+        saved.some(({digest,caption,published_digest},i)=>digest!==images[i].digest||
+          (published_digest?published_digest!==postBodyDigest(imageCaptions[i]):(caption??'')!==imageCaptions[i])))
         fail(409,'feed_conflict','此编号已用于另一条动态');
       if(audience==='group'){
         const group=this.one('SELECT group_id FROM friend_post_groups WHERE post=?',existing.id);
@@ -464,7 +470,7 @@ class SocialStore {
     }
     return this.readFriendPost(a,id);
   }
-  editFriendPost(a,id,{expectedAccount,expectedText,text,...extra}) {
+  editFriendPost(a,id,{expectedAccount,expectedText,text,captionEdits=[],...extra}) {
     if(expectedAccount!==a)fail(409,'feed_session','账号已切换，请重新打开好友动态');
     const author=this.user(a);
     if(author.kind!=='human')fail(403,'feed_human_only','此入口仅供真人账号管理动态');
@@ -472,14 +478,33 @@ class SocialStore {
       fail(400,'feed_request','编辑请求无效');
     const post=this.readFriendPostRow(a,id);
     if(!post||post.number!==a)fail(404,'unknown_post','没有找到这条动态');
-    const hasImages=!!this.one('SELECT 1 FROM friend_post_images WHERE post=? LIMIT 1',id);
-    const updated=friendPostText(text,hasImages);
+    const images=this.all(`SELECT i.position,coalesce(c.caption,'') AS caption FROM friend_post_images i
+      LEFT JOIN friend_post_image_captions c USING(post,position) WHERE i.post=?`,id);
+    if(!Array.isArray(captionEdits)||captionEdits.length>images.length)fail(400,'feed_request','编辑请求无效');
+    const changes=new Map();
+    for(const edit of captionEdits){
+      const image=images.find(row=>row.position===edit?.position);
+      if(!image||changes.has(image.position))fail(400,'feed_request','请选择原帖中的图片');
+      const caption=friendImageCaption(edit.caption),expected=friendImageCaption(edit.expectedCaption);
+      if(image.caption!==expected&&image.caption!==caption)fail(409,'feed_edit_conflict','图片说明已在别处更新');
+      changes.set(image.position,{previous:image.caption,caption});
+    }
+    // A caption-only edit can coexist with a change to the text in another window.
+    const updated=captionEdits.length&&text===expectedText?post.body:friendPostText(text,images.length>0);
     if(post.body!==updated){
       if(post.body!==expectedText)fail(409,'feed_edit_conflict','动态已在别处更新');
       // Preserve the original publish retry without retaining the previous wording.
       this.run('INSERT INTO friend_post_edit_origins(post,published_digest) VALUES(?,?) ON CONFLICT(post) DO NOTHING',
         id,postBodyDigest(post.body));
       this.run('UPDATE friend_posts SET body=? WHERE id=?',updated,id);
+    }
+    for(const [position,{previous,caption}] of changes){
+      if(caption===previous)continue;
+      this.run('INSERT INTO friend_post_caption_origins VALUES(?,?,?) ON CONFLICT(post,position) DO NOTHING',
+        id,position,postBodyDigest(previous));
+      if(caption)this.run(`INSERT INTO friend_post_image_captions(post,position,caption) VALUES(?,?,?)
+        ON CONFLICT(post,position) DO UPDATE SET caption=excluded.caption`,id,position,caption);
+      else this.run('DELETE FROM friend_post_image_captions WHERE post=? AND position=?',id,position);
     }
     return this.friendPostView(post.id,updated,post.created,author,feedPostAudience(post.removed_at));
   }

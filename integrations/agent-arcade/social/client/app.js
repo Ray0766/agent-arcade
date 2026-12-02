@@ -304,7 +304,7 @@ function textError(error) {
   if (error.message === 'feed_role_unavailable') return '这位角色暂时无法发表新动态。请稍后再试。';
   if (error.message === 'feed_removed') return '这条动态已删除。再次发布会创建新动态。';
   if (error.message === 'feed_conflict') return '发布编号冲突，请重新打开发布窗口。';
-  if (error.message === 'feed_edit_conflict') return '这条动态已在别处更新。请先复制当前文字，再刷新动态后编辑。';
+  if (error.message === 'feed_edit_conflict') return '这条动态已在别处更新。请复制要保留的修改，再刷新动态重新编辑。';
   if (error.message === 'feed_audience') return '请选择动态可见范围。';
   if (error.message === 'feed_group_changed') return '分组名单已变化，请核对刷新后的名单再确认发布。';
   if (error.message === 'feed_image_limit') return '每条动态最多 3 张图片，每张不超过 4 MB。';
@@ -1131,6 +1131,7 @@ function feedPost(post) {
         return;
       }
       post.text=updated.text;
+      post.images=updated.images;
       body.textContent=updated.text;
       body.hidden=!updated.text;
       if(edit.isConnected)edit.focus({preventScroll:true});
@@ -1668,6 +1669,32 @@ function showPostComposer() {
   });
 }
 
+function postCaptionFields(post){
+  const section=el('fieldset',null,'post-edit-captions'),gallery=el('div',null,'feed-images post-composer-gallery');
+  section.setAttribute('aria-label','配图说明');
+  const label=el('label'),field=el('textarea');
+  field.id='post-edit-caption';field.rows=2;field.maxLength=500;
+  label.htmlFor=field.id;
+  const edits=post.images.map(({position,caption=''})=>({position,expectedCaption:caption,caption}));
+  let selected=edits[0];
+  const pick=edit=>{
+    selected=edit;
+    field.value=edit.caption;
+    label.textContent='第 '+edit.position+' 张图片说明（选填）';
+    for(const tile of gallery.children)tile.setAttribute('aria-pressed',String(tile.dataset.position===String(edit.position)));
+  };
+  for(const edit of edits){
+    const tile=button('',()=>pick(edit),'feed-image-button');
+    tile.dataset.position=edit.position;
+    tile.setAttribute('aria-label','编辑第 '+edit.position+' 张图片说明');
+    const photo=el('img');photo.alt='';photo.src=feedImageUrl(post,edit.position);
+    tile.append(photo,el('span','第 '+edit.position+' 张'));gallery.append(tile);
+  }
+  field.addEventListener('input',()=>{selected.caption=field.value;});
+  section.append(gallery,label,field);
+  pick(selected);
+  return {section,changes:()=>edits.filter(edit=>edit.caption.trim()!==edit.expectedCaption)};
+}
 function showPostEditor(post,onSaved){
   if(user?.number!==post.author.number)return;
   const account=user.number,epoch=generation,expectedText=post.text;
@@ -1676,6 +1703,7 @@ function showPostEditor(post,onSaved){
   input.maxLength=2000;
   input.required=!post.images?.length;
   input.value=expectedText;
+  const initialInput=input.value;
   label.htmlFor=input.id;
   const audience=el('p','可见范围 · '+(postAudienceLabels[post.audience]??postAudienceLabels.friends),'post-composer-audience');
   const note=el('p','最多 1000 字。','minor');
@@ -1686,7 +1714,10 @@ function showPostEditor(post,onSaved){
   save.type='submit';
   const actions=el('div',null,'actions post-composer-actions');
   actions.append(cancel,save);
-  form.append(audience,label,input,note,actions);
+  form.append(audience,label,input,note);
+  const captions=post.images?.length?postCaptionFields(post):null;
+  if(captions)form.append(captions.section);
+  form.append(actions);
   const scope=openDialog('编辑动态',[form]);
   const current=()=>scope===dialogGeneration&&epoch===generation&&user?.number===account;
   input.focus();
@@ -1695,7 +1726,7 @@ function showPostEditor(post,onSaved){
   form.addEventListener('submit',event=>{
     event.preventDefault();
     if(!current()||save.disabled)return;
-    const text=input.value.trim();
+    const text=input.value===initialInput?expectedText:input.value.trim();
     if(!text&&!post.images?.length){
       $('#dialog-error').textContent='请输入动态正文。';
       input.focus();
@@ -1703,14 +1734,18 @@ function showPostEditor(post,onSaved){
     }
     void perform(async()=>{
       input.readOnly=cancel.disabled=true;
+      if(captions)captions.section.disabled=true;
       let updated;
       try{
-        ({post:updated}=await api('/friend-feed/'+post.id+'/edit',{expectedAccount:account,expectedText,text}));
+        const captionEdits=captions?.changes()??[];
+        ({post:updated}=await api('/friend-feed/'+post.id+'/edit',{expectedAccount:account,expectedText,text,
+          ...(captionEdits.length&&{captionEdits})}));
       }catch(error){
         if(current())input.focus({preventScroll:true});
         throw error;
       }finally{
         input.readOnly=cancel.disabled=false;
+        if(captions)captions.section.disabled=false;
       }
       if(epoch!==generation)return;
       if(current())closeDialog();

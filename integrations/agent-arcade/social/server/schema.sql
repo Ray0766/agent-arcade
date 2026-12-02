@@ -111,6 +111,12 @@ CREATE TABLE IF NOT EXISTS friend_post_image_captions (
   PRIMARY KEY(post,position),
   FOREIGN KEY(post,position) REFERENCES friend_post_images(post,position) ON DELETE CASCADE
 );
+-- Keep the first published caption's fingerprint when its position is edited.
+CREATE TABLE IF NOT EXISTS friend_post_caption_origins (
+  post INTEGER NOT NULL, position INTEGER NOT NULL, published_digest TEXT NOT NULL,
+  PRIMARY KEY(post,position),
+  FOREIGN KEY(post,position) REFERENCES friend_post_images(post,position) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS friend_post_comments (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   post INTEGER NOT NULL REFERENCES friend_posts(id) ON DELETE CASCADE,
