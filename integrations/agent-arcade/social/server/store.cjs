@@ -525,6 +525,27 @@ class SocialStore {
     const chat=caption?this.humanAttachmentAccess(a,id,'image'):this.imageUploadAccess(a,id);
     return this.writeImage(a,chat,clientId,image,null,null,null,caption);
   }
+  sendChatPhotoBatch(account,id,{clientId,revision,photos}){
+    const chat=this.humanAttachmentAccess(account,id,'image');
+    const current=this.conversation(account,id).photoBatchRevision;
+    if(!current)fail(403,'image_human_only','多图仅供真人私聊和全真人群聊使用');
+    const intent=postBodyDigest(JSON.stringify([id,revision,photos.map(p=>[p.mime,p.digest,p.caption])]));
+    const previous=this.one('SELECT intent,message_ids FROM chat_photo_batches WHERE account=? AND nonce=?',account,clientId);
+    if(previous){
+      if(intent!==previous.intent)fail(409,'message_conflict','这次重试与已发送的照片不同');
+      const messages=JSON.parse(previous.message_ids).map(messageId=>{
+        const row=this.one('SELECT * FROM messages WHERE chat=? AND id=? AND id>?',id,messageId,chat.since);
+        if(!row)fail(409,'file_session','原照片已不在当前可读记录中');
+        return this.message(row);
+      });
+      return {messages};
+    }
+    if(revision!==current)fail(409,'file_session','会话成员已变化，请重新核对后再发送');
+    const messages=photos.map(photo=>this.writeImage(account,chat,randomUUID(),photo,null,null,null,photo.caption));
+    this.run('INSERT INTO chat_photo_batches(account,nonce,intent,message_ids) VALUES(?,?,?,?)',
+      account,clientId,intent,JSON.stringify(messages.map(m=>m.id)));
+    return {messages};
+  }
   sendHumanSticker(a,id,clientId,image) {
     const chat=this.humanAttachmentAccess(a,id,'image');
     return this.writeImage(a,chat,clientId,image,image.label,image.sourceCode??null);
@@ -674,10 +695,13 @@ class SocialStore {
   }
   conversation(a,id) {
     const c = this.access(a,id);
-    const members = this.all(`SELECT u.number,u.name AS displayName,u.kind,a.revision AS avatarRevision FROM users u
+    const membershipRows = this.all(`SELECT u.number,u.name AS displayName,u.kind,r.revision AS membershipRevision,a.revision AS avatarRevision FROM users u
       JOIN members m ON m.account=u.number LEFT JOIN human_avatars a ON a.account=u.number AND u.kind='human'
-      WHERE m.chat=? ORDER BY u.number`,id)
-      .map(({avatarRevision,...member})=>avatarRevision?{...member,avatarRevision}:member);
+      LEFT JOIN conversation_membership_revisions r ON r.chat=m.chat AND r.account=m.account
+      WHERE m.chat=? ORDER BY u.number`,id);
+    const photoBatchRevision=!c.friendRemoved&&membershipRows.every(member=>member.kind==='human')&&
+      postBodyDigest(JSON.stringify([a,id,membershipRows.map(m=>[m.number,m.membershipRevision])]));
+    const members=membershipRows.map(({membershipRevision,avatarRevision,...member})=>avatarRevision?{...member,avatarRevision}:member);
     const last = this.one('SELECT * FROM messages WHERE chat=? AND id>? ORDER BY id DESC LIMIT 1',id,c.since);
     const readThrough=Math.max(c.since,this.one('SELECT through FROM conversation_reads WHERE chat=? AND account=?',id,a)?.through??0);
     const unreadThrough=last?.id>readThrough?this.one(`SELECT id FROM messages
@@ -695,6 +719,7 @@ class SocialStore {
     const webSearch=hasAi&&{enabled:!!search?.enabled,revision:search?.revision??0,canManage:c.type==='direct'||c.owner===a};
     return {id, type:c.type, title:c.type === 'direct' ? members.find(m => m.number !== a).displayName : c.title,
       ownerNumber:c.owner, members, lastMessage:last ? this.message(last) : null, readThrough, unreadThrough, ...(cloudChat&&{cloudChat}),
+      ...(photoBatchRevision&&{photoBatchRevision}),
       ...(c.friendRemoved&&{friendRemoved:true}),
       ...(aiProvider&&{aiProvider}),...(requiresAiCloudConsent&&{requiresAiCloudConsent}),...(webSearch&&{webSearch}),
       ...(personal&&{personalAi:true,personalAiOwner:personal.owner===a,

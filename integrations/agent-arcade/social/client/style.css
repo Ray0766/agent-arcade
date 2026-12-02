@@ -524,3 +524,19 @@ button.message-quote { display:block; width:100%; font:inherit; color:inherit; b
 .forward-photo-list li + li {border-top:1px solid var(--line)}
 .forward-photo-list .attachment-preview {width:5rem;height:4.5rem;margin:0;object-fit:contain;background:var(--wash)}
 .forward-photo-list p {white-space:pre-wrap}
+
+.photo-privacy-choice {grid-template-columns:auto 1fr;align-items:center;column-gap:.55rem;row-gap:.1rem;padding:.45rem 0;cursor:pointer}
+.photo-privacy-choice input {margin:0;width:1.1rem;height:1.1rem;accent-color:var(--plum)}
+.photo-privacy-choice small {grid-column:2;line-height:1.45}
+.local-photo-batch {display:grid;gap:12px}
+.local-photo-recipient {display:grid;gap:2px;padding:8px 12px;background:var(--wash);border-inline-start:2px solid var(--plum);overflow-wrap:anywhere}
+.local-photo-recipient small {color:var(--muted)}
+.local-photo-choose {justify-self:start}
+.local-photo-selection {display:grid;gap:8px;list-style:none;margin:0;padding:0}
+.local-photo-selection:empty {display:none}
+.local-photo-selection .local-photo-item {display:grid;grid-template-columns:clamp(60px,18vw,86px) minmax(0,1fr) auto;gap:8px;align-items:start;padding-block:7px;border-top:1px solid var(--line)}
+.local-photo-item img {display:block;width:100%;height:66px;object-fit:contain;background:var(--wash);border-radius:7px}
+.local-photo-item label,.local-photo-item textarea {min-width:0;width:100%}
+.local-photo-item strong {display:block;margin-bottom:3px;overflow-wrap:anywhere;font-size:.82rem}
+.local-photo-item textarea {min-height:44px;resize:vertical}
+.local-photo-item button {padding-inline:.5rem}

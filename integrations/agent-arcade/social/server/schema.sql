@@ -170,6 +170,13 @@ CREATE TABLE IF NOT EXISTS message_forward_batches (
 CREATE TABLE IF NOT EXISTS forwarded_messages (
   message INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS chat_photo_batches (
+  account TEXT NOT NULL REFERENCES users(number),
+  nonce TEXT NOT NULL,
+  intent TEXT NOT NULL,
+  message_ids TEXT NOT NULL,
+  PRIMARY KEY(account,nonce)
+);
 CREATE TABLE IF NOT EXISTS message_web_results (
   message INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
   sources TEXT NOT NULL
