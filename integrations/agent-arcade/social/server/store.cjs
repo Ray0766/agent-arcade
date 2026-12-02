@@ -683,6 +683,13 @@ class SocialStore {
     });
     return {bookmarks,nextBefore:rows.length>limit?String(bookmarks.at(-1).bookmarkId):null};
   }
+  messageBookmarkImage(a,id){
+    const source=isPostId(id)&&this.one(`SELECT m.chat,m.id,i.digest ${visibleMessageBookmarks}
+      JOIN message_images i ON i.message=m.id
+      WHERE b.account=? AND b.id=? AND m.id>viewer.since AND m.removed=0 AND m.body=''`,a,Number(id));
+    if(!source)fail(404,'bookmark_source','收藏的原消息已不可查看');
+    return source;
+  }
   writeMessageBookmarkNote(a,id,note){
     if(typeof note!=='string'||!Number.isSafeInteger(id)||id<1)
       fail(400,'bookmark_note','请选择一条支持备注的收藏并填写备注');

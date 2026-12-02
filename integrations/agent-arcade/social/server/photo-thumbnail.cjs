@@ -24,7 +24,7 @@ function authorizedPhoto(store,account,chat,id,revision){
     WHERE m.chat=? AND m.id=? AND m.id>? AND m.removed=0${ordinary}`,
     chat,id,membership.since,...(direct?[membership.first_user,membership.second_user]:[]));
   if(!image)fail(404,'unknown_image','照片不可查看');
-  return image.digest;
+  return {chat,id,digest:image.digest};
 }
 function resize(image){
   return new Promise((resolve,reject)=>{
@@ -41,14 +41,13 @@ function resize(image){
 function createPhotoThumbnails(store){
   const cached=new Map(),pending=new Map();
   let queue=Promise.resolve();
-  return async function read(account,chat,id,revision){
-    const check=()=>authorizedPhoto(store,account,chat,id,revision);
-    const digest=check();
+  async function read(account,check){
+    const {digest}=check();
     if(cached.has(digest))return cached.get(digest);
     if(!pending.has(digest)){
       if(pending.size>=32)fail(503,'thumbnail_busy','预览图暂时不可用');
       const job=queue.then(async()=>{
-        check();
+        const {chat,id}=check();
         const image=store.messageImage(account,chat,id);
         const result=await resize(image);
         if(cached.size>=128)cached.delete(cached.keys().next().value);
@@ -63,6 +62,10 @@ function createPhotoThumbnails(store){
     catch(error){if(error.status)throw error;fail(422,'thumbnail_unavailable','预览图暂时不可用');}
     check();
     return result;
+  }
+  return {
+    album:(account,chat,id,revision)=>read(account,()=>authorizedPhoto(store,account,chat,id,revision)),
+    bookmark:(account,id)=>read(account,()=>store.messageBookmarkImage(account,id)),
   };
 }
 
