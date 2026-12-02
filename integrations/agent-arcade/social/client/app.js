@@ -2081,7 +2081,8 @@ function showMessageActions(id,control){
   messageActions.querySelector('button:not([hidden])').focus();
 }
 function prepareMessageHighlight(row){
-  const control=$('#message-highlight');
+  const control=$('#message-highlight'),edit=$('#edit-highlight-reason');
+  if(edit){edit.hidden=true;edit.disabled=false;}
   if(!control)return;
   control.hidden=conversation?.type!=='group'||conversation.ownerNumber!==user.number||!membershipRevision;
   if(control.hidden)return;
@@ -2089,22 +2090,67 @@ function prepareMessageHighlight(row){
   const route='/groups/'+encodeURIComponent(id)+'/highlights';
   const current=()=>generation===epoch&&chat===id&&messageAction===action&&membershipRevision===revision&&
     messageActions.matches(':popover-open')&&!removedMessages.has(row.id);
-  let active;
+  let active,state;
+  function openEditor(){
+    if(!current()||!state)return;
+    messageActions.hidePopover();
+    const title=active?'编辑入选理由':'设为群精华';
+    const field=el('input'),label=el('label','入选理由（可选，全群可见）');
+    field.type='text';
+    field.value=state.reason;
+    label.append(field);
+    const form=el('form',null,'forward-panel');
+    const actions=el('div',null,'actions'),save=el('button',active?'保存理由':'设为精华','primary');
+    save.type='submit';
+    actions.append(button('取消',closeDialog),save);
+    const source=Array.from(row.attachment?.name||row.attachment?.caption||row.text);
+    form.append(el('p',source.length>180?source.slice(0,180).join('')+'…':source.join(''),'bookmark-text'),label,actions);
+    const scope=openDialog(title,[form],id);
+    dialogMessage={chatId:id,messageId:row.id};
+    const editorCurrent=()=>dialogGeneration===scope&&generation===epoch&&chat===id&&user?.number===account&&
+      membershipRevision===revision&&conversation?.ownerNumber===account&&!removedMessages.has(row.id);
+    form.addEventListener('submit',event=>{
+      event.preventDefault();
+      if(!editorCurrent()){closeDialog();return;}
+      const reason=field.value.trim();
+      if(Array.from(reason).length>120){$('#dialog-error').textContent='入选理由最多 120 个字。';field.focus();return;}
+      void perform(async()=>{
+        try{
+          await api(route,{expectedAccount:account,membershipRevision:revision,message:row.id,active:true,
+            reason,expectedHighlightId:state.highlightId,expectedReason:state.reason},{expectedAccount:account});
+        }catch(error){
+          if(dialogGeneration===scope&&['highlight_changed','unknown_message','group_owner','highlight_session'].includes(error.message)){
+            closeDialog();
+            $('#send-error').textContent='精华或群权限已有变化，请从原消息重新核对。';
+            return;
+          }
+          throw error;
+        }
+        if(editorCurrent()){
+          closeDialog();
+          $('#send-error').textContent=active?'已更新群精华理由。':'已设为群精华。';
+        }
+      },save,scope);
+    });
+    field.focus();
+  }
   const label=()=>active?'取消群精华':'设为群精华';
   async function read(){
     control.disabled=true;
     control.textContent='读取精华状态…';
     try{
-      const state=await api(route+'?'+new URLSearchParams({account,message:row.id}));
+      state=await api(route+'?'+new URLSearchParams({account,message:row.id}),undefined,{expectedAccount:account});
       if(!current())return;
       if(state.membershipRevision!==revision)throw Error('highlight_session');
       active=state.active;
+      if(edit){edit.hidden=!active;edit.onclick=openEditor;}
       control.textContent=label();
     }catch{
       if(current())control.textContent='重试读取精华状态';
     }finally{
       if(current()){
         control.disabled=false;
+        if(edit)edit.disabled=false;
         positionMessageActions();
       }
     }
@@ -2112,13 +2158,18 @@ function prepareMessageHighlight(row){
   control.onclick=async()=>{
     if(!current())return;
     if(active===undefined)return read();
+    if(!active)return openEditor();
     control.disabled=true;
+    if(edit)edit.disabled=true;
     const status=$('#message-action-status');
     status.textContent='';
     try{
-      const result=await api(route,{expectedAccount:account,membershipRevision:revision,message:row.id,active:!active});
+      const result=await api(route,{expectedAccount:account,membershipRevision:revision,message:row.id,active:false,
+        expectedHighlightId:state.highlightId},{expectedAccount:account});
       if(!current())return;
       active=result.active;
+      state={active,highlightId:null,reason:''};
+      if(edit)edit.hidden=true;
       control.textContent=label();
       status.textContent=active?'已设为群精华。':'已取消群精华。';
     }catch(error){
@@ -2127,6 +2178,7 @@ function prepareMessageHighlight(row){
     }finally{
       if(current()){
         control.disabled=false;
+        if(edit)edit.disabled=false;
         positionMessageActions();
       }
     }
@@ -4515,7 +4567,13 @@ function showGroupHighlights(){
     const meta=el('span',null,'group-highlight-meta');
     meta.append(el('strong',row.sender),el('time',time(row.createdAt,reportDate)));
     const label=el('span',row.image?'图片':row.text||'群消息','group-highlight-excerpt');
-    jump.append(meta,label,el('span','查看原消息','group-highlight-target'));
+    jump.append(meta,label);
+    if(row.reason){
+      const reason=el('span',null,'group-highlight-reason');
+      reason.append(el('strong','群主理由'),el('span',row.reason));
+      jump.append(reason);
+    }
+    jump.append(el('span','查看原消息','group-highlight-target'));
     entry.append(jump);
     list.append(entry);
   }

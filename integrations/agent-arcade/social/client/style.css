@@ -496,3 +496,13 @@ button.message-quote { display:block; width:100%; font:inherit; color:inherit; b
   font-size: .8rem;
   font-weight: 600;
 }
+.group-highlight-reason {
+  display: grid;
+  gap: .15rem;
+  padding: .45rem .55rem;
+  border-radius: 6px;
+  background: var(--wash);
+  font-size: .83rem;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
