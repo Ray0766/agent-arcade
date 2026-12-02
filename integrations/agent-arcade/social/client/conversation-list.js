@@ -2,12 +2,19 @@
 // ContactList filter and pin/unpin menu (Apache-2.0). See THIRD_PARTY_NOTICES.md.
 const normalName = text => text.normalize('NFKC').trim().toLowerCase();
 
-function readPins(key) {
-  try {
-    const saved = JSON.parse(localStorage.getItem(key));
-    if (Array.isArray(saved)) return new Set(saved.filter(id => typeof id === 'string'));
-  } catch {}
-  return new Set();
+export async function importConversationPins(account,api) {
+  const key='arcade.conversation-pins.v1.'+account;
+  let raw,ids;
+  try{
+    raw=localStorage.getItem(key);
+    ids=JSON.parse(raw);
+  }catch{return;}
+  if(!Array.isArray(ids))return;
+  const valid=[...new Set(ids.filter(id=>typeof id==='string'&&/^[a-f0-9-]{36}$/u.test(id)))];
+  for(let start=0;start<valid.length;start+=100){
+    await api('/conversation-pins/import',{expectedAccount:account,ids:valid.slice(start,start+100)});
+  }
+  try{if(localStorage.getItem(key)===raw)localStorage.removeItem(key);}catch{}
 }
 
 function build(tag, className, text = '') {
@@ -18,7 +25,7 @@ function build(tag, className, text = '') {
   return element;
 }
 
-export function mountConversationList(directory, render) {
+export function mountConversationList(directory, render, savePin) {
   const search = build('div','conversation-search');
   search.hidden = true;
   const input = build('input','');
@@ -48,7 +55,7 @@ export function mountConversationList(directory, render) {
   menu.append(pin);
   document.body.append(menu);
 
-  let key, visible = false, query = '', pinned = new Set(), target;
+  let account, visible = false, query = '', pinned = new Set(), target, saving;
   const opened = () => menu.matches(':popover-open');
   const findRow = id => [...directory.querySelectorAll('.conversation-row')].find(row => row.dataset.id === id);
   const triggerOf = row => row?.querySelector('.conversation-row-actions');
@@ -69,6 +76,7 @@ export function mountConversationList(directory, render) {
   }
   function open(row) {
     const id = row.dataset.id;
+    if (row.dataset.pinUnavailable!==undefined) return;
     if (opened() && id === target) { close(); return; }
     close();
     target = id;
@@ -100,34 +108,27 @@ export function mountConversationList(directory, render) {
     close();
     trigger?.focus({preventScroll:true});
   });
-  pin.onclick = ()=>{
-    const id = target;
-    if (!key || !visible || !findRow(id)) return;
-    const next = readPins(key);
-    const removing = next.delete(id);
-    if (!removing) next.add(id);
-    try {
-      if (next.size) localStorage.setItem(key,JSON.stringify([...next]));
-      else localStorage.removeItem(key);
-    } catch {
-      close();
-      triggerOf(findRow(id))?.focus({preventScroll:true});
-      problem.textContent = '未能保存置顶。请检查此设备的浏览器存储。';
-      problem.hidden = false;
-      return;
-    }
-    pinned = next;
-    problem.hidden = true;
+  pin.onclick = async()=>{
+    const id=target,owner=account;
+    if(!owner||!visible||!findRow(id)||saving)return;
+    const selected=!pinned.has(id),lock={};
+    saving=lock;
+    pin.disabled=true;
+    problem.hidden=true;
     close();
-    render();
     triggerOf(findRow(id))?.focus({preventScroll:true});
-    status.textContent = removing ? '已取消置顶。' : '已置顶。';
+    try{
+      await savePin(owner,id,selected);
+      if(saving===lock)status.textContent=selected?'已置顶。':'已取消置顶。';
+    }catch{
+      if(saving===lock){
+        problem.textContent='未能保存置顶，请刷新会话后重试。';
+        problem.hidden=false;
+      }
+    }finally{
+      if(saving===lock){saving=undefined;pin.disabled=false;}
+    }
   };
-  window.addEventListener('storage',event=>{
-    if (!key || (event.key !== key && event.key !== null)) return;
-    pinned = readPins(key);
-    if (visible) render();
-  });
   function updateQuery() {
     query = normalName(input.value);
     clear.hidden = !input.value;
@@ -156,12 +157,13 @@ export function mountConversationList(directory, render) {
   });
 
   return {
-    scope(account,show = false) {
-      const next = account && 'arcade.conversation-pins.v1.'+account;
-      if (next !== key) {
+    scope(next,show = false) {
+      if(next!==account){
         close();
-        key = next;
-        pinned = readPins(key);
+        account=next;
+        saving=undefined;
+        pin.disabled=false;
+        pinned.clear();
         input.value = query = status.textContent = '';
         clear.hidden = problem.hidden = true;
       }
@@ -176,6 +178,7 @@ export function mountConversationList(directory, render) {
       const focusedTrigger = focus === triggerOf(oldRow);
       // The server already sorts by activity. Preserve that order inside each
       // bucket and change only the pinned/unpinned rank (OpenIM conversationSort).
+      pinned=new Set(items.filter(item=>item.pinned&&!item.friendRemoved).map(item=>item.id));
       const matching = items.filter(item=>!query || normalName(item.title).includes(query));
       matching.sort((a,b)=>Number(pinned.has(b.id))-Number(pinned.has(a.id)));
       const rows = matching.map(item=>{
@@ -183,6 +186,7 @@ export function mountConversationList(directory, render) {
         const name = row.querySelector('strong');
         const wrapper = build('div','conversation-row');
         wrapper.dataset.id = item.id;
+        if(item.friendRemoved)wrapper.dataset.pinUnavailable='';
         if (pinned.has(item.id)) {
           wrapper.dataset.pinned = '';
           const time = row.querySelector('time');
@@ -203,14 +207,15 @@ export function mountConversationList(directory, render) {
         trigger.setAttribute('aria-controls',menu.id);
         trigger.setAttribute('aria-expanded',String(item.id === target && opened()));
         trigger.onclick = ()=>open(wrapper);
-        wrapper.append(row,trigger);
+        wrapper.append(row);
+        if(!item.friendRemoved)wrapper.append(trigger);
         return wrapper;
       });
       directory.replaceChildren(...(rows.length ? rows : [empty(query ? '未找到会话，请试试其他名称。' :
         '暂无消息。添加朋友后就能开始聊天。')]));
       if (opened()) {
         const current = findRow(target);
-        if (current) {
+        if (current&&triggerOf(current)) {
           pin.textContent = pinned.has(target) ? '取消置顶' : '置顶会话';
           place(current);
         } else close();

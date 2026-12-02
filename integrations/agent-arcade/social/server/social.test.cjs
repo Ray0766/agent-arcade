@@ -402,6 +402,29 @@ test('a quiet group rejoin changes the draft membership revision even at the sam
   } finally {store.db.close();}
 });
 
+test('explicit unpins survive legacy imports from another profile and group re-entry',()=>{
+  const store=new SocialStore(':memory:');
+  try {
+    for(const number of ['owner','guest'])store.register(number,number,'human','fixture');
+    store.decide('guest',store.request('owner','guest').id,true);
+    const group=store.createGroup('owner','散步小队',['guest']).id;
+    const read=(account)=>store.conversation(account,group).pinned;
+    const migrate=()=>store.importConversationPins('guest',{expectedAccount:'guest',ids:[group,group]});
+    assert.equal(read('guest'),false);
+    migrate();
+    assert.equal(read('guest'),true);
+    assert.equal(read('owner'),false);
+    const set=pinned=>store.setConversationPin('guest',group,{expectedAccount:'guest',pinned});
+    set(false);migrate();
+    assert.equal(read('guest'),false);
+    assert.throws(()=>store.setConversationPin('owner',group,{expectedAccount:'guest',pinned:true}),e=>e.status===409);
+    set(true);
+    store.remove('owner',group,'guest',false);
+    migrate();store.addMembers('owner',group,['guest']);migrate();
+    assert.equal(read('guest'),false);
+  } finally {store.db.close();}
+});
+
 test('AI adapter binds a distinct non-login identity and rechecks membership without a provider',() => {
   const s = new SocialStore(':memory:');
   try {

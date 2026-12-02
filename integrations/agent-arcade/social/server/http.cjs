@@ -140,6 +140,7 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
       const {conversation}=store.acceptAiFriendRequest(a,target.number);
       return {conversation:conversationView(conversation)};
     }
+    case 'POST conversation-pins/import': return store.importConversationPins(a,body);
     case 'GET conversations': return {conversations:store.conversations(a).map(conversationView)};
     case 'POST direct': {
       const direct = store.direct(a,number(body.number));
@@ -191,6 +192,7 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
   if (root === 'conversations') {
     if (parts.length === 2 && method === 'GET') return {conversation:conversationView(store.conversation(a,id))};
     if (parts.length===3&&method==='POST'&&action==='remove-friend')return store.removeFriend(a,id,body);
+    if(parts.length===3&&action==='pin'&&method==='POST')return store.setConversationPin(a,id,body);
     if (parts.length===3&&method==='POST'&&action==='friend-remark')return store.saveFriendRemark(a,id,body);
     if (parts.length === 3 && action === 'read' && method === 'POST') return store.markConversationRead(a,id,body);
     if (parts.length === 3 && action === 'history-search' && method === 'GET') {

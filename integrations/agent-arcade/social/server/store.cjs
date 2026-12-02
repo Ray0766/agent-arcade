@@ -234,6 +234,25 @@ class SocialStore {
     }
     return {conversation:this.conversation(a,id)};
   }
+  setConversationPin(a,id,{expectedAccount,pinned}) {
+    if(expectedAccount!==a)fail(409,'pin_session','账号已切换，请重新打开会话');
+    this.writableChat(a,id);
+    if(typeof pinned!=='boolean')fail(400,'pin_value','置顶状态无效');
+    this.run(`INSERT INTO conversation_pins(chat,account,pinned) VALUES(?,?,?)
+      ON CONFLICT(chat,account) DO UPDATE SET pinned=excluded.pinned`,id,a,Number(pinned));
+    return {pinned};
+  }
+  importConversationPins(a,{expectedAccount,ids}) {
+    if(expectedAccount!==a)fail(409,'pin_session','账号已切换，请重新打开会话');
+    if(!Array.isArray(ids)||ids.length>100||ids.some(id=>typeof id!=='string'||id.length>36))
+      fail(400,'pin_value','置顶会话列表无效');
+    for(const id of new Set(ids)){
+      this.run(`INSERT OR IGNORE INTO conversation_pins(chat,account,pinned)
+        SELECT m.chat,m.account,1 FROM members m LEFT JOIN removed_friends f ON f.chat=m.chat
+        WHERE m.chat=? AND m.account=? AND f.chat IS NULL`,id,a);
+    }
+    return {ok:true};
+  }
   saveFriendRemark(a,id,{expectedAccount,number:peer,remark}) {
     if(expectedAccount!==a)fail(409,'friend_session','账号已变更，请重新打开会话');
     const c=this.access(a,id);
@@ -674,6 +693,7 @@ class SocialStore {
     const readThrough=Math.max(c.since,this.one('SELECT through FROM conversation_reads WHERE chat=? AND account=?',id,a)?.through??0);
     const unreadThrough=last?.id>readThrough?this.one(`SELECT id FROM messages
       WHERE chat=? AND id>? AND id<=? AND sender<>? AND removed=0 ORDER BY id DESC LIMIT 1`,id,readThrough,last.id,a)?.id??null:null;
+    const pinned=!c.friendRemoved&&this.one('SELECT pinned FROM conversation_pins WHERE chat=? AND account=?',id,a)?.pinned===1;
     const permission=c.type==='direct'&&this.directAiConsent(a,id);
     const cloudChat=permission&&{enabled:!!permission.enabled,revision:permission.revision};
     const peer=c.type==='direct'&&!permission?this.connectedAi(a,id):undefined;
@@ -686,7 +706,7 @@ class SocialStore {
     const search=hasAi&&this.webSearchSetting(id);
     const webSearch=hasAi&&{enabled:!!search?.enabled,revision:search?.revision??0,canManage:c.type==='direct'||c.owner===a};
     return {id, type:c.type, title:c.type === 'direct' ? members.find(m => m.number !== a).displayName : c.title,
-      ownerNumber:c.owner, members, lastMessage:last ? this.message(last) : null, readThrough, unreadThrough, ...(cloudChat&&{cloudChat}),
+      ownerNumber:c.owner, members, lastMessage:last ? this.message(last) : null, readThrough, unreadThrough, pinned, ...(cloudChat&&{cloudChat}),
       ...(c.friendRemoved&&{friendRemoved:true}),
       ...(aiProvider&&{aiProvider}),...(requiresAiCloudConsent&&{requiresAiCloudConsent}),...(webSearch&&{webSearch}),
       ...(personal&&{personalAi:true,personalAiOwner:personal.owner===a,

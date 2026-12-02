@@ -1,4 +1,4 @@
-import { mountConversationList } from './conversation-list.js';
+import { importConversationPins, mountConversationList } from './conversation-list.js';
 import { quoteControl,focusOriginal } from './message-reply.js';
 import { VoiceQueuePlayer } from './voice-queue-player.js';
 import { humanAvatarUrl, prepareAvatar, readImageData } from './avatar-image.js';
@@ -9,7 +9,7 @@ if(startupUrl.searchParams.has('friends-reload')){
 }
 const $ = selector => document.querySelector(selector);
 const root = $('#workspace'), auth = $('#auth'), dialog = $('#dialog'), directory = $('#directory-body');
-const conversationList = mountConversationList(directory,renderDirectory);
+const conversationList = mountConversationList(directory,renderDirectory,saveConversationPin);
 const feed = $('#friend-feed'), feedPosts = $('#feed-posts'), feedStatus = $('#feed-status');
 const historyView = $('#history'), messageBox = $('#message'), composer = $('#composer');
 const chatSettings=$('#chat-settings'), messageActions=$('#message-actions');
@@ -2228,13 +2228,27 @@ async function syncHistory(loadOlder=false) {
     if(historyFlight===lock)historyFlight=undefined;
   }
 }
+let pinRevision=0;
+async function saveConversationPin(account,id,pinned){
+  const epoch=generation;
+  const receipt=await api(thread(id)+'/pin',{expectedAccount:account,pinned});
+  if(epoch!==generation||account!==user?.number)return;
+  ++pinRevision;
+  conversations=conversations.map(item=>item.id===id?{...item,pinned:receipt.pinned}:item);
+  if(tab==='messages')renderDirectory();
+}
+
 async function sync() {
   if(!user||syncFlight) return;
   const epoch=generation, lock={};
   syncFlight=lock;
   try {
-    const [people,requests,threads]=await Promise.all([api('/friends'),api('/friend-requests'),api('/conversations')]);
-    if(generation!==epoch||syncFlight!==lock) return;
+    const account=user.number;
+    if(socialVisible&&!document.hidden)await importConversationPins(account,api).catch(()=>{});
+    if(generation!==epoch||syncFlight!==lock)return;
+    const pinSnapshot=pinRevision;
+    const [people,requests,threads]=await Promise.all([api('/friends'),api('/friend-requests'),api('/conversations',undefined,{expectedAccount:account})]);
+    if(generation!==epoch||syncFlight!==lock||pinSnapshot!==pinRevision) return;
     if(people.account!==undefined&&people.account!==user.number){leaveSession();return;}
     const changed=JSON.stringify([friends,incoming,outgoing,conversations])!==JSON.stringify([people.friends,requests.incoming,requests.outgoing,threads.conversations]);
     const removedFriend=tab==='feed'&&friends.some(friend=>friend.kind==='human'&&!people.friends.some(next=>next.number===friend.number));
