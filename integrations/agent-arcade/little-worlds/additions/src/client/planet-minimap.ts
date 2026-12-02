@@ -94,17 +94,30 @@ const zh={open:'小地图',close:'关闭地图',north:'北',you:'你的位置',d
 const en={open:'Local map',close:'Close map',north:'N',you:'You are here',dock:'Dock',courtyard:'Public courtyard',route:'Directions to courtyard',dockRoute:'Find the ship back',residentRoute:'Find resident',stone:'Stone path',courtWay:'Toward courtyard',plaque:'Courtyard sign'};
 
 export function createPlanetMinimap(options:PlanetMinimapOptions):PlanetMinimap {
+  const corner=!!options.corner;
+  const prefix=corner?'corner-minimap':'planet-minimap';
   const launcher=document.createElement('button');
-  launcher.id='planet-minimap-open';launcher.type='button';launcher.hidden=true;
-  launcher.setAttribute('aria-expanded','false');launcher.setAttribute('aria-controls','planet-minimap-panel');
-  launcher.setAttribute('aria-haspopup','dialog');
-  const mount=document.querySelector('#world-guide-minimap-slot');
+  const cornerMount=corner?document.createElement('aside'):null;
+  let cornerVisit:string|null=null, pinned=false, cornerVisible=false;
+  if(cornerMount){
+    cornerMount.className='corner-minimap';
+    cornerMount.dataset.i18nVerbatim='';
+    document.body.append(cornerMount);
+  }
+  launcher.id=prefix+'-open';launcher.type='button';launcher.hidden=true;
+  launcher.setAttribute('aria-expanded','false');launcher.setAttribute('aria-controls',prefix+'-panel');
+  if(!corner)launcher.setAttribute('aria-haspopup','dialog');
+  const mount=cornerMount??document.querySelector('#world-guide-minimap-slot');
   const panel=document.createElement('section');
-  panel.id='planet-minimap-panel';panel.hidden=true;panel.setAttribute('role','dialog');
-  panel.setAttribute('aria-labelledby','planet-minimap-title');
+  panel.id=prefix+'-panel';panel.hidden=true;
+  if(!corner)panel.setAttribute('role','dialog');
+  panel.setAttribute('aria-labelledby',prefix+'-title');
   panel.innerHTML='<header><h2 id="planet-minimap-title"></h2><button type="button" id="planet-minimap-close">×</button></header>'
     +'<div class="planet-minimap-plot"><canvas width="320" height="160" aria-hidden="true"></canvas><canvas class="planet-minimap-ways" width="320" height="160" aria-hidden="true"></canvas><span class="planet-minimap-north"></span></div>'
     +'<ul class="planet-minimap-key"></ul><button type="button" id="planet-minimap-courtyard"></button>';
+  if(corner){
+    for(const child of panel.querySelectorAll<HTMLElement>('[id]'))child.id=child.id.replace('planet-minimap',prefix);
+  }
   mount?.append(launcher,panel);
   const title=panel.querySelector<HTMLHeadingElement>('h2')!;
   const canvas=panel.querySelector<HTMLCanvasElement>('canvas')!;
@@ -112,8 +125,8 @@ export function createPlanetMinimap(options:PlanetMinimapOptions):PlanetMinimap 
   const waysCanvas=panel.querySelector<HTMLCanvasElement>('.planet-minimap-ways')!;
   const north=panel.querySelector<HTMLElement>('.planet-minimap-north')!;
   const legend=panel.querySelector<HTMLUListElement>('ul')!;
-  const exit=panel.querySelector<HTMLButtonElement>('#planet-minimap-close')!;
-  const route=panel.querySelector<HTMLButtonElement>('#planet-minimap-courtyard')!;
+  const exit=panel.querySelector<HTMLButtonElement>('#'+prefix+'-close')!;
+  const route=panel.querySelector<HTMLButtonElement>('#'+prefix+'-courtyard')!;
   const youPin=document.createElement('span');
   const dockPin=document.createElement('button');
   const courtyardPin=document.createElement('button');
@@ -124,7 +137,8 @@ export function createPlanetMinimap(options:PlanetMinimapOptions):PlanetMinimap 
     marker.className='planet-minimap-pin';marker.dataset.kind=kind;
     marker.hidden=true;plot.append(marker);
     if(marker instanceof HTMLButtonElement){
-      marker.id='planet-minimap-'+kind+'-pin';
+      marker.id=prefix+'-'+kind+'-pin';
+      if(corner){marker.disabled=true;marker.setAttribute('aria-hidden','true');}
       marker.type='button';
     }
   }
@@ -169,7 +183,9 @@ export function createPlanetMinimap(options:PlanetMinimapOptions):PlanetMinimap 
     if(!view||painted!==terrain||points.some(point=>{
       const p=pixels(point,view!);return p.x<INSET||p.y<INSET||p.x>WIDTH-INSET||p.y>HEIGHT-INSET;
     })){
-      view=fit(points);painted=terrain;drawTerrain(canvas,terrain,view);
+      const nearbyWays=corner&&ways ? [...ways.stone,...ways.courtyard].flat().filter(point=>
+        Math.hypot(point.x-dock.x,point.y-dock.y)<12) : [];
+      view=fit([...points,...nearbyWays]);painted=terrain;drawTerrain(canvas,terrain,view);
     }
     if(view!==waysView||drawnWays!==ways){
       waysView=view;drawnWays=ways;drawWays(waysCanvas,view,ways);
@@ -182,11 +198,12 @@ export function createPlanetMinimap(options:PlanetMinimapOptions):PlanetMinimap 
     youPin.toggleAttribute('data-bearing',bearing!==undefined);
     if(bearing!==undefined)youPin.style.setProperty('--planet-bearing',bearing+'rad');
     if(title.textContent!==terrain.name)title.textContent=terrain.name;
-    route.hidden=keys[2].hidden=!courtyard;
+    keys[2].hidden=!courtyard;
+    route.hidden=corner||!courtyard;
     if((!resident&&document.activeElement===residentPin)||(!canRouteToDock&&document.activeElement===dockPin)){
       exit.focus({preventScroll:true});
     }
-    dockPin.disabled=!canRouteToDock;
+    dockPin.disabled=corner||!canRouteToDock;
     residentKey.hidden=!resident;
     const name=resident?.name??'',status=resident?.status??'';
     if(residentName.textContent!==name)residentName.textContent=name;
@@ -206,12 +223,20 @@ export function createPlanetMinimap(options:PlanetMinimapOptions):PlanetMinimap 
     }
   }
   launcher.onclick=()=>{
+    if(corner){
+      pinned=!!cornerVisit;
+      return;
+    }
     if(!current)return;
     if(!panel.hidden){close(true);return;}
     panel.hidden=false;view=null;launcher.setAttribute('aria-expanded','true');
     render();exit.focus({preventScroll:true});panel.scrollIntoView({block:'nearest'});
   };
-  exit.onclick=()=>close(true);
+  exit.onclick=()=>{
+    pinned=false;
+    if(corner)launcher.hidden=!cornerVisible;
+    close(true);
+  };
   const actions=new Map<HTMLButtonElement,()=>boolean>([
     [courtyardPin,()=>!!current?.courtyard&&options.onCourtyard()],
     [dockPin,()=>!!current?.canRouteToDock&&options.onDock()],
@@ -230,16 +255,29 @@ export function createPlanetMinimap(options:PlanetMinimapOptions):PlanetMinimap 
           if(distance<closest){pin=hit;closest=distance;}
         }
       }
-      if(actions.get(pin)?.())close(true);
+      if(!corner&&actions.get(pin)?.())close(true);
     };
   }
-  route.onclick=()=>{if(actions.get(courtyardPin)?.())close(true);};
+  route.onclick=()=>{if(!corner&&actions.get(courtyardPin)?.())close(true);};
 
   return {
+    cornerPending(visit,visible){
+      if(!corner)return false;
+      if(cornerVisit!==visit)pinned=false;
+      cornerVisit=visit;
+      cornerVisible=!!visit&&visible;
+      launcher.hidden=!cornerVisible||pinned;
+      return cornerVisible&&pinned;
+    },
     frame(value){
       const previous=current;
       current=value;copy();
-      launcher.hidden=!value;
+      if(!corner)launcher.hidden=!value;
+      else if(value&&panel.hidden){
+        panel.hidden=false;
+        launcher.setAttribute('aria-expanded','true');
+        if(document.activeElement===launcher||document.activeElement===document.body)exit.focus({preventScroll:true});
+      }
       if(!value){
         if(!previous)return;
         close(false);painted=null;view=null;
@@ -252,6 +290,6 @@ export function createPlanetMinimap(options:PlanetMinimapOptions):PlanetMinimap 
         wayKeys.forEach(key=>{key.hidden=true;});
       }else render();
     },
-    dispose(){launcher.remove();panel.remove();},
+    dispose(){launcher.remove();panel.remove();cornerMount?.remove();},
   };
 }

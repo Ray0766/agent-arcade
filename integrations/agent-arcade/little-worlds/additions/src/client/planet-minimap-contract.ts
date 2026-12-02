@@ -41,8 +41,10 @@ export interface PlanetMinimapFrame {
 export interface PlanetMinimap {
   frame(value: PlanetMinimapFrame | null): void;
   dispose(): void;
+  cornerPending?(visit: string | null, visible: boolean): boolean;
 }
 export interface PlanetMinimapOptions {
+  corner?: boolean;
   onCourtyard(): boolean;
   onResident(id: string): boolean;
   onDock(): boolean;
