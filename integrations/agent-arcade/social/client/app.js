@@ -911,6 +911,34 @@ $('#back-from-author').addEventListener('click',()=>{
   else goFeed('friends');
 });
 const authorAlbumAction=$('#author-page-album');
+const authorMessageAction=$('#author-page-message');
+function canMessageFeedAuthor(author) {
+  return tab==='feed'&&author?.kind==='human'&&author.number===feedAuthor&&author.number!==user?.number&&
+    friends.some(friend=>friend.kind==='human'&&friend.number===author.number);
+}
+function renderAuthorMessageAction() {
+  authorMessageAction.hidden=!canMessageFeedAuthor(authorAlbumProfile);
+}
+authorMessageAction.addEventListener('click',async()=>{
+  const author=authorAlbumProfile,account=user?.number,epoch=generation;
+  const current=()=>generation===epoch&&user?.number===account&&canMessageFeedAuthor(author);
+  if(!account||!current()||authorMessageAction.disabled)return;
+  authorMessageAction.disabled=true;
+  try {
+    const {conversation}=await api('/direct',{number:author.number},{expectedAccount:account});
+    if(current())await goChat(conversation.id,false,account);
+  } catch(error) {
+    if(current()) {
+      if(error.status===403){
+        authorMessageAction.hidden=true;
+        feedStatus.textContent='当前无法向这位作者发消息，请确认好友关系。';
+        void sync();
+      }else feedStatus.textContent=textError(error);
+    }
+  } finally {
+    authorMessageAction.disabled=false;
+  }
+});
 authorAlbumAction.addEventListener('click',()=>{
   if(tab==='feed'&&authorAlbumProfile?.number===feedAuthor)showAuthorAlbum(authorAlbumProfile);
 });
@@ -923,6 +951,7 @@ async function openFeed(scope,author=null) {
   authorAlbumAction.parentElement.hidden=!author;
   authorAlbumAction.hidden=true;
   authorAlbumProfile=null;
+  renderAuthorMessageAction();
   const visit=++feedRead;
   const reading=!author&&history.state?.feedReading;
   $('#back-from-author').hidden=!author;
@@ -1285,6 +1314,7 @@ async function loadFeed(before=null,notice='',preserveScroll=false) {
   if(before===null&&!preserveScroll) {
     authorAlbumAction.hidden=true;
     authorAlbumProfile=null;
+    renderAuthorMessageAction();
     feedCursor=null;
     feedPosts.replaceChildren();
     olderButton.hidden=true;
@@ -1311,6 +1341,7 @@ async function loadFeed(before=null,notice='',preserveScroll=false) {
       authorAlbumProfile=payload.posts[0]?.author??null;
       $('#feed-title').textContent=authorAlbumProfile?authorAlbumProfile.displayName+'的动态':'作者动态';
       authorAlbumAction.hidden=!authorAlbumProfile;
+      renderAuthorMessageAction();
     }
     if(before===null&&!nodes.length)nodes.push(empty(feedAuthor?'暂无可见动态。':feedScope==='mine'?'你还没有发过动态。':'你和好友还没有动态。'));
     if(before===null&&preserveScroll){
@@ -2993,6 +3024,7 @@ async function sync() {
     const changed=JSON.stringify([friends,incoming,outgoing,conversations])!==JSON.stringify([people.friends,requests.incoming,requests.outgoing,threads.conversations]);
     const removedFriend=tab==='feed'&&friends.some(friend=>friend.kind==='human'&&!people.friends.some(next=>next.number===friend.number));
     friends=people.friends;incoming=requests.incoming;outgoing=requests.outgoing;conversations=threads.conversations;
+    if(tab==='feed'&&feedAuthor)renderAuthorMessageAction();
     renderReconnectAction();
     const accessible=new Set(conversations.map(item=>item.id));
     const removedDrafts=[...drafts.keys()].filter(id=>!accessible.has(id));

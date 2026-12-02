@@ -215,7 +215,7 @@ dialog{border:1px solid var(--line);border-radius:20px;padding:16px;color:var(--
 .friend-feed[data-author-view] .feed-toolbar .actions>*:not(#refresh-feed){display:none}
 .friend-feed[data-author-view] .feed-header{column-gap:16px;align-items:flex-end;margin-bottom:8px}
 .friend-feed[data-author-view] .feed-header>div{flex:1 1 9rem}
-.friend-feed[data-author-view] .feed-header>.author-page-actions{flex:0 0 auto}
+.friend-feed[data-author-view] .feed-header>.author-page-actions{display:flex;flex:0 0 auto;flex-wrap:wrap;gap:8px;max-width:100%}
 #back-from-author{display:block;padding-inline:0;margin-bottom:3px}
 .feed-post__author .minor{display:flex;gap:0 9px;flex-wrap:wrap;line-height:1.5}
 .feed-post__author .minor:has(.feed-author-album){align-items:center}
