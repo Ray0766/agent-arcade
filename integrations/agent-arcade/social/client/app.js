@@ -671,11 +671,11 @@ function routeId() {
   if(!location.hash.startsWith('#chat/')) return undefined;
   try { return decodeURIComponent(location.hash.slice(6)) || undefined; } catch {return undefined;}
 }
-async function goChat(id,focusEditor=false,expectedAccount) {
+async function goChat(id,focusEditor=false,expectedAccount,taskResult) {
   tab='messages';
   const route='#chat/'+encodeURIComponent(id);
   if(location.hash!==route) window.history.pushState(null,'',route);
-  await openChat(id,expectedAccount);
+  await openChat(id,expectedAccount,Boolean(taskResult),taskResult);
   const active=document.activeElement;
   if(focusEditor&&chat===id&&conversation&&!dialog.open&&
      (active===document.body||active.id==='back'||active.dataset.chatId===id)){
@@ -1703,7 +1703,7 @@ $('#ai-proactive').addEventListener('click',async()=>{
     if(current())body.textContent=textError(error);
   }
 });
-async function openChat(id,expectedAccount,reload=false) {
+async function openChat(id,expectedAccount,reload=false,taskResult) {
   if(!user) return;
   if(!reload&&id===chat && (conversation||!id)) {renderDirectory();showChatHeader();return;}
   stopVoicePlayback();
@@ -1751,6 +1751,17 @@ async function openChat(id,expectedAccount,reload=false) {
     historyAfter=messages.at(-1)?.id??0;
     readThrough.set(id,Math.max(readThrough.get(id)??0,conversation.readThrough??0));
     showChatHeader();
+    if(taskResult){
+      if(taskResult.historyFloor===historyFloor&&taskResult.membershipRevision===membershipRevision&&
+        !conversation.friendRemoved&&!messages.some(row=>row.removed&&(row.id===taskResult.anchor||row.id===taskResult.sourceId))){
+        displayOriginal(taskResult,taskResult.anchor);
+      }else{
+        historyContext={messages,older};
+        renderHistory('end');
+        $('#send-error').textContent='会话权限已变化，请重新查找交办结果。';
+      }
+      return;
+    }
     renderHistory('end');
     void loadChatPortrait(id,visit);
     if(matchMedia('(max-width: 680px)').matches&&document.activeElement===document.body)
@@ -2683,6 +2694,7 @@ function showStickerPicker() {
 // Based on bothouse role-household/rh/static/rh-history.js at 8ec73a8f (Apache-2.0).
 // Cursor search and latest-response wins are kept; the local service supplies a bounded context page.
 function highlightHistoryHit(element,text,query){
+  if(!query){element.textContent=text?text.slice(0,200).toWellFormed()+(text.length>200?'…':''):'附件或语音消息';return;}
   const fold=value=>value.replace(/[A-Z]/g,c=>c.toLowerCase()); // Match SQLite's case folding without changing offsets.
   const needle=fold(query),lower=fold(text);
   const first=lower.indexOf(needle), start=Math.max(0,first-40);
@@ -2729,9 +2741,13 @@ function showConversationSearch(){
   if(!socialVisible||!user||tab!=='messages')return;
   const account=user.number,epoch=generation,visit=chatVisit;
   const form=el('form',null,'history-search-form conversation-search-form');
+  const filter=el('label',null,'conversation-search-returned'),returned=el('input');
+  returned.type='checkbox';
+  filter.append(returned,'我发起的 · 已交回');
   const input=el('input'),label=el('label','关键词');
   input.type='search';
   input.id='conversation-search-keyword';
+  input.placeholder='消息正文';
   input.required=true;
   input.maxLength=100;
   label.htmlFor=input.id;
@@ -2743,22 +2759,43 @@ function showConversationSearch(){
   const results=el('ul',null,'history-search-results');
   const more=button('更多结果',()=>void search(true),'outline');
   more.hidden=true;
-  const scope=openDialog('搜索全部会话',[form,status,results,more]);
+  const scope=openDialog('搜索全部会话',[filter,form,status,results,more]);
   const current=()=>dialog.open&&dialogGeneration===scope&&generation===epoch&&
     socialVisible&&user?.number===account&&chatVisit===visit&&tab==='messages';
   let seq=0,next=null;
   input.focus();
+  async function openResult(hit,control){
+    const serial=seq;
+    control.disabled=true;
+    try{
+      const params=new URLSearchParams({account,attempt:hit.attempt,mine:'1'});
+      const page=await api(thread(hit.chatId)+'/messages/'+hit.id+'/task-result?'+params,undefined,{expectedAccount:account});
+      if(!current()||seq!==serial)return;
+      if(page.anchor!==hit.resultId)throw Error('unknown_task');
+      closeDialog();
+      await goChat(hit.chatId,false,account,{...page,sourceId:hit.id});
+    }catch(error){
+      if(!current()||seq!==serial)return;
+      if(error.status===404||error.message==='unknown_task'){
+        control.closest('li').remove();
+        status.textContent='这条交办或结果已不可查看。';
+        (results.querySelector('button')??input).focus();
+      }else status.textContent=textError(error);
+    }finally{control.disabled=false;}
+  }
   async function search(append){
     if(!current()||append&&!next)return;
     const query=input.value.trim();
-    if(!query){status.textContent='请输入搜索关键词。';return;}
+    const myReturned=returned.checked;
+    if(!query&&!myReturned){status.textContent='请输入搜索关键词。';return;}
     const serial=++seq;
     if(!append){results.replaceChildren();next=null;}
     const before=next;
     more.hidden=true;
     status.textContent='正在搜索…';
     try{
-      const params=new URLSearchParams({account,q:query,...(before&&{before})});
+      const params=new URLSearchParams({account,q:query,...(before&&{before}),
+        ...(myReturned&&{type:'my-returned-tasks'})});
       const page=await api('/conversation-search?'+params,undefined,{expectedAccount:account});
       if(!current()||seq!==serial)return;
       let firstAdded;
@@ -2766,17 +2803,20 @@ function showConversationSearch(){
         if(hit.chatId===chat&&removedMessages.has(hit.id))continue;
         const entry=el('li'),source=el('span',null,'history-search-author');
         const kind=hit.chatType==='group'?'群聊':'私聊';
-        source.append(el('span',kind,'history-search-category'),el('strong',hit.chatTitle||kind));
+        source.append(el('span',kind,'history-search-category'),el('strong',hit.chatTitle||hit.roleName||kind));
         if(hit.peerNumber)source.append(el('span',hit.peerNumber,'history-search-account'));
         const detail=el('span',null,'history-search-meta history-search-account');
         const stamp=el('time',time(hit.createdAt));
         stamp.dateTime=hit.createdAt;
-        detail.append(el('span',hit.sender),stamp);
+        detail.append(myReturned?el('span','交给 '+hit.roleName+' · #'+hit.id):el('span',hit.sender),stamp);
         const excerpt=el('span',null,'history-search-snippet');
         highlightHistoryHit(excerpt,hit.text,query);
         const open=button('',()=>{
-          if(current())void jumpToConversationMessage(hit,account,epoch);
+          if(!current())return;
+          if(myReturned)void openResult(hit,open);
+          else void jumpToConversationMessage(hit,account,epoch);
         },'history-search-hit');
+        if(myReturned)detail.append(el('span','查看结果','history-search-category'));
         open.append(source,excerpt,detail);
         entry.append(open);
         results.append(entry);
@@ -2784,7 +2824,9 @@ function showConversationSearch(){
       }
       next=page.next;
       more.hidden=!next;
-      status.textContent=results.childElementCount?'已显示 '+results.childElementCount+' 条结果。':'没找到相关消息。';
+      status.textContent=results.childElementCount?'已显示 '+results.childElementCount+' 条结果。':
+        myReturned?(next?'这一页没有可查看的结果。':'没找到你发起的已交回任务。'):'没找到相关消息。';
+      if(page.directoryUnavailable)status.textContent+=' 部分角色的授权暂时无法核对，可重新搜索。';
       if(append)firstAdded?.focus();
     }catch(error){
       if(!current()||seq!==serial)return;
@@ -2793,8 +2835,15 @@ function showConversationSearch(){
     }
   }
   form.addEventListener('submit',event=>{event.preventDefault();void search(false);});
-  form.addEventListener('input',()=>{
+  function reset(){
     ++seq;next=null;results.replaceChildren();more.hidden=true;status.textContent='';
+  }
+  form.addEventListener('input',reset);
+  returned.addEventListener('change',()=>{
+    input.required=!returned.checked;
+    input.placeholder=returned.checked?'原任务关键词（可选）':'消息正文';
+    reset();
+    if(returned.checked||input.value.trim())void search(false);
   });
 }
 const historySearchButton=$('#history-search');

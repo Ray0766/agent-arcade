@@ -2,6 +2,9 @@
 const {randomUUID,createHash}=require('node:crypto');
 const {fail}=require('../store.cjs');
 const {assignmentLead}=require('./text-delivery.cjs');
+const returnedMessageJoin=`JOIN messages result ON result.chat=w.chat AND result.sender=w.ai
+  AND result.nonce='work_'||w.request||'_'||w.attempt||'_returned'
+  AND result.removed=0 AND result.id>w.prompt`;
 
 // Only addressed imperatives qualify. In groups the renderer sends the selected account
 // separately from the text. Never infer a recipient by scanning a display name.
@@ -171,11 +174,11 @@ function createWorkOrders(store,receiver){
       store.run("UPDATE bothouse_work_orders SET state='queued',attempt=attempt+1,next_check=0 WHERE prompt=?",id);
     return {task:view(id)};
   }
-  async function authorizeAction(account,chat,id,attempt,retrying){
+  async function authorizeAction(account,chat,id,attempt,retrying,mine=false){
     const member=store.access(account,chat);
     const job=store.one('SELECT * FROM bothouse_work_orders WHERE chat=? AND prompt=? AND prompt>?',chat,id,member.since);
     const unavailable=()=>fail(404,'unknown_task','任务已移除或不可访问');
-    if(!job||!current(job)||retrying&&job.human!==account)unavailable();
+    if(!job||!current(job)||(retrying||mine)&&job.human!==account||mine&&member.friendRemoved)unavailable();
     // The group history floor may change while the directory checks the role binding.
     const viewerScope=roleScope(account,chat,job.ai,job.identity);
     if(!viewerScope)unavailable();
@@ -183,13 +186,54 @@ function createWorkOrders(store,receiver){
     try{identities=await Promise.all([...new Set([job.human,account])].map(a=>receiver?.identity(a,job.ai)));}
     catch{fail(503,'task_unavailable','暂时无法核对角色授权，请稍后再试');}
     if(identities.some(identity=>identity!==job.identity))unavailable();
-    if(!current(job)||roleScope(account,chat,job.ai,job.identity)!==viewerScope)unavailable();
+    if(!current(job)||roleScope(account,chat,job.ai,job.identity)!==viewerScope||
+      mine&&store.access(account,chat).friendRemoved)unavailable();
     if(retrying)return true;
-    const result=store.one(`SELECT m.id FROM bothouse_work_orders w JOIN messages m ON m.chat=w.chat AND m.sender=w.ai
-      AND m.nonce='work_'||w.request||'_'||w.attempt||'_returned'
-      WHERE w.prompt=? AND w.state='returned' AND w.attempt=? AND m.removed=0`,id,attempt);
+    const result=store.one(`SELECT result.id FROM bothouse_work_orders w ${returnedMessageJoin}
+      WHERE w.prompt=? AND w.state='returned' AND w.attempt=?`,id,attempt);
     if(!result)unavailable();
     return result.id;
+  }
+  async function searchMyReturned(account,params,hiddenRole){
+    if(params.get('account')!==account)fail(409,'history_session','账号已切换，请重新打开消息页');
+    const query=(params.get('q')??'').trim(),cursor=params.get('before');
+    if(Array.from(query).length>100)fail(400,'invalid_text','搜索关键词长度不合要求');
+    if(cursor!==null&&(!/^[1-9]\d*$/u.test(cursor)||!Number.isSafeInteger(Number(cursor))))
+      fail(400,'cursor','消息位置无效');
+    // Scan in bounded pages, then verify each distinct role with the same directory
+    // used by the original result action. A cursor follows the last inspected task.
+    const limit=20;
+    const candidates=store.all(`SELECT w.* FROM bothouse_work_orders w ${returnedMessageJoin}
+      JOIN members viewer ON viewer.chat=w.chat AND viewer.account=w.human
+      JOIN messages prompt ON prompt.id=w.prompt AND prompt.chat=w.chat AND prompt.sender=w.human
+      WHERE w.human=? AND w.state='returned' AND w.ai<>? AND w.prompt<? AND w.prompt>viewer.since AND prompt.removed=0
+        AND NOT EXISTS(SELECT 1 FROM removed_friends WHERE chat=w.chat)
+        AND (?='' OR instr(lower(prompt.body),lower(?))>0)
+      ORDER BY w.prompt DESC LIMIT ?`,account,hiddenRole,cursor===null?Number.MAX_SAFE_INTEGER:Number(cursor),query,query,limit+1);
+    const page=candidates.slice(0,limit).filter(current);
+    let directoryUnavailable=false;
+    const identities=new Map(await Promise.all([...new Set(page.map(job=>job.ai))].map(async ai=>{
+      try{return [ai,await receiver?.identity(account,ai)];}
+      catch{directoryUnavailable=true;return [ai,undefined];}
+    })));
+    const results=[];
+    for(const job of page){
+      if(identities.get(job.ai)!==job.identity||!current(job))continue;
+      const hit=store.one(`SELECT prompt.id,prompt.body AS text,w.chat AS chatId,c.type AS chatType,c.title AS chatTitle,
+        result.created AS createdAt,role.name AS roleName,w.attempt,result.id AS resultId
+        FROM bothouse_work_orders w ${returnedMessageJoin}
+        JOIN messages prompt ON prompt.id=w.prompt AND prompt.chat=w.chat AND prompt.sender=w.human
+        JOIN members viewer ON viewer.chat=w.chat AND viewer.account=w.human
+        JOIN chats c ON c.id=w.chat JOIN users role ON role.number=w.ai AND role.kind='ai'
+        WHERE w.prompt=? AND w.request=? AND w.attempt=? AND w.state='returned' AND w.scope=? AND w.identity=?
+          AND w.prompt>viewer.since AND prompt.removed=0 AND NOT EXISTS(SELECT 1 FROM removed_friends WHERE chat=w.chat)`,
+        job.prompt,job.request,job.attempt,job.scope,job.identity);
+      if(!hit)continue;
+      const role=store.roleWithRemark(account,{kind:'ai',number:job.ai,displayName:hit.roleName});
+      results.push({...hit,roleName:role.remark||role.displayName});
+    }
+    return {results,next:candidates.length>limit?candidates[limit-1].prompt:null,
+      ...(directoryUnavailable&&{directoryUnavailable})};
   }
   function summaries(chat,floor,ids){
     return store.all(`SELECT w.prompt AS messageId,w.ai AS target,w.state,w.attempt,w.board_id AS boardId
@@ -200,7 +244,7 @@ function createWorkOrders(store,receiver){
   function view(id){
     return store.one('SELECT prompt AS messageId,ai AS target,state,attempt,board_id AS boardId FROM bothouse_work_orders WHERE prompt=?',id);
   }
-  return {prepare,sharedDirectAvailable,stage,retry,view,authorizeAction,summaries,start(){if(receiver)timer=setInterval(poll,500).unref();},
+  return {prepare,sharedDirectAvailable,stage,retry,view,authorizeAction,searchMyReturned,summaries,start(){if(receiver)timer=setInterval(poll,500).unref();},
     stop(){closed=true;clearInterval(timer);receiver?.stop?.();},wake(){setImmediate(poll);}};
 }
 module.exports={createWorkOrders,isAssignment};

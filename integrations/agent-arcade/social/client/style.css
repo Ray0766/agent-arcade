@@ -477,3 +477,4 @@ button.message-quote { display:block; width:100%; font:inherit; color:inherit; b
 .history-search-category{font-size:.75rem;color:var(--ink);background:var(--tint);border-radius:5px;padding:1px 5px}
 .history-search-account,.history-search-meta time{font-size:.79rem;color:var(--muted)}
 .history-search-meta time{white-space:nowrap;font-variant-numeric:tabular-nums}
+.conversation-search-returned{display:flex;align-items:center;gap:.4rem;min-height:44px;color:var(--ink);font-weight:600}

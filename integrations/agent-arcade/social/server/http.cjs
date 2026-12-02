@@ -555,13 +555,25 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
       }
       else {
         const account = current(store,req);
+        if(req.method==='GET'&&key==='conversation-search'&&url.searchParams.get('type')==='my-returned-tasks'){
+          if(req.headers['x-social-account']!==undefined&&req.headers['x-social-account']!==account)
+            fail(409,'history_session','账号已切换，请重新打开消息页');
+          const answer=await workOrders.searchMyReturned(account,url.searchParams,
+            req.headers['x-social-claude-ui']==='1'?'':AI_JU_NUMBER);
+          if(current(store,req)!==account)fail(409,'history_session','账号已切换，请重新打开消息页');
+          res.setHeader('Content-Type','application/json; charset=utf-8');
+          return res.end(JSON.stringify(answer));
+        }
         if(collection==='conversations'&&action==='messages'&&parts.length===5&&/^[1-9]\d*$/u.test(message)&&
             (req.method==='GET'&&asset==='task-result'||req.method==='POST'&&asset==='task-retry')){
           const retrying=asset==='task-retry';
+          const mine=asset==='task-result'&&url.searchParams.get('mine')==='1';
           if((retrying?body.expectedAccount:url.searchParams.get('account'))!==account)
             fail(409,'message_session','账号已切换，请重新打开会话');
-          const target=await workOrders.authorizeAction(account,chat,Number(message),url.searchParams.get('attempt'),retrying);
+          const target=await workOrders.authorizeAction(account,chat,Number(message),url.searchParams.get('attempt'),retrying,mine);
           if(current(store,req)!==account)fail(409,'message_session','账号已切换，请重新打开会话');
+          if(mine&&req.headers['x-social-claude-ui']!=='1'&&workOrders.view(Number(message))?.target===AI_JU_NUMBER)
+            requireClaudeUi();
           let answer;
           if(retrying)answer=store.transaction(()=>workOrders.retry(account,chat,Number(message),body));
           else{
