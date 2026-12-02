@@ -356,6 +356,7 @@ dialog{border:1px solid var(--line);border-radius:20px;padding:16px;color:var(--
 .row[data-chat-id][aria-current=true] {background:#f1e0e9; box-shadow:none;}
 .conversation-copy {min-width:0; display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:baseline; gap:3px 6px;}
 .conversation-copy > small {grid-column:1/-1; font-size:13px;}
+.conversation-draft-label {color:var(--plum);font-weight:650;}
 .conversation-copy > .row-identity {grid-column:1/-1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
 .conversation-copy strong {font-size:15px; font-weight:650;}
 .conversation-copy .row-heading {flex-wrap:nowrap; overflow:hidden;}

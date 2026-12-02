@@ -121,6 +121,7 @@ function refreshLocalDraft(id) {
   if(draft)drafts.set(id,draft);
   else drafts.delete(id);
   persistChatDrafts();
+  updateConversationDraftSummary(id);
   if(id===chat&&conversation){
     if(messageBox.value!==(draft?.text||''))messageBox.value=draft?.text||'';
     showChatHeader();
@@ -158,6 +159,7 @@ function updateChatDraft(id,changes) {
   else drafts.delete(id);
   writeLocalDraft(id,drafts.get(id));
   persistChatDrafts();
+  updateConversationDraftSummary(id);
 }
 const feedbackDraftKey = 'arcade.feedback.pending';
 let feedbackDraft;
@@ -583,6 +585,24 @@ contactSearch.append(contactQuery);
 directory.parentElement.querySelector('header').append(contactSearch);
 contactQuery.addEventListener('input',renderDirectory);
 const contactText=value=>(value??'').normalize('NFKC').trim().toLowerCase();
+function conversationDraftSummary(item){
+  const draft=item&&drafts.get(item.id),anchor=item?.draftAnchor;
+  if(!draft||!anchor||draft.floor!==anchor.floor||draft.membershipRevision!==anchor.revision)return;
+  const state=item.id===chat&&conversation?conversation:item;
+  if(item.friendRemoved||state.friendRemoved||state.personalAi||state.requiresAiCloudConsent||
+     state.cloudChat?.enabled===false)return;
+  if(typeof draft.text!=='string')return;
+  const excerpt=draft.text.replace(/\s+/gu,' ').trim();
+  if(!excerpt)return;
+  const characters=Array.from(excerpt);
+  return characters.length>72?characters.slice(0,72).join('')+'…':excerpt;
+}
+function updateConversationDraftSummary(id){
+  if(user&&tab==='messages'){
+    const item=conversations.find(item=>item.id===id);
+    conversationList.updateDraft(user.number,id,conversationDraftSummary(item));
+  }
+}
 function renderDirectory() {
   if(!user) return;
   conversationList.scope(user.number,tab==='messages');
@@ -633,7 +653,7 @@ function renderDirectory() {
       node.dataset.chatId=item.id;
       node.setAttribute('aria-current',String(chat===item.id));
       return node;
-    },empty);
+    },empty,conversationDraftSummary);
   }
   if(tab==='contacts') {
     actions.append(button('添加朋友',showSearch),button('新的朋友'+(incoming.length?'（'+incoming.length+'）':''),showRequests),button('发起群聊',()=>showMemberPicker()));
@@ -1435,6 +1455,7 @@ function applyCloudConversation(meta) {
   if(chat!==meta.id||!conversation||meta.cloudChat.revision<conversation.cloudChat?.revision) return;
   const changed=meta.cloudChat.enabled!==conversation.cloudChat?.enabled;
   conversation=meta;
+  updateConversationDraftSummary(meta.id);
   showChatHeader();
   if(changed) renderHistory('keep');
 }
@@ -1717,6 +1738,7 @@ async function openChat(id,expectedAccount,reload=false) {
       writeLocalDraft(id);
       persistChatDrafts();
     }else refreshLocalDraft(id);
+    updateConversationDraftSummary(id);
     messageBox.value=drafts.get(id)?.text||'';
     historyAfter=messages.at(-1)?.id??0;
     readThrough.set(id,Math.max(readThrough.get(id)??0,conversation.readThrough??0));

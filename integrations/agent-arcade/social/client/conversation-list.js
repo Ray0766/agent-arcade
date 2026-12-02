@@ -52,6 +52,7 @@ export function mountConversationList(directory, render) {
   const opened = () => menu.matches(':popover-open');
   const findRow = id => [...directory.querySelectorAll('.conversation-row')].find(row => row.dataset.id === id);
   const triggerOf = row => row?.querySelector('.conversation-row-actions');
+  const previews = new WeakMap();
   const setExpanded = (id,on) => triggerOf(findRow(id))?.setAttribute('aria-expanded',String(on));
   function close() {
     if (opened()) menu.hidePopover();
@@ -155,7 +156,22 @@ export function mountConversationList(directory, render) {
     }
   });
 
+  function paintDraft(row,text) {
+    const preview=previews.get(row);
+    if(!preview||preview.draft===text)return;
+    preview.draft=text;
+    if(text){
+      preview.small.replaceChildren(build('span','conversation-draft-label','草稿'),' ',text);
+      row.removeAttribute('aria-label');
+    }else{
+      preview.small.textContent=preview.original;
+      if(preview.label!==null)row.setAttribute('aria-label',preview.label);
+    }
+  }
   return {
+    updateDraft(owner,id,text) {
+      if(visible&&key==='arcade.conversation-pins.v1.'+owner)paintDraft(findRow(id)?.querySelector('[data-chat-id]'),text);
+    },
     scope(account,show = false) {
       const next = account && 'arcade.conversation-pins.v1.'+account;
       if (next !== key) {
@@ -169,7 +185,7 @@ export function mountConversationList(directory, render) {
       if (!visible) close();
       search.hidden = !visible;
     },
-    render(items,drawRow,empty) {
+    render(items,drawRow,empty,draftOf) {
       const focus = document.activeElement;
       const oldRow = focus?.closest('.conversation-row');
       const oldId = oldRow?.dataset.id;
@@ -195,6 +211,11 @@ export function mountConversationList(directory, render) {
           badge.setAttribute('aria-hidden','true');
           meta.append(badge);
           row.setAttribute('aria-description','已置顶');
+        }
+        const small=row.querySelector('.conversation-copy > small');
+        if(small&&draftOf){
+          previews.set(row,{small,original:small.textContent,label:row.getAttribute('aria-label')});
+          paintDraft(row,draftOf(item));
         }
         name.id = 'conversation-name-'+item.id;
         const trigger = build('button','conversation-row-actions','⋯');
