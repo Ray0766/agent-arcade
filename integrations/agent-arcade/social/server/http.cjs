@@ -135,9 +135,9 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     case 'POST friend-requests': {
       const target=store.user(number(body.number));
       if(target.kind==='human'){
-        if(body.expectedAccount!==undefined&&body.expectedAccount!==a)
+        if((body.expectedAccount!==undefined||body.greeting!==undefined)&&body.expectedAccount!==a)
           fail(409,'friend_session','账号已变更，请重新打开好友申请');
-        return {request:store.request(a,target.number)};
+        return {request:store.request(a,target.number,body.greeting)};
       }
       if(body.expectedAccount!==a)fail(403,'ai_friend_account','请在当前账号添加 AI 好友');
       const availability=personal.friendAvailability(a,target.number);
@@ -175,7 +175,7 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
   if(root==='groups'&&parts.length===4&&action==='member-contact'&&['GET','POST'].includes(method)){
     if((method==='GET'?params.get('account'):body.expectedAccount)!==a)
       fail(409,'friend_session','账号已变更，请重新打开群成员');
-    return store.groupMemberContact(a,id,number(parts[3]),method==='POST');
+    return store.groupMemberContact(a,id,number(parts[3]),method==='POST',body?.greeting);
   }
   if(root==='groups'&&parts.length===3&&action==='personal-ai'){
     if(method==='GET')return personal.room(a,id);
@@ -206,7 +206,7 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     if(parts.length===4&&action==='contact-card'&&['GET','POST'].includes(method)){
       const expected=method==='GET'?params.get('account'):body.expectedAccount;
       const revision=method==='GET'?params.get('revision'):body.revision;
-      return store.contactSharedCard(a,id,Number(parts[3]),expected,revision,method==='POST');
+      return store.contactSharedCard(a,id,Number(parts[3]),expected,revision,method==='POST',body?.greeting);
     }
     if (parts.length === 2 && method === 'GET') return {conversation:conversationView(store.conversation(a,id))};
     if (parts.length===3&&method==='POST'&&action==='remove-friend')return store.removeFriend(a,id,body);
