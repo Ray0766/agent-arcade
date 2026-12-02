@@ -1,6 +1,6 @@
 'use strict';
 
-const {fail}=require('./store.cjs');
+const {fail,number}=require('./store.cjs');
 const {ordinaryDirectPhoto,requireDirectPhotoAlbum}=require('./photo-thumbnail.cjs');
 const pageSize=24;
 
@@ -11,7 +11,16 @@ function directSharedPhotos(store,account,chatId,params){
 }
 
 function groupSharedPhotos(store,account,chatId,params){
-  return photoPage(store,store.group(account,chatId),params);
+  const chat=store.group(account,chatId);
+  if(params.has('senders')){
+    const senders=store.all(`SELECT u.number,u.name AS displayName FROM users u JOIN (
+      SELECT DISTINCT m.sender FROM messages m JOIN message_images a ON a.message=m.id
+      WHERE m.chat=? AND m.id>? AND m.removed=0
+    ) readable ON readable.sender=u.number ORDER BY u.name,u.number`,chatId,chat.since);
+    return {membershipRevision:chat.membershipRevision,senders};
+  }
+  const sender=params.has('sender')?number(params.get('sender')):null;
+  return photoPage(store,chat,params,sender?' AND m.sender=?':'',sender?[sender]:[]);
 }
 
 function photoPage(store,chat,params,filter='',bindings=[]){

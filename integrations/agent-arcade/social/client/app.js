@@ -3136,12 +3136,29 @@ function showPhotoAlbum(group){
   const more=button('加载更多',()=>void load(),'outline');
   more.hidden=true;
   const sections=new Map();
+  const senderSelect=group?el('select'):null;
+  const senderFilter=group?el('label','发送人','album-sender-filter'):null;
+  let sender='';
+  if(senderSelect){
+    senderSelect.append(new Option('全部发送人',''));
+    senderSelect.disabled=true;
+    senderFilter.append(senderSelect);
+    senderSelect.addEventListener('change',()=>{
+      if(!current()||loading)return;
+      sender=senderSelect.value;
+      before=null;
+      sections.clear();
+      list.replaceChildren();
+      more.hidden=true;
+      void load();
+    });
+  }
   let scope,before=null,loading=false,opening=false;
   const sameConversation=()=>generation===epoch&&chatVisit===visit&&chat===id&&user?.number===account&&
     membershipRevision===revision&&!conversation?.friendRemoved;
   const current=()=>scope===dialogGeneration&&sameConversation();
   function openAlbum(){
-    scope=photoAlbumScope=openDialog(title,[list,status,more],id);
+    scope=photoAlbumScope=openDialog(title,[...(senderFilter?[senderFilter]:[]),list,status,more],id);
   }
   async function verifyAccess(active,messageId){
     try{
@@ -3209,9 +3226,11 @@ function showPhotoAlbum(group){
     if(!current()||loading)return;
     loading=true;
     more.disabled=true;
+    if(senderSelect)senderSelect.disabled=true;
     status.textContent='正在读取照片…';
     try{
       const params=new URLSearchParams({expectedAccount:account});
+      if(sender)params.set('sender',sender);
       if(before!==null)params.set('before',before);
       const page=await api(thread(id)+'/shared-media/'+(group?'photos':'direct-photos')+'?'+params,undefined,{expectedAccount:account});
       if(!current())return;
@@ -3234,9 +3253,18 @@ function showPhotoAlbum(group){
     }finally{
       loading=false;
       more.disabled=false;
+      if(senderSelect)senderSelect.disabled=senderSelect.options.length<2;
     }
   }
   openAlbum();
+  if(senderSelect){
+    const params=new URLSearchParams({expectedAccount:account,senders:'1'});
+    void api(thread(id)+'/shared-media/photos?'+params,undefined,{expectedAccount:account}).then(page=>{
+      if(!current()||page.membershipRevision!==revision)return;
+      for(const item of page.senders)senderSelect.append(new Option(item.displayName+'（'+item.number+'）',item.number));
+      senderSelect.disabled=loading||senderSelect.options.length<2;
+    }).catch(()=>{});
+  }
   void load();
 }
 
