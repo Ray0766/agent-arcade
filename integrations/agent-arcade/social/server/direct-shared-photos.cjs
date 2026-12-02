@@ -57,8 +57,12 @@ function groupSharedPhotos(store,account,chatId,params){
     return {membershipRevision:chat.membershipRevision,months:rows.flatMap(row=>row.month?[row.month]:[])};
   }
   const sender=params.has('sender')?number(params.get('sender')):null;
-  const filter=(sender?' AND m.sender=?':'')+(month?' AND album_local_month(m.created,?)=?':'');
-  return photoPage(store,chat,params,filter,[...(sender?[sender]:[]),...(month?[timeZone,month]:[])]);
+  const query=(params.get('q')??'').trim();
+  if(query.length>100)fail(400,'album_caption_query','照片配文关键词最多 100 字');
+  const captionMatch=query?` AND EXISTS (SELECT 1 FROM message_image_captions c
+    WHERE c.message=m.id AND instr(lower(c.caption),lower(?))>0)`:'';
+  const filter=(sender?' AND m.sender=?':'')+(month?' AND album_local_month(m.created,?)=?':'')+captionMatch;
+  return photoPage(store,chat,params,filter,[...(sender?[sender]:[]),...(month?[timeZone,month]:[]),...(query?[query]:[])]);
 }
 
 function photoPage(store,chat,params,filter='',bindings=[]){

@@ -2872,11 +2872,12 @@ function showStickerPicker() {
 }
 // Based on bothouse role-household/rh/static/rh-history.js at 8ec73a8f (Apache-2.0).
 // Cursor search and latest-response wins are kept; the local service supplies a bounded context page.
-function highlightHistoryHit(element,text,query){
+function highlightHistoryHit(element,text,query,contextBefore=28){
+  if(!query){element.textContent=text?text.slice(0,200).toWellFormed()+(text.length>200?'…':''):'附件或语音消息';return;}
   const fold=value=>value.replace(/[A-Z]/g,c=>c.toLowerCase()); // Match SQLite's case folding without changing offsets.
   const needle=fold(query),lower=fold(text);
-  const first=lower.indexOf(needle), start=Math.max(0,first-40);
-  const end=Math.min(text.length,start+200);
+  const first=lower.indexOf(needle), start=Math.max(0,first-contextBefore);
+  const end=Math.min(text.length,Math.max(start+112,first+query.length+24));
   if(start)element.append('…');
   let i=start,match;
   while((match=lower.indexOf(needle,i))>=0&&match+query.length<=end){
@@ -3405,7 +3406,7 @@ function showPhotoAlbum(group){
   const sections=new Map();
   const filters=group?el('div',null,'album-filters'):null;
   const timeZone=group?Intl.DateTimeFormat().resolvedOptions().timeZone:null;
-  let sender='',month='';
+  let sender='',month='',query='';
   let scope,before=null,loading=false,opening=false;
   function albumSelect(label,all,change){
     if(!filters)return null;
@@ -3431,6 +3432,24 @@ function showPhotoAlbum(group){
   const sameConversation=()=>generation===epoch&&chatVisit===visit&&chat===id&&user?.number===account&&
     membershipRevision===revision&&!conversation?.friendRemoved;
   const current=()=>scope===dialogGeneration&&sameConversation();
+  if(filters){
+    const form=el('form',null,'album-caption-search'),input=el('input');
+    input.type='search';input.maxLength=100;input.placeholder='按照片配文查找';
+    input.setAttribute('aria-label','照片配文');
+    const submit=el('button','查找','primary');submit.type='submit';
+    const clear=button('清空',()=>{input.value='';search('');input.focus();});
+    clear.hidden=true;
+    function search(value){
+      if(!current()||loading)return;
+      query=value;
+      clear.hidden=!query;
+      before=null;sections.clear();list.replaceChildren();more.hidden=true;dialog.scrollTop=0;
+      void load();
+    }
+    form.addEventListener('submit',event=>{event.preventDefault();search(input.value.trim());});
+    form.append(input,submit,clear);
+    filters.append(form);
+  }
   function openAlbum(){
     scope=photoAlbumScope=openDialog(title,[...(filters?[filters]:[]),list,status,more],id);
   }
@@ -3493,6 +3512,15 @@ function showPhotoAlbum(group){
       tile.replaceChildren(el('span','缩略图不可用','minor'));
     },{once:true});
     tile.append(photo);
+    const caption=message.attachment?.caption;
+    if(group&&query&&caption){
+      const excerpt=el('span',null,'album-photo-caption');
+      excerpt.id='album-caption-'+scope+'-'+message.id;
+      highlightHistoryHit(excerpt,caption,query,5);
+      tile.classList.add('has-caption');
+      tile.setAttribute('aria-describedby',excerpt.id);
+      tile.append(excerpt);
+    }
     sections.get(day).append(tile);
     photo.src='./api/v1'+thread(id)+'/messages/'+message.id+'/album-thumbnail?'+new URLSearchParams({account,revision});
   }
@@ -3506,6 +3534,7 @@ function showPhotoAlbum(group){
     try{
       const params=new URLSearchParams({expectedAccount:account});
       if(sender)params.set('sender',sender);
+      if(query)params.set('q',query);
       if(month){params.set('month',month);params.set('timeZone',timeZone);}
       if(before!==null)params.set('before',before);
       const page=await api(thread(id)+'/shared-media/'+(group?'photos':'direct-photos')+'?'+params,undefined,{expectedAccount:account});
@@ -3514,7 +3543,7 @@ function showPhotoAlbum(group){
       for(const message of page.items)appendPhoto(message);
       before=page.nextBefore;
       more.hidden=before===null;
-      status.textContent=list.childElementCount?'':group?'群里还没有可查看的照片。':'暂无双方共享的照片。';
+      status.textContent=list.childElementCount?'':query?'没有符合筛选条件的照片，试试配文中的其他字词。':group?'群里还没有可查看的照片。':'暂无双方共享的照片。';
     }catch(error){
       if(!current())return;
       if([403,404,409].includes(error.status)||error.message==='membership_changed'){

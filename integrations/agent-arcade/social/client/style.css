@@ -540,3 +540,10 @@ button.message-quote { display:block; width:100%; font:inherit; color:inherit; b
 .forward-photo-list li + li {border-top:1px solid var(--line)}
 .forward-photo-list .attachment-preview {width:5rem;height:4.5rem;margin:0;object-fit:contain;background:var(--wash)}
 .forward-photo-list p {white-space:pre-wrap}
+
+.album-caption-search{display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-column:1/-1;gap:6px}
+.album-caption-search input{min-width:0}
+.album-caption-search button{min-height:44px;padding-inline:.65rem}
+.direct-photo-tile.has-caption{aspect-ratio:auto;text-align:left;align-self:start}
+.direct-photo-tile.has-caption img{height:auto;aspect-ratio:1}
+.album-photo-caption{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;padding:5px 6px 6px;color:var(--ink);font-size:.8rem;line-height:1.35}
