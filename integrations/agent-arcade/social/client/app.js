@@ -2658,7 +2658,7 @@ function paintSharedContactCard(row,mine){
     const params=new URLSearchParams({account,revision});
     const state=await api(path+'?'+params,undefined,options);
     if(!current()||previousScope!==dialogGeneration||state.person.number!==row.selfCard.number)return;
-    showHumanContact(state,id,account,current,()=>api(path,{...options,revision},options));
+    showHumanContact(state,id,account,current,greeting=>api(path,{...options,revision,greeting},options));
   },open),'outline chat-contact-open');
   node.append(open);
   return node;
@@ -2678,12 +2678,12 @@ function showHumanContact(state,id,account,current,request,back){
     }else if(sent){
       actions.replaceChildren(el('p','已发送好友请求，等待对方接受。','minor'));
     }else{
-      const send=button('发送好友请求',()=>void perform(async()=>{
-        if(!current()||scope!==dialogGeneration)return;
-        const next=await request();
-        if(current()&&scope===dialogGeneration)render(next);
+      const active=()=>current()&&scope===dialogGeneration;
+      const send=button('发送好友请求',()=>openFriendRequestForm(send,scope,active,async greeting=>{
+        const next=await request(greeting);
+        if(active())render(next);
         void sync();
-      },send,scope),'primary');
+      }),'primary');
       actions.replaceChildren(send);
     }
   };
@@ -3883,8 +3883,51 @@ async function perform(task,control,scope=0) {
   finally {if(control)control.disabled=false;}
 }
 let friendSearchDraft;
+function openFriendRequestForm(trigger,scope,current,send){
+  if(!current()||trigger.hidden||!trigger.isConnected)return;
+  const form=el('form',null,'friend-request-form');
+  const node=el('label','本次来意（可选）'),input=el('textarea');
+  input.rows=2;input.maxLength=160;
+  input.autocomplete='off';
+  node.append(input);
+  const hint=el('small','对方接受前可查看，最多 80 字。','minor');
+  input.setAttribute('aria-describedby','friend-request-hint');
+  hint.id='friend-request-hint';
+  const actions=el('div',null,'actions');
+  const save=el('button','发送申请','primary');save.type='submit';
+  const close=focus=>{
+    form.remove();
+    trigger.hidden=false;
+    $('#dialog-error').textContent='';
+    if(focus&&trigger.isConnected)trigger.focus();
+  };
+  const cancel=button('取消',()=>close(true),'outline');
+  actions.append(cancel,save);
+  form.append(node,hint,actions);
+  form.addEventListener('submit',event=>{
+    event.preventDefault();
+    if(!current()||!form.isConnected||save.disabled)return;
+    const greeting=input.value.trim();
+    if(/[\r\n\u2028\u2029]/u.test(input.value)||Array.from(greeting).length>80){
+      $('#dialog-error').textContent='来意须为 80 字以内的单行文字。';
+      input.focus();
+      return;
+    }
+    void perform(async()=>{
+      input.readOnly=cancel.disabled=true;
+      try{
+        await send(greeting);
+        if(current()&&form.isConnected)close(false);
+      }finally{input.readOnly=cancel.disabled=false;}
+    },save,scope);
+  });
+  trigger.hidden=true;
+  trigger.after(form);
+  input.focus();
+}
 function showSearch() {
   if(friendSearchDraft?.session!==generation)friendSearchDraft={session:generation,value:''};
+  const account=user.number;
   const draft=friendSearchDraft;
   const form=el('form'), result=el('div'), number=field('对方的用户号','number',undefined,draft.value);
   // Validate after trimming, without truncating pasted numbers before validation.
@@ -3894,6 +3937,7 @@ function showSearch() {
   const submit=el('button','查找','primary');submit.type='submit';
   form.append(number.node,submit);
   const scope=openDialog('添加朋友',[form,result,...ownNumberControls()]);
+  const active=()=>scope===dialogGeneration&&user?.number===account;
   number.input.focus();
   const feedback=$('#dialog-error');
   const reset=()=>{
@@ -3933,9 +3977,12 @@ function showSearch() {
       } else if(incoming.some(request=>request.from.number===person.number)) box.append(button('查看对方的请求',showRequests));
       else if(outgoing.some(request=>request.to.number===person.number)) box.append(el('p','已发送好友请求。','minor'));
       else if(person.personalFriendAvailability!=='private'){
-        const add=button(person.kind==='ai'?'添加 AI 好友':'发送好友请求',()=>void perform(async()=>{
+        const sendRequest=async greeting=>{
           try{
-            const {request,conversation:accepted}=await api('/friend-requests',{number:person.number,expectedAccount:user.number});
+            const {request,conversation:accepted}=await api('/friend-requests',{
+              number:person.number,expectedAccount:account,...(greeting!==undefined&&{greeting}),
+            },{expectedAccount:account});
+            if(!active())return;
             if(accepted){
               if(scope===dialogGeneration){closeDialog();goChat(accepted.id);}
               void sync();
@@ -3957,7 +4004,11 @@ function showSearch() {
             renderDirectory();
           }
           void sync();
-        },add,scope),'primary');
+        };
+        const add=button(person.kind==='ai'?'添加 AI 好友':'发送好友请求',()=>{
+          if(person.kind==='ai')void perform(sendRequest,add,scope);
+          else openFriendRequestForm(add,scope,active,sendRequest);
+        },'primary');
         box.append(add);
       }
       result.replaceChildren(box);
@@ -4157,6 +4208,7 @@ function showAiContacts() {
 }
 function friendRequestActions(request,scope,afterDecline){
   const actions=el('div',null,'actions');
+  if(request.greeting)actions.append(el('p',request.greeting,'friend-request-greeting'));
   for(const [label,action] of [['接受','accept'],['拒绝','decline']]){
     const control=button(label,()=>void perform(async()=>{
       const response=await api('/friend-requests/'+encodeURIComponent(request.id)+'/'+action,{});
@@ -4656,29 +4708,8 @@ async function contactGroupMember(group,member,control,memberScope) {
   await perform(async()=>{
     const state=await api(path+'?account='+encodeURIComponent(account),undefined,{expectedAccount:account});
     if(!active()||memberScope!==dialogGeneration)return;
-    const openDirect=id=>{closeDialog();void goChat(id,false,account);};
-    if(state.chat){openDirect(state.chat);return;}
-    const identity=el('div',null,'request'),actions=el('div');
-    identity.append(el('strong',state.person.displayName),el('p',state.person.number,'minor'));
-    const back=button('返回群成员',()=>showGroupMembers(conversation));
-    const scope=openDialog('好友申请',[identity,actions,back],group.id);
-    const render=({chat:direct,incoming:received,outgoing:sent})=>{
-      if(direct){openDirect(direct);return;}
-      if(received){
-        actions.replaceChildren(el('p','对方已向你发来好友请求。','minor'),
-          friendRequestActions(received,scope,node=>node.replaceWith(el('p','已拒绝这条好友请求。','minor'))));
-      }else if(sent){
-        actions.replaceChildren(el('p','已发送好友请求，等待对方接受。','minor'));
-      }else{
-        const send=button('发送好友请求',()=>void perform(async()=>{
-          const next=await api(path,{expectedAccount:account},{expectedAccount:account});
-          if(active()&&scope===dialogGeneration)render(next);
-          void sync();
-        },send,scope),'primary');
-        actions.replaceChildren(send);
-      }
-    };
-    render(state);
+    showHumanContact(state,group.id,account,active,greeting=>api(path,{expectedAccount:account,greeting},{expectedAccount:account}),
+      button('返回群成员',()=>showGroupMembers(conversation)));
   },control,memberScope);
 }
 

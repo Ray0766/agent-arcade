@@ -56,6 +56,10 @@ CREATE TABLE IF NOT EXISTS requests (
   id TEXT PRIMARY KEY, sender TEXT NOT NULL REFERENCES users, recipient TEXT NOT NULL REFERENCES users,
   state TEXT NOT NULL, created TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS friend_request_greetings (
+  request TEXT PRIMARY KEY REFERENCES requests(id) ON DELETE CASCADE,
+  greeting TEXT NOT NULL
+);
 CREATE UNIQUE INDEX IF NOT EXISTS pending_pair ON requests(min(sender,recipient),max(sender,recipient)) WHERE state='pending';
 CREATE INDEX IF NOT EXISTS requests_sender_recipient ON requests(sender,recipient);
 CREATE TABLE IF NOT EXISTS ai_friend_preferences (

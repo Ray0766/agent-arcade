@@ -355,25 +355,34 @@ class SocialStore {
       VALUES(?,?,?,?,?,'open',?)`,receipt,a,id,string(reason,500,'举报原因'),post.body,now());
     return {id:receipt,status:'open'};
   }
-  requestView(r) {
+  requestView(r,viewer) {
     const from=this.user(r.sender);
+    const greeting=r.recipient===viewer&&r.state==='pending'&&
+      this.one('SELECT greeting FROM friend_request_greetings WHERE request=?',r.id)?.greeting;
     return { id:r.id, from, to:this.user(r.recipient), createdAt:r.created,
-      ...(from.kind==='ai'&&providerForRole.has(from.number)&&{reason:'group_interaction'}) };
+      ...(greeting&&{greeting}),...(from.kind==='ai'&&providerForRole.has(from.number)&&{reason:'group_interaction'}) };
   }
   requests(a) {
-    const list = (column) => this.all("SELECT * FROM requests WHERE state='pending' AND " + column + "=? ORDER BY created DESC", a).map(r => this.requestView(r));
+    const list = (column) => this.all("SELECT * FROM requests WHERE state='pending' AND " + column + "=? ORDER BY created DESC", a).map(r => this.requestView(r,a));
     return { incoming:list('recipient'), outgoing:list('sender') };
   }
-  request(a,b) {
-    this.user(b);
+  request(a,b,note='') {
+    const target=this.user(b);
     if (a === b || this.direct(a,b)) fail(409, 'already_connected', '无法向自己或已有好友发申请');
     const existing = this.one("SELECT * FROM requests WHERE state='pending' AND min(sender,recipient)=? AND max(sender,recipient)=?", ...[a,b].sort());
     if (existing) {
       if (existing.sender !== a) fail(409, 'incoming_request', '对方已经发来申请，请到好友申请中处理');
       return this.requestView(existing);
     }
+    if(typeof note!=='string'||!note.isWellFormed()||/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(note)||
+      Array.from(note.trim()).length>80)
+      fail(400,'friend_greeting','来意须为 80 字以内的单行文字');
+    const greeting=note.trim();
+    if(greeting&&(target.kind!=='human'||this.user(a).kind!=='human'))
+      fail(403,'friend_greeting_human','来意仅适用于真人好友申请');
     const id = randomUUID();
     this.run("INSERT INTO requests VALUES(?,?,?,'pending',?)", id,a,b,now());
+    if(greeting)this.run('INSERT INTO friend_request_greetings(request,greeting) VALUES(?,?)',id,greeting);
     return this.requestView(this.one('SELECT * FROM requests WHERE id=?',id));
   }
   acceptAiFriendRequest(a,b) {
@@ -403,6 +412,7 @@ class SocialStore {
     const state = accept ? 'accepted' : 'declined';
     if (r.state !== 'pending' && r.state !== state) fail(409, 'request_closed', '申请已处理');
     this.run('UPDATE requests SET state=? WHERE id=?',state,id);
+    this.run('DELETE FROM friend_request_greetings WHERE request=?',id);
     if (!accept) return {ok:true};
     let conversation=this.openDirect(a,r.sender);
     // Replaying a previously accepted request must not restore a removed friend.
@@ -443,17 +453,12 @@ class SocialStore {
     if (chat.type !== 'group') fail(400, 'group_required', '此操作仅用于群聊');
     return chat;
   }
-  groupMemberContact(account,id,target,sendRequest) {
+  groupMemberContact(account,id,target,sendRequest,greeting) {
     this.group(account,id);
     const person=this.one(`SELECT u.number,u.name AS displayName FROM members m
       JOIN users u ON u.number=m.account AND u.kind='human' WHERE m.chat=? AND m.account=?`,id,target);
     if(!person||target===account)fail(404,'unknown_group_member','这位成员已不可联系');
-    const direct=this.direct(account,target);
-    if(direct)return {person,chat:direct.id};
-    const pending=this.one(`SELECT * FROM requests WHERE state='pending'
-      AND min(sender,recipient)=? AND max(sender,recipient)=?`,...[account,target].sort());
-    if(pending)return {person,[pending.sender===account?'outgoing':'incoming']:this.requestView(pending)};
-    return sendRequest?{person,outgoing:this.request(account,target)}:{person};
+    return this.humanContact(account,person,sendRequest,greeting);
   }
   saveGroupNickname(a,id,{expectedAccount,revision,groupNickname}) {
     if(expectedAccount!==a)fail(409,'group_nickname_session','账号或群成员身份已变化，请重新打开群聊');
@@ -495,14 +500,14 @@ class SocialStore {
     if(person.kind==='ai')Object.assign(person,this.one('SELECT owner AS aiOwner FROM personal_ai WHERE ai=?',account));
     return person;
   }
-  humanContact(account,person,sendRequest) {
+  humanContact(account,person,sendRequest,greeting) {
     const target=person.number;
     const direct=this.direct(account,target);
     if(direct)return {person,chat:direct.id};
     const pending=this.one(`SELECT * FROM requests WHERE state='pending'
       AND min(sender,recipient)=? AND max(sender,recipient)=?`,...[account,target].sort());
-    if(pending)return {person,[pending.sender===account?'outgoing':'incoming']:this.requestView(pending)};
-    return sendRequest?{person,outgoing:this.request(account,target)}:{person};
+    if(pending)return {person,[pending.sender===account?'outgoing':'incoming']:this.requestView(pending,account)};
+    return sendRequest?{person,outgoing:this.request(account,target,greeting)}:{person};
   }
   shareOwnCard(account,id,{expectedAccount,revision,clientId,...extra}) {
     if(expectedAccount!==account)fail(409,'contact_card_session','账号已切换，请重新打开会话');
@@ -522,7 +527,7 @@ class SocialStore {
       fail(409,'message_conflict','此编号已被使用');
     return message;
   }
-  contactSharedCard(account,id,message,expected,revision,sendRequest) {
+  contactSharedCard(account,id,message,expected,revision,sendRequest,greeting) {
     if(expected!==account)fail(409,'contact_card_session','账号已切换，请重新打开会话');
     const chat=this.access(account,id);
     if(revision!==chat.membershipRevision)fail(409,'contact_card_session','会话权限已变更，请重新打开会话');
@@ -531,7 +536,7 @@ class SocialStore {
       WHERE m.id=? AND m.chat=? AND m.id>? AND m.removed=0 AND u.kind='human' AND u.number<>?`,
       message,id,chat.since,account);
     if(!person||this.user(account).kind!=='human')fail(404,'contact_card_unavailable','这张名片已不可联系');
-    return this.humanContact(account,person,sendRequest);
+    return this.humanContact(account,person,sendRequest,greeting);
   }
   message(r) {
     const task=!r.removed&&this.one('SELECT prompt AS messageId,ai AS target,state,attempt,board_id AS boardId FROM bothouse_work_orders WHERE prompt=?',r.id);
