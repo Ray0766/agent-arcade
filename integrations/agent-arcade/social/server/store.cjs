@@ -694,9 +694,11 @@ class SocialStore {
       ...(personal&&{personalAi:true,personalAiOwner:personal.owner===a,
         personalCloudAllowed:personal.owner===a||Boolean(personal.guestCloud)})};
   }
-  markConversationRead(a,id,{expectedAccount,through}) {
+  markConversationRead(a,id,{expectedAccount,through,membershipRevision}) {
     if(expectedAccount!==a)fail(409,'read_session','账号已切换，请重新打开会话');
     const chat=this.access(a,id);
+    if(membershipRevision!==undefined&&membershipRevision!==chat.membershipRevision)
+      fail(409,'read_session','成员身份已变化，请重新打开会话');
     if(!Number.isSafeInteger(through)||through<1)fail(400,'cursor','已读位置无效');
     if(through<=chat.since||!this.one('SELECT 1 FROM messages WHERE chat=? AND id=?',id,through))
       fail(404,'unknown_message','没有找到这条消息');
@@ -711,6 +713,12 @@ class SocialStore {
   }
   history(a,id,params) {
     return this.historyPage(a,id,params).messages;
+  }
+  firstUnreadMessage(a,id){
+    const {since}=this.access(a,id);
+    return this.one(`SELECT id FROM messages WHERE chat=?
+      AND id>max(?,coalesce((SELECT through FROM conversation_reads WHERE chat=? AND account=?),0))
+      AND sender<>? AND removed=0 ORDER BY id LIMIT 1`,id,since,id,a,a)?.id;
   }
   historySearch(a,id,params) {
     if(params.get('account')!==a)fail(409,'history_session','账号已切换，请重新打开会话');

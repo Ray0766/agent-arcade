@@ -1702,9 +1702,9 @@ async function openChat(id,expectedAccount,reload=false) {
   if(!id) return;
   historyView.append(empty('正在打开会话…',button('返回消息',()=>goTab('messages'))));
   try {
-    const options={expectedAccount};
+    const options={expectedAccount:expectedAccount??user.number};
     const [meta, data]=await Promise.all([api(thread(id),undefined,options),
-      api(thread(id)+'/messages?limit='+pageSize+'&removedAfter=latest',undefined,options)]);
+      api(thread(id)+'/messages?limit='+pageSize+'&removedAfter=latest&resumeUnread=1',undefined,options)]);
     if(generation!==epoch||chatVisit!==visit) return;
     conversation=meta.conversation;
     messages=data.messages;
@@ -1723,7 +1723,17 @@ async function openChat(id,expectedAccount,reload=false) {
     historyAfter=messages.at(-1)?.id??0;
     readThrough.set(id,Math.max(readThrough.get(id)??0,conversation.readThrough??0));
     showChatHeader();
-    renderHistory('end');
+    if(!data.unreadContext)renderHistory('end');
+    const first=data.firstUnread;
+    const firstRow=first&&!data.unreadContext&&historyView.querySelector('[data-history-message="'+first+'"]');
+    if(first&&(data.unreadContext||!firstRow||firstRow.getBoundingClientRect().top<historyView.getBoundingClientRect().top-1)){
+      const page=data.unreadContext;
+      historyContext={anchor:first,unread:true,messages:page?.messages??messages,older:page?.older??older};
+      renderHistory('keep');
+      const start=historyView.querySelector('.unread-reading-start');
+      start?.scrollIntoView({block:'start',behavior:'instant'});
+      historyView.querySelector('[data-history-message="'+first+'"]')?.focus({preventScroll:true});
+    }
     void loadChatPortrait(id,visit);
     if(matchMedia('(max-width: 680px)').matches&&document.activeElement===document.body)
       $('#back').focus({preventScroll:true});
@@ -1754,14 +1764,16 @@ async function loadChatPortrait(id,visit) {
   }
 }
 async function acknowledgeRead() {
-  if(!user||!chat||historyContext||historyFinder||!Number.isSafeInteger(conversation?.readThrough)||!socialVisible||document.hidden||readFlights.has(chat))return;
-  const id=chat, epoch=generation, expectedAccount=user.number;
-  const through=messages.findLast(row=>row.id<=historyAfter&&row.sender.number!==expectedAccount&&!row.removed)?.id;
+  if(!user||!chat||historyContext&&!historyContext.unread||historyFinder||!Number.isSafeInteger(conversation?.readThrough)||!socialVisible||document.hidden||(window.arcadeConversationNotices&&!document.hasFocus())||readFlights.has(chat))return;
+  const id=chat, epoch=generation, expectedAccount=user.number, revision=membershipRevision;
+  if(historyContext&&dialog.open)return;
+  const visible=historyContext?new Set(visibleMessageIds(32)):null;
+  const through=visibleHistory().findLast(row=>(visible?visible.has(row.id):row.id<=historyAfter)&&row.sender.number!==expectedAccount&&!row.removed)?.id;
   if(!(through>(readThrough.get(id)??0)))return;
   const lock={};
   readFlights.set(id,lock);
   try{
-    const receipt=await api(thread(id)+'/read',{expectedAccount,through});
+    const receipt=await api(thread(id)+'/read',{expectedAccount,through,membershipRevision:revision});
     if(generation!==epoch)return;
     readThrough.set(id,Math.max(readThrough.get(id)??0,receipt.readThrough));
     renderDirectory();
@@ -1801,6 +1813,37 @@ const latestHistoryButton=button('回到最新消息',()=>{
   historyView.focus({preventScroll:true});
   void acknowledgeRead();
 },'outline history-latest');
+const nextUnreadPage=button('继续读后面的消息',async()=>{
+  const context=historyContext;
+  if(!context?.unread||context.loading)return;
+  const account=user.number,id=chat,after=context.messages.at(-1).id;
+  context.loading=true;
+  nextUnreadPage.disabled=true;
+  try{
+    const data=await api(thread(id)+'/messages?after='+after+'&limit='+pageSize+'&removedAfter='+moderationCursor,
+      undefined,{expectedAccount:account});
+    if(historyContext!==context)return;
+    if(data.moderation?.membershipRevision!==membershipRevision||data.moderation.historyFloor!==historyFloor){
+      await openChat(id,account,true);
+      return;
+    }
+    merge(data.messages,'keep',data.moderation.removedIds,true,data.moderation.recalledIds);
+    const first=data.messages[0];
+    if(first){
+      const target=historyView.querySelector('[data-history-message="'+first.id+'"]');
+      if(target){target.tabIndex=-1;focusOriginal(target);}
+    }
+    void acknowledgeRead();
+  }catch(error){
+    if(historyContext!==context)return;
+    if(error.status===403||error.status===404)forgetConversation(id);
+    else $('#send-error').textContent=textError(error);
+  }finally{context.loading=false;nextUnreadPage.disabled=Boolean(historyContext?.loading);}
+},'outline');
+function updateUnreadPageButton(){
+  nextUnreadPage.hidden=!historyContext?.unread||historyContext.messages.at(-1)?.id>=messages.at(-1)?.id;
+  nextUnreadPage.disabled=Boolean(historyContext?.loading);
+}
 function visibleHistory(){return historyContext?.messages??messages;}
 function voiceOfferControls(message) {
   const {revision}=message.personalVoiceOffer;
@@ -1853,13 +1896,18 @@ function renderHistory(scroll) {
   const nodes=[];
   const paused=conversation?.cloudChat?.enabled===false;
   const rows=visibleHistory();
-  if(historyContext)nodes.push(latestHistoryButton);
+  if(historyContext&&!historyContext.unread)nodes.push(latestHistoryButton);
   if(historyContext?.older??older) nodes.push(olderButton);
   if(!rows.length) nodes.push(empty(conversation?.requiresAiCloudConsent?'在上方开启云聊天后，就可以和她打招呼。':'还没有消息。先打个招呼。'));
   for(const [index,message] of rows.entries()) {
     const previous=rows[index-1], next=rows[index+1];
     const day=new Date(message.createdAt).toDateString();
     if(!previous||day!==new Date(previous.createdAt).toDateString())nodes.push(el('p',time(message.createdAt,dayStamp),'history-day'));
+    if(historyContext?.unread&&message.id===historyContext.anchor){
+      const start=el('div',null,'unread-reading-start');
+      start.append(el('span','从第一条未读继续'),latestHistoryButton);
+      nodes.push(start);
+    }
     const mine=message.sender.number===user.number;
     const bubble=el('article',null,'bubble'+(mine?' mine':''));
     bubble.dataset.historyMessage=message.id;
@@ -1955,6 +2003,7 @@ function renderHistory(scroll) {
     if(!message.removed&&message.reactions?.length)content.append(messageReactionSummary(message));
     nodes.push(bubble);
   }
+  if(historyContext?.unread){updateUnreadPageButton();nodes.push(nextUnreadPage);}
   historyView.replaceChildren(...nodes);
   if(focusedOlder&&olderButton.isConnected)olderButton.focus({preventScroll:true});
   if(!resolveMessageAction())messageActions.hidePopover();
@@ -2044,15 +2093,19 @@ async function changeMessageReaction(message,emoji){
     if(current())(inMenu&&messageAction?.id===row.id?$('#message-action-status'):$('#send-error')).textContent=textError(error);
   }finally {pendingReactions.delete(token);}
 }
-function visibleReactionIds(){
+function visibleMessageIds(minHeight=0){
   const viewport=historyView.getBoundingClientRect(), ids=[];
+  const bar=minHeight&&historyContext?.unread?historyView.querySelector('.unread-reading-start')?.getBoundingClientRect():null;
   for(const bubble of historyView.querySelectorAll('[data-history-message]')){
     const rect=bubble.getBoundingClientRect();
     if(rect.top>=viewport.bottom)break;
-    if(rect.bottom>viewport.top)ids.push(bubble.dataset.historyMessage);
+    const top=Math.max(rect.top,viewport.top),bottom=Math.min(rect.bottom,viewport.bottom);
+    const covered=bar?Math.max(0,Math.min(bottom,bar.bottom)-Math.max(top,bar.top)):0;
+    const overlap=bottom-top-covered;
+    if(overlap>0&&overlap>=Math.min(rect.height,minHeight))ids.push(Number(bubble.dataset.historyMessage));
     if(ids.length===100)break;
   }
-  return ids.join(',');
+  return ids;
 }
 function resolveMessageAction(){
   if(messageAction?.chat===chat)return visibleHistory().find(row=>row.id===messageAction.id&&!row.removed);
@@ -2226,6 +2279,7 @@ $('#report-message').addEventListener('click',()=>{
 });
 window.addEventListener('resize',positionMessageActions);
 historyView.addEventListener('scroll',positionMessageActions,{passive:true});
+historyView.addEventListener('scrollend',()=>{if(historyContext?.unread)void acknowledgeRead();});
 function mergeHistoryRows(previous,rows,append){
   const known=new Map(previous.map(row=>[row.id,row]));
   let changed=false;
@@ -2267,6 +2321,7 @@ function merge(rows,scroll,removedIds=[],intoContext=false,recalledIds=[]){
   messages=mergeHistoryRows(messages,intoContext?[]:rows,true);
   if(historyContext)historyContext.messages=mergeHistoryRows(historyContext.messages,rows,intoContext);
   if(visibleHistory()!==before||scroll==='prepend')renderHistory(historyContext&&!intoContext?'keep':scroll);
+  if(historyContext?.unread)updateUnreadPageButton();
 }
 async function syncHistory(loadOlder=false) {
   const context=historyContext;
@@ -2282,7 +2337,7 @@ async function syncHistory(loadOlder=false) {
     const pending=messages.find(row=>!row.removed&&row.aiReply==='pending');
     const after=pending?Math.min(pending.id-1,historyAfter):historyAfter;
     const cursor=loadOlder?'before='+(context?.messages??messages)[0].id:'after='+after;
-    const reactionIds=loadOlder?'':visibleReactionIds(), reactionAtStart=reactionMutation;
+    const reactionIds=loadOlder?'':visibleMessageIds().join(','), reactionAtStart=reactionMutation;
     const data=await api(thread(id)+'/messages?'+cursor+'&limit='+pageSize+'&removedAfter='+moderationCursor+
       (reactionIds?'&reactionIds='+reactionIds:''),undefined,{expectedAccount:user.number});
     if(generation!==epoch||chatVisit!==visit||loadOlder&&historyContext!==context) return false;
@@ -2303,7 +2358,7 @@ async function syncHistory(loadOlder=false) {
     const nearEnd=historyView.scrollHeight-historyView.scrollTop-historyView.clientHeight<100;
     merge(data.messages,loadOlder?'prepend':nearEnd?'end':'keep',data.moderation?.removedIds,loadOlder&&!!context,data.moderation?.recalledIds);
     if(reactionAtStart===reactionMutation)applyReactionUpdates(data.reactionUpdates);
-    if(!loadOlder&&nearEnd)void acknowledgeRead();
+    if(!loadOlder&&(nearEnd||historyContext?.unread))void acknowledgeRead();
     return true;
   } catch(error) {
     if(chatVisit===visit&&generation===epoch&&(!loadOlder||context===historyContext)) {

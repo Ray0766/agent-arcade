@@ -370,6 +370,8 @@ dialog{border:1px solid var(--line);border-radius:20px;padding:16px;color:var(--
 .chat header .chat-tool {border-radius:7px;}
 .history {gap:12px;}
 .history-day {margin:3px auto 7px; color:var(--muted); font-size:12px;}
+.unread-reading-start {position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--paper);border-block:1px solid var(--line);padding:2px 8px;color:var(--plum);font-size:13px}
+.unread-reading-start .history-latest {position:static;border:0;background:transparent;font-size:13px}
 .bubble {gap:9px;}
 .bubble>.avatar {height:34px;width:34px; border-radius:10px; margin-top:0;}
 .bubble .meta {min-height:22px;gap:7px; line-height:1.3;}
