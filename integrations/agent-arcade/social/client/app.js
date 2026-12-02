@@ -230,13 +230,14 @@ function field(label, name, max, value = '') {
   return {node,input};
 }
 const roleArt=new Map([['arcade_ju','ju'],['arcade_whale','whale'],['arcade_dragon','dragon']]);
-function avatar(name, seed = name, artwork, artworkClass='role-avatar') {
+function avatar(name, seed = name, artwork, artworkClass='role-avatar', lazy=false) {
   const node = el('span', Array.from(name?.trim() || '聊')[0], 'avatar');
   node.dataset.tone = String(Array.from(seed || '').reduce((n,c) => n + c.codePointAt(0),0)%4);
   node.setAttribute('aria-hidden','true');
   if(artwork){
     const portrait=el('img');
     portrait.alt='';
+    if(lazy)portrait.loading='lazy';
     portrait.src=artwork;
     portrait.addEventListener('error',()=>{
       node.classList.remove(artworkClass);
@@ -248,6 +249,31 @@ function avatar(name, seed = name, artwork, artworkClass='role-avatar') {
   return node;
 }
 const personAvatar=person=>avatar(person.displayName,person.number,humanAvatarUrl(person),'human-avatar');
+const groupAvatarUrl=group=>group.groupAvatarRevision?
+  './api/v1/groups/'+encodeURIComponent(group.id)+'/avatar/'+encodeURIComponent(group.groupAvatarRevision)+'?account='+encodeURIComponent(user.number):undefined;
+function groupAvatar(group,previous,{lazy=false}={}) {
+  const artwork=groupAvatarUrl(group),people=[];
+  if(!artwork) {
+    // The authorized conversation already contains the current member identities and avatar revisions.
+    for(const member of group.members) {
+      if(member.kind==='human')people.push(member);
+      if(people.length===3)break;
+    }
+  }
+  const name=group.title;
+  const tiles=people.length>=2?people:[];
+  const key=JSON.stringify([user.number,group.id,name,artwork,tiles.map(({number,displayName,avatarRevision})=>[number,displayName,avatarRevision])]);
+  if(previous?.dataset.groupAvatarKey===key)return previous;
+  const mark=avatar(name,group.id,artwork,'human-avatar',lazy);
+  mark.dataset.groupAvatarKey=key;
+  if(tiles.length) {
+    mark.classList.add('avatar-mosaic');
+    mark.dataset.tiles=String(tiles.length);
+    const label=el('span',Array.from(name.trim()).slice(0,4-tiles.length).join(''),'avatar-mosaic-label');
+    mark.replaceChildren(...tiles.map(person=>avatar(person.displayName,person.number,humanAvatarUrl(person),'human-avatar',lazy)),label);
+  }
+  return mark;
+}
 function time(value, format=date) {
   return value && !Number.isNaN(Date.parse(value)) ? format.format(new Date(value)) : '';
 }
@@ -609,6 +635,8 @@ function renderDirectory() {
   if(tab==='messages') {
     if(!startMenu)actions.append(button('发起群聊',()=>showMemberPicker()),button('添加朋友',showSearch));
     const directNames=new Map();
+    const previousGroupAvatars=new Map([...directory.querySelectorAll('[data-chat-id]')]
+      .map(row=>[row.dataset.chatId,row.firstElementChild]));
     for(const item of conversations) {
       if(item.type!=='direct')continue;
       const name=item.title.normalize('NFC');
@@ -621,6 +649,7 @@ function renderDirectory() {
         peer&&(directNames.get(item.title.normalize('NFC'))>1)?peer.number:'';
       const unread=hasUnread(item);
       const node=row(item.title,summary,peer?.kind==='ai'?peer.number:item.id,event=>goChat(item.id,event.detail===0),listTime(latest?.createdAt),identity,unread,peer);
+      if(item.type==='group')node.firstElementChild.replaceWith(groupAvatar(item,previousGroupAvatars.get(item.id),{lazy:true}));
       // OpenIM ConversationItem's two-line grid: name/time above, preview across the second line.
       const content=node.children[1], stamp=node.querySelector('time');
       content.classList.add('conversation-copy');
@@ -1393,7 +1422,11 @@ function showChatHeader() {
   if(removeFriendControl)removeFriendControl.hidden=!humanPeer||meta.friendRemoved;
   const artwork=builtinArt?'./art/'+builtinArt+'.png':
     aiPeer&&chatPortrait?.visit===chatVisit&&chatPortrait.number===aiPeer.number?chatPortrait.data:humanAvatarUrl(humanPeer);
-  if(!chatAvatar.firstElementChild||chatAvatar.dataset.seed!==avatarSeed||
+  if(meta.type==='group'){
+    const previous=chatAvatar.firstElementChild;
+    const mark=groupAvatar(meta,previous);
+    if(mark!==previous)chatAvatar.replaceChildren(mark);
+  }else if(!chatAvatar.firstElementChild||chatAvatar.firstElementChild.dataset.groupAvatarKey||chatAvatar.dataset.seed!==avatarSeed||
     chatAvatar.dataset.name!==meta.title||chatAvatar.firstElementChild.querySelector('img')?.getAttribute('src')!==artwork){
     chatAvatar.dataset.seed=avatarSeed;
     chatAvatar.dataset.name=meta.title;
@@ -2271,8 +2304,7 @@ async function sync() {
           if(dialog.open&&dialog.dataset.memberPanel===active.id)showGroupMembers(active);
           if(avatarsChanged)renderHistory();
         }
-      }
-
+      }else if(conversation.type==='group')forgetConversation(chat);
     }
     const received = await syncHistory();
     if(received&&generation===epoch&&syncFlight===lock) setReceiveStatus();

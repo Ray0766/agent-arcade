@@ -139,10 +139,13 @@ class SocialStore {
       account,randomUUID(),mime,bytes);
     return this.profile(account);
   }
+  canSeeHumanAvatar(viewer,account) {
+    return viewer===account||Boolean(this.one(`SELECT 1 FROM members here JOIN members other ON other.chat=here.chat
+      WHERE here.account=? AND other.account=? AND NOT EXISTS
+      (SELECT 1 FROM removed_friends r WHERE r.chat=here.chat) LIMIT 1`,viewer,account));
+  }
   humanAvatar(viewer,account,revision) {
-    const allowed=viewer===account||this.one(`SELECT 1 FROM members here JOIN members other ON other.chat=here.chat
-      WHERE here.account=? AND other.account=? LIMIT 1`,viewer,account);
-    const image=allowed&&this.one(`SELECT a.mime,a.bytes FROM human_avatars a JOIN users u ON u.number=a.account
+    const image=this.canSeeHumanAvatar(viewer,account)&&this.one(`SELECT a.mime,a.bytes FROM human_avatars a JOIN users u ON u.number=a.account
       WHERE a.account=? AND a.revision=? AND u.kind='human'`,account,revision);
     if(!image)fail(404,'unknown_avatar','没有找到头像');
     return image;
@@ -669,7 +672,8 @@ class SocialStore {
     const members = this.all(`SELECT u.number,u.name AS displayName,u.kind,a.revision AS avatarRevision FROM users u
       JOIN members m ON m.account=u.number LEFT JOIN human_avatars a ON a.account=u.number AND u.kind='human'
       WHERE m.chat=? ORDER BY u.number`,id)
-      .map(({avatarRevision,...member})=>avatarRevision?{...member,avatarRevision}:member);
+      .map(({avatarRevision,...member})=>avatarRevision&&(!c.friendRemoved||this.canSeeHumanAvatar(a,member.number))
+        ?{...member,avatarRevision}:member);
     const last = this.one('SELECT * FROM messages WHERE chat=? AND id>? ORDER BY id DESC LIMIT 1',id,c.since);
     const readThrough=Math.max(c.since,this.one('SELECT through FROM conversation_reads WHERE chat=? AND account=?',id,a)?.through??0);
     const unreadThrough=last?.id>readThrough?this.one(`SELECT id FROM messages

@@ -135,6 +135,19 @@ dialog:has(.ai-role-library) #dialog-body > button {
 .sticker-picker img{width:64px;height:64px;max-width:100%;object-fit:contain}
 .saved-sticker{display:grid;align-content:start;gap:4px}
 .avatar.human-avatar img{width:100%;height:100%;object-fit:cover}
+.avatar.avatar-mosaic{
+  grid-template:repeat(2,minmax(0,1fr))/repeat(2,minmax(0,1fr));
+  gap:1px;padding:2px;isolation:isolate;
+}
+.avatar-mosaic>.avatar,.row[data-chat-id] .avatar-mosaic>.avatar{
+  width:100%;height:100%;border-radius:4px;background:#fff9;
+  color:inherit;font-size:10px;line-height:1;
+}
+.avatar-mosaic-label{
+  display:grid;width:100%;height:100%;place-items:center;
+  font-size:10px;line-height:1;white-space:nowrap;
+}
+.avatar-mosaic[data-tiles="2"]>.avatar-mosaic-label{grid-column:1/-1}
 .avatar-preview{width:96px;height:96px;object-fit:cover;border-radius:20px}
 @media(max-width:420px){
   .composer{grid-template-columns:minmax(0,1fr) auto}
