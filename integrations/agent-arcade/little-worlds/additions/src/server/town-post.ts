@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 import type { DatabaseSync } from 'node:sqlite';
-import { TOWN_POST_ADA, TOWN_POST_PAX, type TownPostProgress, type TownPostReceiptProgress } from '../shared/town-post.ts';
+import { TOWN_POST_ADA, TOWN_POST_PAX, type AdaShopSignProgress, type TownPostProgress, type TownPostReceiptProgress } from '../shared/town-post.ts';
 import { RESIDENT_INTERACT_DISTANCE, RESIDENT_INTERACT_HEIGHT, TOWN_RESIDENT_ANCHORS } from '../shared/town-residents.ts';
 import { STEP_HEIGHT, type GroundWorld } from '../shared/physics/world.ts';
 import type { PlayerState } from '../shared/world.ts';
@@ -52,6 +52,19 @@ export function townPostStore(db: DatabaseSync) {
     MAX(CASE WHEN stage='archived' THEN version END) AS archivedVersion
     FROM town_post_receipts WHERE player_id=?`);
   const receiptStage = db.prepare('SELECT stage FROM town_post_receipts WHERE player_id=? AND version=?');
+  db.exec(`CREATE TABLE IF NOT EXISTS town_ada_shop_signs (
+    player_id TEXT PRIMARY KEY NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    delivered_version INTEGER NOT NULL,
+    FOREIGN KEY(player_id,delivered_version) REFERENCES town_post_receipts(player_id,version)
+  )`);
+  const signState = db.prepare(`SELECT MAX(version) AS deliveredVersion,
+    EXISTS(SELECT 1 FROM town_ada_shop_signs WHERE player_id=?) AS mounted
+    FROM town_post_receipts WHERE player_id=?`);
+  const mount = db.prepare('INSERT INTO town_ada_shop_signs(player_id,delivered_version) VALUES(?,?) ON CONFLICT(player_id) DO NOTHING');
+  const readSign = (id: string): AdaShopSignProgress => {
+    const row = signState.get(id,id)!;
+    return {deliveredVersion: row.deliveredVersion === null ? null : Number(row.deliveredVersion), mounted: row.mounted === 1};
+  };
   const advance = db.prepare('UPDATE town_post_receipts SET stage=? WHERE player_id=? AND version=? AND stage=?');
   const readReceipt = (id: string) => receiptState.get(id) as unknown as TownPostReceiptProgress;
   const get = db.prepare('SELECT version,pending FROM town_post_progress WHERE player_id=?');
@@ -65,6 +78,25 @@ export function townPostStore(db: DatabaseSync) {
   return {
     read,
     readReceipt,
+    readSign,
+    mountSign(id: string, currentPlayer: () => PlayerState, body: Record<string,unknown>, terrain: () => GroundWorld) {
+      const {residentId,version,visitEpoch} = body;
+      if (Object.keys(body).length !== 3 || typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1 ||
+          typeof visitEpoch !== 'number' || !Number.isSafeInteger(visitEpoch) || visitEpoch < 0)
+        throw new RequestError(400,'Choose the sign for your delivered letter.');
+      if (residentId !== TOWN_POST_ADA) throw new RequestError(409,'Return to Ada at her shop.');
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        requireContact(currentPlayer(),TOWN_POST_ADA,visitEpoch,terrain);
+        if (readSign(id).deliveredVersion !== version) throw new RequestError(409,'Check the latest delivered letter with Ada.');
+        const changed = !!mount.run(id,version).changes;
+        db.exec('COMMIT');
+        return {deliveredVersion: version, mounted: true, changed};
+      } catch (error) {
+        if (db.isTransaction) db.exec('ROLLBACK');
+        throw error;
+      }
+    },
     changeReceipt(id: string, currentPlayer: () => PlayerState, body: Record<string,unknown>, terrain: () => GroundWorld) {
       const {action,residentId,version,visitEpoch} = body;
       if (Object.keys(body).length!==4 || (action!=='collect' && action!=='archive') ||

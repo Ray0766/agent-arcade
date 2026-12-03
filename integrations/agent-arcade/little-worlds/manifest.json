@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "83a8d6c96aea8610e9e82589a6a161a3a3905038",
-  "worldTree": "414f7ca37152500805111f75ee9aa7194254aa59",
-  "patchSHA256": "96bcd121322c33a32246bc454f7220d611b76cfebe082144e778f04d100607de",
+  "worldRevision": "3b22b86f790f1c6e37dd594b5c9dc7b0370ce404",
+  "worldTree": "5ddc282df65a6a92c891288a206fc11c6639012a",
+  "patchSHA256": "2a27ba47ca6154dc68f01f9b2ecf48e7b4a2ff7a121013885bf26c902e0e7280",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -486,6 +486,12 @@
     },
     {
       "action": "A",
+      "path": "src/client/ada-shop-sign.ts",
+      "blob": "2ffcb3ee745e66a03e29779411752a88e6c9e2b3",
+      "sha256": "3af51fd46091c82d2b0cf63b5d19ef0c4fd9b4078eb4e8c8b04af6ab65c4e5aa"
+    },
+    {
+      "action": "A",
       "path": "src/client/authored-town-mesh.ts",
       "blob": "5ee1972ed73be5c8d3d7b1e07ad8c79b37a57560",
       "sha256": "5aba5832abd09b701e27e6ac7cf9bcd90ef782e577264781ece6a9e27672222c"
@@ -625,8 +631,8 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "db2a3e3b22e1eabe302f58784324b96ff56a070d",
-      "sha256": "1abe048dc3de4171bbbc80a41fa5abe7c6a4ea836b18843f43ccd496909eb50d"
+      "blob": "8c19c6b24e93bbd8375a8659457c543d7626ee13",
+      "sha256": "5d7e5b5a45fd9794061f8255a416bb3f0a39b5af6f51cb25ab37674c90e9c359"
     },
     {
       "action": "M",
@@ -702,6 +708,12 @@
     },
     {
       "action": "A",
+      "path": "src/client/town-ada-sign.ts",
+      "blob": "9cca6f9f15559239d7f2d93a5c8cc615ba4c73b2",
+      "sha256": "e29dd1e5432384918a03f2ec2a6c9b2be6a4a28d5ba9059dbe437fb2c439694f"
+    },
+    {
+      "action": "A",
       "path": "src/client/town-exterior.ts",
       "blob": "fe277442fe5d23039b362d745c4d122b4942d28c",
       "sha256": "c947c3a83cd44de164dff24f023a4cc3851a84017ada0332e2184b03031ac54e"
@@ -709,14 +721,14 @@
     {
       "action": "A",
       "path": "src/client/town-post-delivery.css",
-      "blob": "5fe07613e5a6d50e85ba1cfdcc6fc4f274eccd0c",
-      "sha256": "e7664f7561ec4252576a3f33d162a08fe6ca477f039eac86c80fcce622bef5e2"
+      "blob": "78a59b44bda9b2acd4919d97b4a54f554b10c740",
+      "sha256": "f20e7cf499583d0fa5d342170847ab358465cbdc145d5810f50920af3be39f7a"
     },
     {
       "action": "A",
       "path": "src/client/town-post-delivery.ts",
-      "blob": "fe5aa7f58603128d82fd30f8e7c71787e42217d2",
-      "sha256": "9597496918ba2031b8c8e4b47272660be871a6743a00ea6ac0e2cfebe1fcafca"
+      "blob": "eb59234f040da06f37c53441a50c6e792c6e538a",
+      "sha256": "69c05b384dbfd1fb1b87a73fac0c4cf600dca31a2fa2515ad00c3eaad6c5589d"
     },
     {
       "action": "A",
@@ -763,8 +775,8 @@
     {
       "action": "M",
       "path": "src/client/town-residents.ts",
-      "blob": "e6239716999a960d1dcc5be3131b880a6fd24434",
-      "sha256": "bea209eb3f9a6dadf14e9756a6687bbd2d94181aa07ae8022f7338bc208badac"
+      "blob": "c222c259cd803387c45dad3fde1df88c03e0d7c4",
+      "sha256": "f2e54dbb17678184aa4ed1834986fb2c95f2a7c52f1b94bbe016e567f0aa6923"
     },
     {
       "action": "A",
@@ -841,8 +853,8 @@
     {
       "action": "M",
       "path": "src/server/index.ts",
-      "blob": "2bbe8a570ddd0fe038ea00c581ef6806dd801203",
-      "sha256": "508ca051038b81c21e716812ea75be7bb0ed8246ca2b4790a4e7ca2e3db91d27"
+      "blob": "778003b9580ae0ba7a9c240af8cfa13d97499909",
+      "sha256": "e91d9c54cacd335b67e704cf709a3bfdd4b560c1f8b3ede72142d6a0b9b657c2"
     },
     {
       "action": "A",
@@ -871,14 +883,14 @@
     {
       "action": "M",
       "path": "src/server/store.ts",
-      "blob": "a97bb93d18ec072773aea66a2dfe1d9d3cdc8b44",
-      "sha256": "1d6c70061b43dbc8973f811776748e543eda49905696e42c262dff1f06ff533e"
+      "blob": "cb2a684fa24ae0e58d90cc785c6ded270768b965",
+      "sha256": "ef32b4863e524210a731320d349df8a7215d6afd4354ba94e49baed20032ec8c"
     },
     {
       "action": "A",
       "path": "src/server/town-post.ts",
-      "blob": "50f93f711798b87e0fc59a7f612f49cb9075b343",
-      "sha256": "0e4540fcc6626292ac3adb3cb49d9af3c3f0c7eb327b75f2246a3c9a7b4b4a73"
+      "blob": "07226516c9fb736cd73151abfc22c06d2b860f21",
+      "sha256": "6c4c21462e3d24236324f24a40306049120cf5b37cefa8ca160c9bd4a64d7036"
     },
     {
       "action": "A",
@@ -907,8 +919,8 @@
     {
       "action": "A",
       "path": "src/shared/town-post.ts",
-      "blob": "293749f70b28bbe975c5ae454070f80322e5facc",
-      "sha256": "eaa6d5d7c146c8d508e46dcca7bf0712ad0805bcf2d2713bff0d51f6e14ae61b"
+      "blob": "7530ae7ee552d918d70b0f48faecbd3254bd2c13",
+      "sha256": "21f50aaf2032c45a2aeca2a70318ee98854f5ee7d1939b0930d5bdf239093c01"
     },
     {
       "action": "M",

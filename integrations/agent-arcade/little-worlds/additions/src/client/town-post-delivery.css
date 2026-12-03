@@ -24,3 +24,25 @@
 #town-star-letter strong { font-size:13px; }
 #town-star-letter > span:last-child { font-size:12px; line-height:1.35; }
 @media(max-width:600px){ #town-star-letter { left:12px; bottom:205px; max-width:calc(100vw - 34px); } }
+
+.conversation #town-resident-actions .ada-sign-cancel {
+  position:static;
+  padding:7px 12px;
+  border:1px solid var(--ui-dialog-border);
+  background:var(--ui-choice);
+  color:var(--ink);
+  border-radius:5px;
+  font-size:12px;
+}
+
+.conversation[data-ada-sign-preview] {
+  left:20px;
+  bottom:64px;
+  transform:none;
+  width:min(325px,calc(100vw - 40px));
+  padding:12px 34px 12px 14px;
+}
+.conversation[data-ada-sign-preview] .portrait,
+.conversation[data-ada-sign-preview] #dialogue-text {
+  display:none;
+}
