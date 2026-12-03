@@ -29,6 +29,47 @@ function client(base) {
   };
 }
 
+test('a private pending reminder survives reopening and follows its current source and schedule',async t=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'arcade-pending-clock-'));
+  const file=path.join(dir,'social.sqlite');
+  let now=Date.parse('2027-01-01T12:00:00.000Z');
+  t.mock.method(Date,'now',()=>now);
+  let store,server,base;
+  async function open(){
+    store=new SocialStore(file);server=createServer(store).listen(0,'127.0.0.1');await once(server,'listening');
+    base='http://127.0.0.1:'+server.address().port;
+  }
+  async function close(){if(server){server.closeAllConnections();await new Promise(r=>server.close(r));server=null;store.db.close();}}
+  t.after(async()=>{await close();await fs.rm(dir,{recursive:true,force:true});});await open();
+  const a=client(()=>base),b=client(()=>base),sender='book_host',reader='book_guest';
+  for(const [call,number] of [[a,sender],[b,reader]])await call('/register',{number,displayName:number,password:'test account'});
+  const request=await a('/friend-requests',{number:reader});
+  const {conversation:{id:chat}}=await b('/friend-requests/'+request.request.id+'/accept',{});
+  const {message:{id:message}}=await a('/conversations/'+chat+'/messages',{clientId:'book-gate-check',text:'明天取书前确认北门开不开？'});
+  const body={chat,message,expectedAccount:reader,revision:store.access(reader,chat).membershipRevision};
+  const page=(call,number,due='')=>call('/message-pending?account='+number+due);
+  const mark=pending=>b('/message-pending',{...body,pending});
+  await mark(true);
+  const row=(await page(b,reader)).messages[0];
+  assert.equal(row.remindAt,null);
+  const save=(remindAt,status=200)=>b('/message-pending/reminder',{...body,pendingId:row.pendingId,remindAt},status);
+  const time='2027-01-02T03:30:00.000Z';
+  await save(time);
+  assert.equal((await page(b,reader,'&due=1')).messages.length,0);
+  await close();now=Date.parse(time);await open();
+  assert.equal((await page(b,reader,'&due=1')).messages[0].id,message);
+  assert.equal((await page(a,sender,'&due=1')).messages.length,0);
+  await a('/message-pending/reminder',{...body,expectedAccount:sender,revision:store.access(sender,chat).membershipRevision,pendingId:row.pendingId,remindAt:null},409);
+  await save('2027-01-03T03:30:00.000Z');assert.equal((await page(b,reader,'&due=1')).messages.length,0);
+  await save(null);assert.equal((await page(b,reader)).messages[0].remindAt,null);
+  await save(time);await mark(false);await mark(true);await save(time,409);
+  assert.equal((await page(b,reader,'&due=1')).messages.length,0);
+  const again=(await page(b,reader)).messages[0];
+  await b('/message-pending/reminder',{...body,pendingId:again.pendingId,remindAt:time});
+  store.run('UPDATE messages SET removed=1 WHERE id=?',message);
+  assert.equal((await page(b,reader,'&due=1')).messages.length,0);
+});
+
 test('authorized AI direct messages are isolated, durable and idempotent across two accounts',async t=>{
   const {createServer:mockServer}=require('node:http');
   const {createDeepSeekProvider}=require('./ai-deepseek.cjs');

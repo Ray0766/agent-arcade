@@ -582,4 +582,8 @@ CREATE TABLE IF NOT EXISTS message_pending (
   message INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
   UNIQUE(account,message)
 );
+CREATE TABLE IF NOT EXISTS message_pending_reminders (
+  pending INTEGER PRIMARY KEY REFERENCES message_pending(id) ON DELETE CASCADE,
+  remind_at TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS message_pending_page ON message_pending(account,id);
