@@ -256,6 +256,7 @@ function time(value, format=date) {
   return value && !Number.isNaN(Date.parse(value)) ? format.format(new Date(value)) : '';
 }
 function textError(error) {
+  if(error.message==='forward_note')return '转发说明最多 200 字，请调整后重新核对。';
   if(error.message==='file_name')return '文件名含不支持的字符，请重命名后再选择。';
   if(error.message==='file_too_large')return '文件超过 16 MiB，请选择较小的文件。';
   if(error.message==='file_session')return '账号或群成员身份已变化，请重新打开目标会话。';
@@ -1950,7 +1951,13 @@ function renderHistory(scroll) {
       play.dataset.videoMessage=message.id;
       play.append(el('strong','▶ 播放短视频'),el('span',attachment.name,'chat-video-name'),
         el('small',chatVideoLength(attachment.durationMs)+' · '+fileSize(attachment.bytes),'minor'));
-      content.append(meta,play);
+      if(attachment.forwardNote){
+        const figure=el('figure',null,'captioned-image');
+        const caption=el('figcaption');
+        caption.append(el('strong',message.sender.displayName+'的说明'),el('div',attachment.forwardNote));
+        figure.append(play,caption);
+        content.append(meta,figure);
+      }else content.append(meta,play);
     }else if(message.attachment?.type==='file'&&!message.removed){
       const {name,bytes}=message.attachment;
       const save=el('a','保存文件','save-chat-file');
@@ -2280,6 +2287,7 @@ function showForwardPicker(singleMessage,{onCancel}={}){
     if(onCancel&&current()){void onCancel(current);return;}
     closeDialog();
   };
+  let forwardNote='';
   if(kind)forwardPickerDismiss=cancelPicker;
   if(video)dialogMessage={chatId:source,messageId:singleMessage.id};
   function choose(selectedTarget){
@@ -2312,7 +2320,8 @@ function showForwardPicker(singleMessage,{onCancel}={}){
       event.preventDefault();
       const target=select.value;
       if(!current()||!target)return;
-      const request={expectedAccount:account,sourceRevision,target,ids,...(kind&&{kind})};
+      const request={expectedAccount:account,sourceRevision,target,ids,...(kind&&{kind}),
+        ...(video&&forwardNote&&{note:forwardNote})};
       select.disabled=true;
       void perform(async()=>{
         try{
@@ -2332,7 +2341,8 @@ function showForwardPicker(singleMessage,{onCancel}={}){
       if(video)panel.append(button('取消',cancelPicker));
     }
   }
-  function showPreview(request,{recipient,entries,review}){
+  function showPreview(request,{recipient,entries,review,note=''}){
+    if(video)clearDialogResources();
     const heading=el('h3','发给 '+recipient.title);
     heading.tabIndex=-1;
     const audience=el('p',recipient.type==='direct'?'私聊 · '+recipient.members[0].number:
@@ -2342,8 +2352,21 @@ function showForwardPicker(singleMessage,{onCancel}={}){
       multiplePhotos?el('ol',null,'forward-photo-list'):
       photo?el('figure',null,'forward-photo-preview'):el('ol',null,'forward-entries');
     const confirmLabel=video?'确认转发短视频':file?'确认转发文件':multiplePhotos?'确认转发 '+entries.length+' 张':photo?'确认转发照片':'确认转发 '+entries.length+' 条';
+    const noteField=video?el('textarea'):null;
     const confirm=button(confirmLabel,()=>void perform(async()=>{
       if(!current())return;
+      if(video&&!noteField.reportValidity())return;
+      if(noteField&&noteField.value.trim()!==note){
+        const revised=noteField.value.trim();
+        if(Array.from(revised).length>200)throw Error('forward_note');
+        confirming=cancel.disabled=back.disabled=noteField.disabled=true;
+        try{
+          const updated={...request,note:revised};
+          const result=await api(thread(source)+'/forward-preview',updated);
+          if(current())showPreview(updated,result);
+        }finally{confirming=cancel.disabled=back.disabled=noteField.disabled=false;}
+        return;
+      }
       const key='arcade.forward.pending:'+account+':'+review;
       let clientId=pendingForwards.get(key);
       try{clientId??=sessionStorage.getItem(key);}catch{}
@@ -2355,6 +2378,7 @@ function showForwardPicker(singleMessage,{onCancel}={}){
         try{sessionStorage.removeItem(key);}catch{}
       };
       confirming=cancel.disabled=back.disabled=true;
+      if(noteField)noteField.disabled=true;
       try{
         const {count}=await api(thread(source)+'/forward',{...request,review,clientId});
         clearPending();
@@ -2371,9 +2395,15 @@ function showForwardPicker(singleMessage,{onCancel}={}){
           choose(request.target);
         }
         throw error;
-      }finally{confirming=cancel.disabled=back.disabled=false;}
+      }finally{
+        confirming=cancel.disabled=back.disabled=false;
+        if(noteField)noteField.disabled=false;
+      }
     },confirm,scope),'primary');
-    const back=button('更换收件方',()=>choose());
+    const back=button('更换收件方',()=>{
+      if(video&&!noteField.reportValidity())return;
+      choose();
+    });
     const cancel=button('取消',cancelPicker);
     if(photo){
       confirm.disabled=true;
@@ -2445,6 +2475,20 @@ function showForwardPicker(singleMessage,{onCancel}={}){
       members.append(el('summary','查看群成员'),el('p',recipient.members.length?
         recipient.members.map(member=>member.displayName+'（'+member.number+'）').join('、'):'群内只有你'));
       panel.append(members);
+    }
+    if(noteField){
+      forwardNote=note;
+      noteField.rows=2;
+      noteField.value=note;
+      const label=el('label',(user.displayName||account)+'的说明（选填，最多 200 字）');
+      label.append(noteField);
+      noteField.addEventListener('input',()=>{
+        forwardNote=noteField.value.trim();
+        if(video)noteField.setCustomValidity(Array.from(forwardNote).length>200||
+          /[\x00-\x08\x0b-\x1f\x7f]/u.test(forwardNote)?'请使用 200 字以内的普通文字。':'');
+        confirm.textContent=forwardNote===note?confirmLabel:'重新核对说明';
+      });
+      panel.append(label);
     }
     panel.append(list,actions);
     heading.focus({preventScroll:true});
