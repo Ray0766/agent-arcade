@@ -140,7 +140,7 @@ export class HomeCourtyardPuzzle {
 
   get tableId() { return this.dialog.open ? this.table : null; }
 
-  open(tableId: string, saved: HomePuzzlePieces | undefined, save: (pieces: HomePuzzlePieces | null) => Promise<void>, photo?: Omit<PuzzlePhoto,'digest'>, roomCapture=false) {
+  open(tableId: string, saved: HomePuzzlePieces | undefined, save: (pieces: HomePuzzlePieces | null) => Promise<void>, photo?: Omit<PuzzlePhoto,'digest'>, roomCapture=false, allowClear=true) {
     if (this.dialog.open) return;
     this.releasePhoto();
     this.table = tableId;
@@ -151,7 +151,7 @@ export class HomeCourtyardPuzzle {
     this.closeButton.textContent = this.labels.close;
     this.keepButton.textContent = this.labels.keep;
     this.clearButton.textContent = this.labels.clear;
-    this.clearButton.hidden = !saved;
+    this.clearButton.hidden = !saved || !allowClear;
     this.caption.textContent = this.labels.reference;
     this.firstPhotoSave=!!photo&&!saved;
     this.photoNote.hidden=!photo;
