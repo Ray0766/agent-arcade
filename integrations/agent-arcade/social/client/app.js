@@ -312,7 +312,7 @@ async function api(route, body, {session = true, expectedAccount, image, voice, 
     headers:{'X-Social-Claude-UI':'1','X-Social-AI-Friend-Roles':'1',...(expectedAccount && {'X-Social-Account':expectedAccount}),
       ...(body !== undefined && !formData && {'Content-Type':attachment?.mime||'application/json',
       ...(attachment && {'X-Social-Client-Id':attachment.clientId}),
-      ...(image?.replyTo && {'X-Social-Reply-To':String(image.replyTo)}),
+      ...(attachment?.replyTo && {'X-Social-Reply-To':String(attachment.replyTo)}),
       ...(image?.caption && {'X-Social-Image-Caption':encodeURIComponent(image.caption)}),
       ...(attachment?.revision && {'X-Social-Member-Revision':attachment.revision}),
       ...(fileUpload && {'X-Social-File-Name':encodeURIComponent(fileUpload.name)})})},
@@ -1875,8 +1875,8 @@ function renderHistory(scroll) {
     }
     paintMessageSelection();
   }
-  if(historyContext?.photoReplyId){
-    const replyId=historyContext.photoReplyId;
+  if(historyContext?.attachmentReplyId){
+    const replyId=historyContext.attachmentReplyId;
     nodes.push(button('返回刚才那条回复',()=>void locateQuotedMessage(replyId),'outline history-latest'));
   }
   if(historyContext)nodes.push(latestHistoryButton);
@@ -2000,7 +2000,7 @@ function renderHistory(scroll) {
     }else content.append(meta,textBubble(message,text));
     if(message.forwarded&&!message.removed)meta.after(el('p','转发的消息','minor forwarded-label'));
     if(message.quote&&!message.removed)meta.after(quoteControl(message.quote,
-      target=>locateQuotedMessage(target,message.attachment?.type==='image'?message.id:undefined)));
+      target=>locateQuotedMessage(target,message.attachment?message.id:undefined)));
     if(mine&&!message.removed&&message.personalVoiceOffer)content.append(voiceOfferControls(message));
     if(message.imageQuestion){
       const photo=rows.find(row=>row.id===message.imageQuestion.image&&row.attachment?.type==='image'&&!row.removed);
@@ -2168,8 +2168,8 @@ messageActions.addEventListener('keydown',event=>{
 $('#reply-message')?.addEventListener('click',()=>{
   const row=resolveMessageAction();
   if(!row||messageBox.readOnly||sending.has(chat))return;
-  if(drafts.get(chat)?.replyTo!==row.id)
-    updateChatDraft(chat,{replyTo:row.id,replySelection:clientNonce(),floor:historyFloor,attempt:undefined});
+  updateChatDraft(chat,{replyTo:row.id,replySelection:clientNonce(),floor:historyFloor,
+    ...(drafts.get(chat)?.replyTo!==row.id&&{attempt:undefined})});
   messageActions.hidePopover();
   showReplyTarget();
   messageBox.focus();
@@ -3013,14 +3013,14 @@ function highlightHistoryHit(element,text,query){
   }
   element.append(text.slice(i,end).toWellFormed(),end<text.length?'…':'');
 }
-function displayOriginal(page,messageId,photoReplyId){
-  historyContext={anchor:messageId,photoReplyId,messages:mergeHistoryRows(page.messages,[],false),older:page.older};
+function displayOriginal(page,messageId,attachmentReplyId){
+  historyContext={anchor:messageId,attachmentReplyId,messages:mergeHistoryRows(page.messages,[],false),older:page.older};
   resetOlderPage();
   renderHistory('end');
   focusOriginal(historyView.querySelector('[data-history-message="'+messageId+'"]'));
 }
 let quoteNavigation=0;
-async function locateQuotedMessage(messageId,photoReplyId){
+async function locateQuotedMessage(messageId,attachmentReplyId){
   const visit=chatVisit,epoch=generation,serial=++quoteNavigation;
   const current=()=>visit===chatVisit&&epoch===generation&&serial===quoteNavigation;
   try{
@@ -3029,7 +3029,7 @@ async function locateQuotedMessage(messageId,photoReplyId){
     if(!current())return;
     if(page.anchor!==messageId||page.historyFloor!==historyFloor||page.membershipRevision!==membershipRevision||
       removedMessages.has(messageId))throw Error('unknown_message');
-    displayOriginal(page,messageId,photoReplyId);
+    displayOriginal(page,messageId,attachmentReplyId);
   }catch(error){
     if(current())$('#send-error').textContent=error.status===404||error.message==='unknown_message'?
       '原消息已移除或不可查看。':textError(error);
@@ -3363,7 +3363,7 @@ const recorderUnavailable='录音组件暂时加载失败。可以继续发文�
 $('#record-voice').addEventListener('click',async()=>{
   if(!canAttach(conversation))return;
   stopVoicePlayback();
-  const id=chat, account=user.number;
+  const id=chat, account=user.number, revision=membershipRevision;
   const audio=el('audio',null,'voice-player'), status=el('p','正在加载录音组件…','minor');
   audio.controls=true;audio.hidden=true;status.setAttribute('role','status');
   let capture, recording;
@@ -3373,13 +3373,18 @@ $('#record-voice').addEventListener('click',async()=>{
   });
   stop.disabled=true;
   const cancel=button('取消录音',closeDialog);
+  let submitting=false;
   const send=button('发送语音',async()=>{
-    if(!recording||signal.aborted||send.disabled)return;
+    if(!recording||signal.aborted||send.disabled||(reply&&!reply.render()))return;
     send.disabled=true;cancel.disabled=true;
     $('#dialog-error').textContent='';
     status.textContent='正在发送…';
     try {
-      const {message}=await api(thread(id)+'/voices',recording,{expectedAccount:account,voice});
+      submitting=true;
+      reply?.lock();
+      const {message}=await api(thread(id)+'/voices',recording,{expectedAccount:account,voice:{...voice,
+        ...(reply&&{revision,replyTo:reply.target})}});
+      reply?.consume();
       if(signal.aborted)return;
       closeDialog();
       merge([message],'end');
@@ -3387,15 +3392,18 @@ $('#record-voice').addEventListener('click',async()=>{
     } catch(error) {
       if(signal.aborted)return;
       send.disabled=false;cancel.disabled=false;
+      if(reply&&error.message==='reply_unavailable'){voice.clientId=clientNonce();reply.reject();status.textContent='';return;}
       status.textContent='';
       $('#dialog-error').textContent=[401,403,404,409].includes(error.status)?
         '账号或会话权限已改变，请重新打开会话。':error.status===422?
         '无法发送这段录音，请取消后重新录制。':'暂时无法确认发送结果，请重试这段录音。';
-    }
+    }finally{submitting=false;}
   },'primary');
   send.hidden=true;
   const actions=el('div',null,'actions');actions.append(stop,cancel,send);
   const {signal,preview}=voiceDialog('录制语音',audio,[status,audio,actions],id);
+  const current=()=>!signal.aborted&&chat===id&&user?.number===account;
+  const reply=groupAttachmentReplyPreview($('#dialog-body'),current,()=>{send.disabled=submitting||!recording||!reply.render();},'语音');
   const attempt=recorderLoadAttempt;
   let recorder;
   try {
@@ -3421,7 +3429,7 @@ $('#record-voice').addEventListener('click',async()=>{
     if(signal.aborted)return;
     recording=blob;
     preview(recording);
-    stop.hidden=true;send.hidden=false;
+    stop.hidden=true;send.hidden=false;send.disabled=Boolean(reply&&!reply.render());
     status.textContent='可以先试听，再发送。';
   } catch(error) {
     if(signal.aborted)return;
@@ -3569,6 +3577,7 @@ function chatVideoDialog(){
   const scope=openDialog('发送短视频',[field,formats,details,preview,status,controls],id);
   const current=()=>dialog.open&&scope===dialogGeneration&&visit===chatVisit&&epoch===generation&&
     user?.number===account&&routeId()===id&&membershipRevision===revision&&canSendChatVideo(conversation);
+  const reply=groupAttachmentReplyPreview($('#dialog-body'),current,()=>{send.disabled=sending||!selection?.ready||!reply.render();},'短视频');
   dialogCleanup=()=>release?.();
   input.addEventListener('change',()=>{
     if(!current()||sending)return;
@@ -3604,7 +3613,7 @@ function chatVideoDialog(){
         return;
       }
       candidate.ready=true;
-      send.disabled=false;
+      send.disabled=Boolean(reply&&!reply.render());
       status.textContent=(Number.isFinite(player.duration)?chatVideoLength(player.duration*1000):'已可预览')+' · '+fileSize(file.size);
     },{once:true});
     player.addEventListener('error',()=>{
@@ -3617,20 +3626,23 @@ function chatVideoDialog(){
     release=useChatVideo(player,file.slice(0,file.size,mime));
   });
   async function sendVideo(){
-    if(!current()||sending||!selection?.ready)return;
+    if(!current()||sending||!selection?.ready||(reply&&!reply.render()))return;
     const {file,mime,clientId}=selection;
     sending=input.disabled=send.disabled=cancel.disabled=true;
     status.textContent='正在发送视频…';
     preview.querySelector('video')?.pause();
+    reply?.lock();
     try{
       const result=await api(thread(id)+'/videos',file,{expectedAccount:account,
-        fileUpload:{name:file.name,clientId,revision,mime},timeoutMs:60000});
+        fileUpload:{name:file.name,clientId,revision,mime,replyTo:reply?.target},timeoutMs:60000});
+      reply?.consume();
       if(!current())return;
       merge([result.message],'end');
       closeDialog();
       void sync();
     }catch(error){
       if(!current())return;
+      if(reply&&error.message==='reply_unavailable'){selection.clientId=clientNonce();reply.reject();status.textContent='';return;}
       if([400,413,415,422].includes(error.status)){
         selection.ready=false;
         status.textContent=error.status===413?'这段视频超过时长、画面尺寸或文件大小上限。':
@@ -3642,7 +3654,7 @@ function chatVideoDialog(){
     }finally{
       sending=false;
       if(current())input.disabled=cancel.disabled=false;
-      if(current())send.disabled=!selection.ready;
+      if(current())send.disabled=!selection.ready||Boolean(reply&&!reply.render());
     }
   }
 }
@@ -3712,26 +3724,33 @@ function fileDialog(droppedFile){
   const replaceFile=button('更换文件',()=>input.click(),'outline');
   let selected,clientId;
   const submit=button('发送文件',()=>void perform(async()=>{
-    if(!current()||!selected)return;
+    if(!current()||!selected||(reply&&!reply.render()))return;
     if(!revision||membershipRevision!==revision)throw Error('file_session');
     input.disabled=replaceFile.disabled=true;
+    reply?.lock();
     try{
       const sent=await api(thread(id)+'/files',selected,{expectedAccount:account,
-        fileUpload:{name:selected.name,clientId,revision,mime:'application/octet-stream'},timeoutMs:60000});
+        fileUpload:{name:selected.name,clientId,revision,replyTo:reply?.target,mime:'application/octet-stream'},timeoutMs:60000});
+      reply?.consume();
       if(current()){merge([sent.message],'end');closeDialog();void sync();}
+    }catch(error){
+      if(current()&&reply&&error.message==='reply_unavailable'){clientId=clientNonce();reply.reject();return;}
+      throw error;
     }finally{input.disabled=replaceFile.disabled=false;}
-  },submit,scope),'primary');
+  },submit,scope).finally(()=>{if(current())refresh();}),'primary');
   submit.disabled=true;
   const fields=droppedFile
     ? [el('p','发送到「'+conversation.title+'」','minor'),name,info,input,replaceFile,submit]
     : [label,info,submit];
   const scope=openDialog('发送文件',fields,id);
   const current=()=>scope===dialogGeneration&&visit===chatVisit&&epoch===generation&&routeId()===id;
+  const reply=groupAttachmentReplyPreview($('#dialog-body'),current,refresh,'文件');
+  function refresh(){submit.disabled=!selected||selected.size>16*1024*1024||Boolean(reply&&!reply.render());}
   const selectFile=file=>{
     selected=file;clientId=clientNonce();
-    submit.disabled=!selected || selected.size>16*1024*1024;
+    refresh();
     name.textContent=selected?.name??'';
-    info.textContent=selected?(droppedFile?'':selected.name+' · ')+fileSize(selected.size)+(submit.disabled?'，超过 16 MiB':''):'';
+    info.textContent=selected?(droppedFile?'':selected.name+' · ')+fileSize(selected.size)+(selected.size>16*1024*1024?'，超过 16 MiB':''):'';
   };
   input.addEventListener('change',()=>selectFile(input.files[0]));
   if(droppedFile)selectFile(droppedFile);
@@ -3771,14 +3790,15 @@ function canSelectLocalPhotoBatch(meta){
 }
 
 // Bind the selected question to this preview. Other composer edits remain independent.
-function groupPhotoReplyPreview(form, current, onChange){
+function groupAttachmentReplyPreview(container,current,onChange,kind,previous){
   const id=chat,account=user.number,epoch=generation,revision=membershipRevision;
-  const draft=drafts.get(id),target=draft?.replyTo,selection=draft?.replySelection;
+  const draft=previous===undefined?drafts.get(id):previous;
+  const target=draft?.replyTo,selection=draft?.replySelection;
   if(conversation.type!=='group'||!target)return;
   const panel=el('section',null,'local-photo-recipient'),heading=el('strong','回复原消息');
-  panel.setAttribute('aria-label','待发照片引用');
+  panel.setAttribute('aria-label','待发'+kind+'引用');
   const excerpt=el('p'),hint=el('small',null,'minor');
-  let separate=false,locked=false;
+  let separate=Boolean(previous?.separate),locked=previous!==undefined;
   const detach=button('不带引用发送',()=>{
     if(locked)return;
     separate=true;
@@ -3786,36 +3806,37 @@ function groupPhotoReplyPreview(form, current, onChange){
     onChange();
   },'outline');
   panel.append(heading,excerpt,hint,detach);
-  form.prepend(panel);
+  container.prepend(panel);
+  panel.hidden=separate;
+  detach.disabled=locked;
   let row=visibleHistory().find(item=>item.id===target)||messages.find(item=>item.id===target);
   let unavailable=removedMessages.has(target)||row?.removed;
-  function render(count){
+  function render(count=1){
     if(separate)return true;
     if(removedMessages.has(target))unavailable=true;
     excerpt.textContent=unavailable?'这条原消息已撤回或不可查看。':
       row?row.sender.displayName+' · '+[...(row.attachment?.caption||row.attachment?.name||row.text)].slice(0,100).join(''):'正在核对原消息…';
-    hint.textContent=unavailable?'可取消后重新选择原消息，也可改为单独发送图片。':
-      count>1?'回复只支持一张照片，请移除多选的图片或改为不带引用。':'群友可以从照片回到这条原消息。';
+    hint.textContent=unavailable?'可取消后重新选择原消息，也可改为不带引用发送。':
+      count>1?'回复只支持一张照片，请移除多选的图片或改为不带引用。':'群友可以从'+kind+'回到这条原消息。';
     return !unavailable&&Boolean(row)&&count===1;
   }
-  function reject(){
+  function markUnavailable(){
     unavailable=true;
-    locked=detach.disabled=false;
     render(1);
     onChange();
   }
-  dialogMessage={chatId:id,update:()=>{if(current()&&removedMessages.has(target))reject();}};
+  dialogMessage={chatId:id,update:()=>{if(current()&&removedMessages.has(target))markUnavailable();}};
   render(1);
   if(!row&&!unavailable){
     const params=new URLSearchParams({account,around:target});
     api(thread(id)+'/history-search?'+params,undefined,{expectedAccount:account}).then(page=>{
       if(!current())return;
       row=page.messages?.find(item=>item.id===target&&!item.removed);
-      if(page.anchor!==target||page.membershipRevision!==revision||page.historyFloor!==historyFloor||!row)return reject();
+      if(page.anchor!==target||page.membershipRevision!==revision||page.historyFloor!==historyFloor||!row)return markUnavailable();
       render(1);onChange();
     }).catch(error=>{
       if(!current())return;
-      if([403,404,409].includes(error.status))return reject();
+      if([403,404,409].includes(error.status))return markUnavailable();
       excerpt.textContent='暂时无法核对原消息，请取消后重试。';
     });
   }
@@ -3828,7 +3849,9 @@ function groupPhotoReplyPreview(form, current, onChange){
     updateChatDraft(id,{replyTo:undefined,replySelection:undefined});
     if(chat===id)showReplyTarget();
   }
-  return {get target(){return separate?undefined:target;},render,reject,consume,
+  return {get target(){return separate?undefined:target;},render,consume,
+    reject(){locked=detach.disabled=false;markUnavailable();},
+    snapshot(){return {replyTo:target,replySelection:selection,floor:draft.floor,membershipRevision:draft.membershipRevision,separate};},
     lock(){locked=detach.disabled=true;}};
 }
 
@@ -3857,7 +3880,7 @@ function localPhotoBatchDialog(droppedFile){
     conversation.photoBatchRevision===meta.photoBatchRevision;
   const feedback=$('#dialog-error');
   let selected=[],selecting=false,busy=false,prepared,editing,selectionSerial=0;
-  const reply=groupPhotoReplyPreview(form,current,refresh);
+  const reply=groupAttachmentReplyPreview(form,current,refresh,'照片');
   dialogDismiss=()=>{if(editing)editing.cancel();else if(!busy)closeDialog();};
   function refresh(){
     const allowed=reply?reply.render(selected.length):true;
@@ -4110,7 +4133,7 @@ function photoDialog(screenshot,droppedFile,snipRequest){
   const scope=openDialog(screenshot?'发送截图':'发送图片',[form],id);
   const current=()=>scope===dialogGeneration&&visit===chatVisit&&epoch===generation&&routeId()===id;
   let selected,latestFile;
-  const reply=!screenshot&&groupPhotoReplyPreview(form,current,()=>{submit.disabled=!selected||!reply.render(1);});
+  const reply=!screenshot&&groupAttachmentReplyPreview(form,current,()=>{submit.disabled=!selected||!reply.render();},'照片');
   input.addEventListener('change',()=>void selectPhoto(input.files[0]));
   if(droppedFile)void selectPhoto(droppedFile);
   if(snipRequest){
@@ -4159,14 +4182,14 @@ function photoDialog(screenshot,droppedFile,snipRequest){
       try {await preview.decode();}catch {throw Error('无法打开这张图片。');}
       if(!current()||latestFile!==file)return;
       selected={file,mime:file.type,clientId:clientNonce()};
-      preview.hidden=false;submit.disabled=Boolean(reply&&!reply.render(1));
+      preview.hidden=false;submit.disabled=Boolean(reply&&!reply.render());
     } catch(error) {
       if(current()&&latestFile===file)$('#dialog-error').textContent=error.message;
     }
   }
   form.addEventListener('submit',event=>{
     event.preventDefault();
-    if(!selected||submit.disabled||!current()||(reply&&!reply.render(1)))return;
+    if(!selected||submit.disabled||!current()||(reply&&!reply.render()))return;
     const {file,clientId,mime}=selected;
     const chosenQuestion=direct?question.value.trim():'';
     if(chosenQuestion&&previousDraft.trim()===chosenQuestion&&drafts.get(id)?.text===previousDraft)
