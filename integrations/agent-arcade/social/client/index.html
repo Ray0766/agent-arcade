@@ -136,6 +136,7 @@
 <div id="message-actions" class="action-popover" popover aria-label="消息操作">
  <div id="message-reaction-choices" class="message-reactions" role="group" aria-label="添加或撤掉表情回应"></div>
  <button id="reply-message" type="button" hidden>回复</button>
+ <button id="call-from-message" type="button" hidden>就这条消息通话</button>
  <button id="copy-message" type="button">复制文字</button>
  <button id="save-message-sticker" type="button" hidden>收藏为表情</button>
  <button id="report-message" type="button">举报消息</button>
@@ -147,6 +148,7 @@
 </dialog>
 <section id="live-call" aria-label="好友通话" hidden>
  <p id="call-status" role="status"></p>
+ <p id="call-source" class="minor" hidden></p>
  <div id="call-video-stage" hidden>
   <video id="call-remote" aria-label="对方画面" aria-hidden="true" autoplay playsinline></video>
   <div id="call-peer-card" aria-hidden="true">

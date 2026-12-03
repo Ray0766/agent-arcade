@@ -133,6 +133,7 @@ export function mountLiveCalls({api,account,goChat,chat,peerAvatar}){
     const compactHadFocus=compact.contains(document.activeElement);
     if(old)dismissed=old.id;
     active=null;
+    showCallSource();
     if(old)invalidateRemoteFrame(old);
     clearTimeout(old?.deadline);
     old?.pc?.close();
@@ -327,6 +328,11 @@ export function mountLiveCalls({api,account,goChat,chat,peerAvatar}){
       if(active===c)await send({action:'signal',id:c.id,sdp:pc.localDescription.sdp},c.account);
     }catch(error){if(active===c)end(mediaError(error));}
   }
+  function showCallSource(source){
+    const note=get('call-source');
+    note.hidden=source===undefined;
+    note.textContent=source?'关于这条消息 · '+source.text:source===null?'原消息已不可查看':'';
+  }
   function apply(data){
     if(!data){if(active)reset('通话已结束。');return;}
     if(data.id===dismissed)return;
@@ -342,6 +348,7 @@ export function mountLiveCalls({api,account,goChat,chat,peerAvatar}){
       get('call-play').hidden=true;
     }
     const c=active;
+    showCallSource(data.source);
     updateRemoteCamera(c,data.remoteCamera);
     if(!data.accepted)return;
     if(!c.deadline&&!c.started){
@@ -374,7 +381,7 @@ export function mountLiveCalls({api,account,goChat,chat,peerAvatar}){
       if(rev===revision&&active&&Date.now()-(active.lastSeen??0)>45000)end('与通话服务的连接已中断。');
     }finally{polling=false;}
   }
-  async function dial(kind,missedCall){
+  async function dial(kind,missedCall,sourceMessageId){
     if(active||dialing)return;
     if(!device||!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection){
       controls('请使用本机入口或 HTTPS，并允许访问通话设备。',{terminal:true});return;
@@ -384,9 +391,10 @@ export function mountLiveCalls({api,account,goChat,chat,peerAvatar}){
     dialing=true;
     try{
       const request=missedCall?{action:'redial',id:missedCall,chat:chat()}:{action:'dial',kind,chat:chat()};
+      if(!missedCall&&sourceMessageId)request.sourceMessageId=sourceMessageId;
       const {call}=await send(request,who);
       if(rev===revision)apply(call);
-    }catch(error){if(rev===revision)reset(error.message==='call_busy'?'已有通话，请稍后重拨。':'无法呼叫，请确认好友关系和网络。');}
+    }catch(error){if(rev===revision)reset(error.message==='call_source'?'原消息已不可查看。':error.message==='call_busy'?'已有通话，请稍后重拨。':'无法呼叫，请确认好友关系和网络。');}
     finally{if(revision===rev)dialing=false;}
   }
   for(const kind of ['audio','video'])get('call-'+kind).onclick=()=>void dial(kind);
@@ -418,5 +426,5 @@ export function mountLiveCalls({api,account,goChat,chat,peerAvatar}){
   window.addEventListener('hashchange',placeCompact);
   window.addEventListener('pagehide',()=>end());
   setInterval(()=>{if(active)void poll();},900);
-  return {poll,reset,redial:id=>dial(undefined,id)};
+  return {poll,reset,dialFromMessage:(kind,id)=>dial(kind,undefined,id),redial:id=>dial(undefined,id)};
 }
