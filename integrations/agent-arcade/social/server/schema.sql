@@ -343,7 +343,7 @@ END;
 CREATE TABLE IF NOT EXISTS message_reactions (
   message INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
   account TEXT NOT NULL REFERENCES users(number) ON DELETE CASCADE,
-  emoji TEXT NOT NULL CHECK(emoji IN ('👍','😂','❤️','😮','👏')),
+  emoji TEXT NOT NULL CHECK(emoji IN ('馃憤','馃槀','鉂わ笍','馃槷','馃憦')),
   PRIMARY KEY (message,account,emoji)
 );
 CREATE TRIGGER IF NOT EXISTS clear_removed_message_reactions
@@ -573,3 +573,12 @@ CREATE TABLE IF NOT EXISTS bothouse_private_replies (
   reply_ctx TEXT NOT NULL, session_key TEXT, observation TEXT
 );
 CREATE INDEX IF NOT EXISTS bothouse_private_waiting ON bothouse_private_replies(owner_pid) WHERE state='waiting';
+
+CREATE TABLE IF NOT EXISTS bothouse_private_parts (
+  message INTEGER NOT NULL REFERENCES bothouse_private_replies(message) ON DELETE CASCADE,
+  part INTEGER NOT NULL CHECK(part BETWEEN 1 AND 32), digest TEXT NOT NULL,
+  PRIMARY KEY(message,part)
+);
+CREATE TABLE IF NOT EXISTS bothouse_private_protocol_errors (
+  message INTEGER PRIMARY KEY REFERENCES bothouse_private_replies(message) ON DELETE CASCADE
+);

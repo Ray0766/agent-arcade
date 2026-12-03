@@ -107,7 +107,7 @@ def is_bridge_role(row):
     return row.get("source") in (None, "", "bridge")
 
 
-def private_replies(ws, ref, session, deadline, emit, message_id=None):
+def private_replies(ws, ref, session, deadline, emit, message_id=None, negotiated=False):
     # Stock Bridge sends independent frames, including TTS after the text.
     # Neither reply nor typing_stop acknowledges the last frame of a turn.
     count = 0
@@ -129,6 +129,19 @@ def private_replies(ws, ref, session, deadline, emit, message_id=None):
         if row.get("reply_ctx") != ref or row.get("session_key") != session:
             continue
         kind = row.get("type")
+        if negotiated:
+            if row.get("msg_id") != message_id or kind not in ("private_text_turn", "reply"):
+                continue
+            if kind == "private_text_turn":
+                frame = {key: row.get(key) for key in ("event", "parts", "outcome")}
+            else:
+                frame = {"event": "part", "part": row.get("part"), "text": row.get("content")}
+                if (row.get("format") != "text" or not isinstance(frame["text"], str)
+                        or not frame["text"].strip() or len(frame["text"]) > 4000):
+                    frame = {"event": "invalid"}
+            emit(frame)
+            count += 1
+            continue
         if kind == "reply":
             text = row.get("content")
             if not isinstance(text, str) or not text.strip() or len(text) > 4000:
@@ -213,6 +226,7 @@ def run(file, request):
         raise ValueError("changed task recipient")
     platform = "arcade-" + secrets.token_hex(10)
     tracked = request["action"] == "chat" and request.get("direct") is True and request.get("tracked") is True
+    offer = tracked and not request["text"].lstrip().startswith("/")
     ref = request["receiptRef"] if tracked else secrets.token_hex(16)
     route = bridge.get("path") or "/bridge/ws"
     if not route.startswith("/") or "?" in route or "#" in route:
@@ -220,11 +234,13 @@ def run(file, request):
     url = "ws://127.0.0.1:" + str(bridge.get("port") or 9810) + route
     with connect(url, additional_headers={"Authorization": "Bearer " + bridge["token"]},
                  open_timeout=3, close_timeout=1, max_size=1024 * 1024, proxy=None) as ws:
-        ws.send(json.dumps({"type": "register", "platform": platform, "capabilities": ["text"],
+        ws.send(json.dumps({"type": "register", "platform": platform, "capabilities": ["text", "private_text_turn_v1"] if offer else ["text"],
                             "metadata": {"control_plane": ["capabilities_snapshot_v1"]}}))
         ack = json.loads(ws.recv(timeout=3))
         if ack.get("type") != "register_ack" or ack.get("ok") is not True:
             raise ValueError("registration failed")
+        accepted = ack.get("accepted_capabilities", [])
+        negotiated = offer and isinstance(accepted, list) and "private_text_turn_v1" in accepted
         snapshot = json.loads(ws.recv(timeout=3))
         if snapshot.get("type") != "capabilities_snapshot" or snapshot.get("v") != 1:
             raise ValueError("unknown bridge")
@@ -245,15 +261,15 @@ def run(file, request):
         try:
             if tracked:
                 receipt = dict(msg_id=str(request["messageId"]), session_key=session, reply_ctx=ref)
-                print(json.dumps(dict(receipt, receipt="bound")), flush=True)
+                print(json.dumps(dict(receipt, receipt="bound", negotiated=negotiated)), flush=True)
             ws.send(json.dumps(dict(type="message", project=target, msg_id=str(request["messageId"]),
                                     user_id=upstream_user, session_key=session, reply_ctx=ref,
                                     direct=request["direct"], mentioned=not request["direct"],
-                                    from_bot=False, content=request["text"])))
+                                    from_bot=False, content=request["text"], **({"receipt_mode":"private_text_turn_v1"} if negotiated else {}))))
             if tracked:
                 private_replies(ws, ref, session, time.monotonic() + 300,
                                 lambda frame: print(json.dumps(dict(receipt, receipt="reply", **frame)), flush=True),
-                                str(request["messageId"]))
+                                str(request["messageId"]), negotiated)
                 return {}
             heartbeat = time.monotonic() + 30
             while deadline is None or time.monotonic() < deadline:

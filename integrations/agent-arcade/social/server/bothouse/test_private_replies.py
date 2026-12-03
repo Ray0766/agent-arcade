@@ -53,14 +53,15 @@ class PrivateRepliesTest(unittest.TestCase):
                 last = outbound[-1]
                 if not getattr(self, "ack", False):
                     self.ack = True
-                    return '{"type":"register_ack","ok":true}'
+                    return json.dumps(dict(type="register_ack", ok=True,
+                                           accepted_capabilities=["private_text_turn_v1"] if mid==42 else []))
                 if not getattr(self, "snapshot", False):
                     self.snapshot = True
                     return '{"type":"capabilities_snapshot","v":1,"projects":[{"project":"books"}]}'
                 if not getattr(self, "answered", False):
                     self.answered = True
                     return json.dumps(dict(type="reply", reply_ctx=last["reply_ctx"],
-                                           session_key=last["session_key"], content="合成回答"))
+                                           session_key=last["session_key"], msg_id=last["msg_id"], format="text", part=1, content="合成回答"))
                 clock[0] += timeout
                 raise TimeoutError()
         fake = types.ModuleType("websockets.sync.client")
@@ -82,6 +83,9 @@ class PrivateRepliesTest(unittest.TestCase):
                     instance.run(descriptor, request)
                 bound, reply = map(json.loads,out.getvalue().splitlines())
                 sent = next(row for row in outbound if row.get("msg_id")==str(mid))
+                self.assertEqual(sent.get("receipt_mode"),"private_text_turn_v1" if mid==42 else None)
+                self.assertEqual(bound["negotiated"],mid==42)
+                self.assertEqual(reply.get("part"),1 if mid==42 else None)
                 self.assertEqual(sent["reply_ctx"],request["receiptRef"])
                 for key in ["msg_id","session_key","reply_ctx"]:
                     self.assertEqual(bound[key],sent[key])
