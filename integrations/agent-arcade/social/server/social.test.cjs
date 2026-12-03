@@ -29,6 +29,95 @@ function client(base) {
   };
 }
 
+const reactionChoices = ['👍','😂','❤️','😮','👏'];
+const legacyReactions = ['馃憤','馃槀','鉂わ笍','馃槷','馃憦'];
+const legacyReactionSql = `CREATE TABLE message_reactions (
+  message INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  account TEXT NOT NULL REFERENCES users(number) ON DELETE CASCADE,
+  emoji TEXT NOT NULL CHECK(emoji IN ('馃憤','馃槀','鉂わ笍','馃槷','馃憦')),
+  PRIMARY KEY (message,account,emoji)
+)`;
+
+test('reaction choices survive opening fresh, #426 and healthy databases',async t=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'arcade-reaction-upgrade-'));
+  const filename=path.join(dir,'social.sqlite');
+  let store,server,base;
+  async function stop(){
+    if(server){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));server=null;}
+    if(store){store.db.close();store=null;}
+  }
+  async function start(){
+    store=new SocialStore(filename);
+    server=createServer(store).listen(0,'127.0.0.1');
+    await once(server,'listening');
+    base='http://127.0.0.1:'+server.address().port;
+  }
+  t.after(async()=>{await stop();await fs.rm(dir,{recursive:true,force:true});});
+  await start();
+  const a=client(()=>base),b=client(()=>base),author='walk_owner',reader='walk_reader';
+  for(const [call,number] of [[a,author],[b,reader]])
+    await call('/register',{number,displayName:number,password:'synthetic only'});
+  await b('/friend-requests/'+(await a('/friend-requests',{number:reader})).request.id+'/accept',{});
+  const {conversation:{id}}=await a('/groups',{title:'周末散步组',memberNumbers:[reader]});
+  const route='/conversations/'+id+'/messages';
+  const {message}=await a(route,{text:'十点在北门集合',clientId:'walk-question'});
+  const endpoint=route+'/'+message.id+'/reaction';
+  async function react(call,account,emoji,active){
+    const {reactionUpdates}=await call(endpoint,{expectedAccount:account,revision:store.access(account,id).membershipRevision,emoji,active});
+    return reactionUpdates[message.id];
+  }
+  async function cycle(){
+    for(let i=0;i<reactionChoices.length;i++){
+      const emoji=reactionChoices[i];
+      const rows=await react(b,reader,emoji,true);
+      assert.ok(rows.some(r=>r.emoji===emoji&&r.mine));
+      if(i)assert.ok(!(await react(b,reader,reactionChoices[i-1],false)).some(r=>r.emoji===reactionChoices[i-1]&&r.mine));
+    }
+    assert.ok(!(await react(b,reader,'👏',false)).some(r=>r.mine));
+    const history=await a(route);
+    assert.equal(history.messages.find(m=>m.id===message.id).text,'十点在北门集合');
+  }
+  await cycle();
+  const tableSql=()=>store.one("SELECT sql FROM sqlite_schema WHERE name='message_reactions'").sql.replaceAll('\r\n','\n');
+  const healthySql=tableSql();
+  store.db.exec('DROP TABLE message_reactions;'+legacyReactionSql);
+  for(const emoji of legacyReactions)store.run('INSERT INTO message_reactions VALUES(?,?,?)',message.id,author,emoji);
+  await stop();await start();
+  assert.equal(tableSql(),healthySql);
+  assert.deepEqual(store.all('SELECT emoji FROM message_reactions WHERE account=? ORDER BY rowid',author).map(r=>r.emoji),reactionChoices);
+  assert.deepEqual(store.all('PRAGMA foreign_key_check'),[]);
+  await cycle();
+  // A normal database must not be rebuilt on the next open.
+  store.db.exec('CREATE INDEX reaction_fixture_index ON message_reactions(account)');
+  await stop();await start();
+  assert.ok(store.one("SELECT 1 FROM sqlite_schema WHERE name='reaction_fixture_index'"));
+  assert.equal((await react(a,author,'👏',false)).length,4);
+  store.run('UPDATE messages SET removed=1 WHERE id=?',message.id);
+  assert.equal(store.one('SELECT count(*) AS n FROM message_reactions').n,0);
+});
+
+test('unrecognized reaction data survives a failed #426 upgrade',async t=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'arcade-reaction-rollback-'));
+  const file=path.join(dir,'social.sqlite');
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  const store=new SocialStore(file);
+  try{
+    store.register('walker','散步伙伴','human','fixture');
+    store.run("INSERT INTO chats(id,type,created) VALUES('walk','group','fixture')");
+    store.run("INSERT INTO messages(id,chat,sender,nonce,body,created) VALUES(1,'walk','walker','one','原文','fixture')");
+    store.db.exec('DROP TABLE message_reactions;'+legacyReactionSql+'; PRAGMA ignore_check_constraints=ON');
+    for(const emoji of [legacyReactions[0],'未知回应'])
+      store.run("INSERT INTO message_reactions VALUES(1,'walker',?)",emoji);
+  }finally{store.db.close();}
+  assert.throws(()=>new SocialStore(file),/CHECK constraint failed/);
+  const db=new DatabaseSync(file);
+  try{
+    assert.equal(db.prepare("SELECT sql FROM sqlite_schema WHERE name='message_reactions'").get().sql,legacyReactionSql);
+    assert.deepEqual(db.prepare('SELECT emoji FROM message_reactions ORDER BY rowid').all().map(r=>r.emoji),[legacyReactions[0],'未知回应']);
+    assert.equal(db.prepare('SELECT body FROM messages WHERE id=1').get().body,'原文');
+  }finally{db.close();}
+});
+
 test('authorized AI direct messages are isolated, durable and idempotent across two accounts',async t=>{
   const {createServer:mockServer}=require('node:http');
   const {createDeepSeekProvider}=require('./ai-deepseek.cjs');
