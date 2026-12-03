@@ -29,6 +29,7 @@ let socialVisible=true;
 let dialogDismiss;
 const pollVotes=new Map();
 const groupEventResponses=new Map();
+let seatWatchMutation=0;
 const readThrough=new Map(), readFlights=new Map();
 let inlineVoice, messageAction;
 let feedScope='friends', feedCursor=null, feedRead=0, pendingPost;
@@ -615,7 +616,7 @@ function renderDirectory() {
   actions.replaceChildren();
   if(tab==='messages') {
     if(!startMenu)actions.append(button('发起群聊',()=>showMemberPicker()),button('添加朋友',showSearch));
-    actions.append(eventChangeEntry());
+    actions.append(eventChangeEntry(),seatOpeningEntry());
     const directNames=new Map();
     for(const item of conversations) {
       if(item.type!=='direct')continue;
@@ -2301,6 +2302,7 @@ async function syncHistory(loadOlder=false) {
     const pending=messages.find(row=>!row.removed&&row.aiReply==='pending');
     const after=pending?Math.min(pending.id-1,historyAfter):historyAfter;
     const cursor=loadOlder?'before='+(context?.messages??messages)[0].id:'after='+after;
+    const seatWatchAtStart=seatWatchMutation;
     const reactionIds=loadOlder?'':visibleReactionIds(), reactionAtStart=reactionMutation;
     const data=await api(thread(id)+'/messages?'+cursor+'&limit='+pageSize+'&removedAfter='+moderationCursor+
       (reactionIds?'&reactionIds='+reactionIds:'')+
@@ -2324,7 +2326,7 @@ async function syncHistory(loadOlder=false) {
     const nearEnd=historyView.scrollHeight-historyView.scrollTop-historyView.clientHeight<100;
     merge(data.messages,loadOlder?'prepend':nearEnd?'end':'keep',data.moderation?.removedIds,loadOlder&&!!context);
     const pollChanged=applyPollUpdates(data.pollUpdates);
-    const eventChanged=applyGroupEventUpdates(data.eventUpdates);
+    const eventChanged=seatWatchAtStart===seatWatchMutation&&applyGroupEventUpdates(data.eventUpdates);
     if(pollChanged||eventChanged)renderHistory('keep');
     if(reactionAtStart===reactionMutation)applyReactionUpdates(data.reactionUpdates);
     if(!loadOlder&&nearEnd)void acknowledgeRead();
@@ -2348,7 +2350,10 @@ async function syncHistory(loadOlder=false) {
 }
 async function sync() {
   if(!user||syncFlight) return;
-  if(tab==='messages'&&!chat&&!document.hidden)void refreshEventChangeBadge();
+  if(tab==='messages'&&!chat&&!document.hidden){
+    void refreshEventChangeBadge();
+    void refreshSeatOpenings();
+  }
   const epoch=generation, lock={};
   syncFlight=lock;
   try {
@@ -4808,6 +4813,84 @@ function eventListControl(event,onOpen,tag){
   return open;
 }
 
+let seatOpeningBadge;
+function seatOpeningEntry(){
+  const control=button('活动有空位',showSeatOpenings,'');
+  control.dataset.seatOpenings='';
+  control.setAttribute('aria-haspopup','dialog');
+  control.hidden=seatOpeningBadge?.account!==user.number||seatOpeningBadge.epoch!==generation||!seatOpeningBadge.available;
+  return control;
+}
+function readSeatOpenings(account,before){
+  const params=new URLSearchParams({account});
+  if(before)params.set('before',before);
+  return api('/group-event-seat-reminders?'+params,undefined,{expectedAccount:account});
+}
+async function refreshSeatOpenings(){
+  if(seatOpeningBadge?.account!==user.number||seatOpeningBadge.epoch!==generation)
+    seatOpeningBadge={account:user.number,epoch:generation,available:false,pending:false};
+  const state=seatOpeningBadge;
+  if(state.pending)return;
+  state.pending=true;
+  try{
+    const page=await readSeatOpenings(state.account);
+    state.available=page.items.length>0;
+  }catch{state.available=false;}
+  finally{
+    state.pending=false;
+    const control=$('[data-seat-openings]');
+    if(state===seatOpeningBadge&&state.account===user?.number&&state.epoch===generation&&control)control.hidden=!state.available;
+  }
+}
+function showSeatOpenings(){
+  const account=user?.number,epoch=generation,visit=chatVisit;
+  if(!account)return;
+  const status=el('p','正在读取空位…','minor'),list=el('ul',null,'history-search-results my-group-events');
+  status.setAttribute('role','status');
+  const more=button('加载更多',()=>void load(true)),refresh=button('刷新',()=>void load(false));
+  const actions=el('div',null,'actions');actions.append(refresh,more);
+  more.hidden=true;
+  const scope=openDialog('活动有空位',[status,list,actions]);
+  const current=()=>dialog.open&&scope===dialogGeneration&&account===user?.number&&epoch===generation&&visit===chatVisit;
+  let next,busy=false;
+  async function load(append){
+    if(!current()||busy||append&&!next)return;
+    busy=true;
+    try{
+      const page=await readSeatOpenings(account,append?next:undefined);
+      if(!current())return;
+      if(!append)list.replaceChildren();
+      for(const item of page.items){
+        const line=el('li');
+        line.append(eventListControl(item,open,'可报 '+item.available+' 人'));list.append(line);
+      }
+      next=page.nextBefore;more.hidden=!next;
+      status.textContent=list.childElementCount?'点活动查看最新人数，再决定是否参加。':'目前没有空位提醒。';
+    }catch(error){if(current())status.textContent=textError(error);}
+    finally{busy=false;}
+  }
+  async function open(item,control){
+    if(!current()||busy)return;
+    busy=true;control.disabled=true;
+    try{
+      const params=new URLSearchParams({account,around:item.messageId});
+      const page=await api(thread(item.chatId)+'/history-search?'+params,undefined,{expectedAccount:account});
+      if(!current())return;
+      const event=page.messages.find(row=>row.id===item.messageId&&!row.removed)?.event;
+      if(page.anchor!==item.messageId||!event?.mySeatWatch||event.cancelledAt||
+        Date.parse(event.startsAt)<=Date.now())throw Error('unknown_event');
+      closeDialog();
+      await goChat(item.chatId,false,account,{historyTarget:page,preserveRead:true});
+    }catch(error){
+      if(!current())return;
+      if([403,404,409].includes(error.status)||error.message==='unknown_event'){
+        control.closest('li')?.remove();status.textContent='这条提醒已失效。';
+      }else status.textContent=textError(error);
+    }finally{busy=false;control.disabled=false;}
+  }
+  void load(false);
+}
+
 let eventChangeBadge;
 function currentEventBadge(){
   if(eventChangeBadge?.account!==user.number||eventChangeBadge.epoch!==generation){
@@ -5028,6 +5111,7 @@ function groupEventDate({startsAt,timeZone,timeZoneLabel}){
   return {main:weekday+' '+clock,detail:fullDate+' · '+(zone||timeZone)};
 }
 function groupEventError(error){
+  if(error.message==='event_seat_changed')return '座位情况已变化，请按原卡的最新人数操作。';
   if(error.message==='event_full')return '名额刚满，你这次没有报上。';
   if(error.message==='event_registration_changed')return '报名已变化，请核对当前活动后再确认到场。';
   if(error.message==='event_invalid')return '请检查活动名称、集合时间和地点。';
@@ -5083,6 +5167,12 @@ function groupEventCard(message){
     change.dataset.eventAction=message.id;
     if(state?.busy)change.setAttribute('aria-disabled','true');
     response.append(change);
+    if(limited&&!event.myAttending&&Date.parse(event.startsAt)>Date.now()&&(remaining===0||event.mySeatWatch)){
+      const watch=button(event.mySeatWatch?'取消空位提醒':'有空位时提醒我',
+        ()=>void changeGroupEventResponse(message.id,'seat-watch',!event.mySeatWatch),'outline');
+      watch.disabled=Boolean(state?.busy);
+      response.append(watch);
+    }
     if(event.canEdit)response.append(button('更正时间或地点',()=>openGroupEventForm(message),'text-button'),
       button('取消整场活动',()=>confirmGroupEventCancel(message),'text-button'));
   }
@@ -5140,7 +5230,8 @@ function applyGroupEventUpdates(updates){
   const before=visibleHistory();
   const update=rows=>rows.map(row=>{
     const latest=updates[row.id];
-    if(!row.event||row.removed||!(latest?.version>row.event.version))return row;
+    if(!row.event||row.removed||!latest||latest.version<row.event.version)return row;
+    if(latest.version===row.event.version&&Boolean(latest.mySeatWatch)===Boolean(row.event.mySeatWatch))return row;
     const pending=groupEventResponses.get(row.id);
     if(latest.cancelledAt||(pending?.seatFull&&latest.total<latest.capacity)||pending?.error&&(latest[pending.field]===pending.value||
       pending.field==='myArrived'&&latest.myRegistration!==pending.registration))groupEventResponses.delete(row.id);
@@ -5225,7 +5316,8 @@ async function changeGroupEventResponse(id,action,value){
   const context=groupMessageContext();
   const row=visibleHistory().find(item=>item.id===id&&!item.removed);
   const previous=groupEventResponses.get(id);
-  const arrival=action==='arrival',field=arrival?'myArrived':'myAttending';
+  const arrival=action==='arrival',watch=action==='seat-watch';
+  const field=watch?'mySeatWatch':arrival?'myArrived':'myAttending';
   const registration=arrival?row?.event?.myRegistration:undefined;
   if(!context||!row?.event||row.event.cancelledAt||previous?.busy||row.event[field]===value||arrival&&!registration)return;
   const clientId=previous?.field===field&&!previous.seatFull&&previous.value===value&&previous.registration===registration?previous.clientId:clientNonce();
@@ -5235,11 +5327,12 @@ async function changeGroupEventResponse(id,action,value){
   const {account,revision}=context;
   let restoreCard=false;
   try{
-    const payload=arrival?{arrived:value,registration}:{attending:value};
-    const result=!arrival&&value?await joinReviewedGroupEvent(context,id,state,row.event,previous?.clientId===clientId?previous.attendanceReview:undefined):await api(thread(context.id)+'/messages/'+id+'/'+action,
+    const payload=watch?{watching:value}:arrival?{arrived:value,registration}:{attending:value};
+    const result=action==='attendance'&&value?await joinReviewedGroupEvent(context,id,state,row.event,previous?.clientId===clientId?previous.attendanceReview:undefined):await api(thread(context.id)+'/messages/'+id+'/'+action,
       {expectedAccount:account,membershipRevision:revision,clientId,...payload},{expectedAccount:account});
     if(!context.current())return;
     groupEventResponses.delete(id);
+    if(watch)++seatWatchMutation;
     if(result)applyGroupEventUpdates({[id]:result.event});
     else restoreCard=true;
   }catch(error){
@@ -5252,7 +5345,7 @@ async function changeGroupEventResponse(id,action,value){
       if(state.seatFull&&latest?.version>row.event.version&&latest.total<latest.capacity)
         state.error='刚才没有报上，当前已有空位，可以再次点「参加」。';
     }
-    if(['unknown_event','event_session','event_registration_changed','event_cancelled','event_full'].includes(error.message))void sync();
+    if(['unknown_event','event_session','event_registration_changed','event_cancelled','event_full','event_seat_changed'].includes(error.message))void sync();
   }finally{
     if(context.current()){
       state.busy=false;
