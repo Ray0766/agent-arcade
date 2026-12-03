@@ -6,6 +6,9 @@ import './courtyard-reading.css';
 
 type Resident = Pick<NearbyResidentAction, 'id' | 'name'>;
 type ReadingStatus = 'reading' | 'working' | 'left';
+export type ReadingReplyAction = 'status'|'dock'|'fold'|'open'|'read';
+export type ReadingReplyState = {state:'none'|'folded'|'ready'|'done'; planetName?:string};
+export type ReadingReplyPhase = 'fold'|'letter'|'point';
 
 const endings = {
   dock: {
@@ -46,6 +49,15 @@ export class CourtyardReading {
   private offered: Resident | null = null;
   private reader: Resident | null = null;
   private page: CourtyardIllustration = 'fork';
+  private readonly foldButton = document.createElement('button');
+  private readonly openReply = document.createElement('button');
+  private readonly readReply = document.createElement('button');
+  private readonly replyNotice = document.createElement('p');
+  private replyScope?:AbortController;
+  private reply?:ReadingReplyState;
+  private drawingReply?:ReadingReplyPhase;
+  private pendingReply = false;
+  private initialReply?:Promise<void>;
 
   constructor(private readonly actions: {
     offer: () => Resident | null;
@@ -54,6 +66,8 @@ export class CourtyardReading {
     end: () => void;
     notice: (text: string) => void;
     focusExploration: () => void;
+    reply?: (action:ReadingReplyAction,id:string,signal:AbortSignal,expectedName?:string)=>Promise<ReadingReplyState>;
+
   }) {
     this.openButton.id = 'courtyard-reading-start';
     this.openButton.type = this.closeButton.type = 'button';
@@ -70,9 +84,14 @@ export class CourtyardReading {
     bench.id = 'courtyard-reading-bench';
     dock.type = bench.type = 'button';
     this.choices.className = 'courtyard-reading-choices';
-    this.choices.append(dock, bench);
+    this.openReply.id = 'courtyard-reading-open-fold';
+    this.foldButton.id = 'courtyard-reading-fold';
+    this.readReply.id = 'courtyard-reading-read-reply';
+    this.openReply.type = this.foldButton.type = this.readReply.type = 'button';
+    this.replyNotice.setAttribute('role','status');
+    this.choices.append(dock, bench, this.openReply);
     this.story.append(this.title, this.image, this.prose);
-    this.panel.append(header, this.introduction, this.choices, this.story);
+    this.panel.append(header, this.introduction, this.choices, this.story, this.foldButton, this.readReply, this.replyNotice);
     document.body.append(this.panel);
 
     this.openButton.onclick = () => {
@@ -90,11 +109,18 @@ export class CourtyardReading {
       bench.textContent = zh ? '在长椅等一会儿' : 'Wait at the bench';
       this.story.hidden = true;
       this.introduction.hidden = this.choices.hidden = this.panel.hidden = false;
+      this.replyScope = new AbortController();
+      this.replyNotice.textContent = '';
+      this.paintReply();
+      this.initialReply=this.replyAction('status');
       dock.focus({preventScroll:true});
     };
     dock.onclick = () => this.choose('dock');
     bench.onclick = () => this.choose('bench');
     this.closeButton.onclick = () => this.close();
+    this.foldButton.onclick = () => { if(!this.foldButton.hidden)void this.replyAction('fold'); };
+    this.openReply.onclick = () => { if(!this.openReply.hidden)void this.replyAction('open'); };
+    this.readReply.onclick = () => { if(!this.readReply.hidden)void this.replyAction('read'); };
     this.panel.addEventListener('keydown', event => {
       if (event.key !== 'Escape') return;
       event.stopPropagation();
@@ -106,9 +132,63 @@ export class CourtyardReading {
   get active() { return this.reader !== null; }
   get illustration() { return this.page; }
   get residentId() { return this.reader?.id; }
+  get replyPhase() { return this.drawingReply; }
+
+  private paintReply() {
+    this.openReply.textContent = this.zh ? '翻开折角页' : 'Open the folded page';
+    this.foldButton.textContent = this.zh ? '下次我来念' : 'I’ll say it next time';
+    const name=this.reply?.planetName;
+    this.readReply.textContent = this.zh ? `我来念：${name??''}` : `I’ll say it: ${name??''}`;
+    this.openReply.hidden = this.page !== 'fork' || this.reply?.state !== 'ready';
+    this.foldButton.hidden = this.page !== 'dock' || this.reply?.state !== 'none' || !!this.drawingReply;
+    this.readReply.hidden = this.drawingReply !== 'letter' || !name;
+    this.foldButton.disabled = this.openReply.disabled = this.readReply.disabled = this.pendingReply;
+    this.replyNotice.hidden = !this.replyNotice.textContent;
+  }
+
+  private async replyAction(action:ReadingReplyAction) {
+    const scope=this.replyScope, id=this.reader?.id, before=this.page;
+    if(!scope || !id || !this.actions.reply || this.pendingReply || this.actions.status() !== 'reading')return;
+    const expectedName=action==='read' ? this.reply?.planetName : undefined;
+    this.pendingReply=true;
+    this.replyNotice.textContent='';
+    this.paintReply();
+    try {
+      const result=await this.actions.reply(action,id,scope.signal,expectedName);
+      if(this.replyScope!==scope || this.reader?.id!==id || this.page!==before || this.actions.status()!=='reading')return;
+      this.reply=result;
+      if(action==='fold' && result.state==='folded'){
+        this.drawingReply='fold';
+        this.replyNotice.textContent=this.zh?'折角留好了。下次先看木牌上的名字，再来找我。':'The corner is folded. Next time, read the wooden sign before you come to find me.';
+        this.closeButton.focus({preventScroll:true});
+      } else if(action==='open' && result.state==='ready' && result.planetName){
+        this.drawingReply='letter';
+        this.introduction.hidden=this.choices.hidden=true;
+        this.replyNotice.textContent=this.zh?'这一页还在等你把木牌上的名字念完。':'This page is still waiting for you to say the name on the sign.';
+      } else if(action==='read' && result.state==='done'){
+        this.drawingReply='point';
+        this.replyNotice.textContent=this.zh?`「${result.planetName??expectedName}」。这一回，信总算写完了。`:`“${result.planetName??expectedName}.” This time, the letter is finished.`;
+        this.closeButton.focus({preventScroll:true});
+      }
+    } catch {
+      if(this.replyScope===scope && this.actions.status()==='reading' && action!=='status' && action!=='dock'){
+        this.replyNotice.textContent=this.zh?'没能确认这一步。请再核对木牌上的名字，或稍后重试。':'That step was not confirmed. Check the name on the sign or try again.';
+      }
+    } finally {
+      if(this.replyScope===scope){
+        this.pendingReply=false;
+        this.paintReply();
+        if(action==='open' && this.drawingReply==='letter' && !this.readReply.hidden)
+          this.readReply.focus({preventScroll:true});
+      }
+    }
+  }
 
   private choose(key: keyof typeof endings) {
     if (!this.reader || !this.story.hidden || this.actions.status() !== 'reading') return;
+    // Choices remain independently available while the optional status fetch is in flight.
+    this.reply=undefined;
+    this.replyNotice.textContent='';
     this.page = key;
     const ending = endings[key];
     const copy = this.zh ? ending.zh : ending.en;
@@ -118,11 +198,22 @@ export class CourtyardReading {
     this.prose.textContent = copy.story;
     this.introduction.hidden = this.choices.hidden = true;
     this.story.hidden = false;
+    this.paintReply();
+    const scope=this.replyScope;
+    if(key==='dock')void this.initialReply?.then(()=>{
+      if(this.replyScope===scope && this.page==='dock')return this.replyAction('dock');
+    });
     this.closeButton.focus({preventScroll:true});
   }
 
   private close() {
     const restoreFocus = this.panel.contains(document.activeElement);
+    this.replyScope?.abort();
+    this.replyScope=undefined;
+    this.initialReply=undefined;
+    this.reply=undefined;
+    this.pendingReply=false;
+    this.drawingReply=undefined;
     this.reader = null;
     this.panel.hidden = true;
     this.actions.end();
