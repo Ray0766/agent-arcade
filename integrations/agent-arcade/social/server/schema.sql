@@ -565,3 +565,11 @@ CREATE TABLE IF NOT EXISTS bothouse_task_claims (
   PRIMARY KEY(prompt,attempt)
 );
 CREATE INDEX IF NOT EXISTS bothouse_work_due ON bothouse_work_orders(state,next_check);
+
+CREATE TABLE IF NOT EXISTS bothouse_private_replies (
+  message INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+  state TEXT NOT NULL CHECK(state IN ('waiting','replied','interrupted','offline')),
+  expires INTEGER NOT NULL, owner_pid INTEGER NOT NULL,
+  reply_ctx TEXT NOT NULL, session_key TEXT
+);
+CREATE INDEX IF NOT EXISTS bothouse_private_waiting ON bothouse_private_replies(owner_pid) WHERE state='waiting';
