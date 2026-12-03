@@ -22,6 +22,16 @@ type Site = {
   bedPalettes?: PlanetView['courtyardBedPalettes'];
   getModel(id: string): T.Object3D | undefined;
 };
+export function nearDisplayedPot(vase: Vase, site: Pick<Site,'pose'|'world'>) {
+  const {world,pose}=site;
+  if(!pose.grounded)return false;
+  const up=new T.Vector3(...pose.position);
+  const point=vase.model.getWorldPosition(new T.Vector3());
+  const eye=up.clone().multiplyScalar(pose.radius+.92);
+  point.addScaledVector(point.clone().normalize(),.24);
+  return up.angleTo(point)*world.baseRadius<=1.85 &&
+    world.cameraDistance(eye,point,.035)+.07>=eye.distanceTo(point);
+}
 const defaultFlowers: Arrangement = { main: 'coral', accent: 'gold' };
 const flowers = {
   coral: ['珊瑚花', 'Coral flowers'],
@@ -232,13 +242,7 @@ export class VisitorFlowerBouquet {
     }
     this.vaseOffer = null;
     if (ready && this.committed && !this.vaseTrial && site?.pose.grounded && vase) {
-      const { world, pose } = site;
-      const up = new T.Vector3(...pose.position);
-      const point = vase.model.getWorldPosition(new T.Vector3());
-      const eye = up.clone().multiplyScalar(pose.radius + .92);
-      point.addScaledVector(point.clone().normalize(), .24);
-      const metres = up.angleTo(point) * world.baseRadius;
-      if (metres <= 1.85 && world.cameraDistance(eye, point, .035) + .07 >= eye.distanceTo(point)) this.vaseOffer = vase;
+      if (nearDisplayedPot(vase,site)) this.vaseOffer = vase;
     }
     this.tryVase.hidden = !this.vaseOffer;
   }

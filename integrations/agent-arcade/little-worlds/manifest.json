@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "660c4fa2eb50bd51d3543fb91d607626b1cac0a6",
-  "worldTree": "f58ac8c74a89608eb1faf2f5f470256f80f1cfeb",
-  "patchSHA256": "eed1693ee5ab5fd3ca9085d010497279fb5e045988df76bcc1ea8e4b3bbd3925",
+  "worldRevision": "b0fe4cea2acf2893e980907b6289700ffe61f6fe",
+  "worldTree": "f94f8a0eb44a185ee18d555b0d4ac009f06e10c4",
+  "patchSHA256": "20c9e27bba3f42f545d5e1207f3e3ed0a33b8c591c7aa150157a0d4b22faa755",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -829,8 +829,8 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "7ca057a8226381ad834761a580bd4b5e54d77ace",
-      "sha256": "7ed582c16356b89e24bb5aa6680ca9b9ac1598acf073390fb74f3dbd1de8997d"
+      "blob": "2bca524b78656549843de965bfdb3e657a5a0174",
+      "sha256": "cb7a9ec03bd61e2e3ece224444a430fbb0a19b2ccaff529345c97ecfa91e5eeb"
     },
     {
       "action": "M",
@@ -899,10 +899,10 @@
       "sha256": "12bdd59d549fcfef6ab08b975410cd789e519c641245d641269a4308fc356c8f"
     },
     {
-      "path": "src/client/pottery-sample-pickup.css",
       "action": "A",
-      "blob": "37d8cdb5c97cbdb6c07ab3b2270ea13fdb9b1d9d",
-      "sha256": "63196e1ef3657198ace248f53aa4029b56322aa955a6330356375fbe22b1ca88"
+      "path": "src/client/pottery-sample-pickup.css",
+      "blob": "e1a4e34b9febaec2c33992101c2f6e6e29891c97",
+      "sha256": "a7653b93bbc2c3ecf631b41928141d2c53e2039188f5a8cae5498289bdbffd0c"
     },
     {
       "path": "src/client/pottery-sample-pickup.ts",
@@ -1043,16 +1043,22 @@
       "sha256": "43ae685fe54f0d878f03ae4edcd233ef5048ad25dd016bf1228ad25671532641"
     },
     {
+      "action": "A",
+      "path": "src/client/visitor-display-pot.ts",
+      "blob": "18faa696e20daadec862ad4036b41d0a1ce4c1d5",
+      "sha256": "a8b96fff85c80734c4b5b58e8a380c365faab785bf7c3ba924e9cd5c92b1cd8e"
+    },
+    {
       "path": "src/client/visitor-flower-bouquet.css",
       "action": "A",
       "blob": "8e4d66fb06b4d0000adab6ca4892e52a83274bdd",
       "sha256": "9ab6a98534754b0b32719890d8d06486bd059fbbc523fe951c4e761a514b9088"
     },
     {
-      "path": "src/client/visitor-flower-bouquet.ts",
       "action": "A",
-      "blob": "c71c461320ab2909d16cbb0e51e321a0863627fc",
-      "sha256": "a5ce6841265b67f0dee758df492aaf6132f874e27fd5a7e81d60b83a8faa653a"
+      "path": "src/client/visitor-flower-bouquet.ts",
+      "blob": "75d054b59abd3bc23e7fc565d4f79038db5dcfcb",
+      "sha256": "f46beb197ad98fe25167f7c89003133032259805484a724a32eaac8844131aaf"
     },
     {
       "path": "src/client/visitor-hand-slot.ts",
