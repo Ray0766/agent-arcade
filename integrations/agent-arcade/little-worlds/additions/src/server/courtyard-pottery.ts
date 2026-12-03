@@ -82,12 +82,13 @@ export function courtyardPotteryStore(db: DatabaseSync) {
         return { version, pottery };
       });
     },
-    save(planetId: string, expectedRevision: number, expected: HomePottery | null, value: HomePottery | null) {
+    save(planetId: string, expectedRevision: number, expected: HomePottery | null, source: HomePottery | null | (() => HomePottery)) {
       transaction(() => {
         const previous = readPottery(planetId);
         const matches = previous ? !!expected && sameHomePottery(previous, expected) : expected === null;
         if (sceneRevision.get(planetId)?.revision !== expectedRevision || !matches)
           throw new RequestError(409, 'Your planet changed. Choose the pottery again.');
+        const value = typeof source === 'function' ? source() : source;
         if (value) {
           const { belly, mouth, glaze } = value;
           put.run(planetId, JSON.stringify({ belly, mouth, glaze }));

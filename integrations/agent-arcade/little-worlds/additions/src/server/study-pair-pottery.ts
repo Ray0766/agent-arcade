@@ -30,6 +30,10 @@ export function studyPairPottery(db:DatabaseSync) {
   return {
     register(f:PairPotteryFinal){register.run(f.workId,f.sampleVersion,f.designRevision,JSON.stringify(f.pottery),f.ownerId,f.guestId);},
     read,participant,
+    exhibitSource(id:string) {
+      const current = read(id);
+      return current && { version: current.workId, pottery: current.pottery };
+    },
     choose(id:string,work:string,intent:PotteryChoice,expected:string|null,active:()=>boolean) {
       db.exec('BEGIN IMMEDIATE');
       try {

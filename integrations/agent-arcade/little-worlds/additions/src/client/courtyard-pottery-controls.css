@@ -24,3 +24,35 @@
   font: inherit;
   font-size: .82rem;
 }
+
+#courtyard-pottery-study-preview {
+  margin: 0 0 9px;
+  padding: 7px;
+  border: 1px solid var(--ui-dialog-border);
+  border-radius: 7px;
+  background: var(--ui-chip);
+}
+
+#courtyard-pottery-study-preview canvas {
+  display: block;
+  width: 100%;
+  height: 114px;
+}
+
+#courtyard-pottery-study-preview canvas[hidden] { display: none; }
+
+#courtyard-pottery-study-preview p {
+  margin: 4px 0 7px;
+  font-size: .78rem;
+  line-height: 1.35;
+}
+
+
+/* Desktop builder keeps the exhibit and its inline confirmation reachable. */
+@media (min-width: 701px) {
+  #builder:has(#courtyard-pottery-tools:not([hidden])) {
+    max-height: max(0px, calc(100dvh - 124px));
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+  }
+}
