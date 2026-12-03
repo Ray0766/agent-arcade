@@ -477,9 +477,10 @@ class SocialStore {
       voice?{type:'voice',mime:'audio/wav',...voice}:file&&{type:'file',...file};
     const webResults=!r.removed&&r.nonce.startsWith('ai-reply-')&&
       this.one('SELECT sources FROM message_web_results WHERE message=?',r.id)?.sources;
-    const recalled=r.removed&&this.one('SELECT 1 FROM recalled_message_text WHERE message=?',r.id);
+    const recalledFile=r.removed&&this.one('SELECT 1 FROM recalled_message_files WHERE message=?',r.id);
+    const recalled=recalledFile||r.removed&&this.one('SELECT 1 FROM recalled_message_text WHERE message=?',r.id);
     return {id:r.id, conversationId:r.chat, sender:this.messagePerson(r.sender), clientId:r.nonce,
-      ...(recalled&&{recalled:true}),
+      ...(recalled&&{recalled:true}), ...(recalledFile&&{recalledKind:'file'}),
       ...(webResults&&{webResults:JSON.parse(webResults)}),
       text:r.removed ? (recalled?'[已撤回]':'[已移除]') : image?(drawing!==null?'[AI 绘图]':label?'[表情图]':'[图片]'):voice?'[语音]':file?'[文件] '+file.name:r.body,
       createdAt:r.created, removed:Boolean(r.removed),
@@ -764,8 +765,9 @@ class SocialStore {
         cursor = this.one('SELECT coalesce(max(id),0) AS cursor FROM message_removals WHERE chat=? AND message>?',id,chat.since).cursor;
       } else {
         const after = integer('removedAfter',0,0,Number.MAX_SAFE_INTEGER);
-        const events = this.all(`SELECT r.id,r.message,t.message IS NOT NULL AS recalled FROM message_removals r
+        const events = this.all(`SELECT r.id,r.message,(t.message IS NOT NULL OR f.message IS NOT NULL) AS recalled FROM message_removals r
           LEFT JOIN recalled_message_text t ON t.message=r.message
+          LEFT JOIN recalled_message_files f ON f.message=r.message
           WHERE r.chat=? AND r.id>? AND r.message>? ORDER BY r.id LIMIT 100`,
           id,after,chat.since);
         cursor = events.at(-1)?.id ?? after;
@@ -832,7 +834,7 @@ class SocialStore {
     const chat=this.writableChat(a,id);
     if(revision!==chat.membershipRevision)fail(409,'recall_session','账号或会话权限已变更，请重新打开会话');
     if(this.user(a).kind!=='human'||chat.type==='direct'&&this.user(chat.first_user===a?chat.second_user:chat.first_user).kind!=='human')
-      fail(403,'recall_unavailable','此会话不支持撤回文字消息');
+      fail(403,'recall_unavailable','此会话不支持撤回消息');
     const source=Number.isSafeInteger(message)&&this.one(
       'SELECT * FROM messages WHERE chat=? AND sender=? AND id=? AND id>?',id,a,message,chat.since);
     if(!source)fail(404,'unknown_message','没有找到该消息');
@@ -842,9 +844,14 @@ class SocialStore {
     const source=this.messageRecallSource(a,id,message,body);
     if(!source.removed){
       const view=this.message(source);
-      if(!source.body.trim()||view.attachment||view.task||view.imageQuestion)
-        fail(403,'recall_unavailable','仅支持撤回本人发送的普通文字消息');
-      this.run('INSERT INTO recalled_message_text(message,body) VALUES(?,?)',message,source.body);
+      if(view.attachment?.type==='file'&&this.access(a,id).type==='direct'){
+        this.run('INSERT INTO recalled_message_files(message) VALUES(?)',message);
+        this.run('DELETE FROM message_files WHERE message=?',message);
+      }else{
+        if(!source.body.trim()||view.attachment||view.task||view.imageQuestion)
+          fail(403,'recall_unavailable','此消息不支持撤回');
+        this.run('INSERT INTO recalled_message_text(message,body) VALUES(?,?)',message,source.body);
+      }
       this.run("UPDATE messages SET removed=1,body='' WHERE id=?",message);
       source.removed=1;
       source.body='';
