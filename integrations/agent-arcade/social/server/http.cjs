@@ -1,4 +1,5 @@
 'use strict';
+const scheduledTexts=require('./direct-scheduled-texts.cjs');
 const {stockTaskReceiver}=require('./bothouse/stock-tasks.cjs');
 const {createWorkOrders}=require('./bothouse/work-orders.cjs');
 const {commentPage,commentsRoute}=require('./feed-comments.cjs');
@@ -189,6 +190,10 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     if (action === 'remove') return store.remove(a,id,number(body.number),false);
   }
   if (root === 'conversations') {
+    if(parts.length===3&&action==='scheduled-texts'){
+      if(method==='GET')return scheduledTexts.list(store,a,id,params);
+      if(method==='POST')return scheduledTexts.edit(store,a,id,body);
+    }
     if (parts.length === 2 && method === 'GET') return {conversation:conversationView(store.conversation(a,id))};
     if (parts.length===3&&method==='POST'&&action==='remove-friend')return store.removeFriend(a,id,body);
     if (parts.length===3&&method==='POST'&&action==='friend-remark')return store.saveFriendRemark(a,id,body);
@@ -736,6 +741,7 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
 
   server.once('listening',proactive.start);
   server.once('close',proactive.stop);
+  server.once('listening',()=>server.once('close',scheduledTexts.startWorker(store)));
   server.once('listening',appointments.start);
   server.once('close',appointments.stop);
   return server;

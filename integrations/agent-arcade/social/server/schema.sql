@@ -154,6 +154,15 @@ CREATE TRIGGER IF NOT EXISTS assign_conversation_membership_revision AFTER INSER
 BEGIN
   INSERT INTO conversation_membership_revisions VALUES(NEW.chat,NEW.account,lower(hex(randomblob(16))));
 END;
+CREATE TABLE IF NOT EXISTS direct_scheduled_texts (
+  id TEXT PRIMARY KEY,chat TEXT NOT NULL REFERENCES chats(id),author TEXT NOT NULL REFERENCES users(number),
+  recipient TEXT NOT NULL REFERENCES users(number),scope TEXT NOT NULL,nonce TEXT NOT NULL,send_nonce TEXT NOT NULL UNIQUE,
+  body TEXT NOT NULL,wall TEXT NOT NULL,zone TEXT NOT NULL,due INTEGER NOT NULL,
+  state TEXT NOT NULL CHECK(state IN ('pending','sent','cancelled','missed','unavailable')),
+  message INTEGER REFERENCES messages(id) ON DELETE SET NULL,UNIQUE(author,nonce)
+);
+CREATE INDEX IF NOT EXISTS pending_direct_sends ON direct_scheduled_texts(due,id) WHERE state='pending';
+CREATE INDEX IF NOT EXISTS own_direct_sends ON direct_scheduled_texts(author,chat,due);
 CREATE TABLE IF NOT EXISTS messages (
   id INTEGER PRIMARY KEY AUTOINCREMENT, chat TEXT NOT NULL REFERENCES chats,
   sender TEXT NOT NULL REFERENCES users, nonce TEXT NOT NULL, body TEXT NOT NULL,
