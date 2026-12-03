@@ -343,7 +343,7 @@ END;
 CREATE TABLE IF NOT EXISTS message_reactions (
   message INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
   account TEXT NOT NULL REFERENCES users(number) ON DELETE CASCADE,
-  emoji TEXT NOT NULL CHECK(emoji IN ('馃憤','馃槀','鉂わ笍','馃槷','馃憦')),
+  emoji TEXT NOT NULL CHECK(emoji IN ('👍','😂','❤️','😮','👏')),
   PRIMARY KEY (message,account,emoji)
 );
 CREATE TRIGGER IF NOT EXISTS clear_removed_message_reactions
