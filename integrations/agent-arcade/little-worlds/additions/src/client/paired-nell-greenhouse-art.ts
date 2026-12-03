@@ -2,6 +2,7 @@ import * as T from 'three';
 import { handleFor } from '../assets/claude-geometry/core/dispose.ts';
 import type { NellFlower } from '../shared/nell-seedlings.ts';
 import type { NellSide, PairedNellView } from '../shared/paired-nell.ts';
+import type { NellDoorRound } from './nell-door-pots.ts';
 import { nellSeedlingPot, nellSeedlingShoot, nurseryTray, paintNellSeedlingSoil } from './nell-seedling-art.ts';
 import { aimWaterStream, buildWateringCan, WATER_COLOR, wateringCanMouth } from './watering-tool.ts';
 
@@ -99,7 +100,7 @@ export class PairedNellBenchArt {
     return sides.map(side => this.root.localToWorld(this.pots[side].soil.clone()));
   }
 
-  frame(view: PairedNellView, anchor: T.Object3D, actors: NellBenchActors, reduced: boolean, now: number) {
+  frame(view: NellDoorRound, anchor: T.Object3D, actors: NellBenchActors, reduced: boolean, now: number) {
     this.releaseTool();
     this.root.visible = true;
     anchor.getWorldPosition(this.root.position);
@@ -128,13 +129,14 @@ export class PairedNellBenchArt {
 
     for (const side of sides) {
       const state = view[side], pot = this.pots[side];
+      pot.root.visible = !(view.phase === 'done' && view.placement?.[side]);
       pot.root.userData = { color: state.color, wet: state.wet };
       paintNellSeedlingSoil(pot.soilMaterial, state.wet);
       pot.soilMaterial.roughness = state.wet ? .49 : .96;
       pot.damp.visible = state.wet;
       for (const color of colors) {
         const plant = pot.plants[color];
-        plant.visible = color === state.color;
+        plant.visible = pot.root.visible && color === state.color;
         if (!plant.visible) continue;
         plant.position.copy(pot.soil);
         if (effect?.kind === 'plant' && effect.target === side) {

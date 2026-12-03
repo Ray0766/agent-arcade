@@ -22,6 +22,7 @@ interface Round {
   trips: Map<WindowMember, { id: string; journey: number; request: string }>;
 }
 interface Access {
+  nellDisplays?: ReturnType<typeof import('./nell-door-display.ts').nellDoorDisplays>;
   state(id: string): PlayerState;
   session(digest: string): string;
   owner(player: string): string | null | undefined;
@@ -217,11 +218,15 @@ export function pairedPublicFlights(access: Access, now = Date.now) {
         }
         if(r.nell){
           const other=m===r.from?r.to:r.from,near=access.atNell(m.player);
-          if(!r.nell.stillAtTable(m.player,near) || !r.nell.stillAtTable(other.player,access.atNell(other.player))){
+          const otherNear=access.atNell(other.player);
+          if((!near || !otherNear) && !(command?.action==='nell' && command.move==='leave'))r.nell.closePlacement();
+          if(!r.nell.stillAtTable(m.player,near) || !r.nell.stillAtTable(other.player,otherNear)){
             end(r);return empty();
           }
           if(command?.action==='nell'){
-            if(command.move!=='offer' && !r.nell.apply(m.player,command,near,()=>!!bySign(m)&&!!bySign(other))){
+            const displays=access.nellDisplays;
+            if(command.move!=='offer' && !r.nell.apply(m.player,command,near,()=>!!bySign(m)&&!!bySign(other),
+                displays ? pots=>displays.save(m.player,other.player,pots) : undefined)){
               end(r);return empty();
             }
           }else if(command && command.action!=='meet')throw changed();
@@ -230,7 +235,7 @@ export function pairedPublicFlights(access: Access, now = Date.now) {
             nell.peerId=access.hubPresence(other.player,other.epoch+2);
             if(nell.phase==='done')nell.nextStop=nextStop(r,m);
           }
-          return nell?{peers:[],round:null,nell}:empty();
+          return nell?{peers:[],round:null,nell,nellDisplay:access.nellDisplays?.read(m.player,other.player)}:empty();
         }
         if(command?.action==='nell')throw changed();
         if (r.repair) {
@@ -242,7 +247,7 @@ export function pairedPublicFlights(access: Access, now = Date.now) {
           } else if (command && command.action !== 'meet') throw changed();
           const repair = q.view(m.player,other.player,near);
           if(repair?.phase==='done')repair.nextStop=nextStop(r,m);
-          return repair ? {peers:[],round:null,repair} : empty();
+          return repair ? {peers:[],round:null,repair,nellDisplay:access.nellDisplays?.read(m.player,other.player)} : empty();
         }
         if (command?.action === 'repair') throw changed();
         if (command?.action === 'accept') {
