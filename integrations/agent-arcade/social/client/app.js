@@ -608,6 +608,7 @@ function renderDirectory() {
   actions.replaceChildren();
   if(tab==='messages') {
     if(!startMenu)actions.append(button('发起群聊',()=>showMemberPicker()),button('添加朋友',showSearch));
+    if(user.kind==='human')actions.append(announcementReminderEntry());
     const directNames=new Map();
     for(const item of conversations) {
       if(item.type!=='direct')continue;
@@ -2234,6 +2235,7 @@ async function syncHistory(loadOlder=false) {
 }
 async function sync() {
   if(!user||syncFlight) return;
+  void refreshAnnouncementReminderBadge();
   const epoch=generation, lock={};
   syncFlight=lock;
   try {
@@ -4430,7 +4432,98 @@ function confirmRemoveMember(group, member) {
   ],group.id);
   cancel.focus();
 }
-async function showGroupAnnouncement(){
+let announcementInboxBadge;
+function announcementReminderPage(account){
+  return api('/announcement-reminders?'+new URLSearchParams({account}),undefined,{expectedAccount:account});
+}
+function paintAnnouncementReminderEntry(entry){
+  const badge=announcementInboxBadge;
+  const count=badge?.epoch===generation&&badge.account===user?.number?badge.count:0;
+  entry.hidden=!count;
+  entry.textContent='公告待确认'+(count?' · '+count+' 条':'');
+}
+function announcementReminderEntry(){
+  const entry=button('公告待确认',showAnnouncementReminders,'');
+  entry.dataset.announcementReminders='';
+  entry.setAttribute('aria-haspopup','dialog');
+  paintAnnouncementReminderEntry(entry);
+  return entry;
+}
+async function refreshAnnouncementReminderBadge(){
+  if(user?.kind!=='human'||tab!=='messages'||document.hidden||chat&&!matchMedia('(min-width: 681px)').matches)return;
+  const account=user.number,epoch=generation;
+  if(announcementInboxBadge?.epoch!==epoch||announcementInboxBadge.account!==account)
+    announcementInboxBadge={epoch,account,count:0,last:0};
+  const badge=announcementInboxBadge;
+  if(badge.loading||Date.now()-badge.last<10000)return;
+  badge.loading=true;
+  try{
+    const page=await announcementReminderPage(account);
+    badge.count=page.items.length;
+  }catch{badge.count=0;}
+  finally{
+    badge.loading=false;
+    badge.last=Date.now();
+    if(badge===announcementInboxBadge&&generation===epoch&&user?.number===account){
+      const entry=$('[data-announcement-reminders]');
+      if(entry)paintAnnouncementReminderEntry(entry);
+    }
+  }
+}
+function showAnnouncementReminders(){
+  const account=user?.number,epoch=generation;
+  if(!account||user.kind!=='human')return;
+  const list=el('ul',null,'message-bookmarks'),status=el('p','正在读取公告提醒…','minor');
+  status.setAttribute('role','status');
+  const retry=button('重新读取',()=>void load(),'outline');
+  retry.hidden=true;
+  const scope=openDialog('公告待确认',[status,list,retry]);
+  const current=()=>dialog.open&&scope===dialogGeneration&&epoch===generation&&user?.number===account;
+  function expired(item){
+    item.remove();
+    status.textContent='这次提醒已失效或已确认。';
+    announcementInboxBadge=undefined;
+    void refreshAnnouncementReminderBadge();
+  }
+  async function load(){
+    retry.hidden=true;
+    try{
+      const {items}=await announcementReminderPage(account);
+      if(!current())return;
+      list.replaceChildren();
+      for(const row of items){
+        const item=el('li');
+        const jump=button('查看本版公告',()=>void perform(async()=>{
+          if(!current())return;
+          try{
+            const [inbox,state]=await Promise.all([announcementReminderPage(account),
+              api('/groups/'+encodeURIComponent(row.chatId)+'/announcement',undefined,{expectedAccount:account})]);
+            if(!current())return;
+            if(!inbox.items.some(hit=>hit.chatId===row.chatId&&hit.revision===row.revision)||
+               state.acknowledged||state.canManage||state.announcement?.revision!==row.revision){expired(item);return;}
+            closeDialog();
+            const opening=goChat(row.chatId,false,account,{preserveRead:true}),visit=chatVisit;
+            await opening;
+            if(account===user?.number&&epoch===generation&&visit===chatVisit&&chat===row.chatId&&
+               tab==='messages'&&!dialog.open&&conversation?.type==='group')
+              void showGroupAnnouncement({reminder:{revision:row.revision,membershipRevision:state.membershipRevision}});
+          }catch(error){
+            if(!current())return;
+            if([403,404].includes(error.status)){expired(item);return;}
+            throw error;
+          }
+        },jump,scope),'outline');
+        item.append(el('p',row.groupTitle,'bookmark-source-line'),jump);
+        list.append(item);
+      }
+      status.textContent=items.length?'群主提醒你确认以下公告。':'当前没有待确认的公告提醒。';
+    }catch(error){
+      if(current()){status.textContent=textError(error);retry.hidden=false;}
+    }
+  }
+  void load();
+}
+async function showGroupAnnouncement({reminder}={}){
   if(conversation?.type!=='group'||!chat)return;
   const id=chat,account=user.number,visit=chatVisit,epoch=generation;
   const route='/groups/'+encodeURIComponent(id)+'/announcement';
@@ -4443,21 +4536,54 @@ async function showGroupAnnouncement(){
   const current=()=>scope===dialogGeneration&&visit===chatVisit&&epoch===generation&&chat===id;
   let state;
   const pendingLabel=el('p',null,'minor');
+  const remind=button('提醒待确认成员',()=>void perform(async()=>{
+    if(!current()||!state.canManage||!state.announcement||!state.pending)return;
+    const revision=state.announcement.revision;
+    try{
+      const latest=await api(route,{action:'remind',expectedAccount:account,revision},{expectedAccount:account});
+      if(!current()||state.announcement?.revision!==revision)return;
+      state=latest;
+      render();
+      error.textContent=latest.pending?'已提醒尚未确认本版公告的成员。':'所有成员均已确认。';
+    }catch(failure){
+      if(!current())return;
+      if([403,404,409].includes(failure.status)){
+        void showGroupAnnouncement();return;
+      }
+      error.textContent='暂时无法确定提醒是否送达，可重试同一版公告。';
+    }
+  },remind,scope),'outline');
+  function expiredReminder(){
+    panel.replaceChildren(el('p','这次提醒已失效或已确认。','minor'));
+    actions.replaceChildren(button('返回公告提醒',showAnnouncementReminders,'outline'));
+    error.textContent='';
+    announcementInboxBadge=undefined;
+  }
+  const reminderMatches=latest=>latest.announcement?.revision===reminder.revision&&
+    latest.membershipRevision===reminder.membershipRevision&&!latest.canManage&&!latest.acknowledged;
   function paintPending(pending){
+    remind.hidden=!pending;
     pendingLabel.textContent=pending===0?'所有成员均已确认。':`还有 ${pending} 位成员待确认。`;
   }
   let refreshing=false;
   const refresh=setInterval(async()=>{
-    if(refreshing||!current()||!pendingLabel.isConnected||document.hidden)return;
+    if(refreshing||!current()||(!pendingLabel.isConnected&&!(reminder&&actions.querySelector('[data-confirm-announcement]')))||document.hidden)return;
     refreshing=true;
     try{
       const latest=await api(route,undefined,{expectedAccount:account});
-      if(current()&&pendingLabel.isConnected&&latest.announcement?.revision===state.announcement?.revision){
+      if(!current())return;
+      if(reminder&&!reminderMatches(latest)){expiredReminder();return;}
+      if(pendingLabel.isConnected&&(latest.canManage!==state.canManage||latest.announcement?.revision!==state.announcement?.revision)){
+        state=latest;render();return;
+      }
+      if(pendingLabel.isConnected){
         state.pending=latest.pending;
         paintPending(state.pending);
       }
-    }catch{
-      // Keep the last successful count until the next refresh.
+    }catch(failure){
+      if(current()&&[403,404].includes(failure.status)){
+        if(reminder)expiredReminder();else{closeDialog();void sync();}
+      }
     }finally{refreshing=false;}
   },2500);
   dialogCleanup=()=>clearInterval(refresh);
@@ -4475,6 +4601,7 @@ async function showGroupAnnouncement(){
         if(state.acknowledged)actions.append(el('p','你已确认本版公告。','minor'));
         else{
           const confirm=button('我知道了',()=>void save('acknowledge',undefined,confirm),'primary');
+          confirm.dataset.confirmAnnouncement='';
           actions.append(confirm);
         }
       }
@@ -4483,6 +4610,7 @@ async function showGroupAnnouncement(){
     if(announcement){
       paintPending(state.pending);
       panel.append(pendingLabel);
+      actions.append(remind);
     }
     actions.append(button(announcement?'编辑公告':'发布公告',edit,'primary'));
     if(announcement)actions.append(button('撤下公告',confirmWithdrawal));
@@ -4497,6 +4625,7 @@ async function showGroupAnnouncement(){
       if(!current())return;
       state=saved;
       if(action==='acknowledge'){
+        announcementInboxBadge=undefined;
         render();
         $('#dialog-close').focus({preventScroll:true});
         return;
@@ -4509,7 +4638,7 @@ async function showGroupAnnouncement(){
       if(!current())return;
       if(failure.status===403||failure.status===404){closeDialog();void sync();return;}
       if(action==='acknowledge'&&failure.status===409){
-        void showGroupAnnouncement();
+        if(reminder)expiredReminder();else void showGroupAnnouncement();
         return;
       }
       error.textContent=failure.message==='group_announcement_changed'?'群公告有新版本。请复制草稿，重新打开后再保存。':
@@ -4546,7 +4675,9 @@ async function showGroupAnnouncement(){
   }
   try{
     state=await api(route,undefined,{expectedAccount:account});
-    if(current())render();
+    if(!current())return;
+    if(reminder&&!reminderMatches(state)){expiredReminder();return;}
+    render();
   }catch(failure){
     if(!current())return;
     panel.replaceChildren(el('p',failure.status===404?'群会话权限已变化。':'暂时无法读取群公告。','minor'));
