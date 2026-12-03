@@ -56,7 +56,7 @@ test('saved private messages acknowledge separately, correlate frames and retain
   assert.equal((await a(query(chat,'ordinary_001'))).message.privateReply.state,'waiting');
   await first.emit({text:'原问题的回答'});await first.emit({text:'原问题的回答'});
   assert.deepEqual((await a(chat+'/messages')).messages.map(m=>m.text),['这本书讲些什么？','原问题的回答']);
-  assert.equal((await a(query(chat,'ordinary_001'))).message.privateReply.state,'replied');
+  assert.equal((await a(query(chat,'ordinary_001'))).message.privateReply.state,'received');
   denied.add('receipt_b'+roles[0].number);
   assert.equal(await unshared.emit({text:'撤权后的回信'}),false);
   unshared.done();otherTurn.done();first.done();
@@ -70,7 +70,10 @@ test('saved private messages acknowledge separately, correlate frames and retain
   await earlier.emit({...later.route,msg_id:String(same.message.id),text:'属于别的轮次'});
   assert.equal((await a(query(chat,'ordinary_004'))).message.privateReply.state,'waiting');
   await later.emit({text:'后一个先返回'});await earlier.emit({text:'前一个才返回'});
+  store.run('UPDATE bothouse_private_replies SET expires=0 WHERE message=?',same.message.id);
   earlier.done();later.done();
+  assert.equal((await a(query(chat,'ordinary_005'))).message.privateReply.state,'receivedInterrupted');
+  assert.equal((await a(query(chat,'ordinary_004'))).message.privateReply.state,'receivedExpired');
   offline=true;
   const missing=await send(a,chat,'ordinary_003');
   assert.equal((await a(query(chat,'ordinary_003'))).message.privateReply.state,'offline');

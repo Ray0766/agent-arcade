@@ -136,8 +136,6 @@ def private_replies(ws, ref, session, deadline, emit, message_id=None):
             frame = {"text": text}
         else:
             continue
-        if message_id is not None and count == 0:
-            deadline = min(deadline, time.monotonic() + 60)
         emit(frame)
         count += 1
 
