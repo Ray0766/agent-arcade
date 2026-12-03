@@ -486,3 +486,7 @@ button.message-quote { display:block; width:100%; font:inherit; color:inherit; b
 .message-quote strong { display:block; font-size:.85em; }
 .reply-target:not([hidden]) { display:flex; align-items:center; gap:.5rem; grid-column:1/-1; }
 .reply-target span { flex:1; }
+
+.group-invitation-card,.group-invitation-review {display:grid;gap:.45rem;min-width:0;overflow-wrap:anywhere}
+.group-invitation-card p,.group-invitation-review p {margin:0}
+.group-invitation-card .actions:empty {display:none}
