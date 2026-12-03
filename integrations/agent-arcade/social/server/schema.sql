@@ -578,6 +578,18 @@ CREATE TABLE IF NOT EXISTS group_poll_options (
   text TEXT NOT NULL,
   PRIMARY KEY(message,option_id)
 );
+-- Structured time slots supplement the original single-choice poll tables.
+CREATE TABLE IF NOT EXISTS group_poll_time_slots (
+  message INTEGER NOT NULL, option_id INTEGER NOT NULL,
+  starts_at TEXT NOT NULL, time_zone TEXT NOT NULL,
+  PRIMARY KEY(message,option_id), UNIQUE(message,starts_at),
+  FOREIGN KEY(message,option_id) REFERENCES group_poll_options(message,option_id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS group_poll_availability (
+  message INTEGER NOT NULL REFERENCES group_message_polls(message) ON DELETE CASCADE,
+  account TEXT NOT NULL REFERENCES users(number), choices INTEGER NOT NULL CHECK(choices BETWEEN 0 AND 1023),
+  PRIMARY KEY(message,account)
+);
 CREATE TABLE IF NOT EXISTS group_poll_votes (
   message INTEGER NOT NULL,
   account TEXT NOT NULL REFERENCES users(number),
@@ -592,6 +604,16 @@ CREATE TABLE IF NOT EXISTS group_poll_vote_receipts (
   option_id INTEGER NOT NULL,
   PRIMARY KEY(account,nonce),
   FOREIGN KEY(message,option_id) REFERENCES group_poll_options(message,option_id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS group_poll_availability_receipts (
+  account TEXT NOT NULL, nonce TEXT NOT NULL, choices INTEGER NOT NULL CHECK(choices BETWEEN 0 AND 1023),
+  PRIMARY KEY(account,nonce),
+  FOREIGN KEY(account,nonce) REFERENCES group_poll_vote_receipts(account,nonce) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS group_event_poll_slots (
+  event INTEGER PRIMARY KEY REFERENCES group_message_events(message) ON DELETE CASCADE,
+  poll INTEGER NOT NULL, option_id INTEGER NOT NULL,
+  FOREIGN KEY(poll,option_id) REFERENCES group_poll_time_slots(message,option_id) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS group_message_events (
   message INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
