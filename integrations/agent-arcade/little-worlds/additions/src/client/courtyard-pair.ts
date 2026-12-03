@@ -20,10 +20,13 @@ export class CourtyardPairControls{
     host.append(this.panel);
   }
   send(command:PairCommand){this.command=command;this.pending={site:this.site,id:this.view?.id};}
+  invitePottery(peerId:string,sampleVersion:string){
+    this.send({action:'invite',peerId,sampleVersion,sequence:++this.sequence});
+  }
   pulse(){
     const command=this.command;this.command=undefined;
     const valid=this.pending?.id?this.pending.id===this.view?.id:sameSite(this.pending?.site,this.site);
-    return this.ready?{pairReady:true,pairSite:this.site,pairCommand:valid?command:undefined}:{};
+    return this.ready?{pairReady:true,pairSite:this.site,pairCommand:(valid||command?.action==='invite'&&!!command.sampleVersion)?command:undefined}:{};
   }
   frame(ready:boolean,site:PairSite|undefined,peer:string|undefined,mine:boolean,view:PairView|undefined,bed:Object3D|undefined){
     this.ready=ready;this.site=ready?site:undefined;
@@ -38,7 +41,7 @@ export class CourtyardPairControls{
         this.preview.position.set(0,1,0);bed.add(this.preview);}
     }
     const invite=ready&&!s&&!mine&&site&&peer;
-    this.panel.hidden=!s&&!invite;
+    this.panel.hidden=s?.site.kind==='pottery'||!s&&!invite;
     const zh=document.documentElement.lang.startsWith('zh'),tr=(a:string,b:string)=>zh?a:b;
     const key=JSON.stringify([s,!!invite,site?.id,peer,mine,zh]);
     if(key===this.key)return;this.key=key;
