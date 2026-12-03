@@ -501,6 +501,7 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
         const account=current(store,req);
         if(req.headers['x-social-account']!==account)fail(409,'image_session','账号已切换，请重新打开会话');
         if(!store.conversation(account,chat).photoBatchRevision)fail(403,'image_human_only','当前会话不可发送多张照片');
+        if(req.headers['x-social-reply-to']!==undefined)fail(400,'reply_target','引用回复只支持一张群聊照片');
         const batch=await readChatPhotoBatch(req);
         if(current(store,req)!==account)fail(409,'image_session','账号已切换，请重新打开会话');
         const result=store.transaction(()=>store.sendChatPhotoBatch(account,chat,batch));
@@ -512,7 +513,12 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
         if(req.headers['x-social-account']!==account)fail(409,'image_session','账号已切换，请重新打开会话');
         const captureRevision=req.headers['x-social-member-revision'];
         const scope=store.imageUploadAccess(account,chat);
-        if(captureRevision!==undefined && captureRevision!==scope.membershipRevision)fail(409,'file_session','请重新打开会话');
+        const replyHeader=req.headers['x-social-reply-to'];
+        const replyTo=replyHeader===undefined?null:Number(replyHeader);
+        if(replyTo!==null&&(!Number.isSafeInteger(replyTo)||replyTo<1||String(replyTo)!==replyHeader||scope.type!=='group'))
+          fail(400,'reply_target','请选择当前群的一条原消息');
+        if((replyTo!==null||captureRevision!==undefined)&&captureRevision!==scope.membershipRevision)
+          fail(409,'file_session','请重新打开会话');
         let caption='';
         if(action==='captioned-images'){
           try{caption=decodeURIComponent(req.headers['x-social-image-caption']??'').trim();}
@@ -524,7 +530,8 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
         const sent=store.transaction(()=>{
           if((scope.type==='direct'||captureRevision!==undefined)&&store.access(account,chat).membershipRevision!==scope.membershipRevision)
             fail(409,'file_session','会话权限已变更，请重新选择图片');
-          return store.sendImage(account,chat,image.clientId,image,caption);
+          const photo=store.sendImage(account,chat,image.clientId,image,caption,replyTo);
+          return replyTo===null?photo:store.withReplyPreviews(account,chat,[photo])[0];
         });
         res.setHeader('Content-Type','application/json; charset=utf-8');
         return res.end(JSON.stringify({message:sent}));
