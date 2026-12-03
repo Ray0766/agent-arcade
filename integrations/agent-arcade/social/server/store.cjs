@@ -463,7 +463,13 @@ class SocialStore {
     const voice=!r.removed&&!image&&this.one(
       'SELECT duration_ms AS durationMs,length(bytes) AS bytes FROM message_voices WHERE message=?',r.id);
     const file=!r.removed && !image && !voice && r.body==='' &&
-      this.one('SELECT name,length(bytes) AS bytes FROM message_files WHERE message=?',r.id);
+      this.one('SELECT name,length(bytes) AS bytes FROM visible_message_files WHERE message=?',r.id);
+    if(file){
+      const batch=this.one(`SELECT i.batch AS id,i.position AS "index",i.total,
+        (SELECT count(*) FROM visible_file_batch_items sibling WHERE sibling.batch=i.batch) AS available
+        FROM visible_file_batch_items i WHERE i.message=?`,r.id);
+      if(batch)file.fileBatch=batch;
+    }
     const {label,source_code,drawing,...picture}=image||{};
     const credit=source_code?JSON.parse(source_code):null;
     const source=attribution(credit);
@@ -632,7 +638,7 @@ class SocialStore {
   }
   messageFile(a,id,message) {
     const chat=this.access(a,id);
-    const file=this.one('SELECT f.name,f.bytes FROM message_files f JOIN messages m ON m.id=f.message WHERE m.chat=? AND m.id=? AND m.id>? AND m.removed=0',id,message,chat.since);
+    const file=this.one('SELECT f.name,f.bytes FROM visible_message_files f JOIN messages m ON m.id=f.message WHERE m.chat=? AND m.id=? AND m.id>? AND m.removed=0',id,message,chat.since);
     if(!file)fail(404,'unknown_file','该文件已无法下载');
     return file;
   }

@@ -357,6 +357,34 @@ CREATE TABLE IF NOT EXISTS message_removals (
   message INTEGER NOT NULL UNIQUE REFERENCES messages
 );
 CREATE INDEX IF NOT EXISTS chat_removal_history ON message_removals(chat,id);
+CREATE TABLE IF NOT EXISTS chat_file_batches (
+  id TEXT PRIMARY KEY, chat TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+  sender TEXT NOT NULL REFERENCES users(number), nonce TEXT NOT NULL, intent TEXT NOT NULL,
+  sender_revision TEXT NOT NULL, peer_revision TEXT NOT NULL,
+  total INTEGER NOT NULL CHECK(total BETWEEN 2 AND 8), UNIQUE(sender,nonce)
+);
+CREATE TABLE IF NOT EXISTS chat_file_batch_items (
+  message INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+  batch TEXT NOT NULL REFERENCES chat_file_batches(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL CHECK(position BETWEEN 1 AND 8), UNIQUE(batch,position)
+);
+CREATE VIEW IF NOT EXISTS visible_file_batch_items AS
+  SELECT i.message,i.batch,i.position,b.total
+  FROM chat_file_batch_items i JOIN chat_file_batches b ON b.id=i.batch
+  JOIN friend_chats c ON c.id=b.chat
+  JOIN members sender ON sender.chat=c.id AND sender.account=b.sender
+  JOIN members peer ON peer.chat=c.id AND peer.account=CASE b.sender WHEN c.first_user THEN c.second_user ELSE c.first_user END
+  LEFT JOIN conversation_membership_revisions sr ON sr.chat=c.id AND sr.account=sender.account
+  LEFT JOIN conversation_membership_revisions pr ON pr.chat=c.id AND pr.account=peer.account
+  JOIN messages m ON m.id=i.message AND m.chat=c.id AND m.sender=b.sender AND m.removed=0
+  JOIN message_files f ON f.message=m.id
+  WHERE b.sender IN (c.first_user,c.second_user) AND m.id>max(sender.since,peer.since)
+    AND b.sender_revision=COALESCE(sr.revision,c.id||'/'||sender.account)
+    AND b.peer_revision=COALESCE(pr.revision,c.id||'/'||peer.account);
+CREATE VIEW IF NOT EXISTS visible_message_files AS
+  SELECT f.* FROM message_files f
+  WHERE NOT EXISTS(SELECT 1 FROM chat_file_batch_items i WHERE i.message=f.message)
+     OR EXISTS(SELECT 1 FROM visible_file_batch_items i WHERE i.message=f.message);
 CREATE TABLE IF NOT EXISTS recalled_message_files (
   message INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE
 );

@@ -19,4 +19,22 @@ test('receipt structure, trace types, known PIDs and bounds are checked before c
 test('trace projection drops paths, text and tokens; callback errors do not change termination',async()=>{const f=fixture(),events=[],value=success(),task=f.host.stop([proof()],{onTrace:r=>{events.push(r);throw Error('PRIVATE_CALLBACK');}});value.results.forEach(r=>Object.assign(r,{path:'PRIVATE_PATH',token:'PRIVATE_TOKEN',text:'PRIVATE_CHAT',hostAt:'2026-11-05T23:00:00.1234567Z'}));complete(f.calls[0],value);assert.equal((await task).stopped,true);assert.equal(events.length,3);assert.doesNotMatch(JSON.stringify(events),/PRIVATE|path|token|text/);});
 test('an already absent residual set can succeed without claiming a termination was attempted',async()=>{const f=fixture(),task=f.host.stop([proof()],{residual:true});complete(f.calls[0],{stopped:true,terminationAttempted:false,results:[]});assert.deepEqual(await task,{stopped:true,terminationAttempted:false});});
 test('UTF-8 BOM is accepted but no raw native diagnostics escape through errors',async()=>{const f=fixture(),task=f.host.stop([proof()]);f.calls[0].callback(null,'\uFEFF'+JSON.stringify(success()));assert.equal((await task).stopped,true);});
-test('Windows PowerShell 5.1 preserves flat single/multiple proof rows without a nested array',{skip:process.platform!=='win32'},()=>{const exe=path.join(process.env.SystemRoot||'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe'),prefix=rows=>stopScript(rows).split('$opened=')[0],script=`$ProgressPreference='SilentlyContinue';$out=New-Object System.Collections.Generic.List[object]\n${[1,2].map(count=>prefix(Array.from({length:count},(_,i)=>proof(7401+i)))+`\n$rows=@(foreach($row in $proofs){[pscustomobject]@{pid=$row.pid;rowType=$row.GetType().Name}});$out.Add([pscustomobject]@{count=$rows.Count;rows=$rows})`).join('\n')}\nConvertTo-Json -InputObject $out.ToArray() -Depth 5 -Compress`;assert.doesNotMatch(script,/Get-Process|\.Kill\(|WaitForExit/);const stdout=require('node:child_process').execFileSync(exe,['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],{windowsHide:true,timeout:10000,maxBuffer:65536,encoding:'utf8',stdio:['ignore','pipe','pipe']}),value=JSON.parse(stdout.replace(/^\uFEFF/,''));assert.deepEqual(value.map(row=>row.count),[1,2]);for(const item of value)for(const row of item.rows){assert.equal(row.rowType,'PSCustomObject');assert.equal(typeof row.pid,'number');}});
+test('Windows PowerShell 5.1 preserves flat single/multiple proof rows without a nested array',{skip:process.platform!=='win32'},async()=>{
+  const {runProofConversion}=require('./helpers/ps51-proof-conversion.cjs');
+  const prepare="$ProgressPreference='SilentlyContinue';$out=New-Object System.Collections.Generic.List[object]";
+  const cases=[1,2].map(count=>{
+    const rows=Array.from({length:count},(_,i)=>proof(7401+i));
+    const prefix=stopScript(rows).split('$opened=')[0];
+    return prefix+`\n$rows=@(foreach($row in $proofs){[pscustomobject]@{pid=$row.pid;rowType=$row.GetType().Name}});$out.Add([pscustomobject]@{count=$rows.Count;rows=$rows})`;
+  });
+  const convert=[...cases,'ConvertTo-Json -InputObject $out.ToArray() -Depth 5 -Compress'].join('\n');
+  assert.doesNotMatch(convert,/Get-Process|\.Kill\(|WaitForExit/);
+  const stdout=await runProofConversion(prepare,convert);
+  const value=JSON.parse(stdout.replace(/^\uFEFF/,''));
+  assert.deepEqual(value.map(row=>row.count),[1,2]);
+  assert.deepEqual(value.map(row=>row.rows.map(item=>item.pid)),[[7401],[7401,7402]]);
+  for(const item of value)for(const row of item.rows){
+    assert.equal(row.rowType,'PSCustomObject');
+    assert.equal(typeof row.pid,'number');
+  }
+});
