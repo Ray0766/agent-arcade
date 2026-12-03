@@ -71,5 +71,7 @@ test('private calls bind signaling to the current friend, session and accepted w
   const membership=store.access(alice.number,chat);
   store.removeFriend(alice.number,chat,{number:ben.number,expectedAccount:alice.number,revision:membership.membershipRevision});
   assert.equal((await caller()).call,null);
-  assert.equal(store.one('SELECT count(*) n FROM messages').n,0);
+  const records=store.all('SELECT call_id,kind,status FROM private_call_records');
+  assert.deepEqual(records.map(row=>({...row})),[{call_id:video.id,kind:'video',status:'accepted'}]);
+  assert.equal(store.one('SELECT count(*) n FROM messages').n,1);
 });
