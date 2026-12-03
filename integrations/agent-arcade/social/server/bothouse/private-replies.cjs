@@ -35,11 +35,18 @@ async function readPrivateFrames(python,args,data,{signal,onFrame}){
 // or replays an upstream send. A lost connection can only complete with a real frame.
 function privateReplyReceiver(store,{request,current,resolveMember,nativeNumber,mediaAttachment}){
   const active=new Map();
+  // The old Bridge cannot distinguish a queue notice from a role answer.
+  function closeReceipt(id,state){
+    store.run(`UPDATE bothouse_private_replies SET state=?, observation=CASE
+      WHEN expires<=? THEN CASE WHEN observation='received' THEN 'receivedExpired' ELSE 'expired' END
+      WHEN observation='received' THEN 'receivedInterrupted' ELSE NULL END
+      WHERE message=? AND state='waiting'`,state,Date.now(),id);
+  }
   function start(){
     const rows=store.all("SELECT message,owner_pid,reply_ctx,expires FROM bothouse_private_replies WHERE state='waiting'");
     for(const row of rows){
       if(row.expires<=Date.now() || (row.owner_pid===process.pid?!owned.has(row.reply_ctx):!alive(row.owner_pid)))
-        store.run("UPDATE bothouse_private_replies SET state='interrupted' WHERE message=? AND state='waiting'",row.message);
+        closeReceipt(row.message,'interrupted');
     }
   }
   function stage(turn){
@@ -50,7 +57,7 @@ function privateReplyReceiver(store,{request,current,resolveMember,nativeNumber,
   }
   function finish(turn){
     const id=turn.messageId;
-    const update=state=>store.run("UPDATE bothouse_private_replies SET state=? WHERE message=? AND state='waiting'",state,id);
+    const update=state=>closeReceipt(id,state);
     if(active.size>=12){update('offline');return;}
     const controller=new AbortController();
     const timer=setTimeout(()=>controller.abort(),lifetimeMs);
@@ -83,7 +90,7 @@ function privateReplyReceiver(store,{request,current,resolveMember,nativeNumber,
           if(row.kind==='image')store.writeImage(turn.number,chat,nonce,media,null);
           else store.writeVoice(turn.number,chat,nonce,media,'');
         }
-        update('replied');
+        store.run("UPDATE bothouse_private_replies SET observation='received' WHERE message=? AND state='waiting'",id);
         seen.add(key);
         return true;
       });

@@ -48,6 +48,10 @@ class SocialStore {
     this.db = new DatabaseSync(filename);
     const oldVoiceTable=this.one("SELECT 1 FROM sqlite_schema WHERE name='message_voices' AND type='table'");
     this.db.exec(fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));
+    this.transaction(()=>{
+      if(!this.all('PRAGMA table_info(bothouse_private_replies)').some(row=>row.name==='observation'))
+        this.db.exec('ALTER TABLE bothouse_private_replies ADD COLUMN observation TEXT');
+    });
     if(this.one('PRAGMA user_version').user_version===0)this.transaction(()=>{
       if(oldVoiceTable)this.db.exec(`
         ALTER TABLE message_voices RENAME TO message_voices_v0;
@@ -478,7 +482,8 @@ class SocialStore {
     const webResults=!r.removed&&r.nonce.startsWith('ai-reply-')&&
       this.one('SELECT sources FROM message_web_results WHERE message=?',r.id)?.sources;
     const privateReply=!r.removed && this.one(`SELECT CASE WHEN state='waiting' AND expires<=?
-      THEN 'interrupted' ELSE state END AS state FROM bothouse_private_replies WHERE message=?`,Date.now(),r.id);
+      THEN CASE WHEN observation='received' THEN 'receivedExpired' ELSE 'expired' END
+      ELSE COALESCE(observation,state) END AS state FROM bothouse_private_replies WHERE message=?`,Date.now(),r.id);
     return {id:r.id,...(privateReply&&{privateReply}), conversationId:r.chat, sender:this.messagePerson(r.sender), clientId:r.nonce,
       ...(webResults&&{webResults:JSON.parse(webResults)}),
       text:r.removed ? '[已移除]' : image?(drawing!==null?'[AI 绘图]':label?'[表情图]':'[图片]'):voice?'[语音]':file?'[文件] '+file.name:r.body,

@@ -15,7 +15,7 @@ class PrivateRepliesTest(unittest.TestCase):
         clock = [0.0]
         base = dict(type="reply", reply_ctx="this turn", session_key="this chat", content="收到")
         pending = [(2, dict(base, reply_ctx="other")), (3, dict(base, session_key="other")),
-                   (4, dict(base, msg_id="wrong")), (66, base)]
+                   (4, dict(base, msg_id="wrong")), (5, dict(base, content="queued")), (72, base)]
         pings, accepted = [], []
 
         class Socket:
@@ -32,9 +32,9 @@ class PrivateRepliesTest(unittest.TestCase):
 
         with patch.object(instance.time, "monotonic", lambda: clock[0]):
             instance.private_replies(Socket(), "this turn", "this chat", 300, accepted.append, "12")
-        self.assertEqual(accepted, [{"text": "收到"}])
+        self.assertEqual(accepted, [{"text": "queued"}, {"text": "收到"}])
         self.assertGreaterEqual(pings.count("ping"), 2)
-        self.assertEqual(clock[0], 126)
+        self.assertEqual(clock[0], 300)
 
 
     def test_registration_and_saved_id_match_the_emitted_route(self):

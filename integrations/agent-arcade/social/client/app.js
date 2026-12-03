@@ -1956,6 +1956,8 @@ function renderHistory(scroll) {
       '本条没有收到 AI 回复。消息已发到群里。':paused?'AI 未能回复。':'AI 未能回复。你可以再发一条。','meta'));
     if(!message.removed&&message.privateReply){
       const label={waiting:'消息已保存，正在等角色回信…',offline:'消息已保存，本次未收到角色回信。',
+        received:'收到角色消息',replied:'收到角色消息',expired:'本次接收时间已到。',
+        receivedExpired:'收到角色消息，本次接收时间已到。',receivedInterrupted:'收到角色消息，本次接收已中断。',
         interrupted:'消息已保存，本次回信已中断。'}[message.privateReply.state];
       if(label)content.append(el('p',label,'meta'));
     }
@@ -2161,7 +2163,8 @@ function mergeHistoryRows(previous,rows,append){
   let changed=false;
   for(const row of rows) {
     const previous=known.get(row.id);
-    if(!previous?append:previous.privateReply?.state==='waiting'&&['replied','offline','interrupted'].includes(row.privateReply?.state)||
+    if(!previous?append:(previous.privateReply?.state==='waiting'&&['received','replied','expired','receivedExpired','receivedInterrupted','offline','interrupted'].includes(row.privateReply?.state)||
+      previous.privateReply?.state==='received'&&['receivedExpired','receivedInterrupted'].includes(row.privateReply?.state))||
       previous.aiReply==='pending'&&['answered','failed'].includes(row.aiReply)){
       known.set(row.id,previous?{...row,reactions:previous.reactions}:row);
       changed=true;
@@ -2211,7 +2214,7 @@ let roleReceiptVisit,roleReceiptCursor=0;
 async function refreshWaitingRoleReceipt(){
   if(roleReceiptVisit===chatVisit||!conversation?.sharedRole)return;
   const waiting=[...new Set([...messages,...(historyContext?.messages??[])].filter(row=>
-    !row.removed&&row.privateReply?.state==='waiting'&&row.sender.number===user.number).map(row=>row.clientId))];
+    !row.removed&&['waiting','received'].includes(row.privateReply?.state)&&row.sender.number===user.number).map(row=>row.clientId))];
   if(!waiting.length)return;
   const visit=roleReceiptVisit=chatVisit;
   try{await readRoleReceipt(waiting[roleReceiptCursor++%waiting.length]);}
