@@ -4,6 +4,8 @@ const {randomBytes,createHash}=require('node:crypto');
 const {spawn}=require('node:child_process');
 const {createInterface}=require('node:readline');
 
+const {fail}=require('../store.cjs');
+
 const lifetimeMs=5*60*1000;
 const owned=new Set();
 function alive(pid){
@@ -54,8 +56,37 @@ function privateReplyReceiver(store,{request,current,resolveMember,nativeNumber,
     turn.expires=Date.now()+lifetimeMs;
     store.run("INSERT INTO bothouse_private_replies(message,state,expires,owner_pid,reply_ctx) VALUES(?,'waiting',?,?,?)",
       turn.messageId,turn.expires,process.pid,turn.receiptRef);
+    store.run("INSERT INTO bothouse_private_dispatch(message,role,scope,phase) VALUES(?,?,?,'unsent')",
+      turn.messageId,turn.number,JSON.stringify(turn.scope));
   }
-  function finish(turn){
+  async function resubmit(turn,sessionCurrent){
+    const id=turn.messageId;
+    function check(){
+      if(!sessionCurrent()||!current(turn))fail(403,'role_access','请重新确认当前账号和角色');
+      const row=store.one(`SELECT d.role,d.scope,d.phase,p.state FROM bothouse_private_dispatch d
+        JOIN bothouse_private_replies p ON p.message=d.message WHERE d.message=?`,id);
+      if(!row)fail(409,'unknown_dispatch','原消息没有可核实的发送记录');
+      if(row.role!==turn.number||row.scope!==JSON.stringify(turn.scope))fail(403,'role_access','原会话授权已变化');
+      if(row.phase!=='manual'&&(row.phase!=='unsent'||!['offline','interrupted'].includes(row.state)))
+        fail(409,'dispatch_state','这条消息当前不能补送');
+      return row;
+    }
+    check();
+    if(!(await resolveMember(turn.account,turn.number))?.configured)
+      fail(409,'role_unavailable','当前角色不可用，请稍后再试');
+    const claimed=store.transaction(()=>{
+      if(check().phase==='manual')return false;
+      if(active.size>=12)fail(409,'role_busy','角色接收席位已满，请稍后再试');
+      turn.receiptRef=randomBytes(16).toString('hex');
+      turn.expires=Date.now()+lifetimeMs;
+      store.run("UPDATE bothouse_private_dispatch SET phase='manual' WHERE message=? AND phase='unsent'",id);
+      store.run(`UPDATE bothouse_private_replies SET state='waiting',observation=NULL,session_key=NULL,
+        expires=?,owner_pid=?,reply_ctx=? WHERE message=?`,turn.expires,process.pid,turn.receiptRef,id);
+      return true;
+    });
+    if(claimed)finish(turn,true);
+  }
+  function finish(turn,manual=false){
     const id=turn.messageId;
     const update=state=>closeReceipt(id,state);
     if(active.size>=12){update('offline');return;}
@@ -100,7 +131,11 @@ function privateReplyReceiver(store,{request,current,resolveMember,nativeNumber,
     active.set(id,stop);
     async function observe(){
       try{
-        if(!valid()||!(await resolveMember(turn.account,turn.number))?.configured||!valid())return;
+        if(!valid())return;
+        if(!manual&&(!(await resolveMember(turn.account,turn.number))?.configured||!valid()))return;
+        // Commit before invoking the transport. After a crash this is an uncertain
+        // attempt, even if the adapter never returned a binding or wrote a frame.
+        if(!manual&&!store.run("UPDATE bothouse_private_dispatch SET phase='dispatched' WHERE message=? AND phase='unsent'",id).changes)return;
         await request({...turn,action:'chat',tracked:true,number:nativeNumber(turn.number)},
           {onFrame:frame,signal:controller.signal});
       }catch{/* No upstream exception, token or message content is exposed. */}
@@ -116,6 +151,6 @@ function privateReplyReceiver(store,{request,current,resolveMember,nativeNumber,
     for(const stop of active.values())stop();
     active.clear();
   }
-  return {start,stage,finish,close};
+  return {start,stage,finish,resubmit,close};
 }
 module.exports={privateReplyReceiver,readPrivateFrames};

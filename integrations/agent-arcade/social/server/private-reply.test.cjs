@@ -2,20 +2,26 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const {once}=require('node:events');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {SocialStore}=require('./store.cjs');
 const {createServer}=require('./http.cjs');
 const {bothouseDirectory}=require('./bothouse/directory.cjs');
 
 test('saved private messages acknowledge separately, correlate frames and retain their original authorized chat',async t=>{
-  const store=new SocialStore(':memory:');
+  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'aa-private-dispatch-'));
+  const file=path.join(temp,'friends.sqlite');
+  const store=new SocialStore(file);
   const role=n=>({id:n,number:'bh_'+n.repeat(21),displayName:'书友',configured:true,kind:'ai',source:'bothouse'});
   const roles=[role('a'),role('b')];
   const turns=new Map();
   const denied=new Set();
-  let offline=false;
+  let offline=false,disconnectBeforeBinding=false;
+  const attempts=[];
   const directory=bothouseDirectory(store,async(data,opts={})=>{
     if(data.action==='list')return {contacts:offline?[]:roles.filter(r=>!denied.has(data.account+r.number)),directoryStatus:offline?'offline':'ready'};
     if(!data.tracked)return {};
+    attempts.push(data.messageId);
+    if(disconnectBeforeBinding)return {};
     const end=Promise.withResolvers();
     const route={msg_id:String(data.messageId),reply_ctx:data.receiptRef,session_key:'arcade:'+data.number[3].repeat(48)};
     const emit=frame=>opts.onFrame({...route,receipt:'reply',...frame});
@@ -26,12 +32,12 @@ test('saved private messages acknowledge separately, correlate frames and retain
   });
   const server=createServer(store,{bothouse:directory});
   server.listen(0,'127.0.0.1');await once(server,'listening');
-  t.after(async()=>{const closed=once(server,'close');server.close();server.closeAllConnections();await closed;store.db.close();});
+  t.after(async()=>{const closed=once(server,'close');server.close();server.closeAllConnections();await closed;store.db.close();fs.rmSync(temp,{recursive:true,force:true});});
   async function account(number){
     let cookie='';
     async function request(path,body,status=200){
       const res=await fetch('http://127.0.0.1:'+server.address().port+'/api/v1'+path,{method:body?'POST':'GET',
-        headers:{Cookie:cookie,'Content-Type':'application/json'},body:body&&JSON.stringify(body)});
+        headers:{Cookie:cookie,'Content-Type':'application/json','X-Social-Account':number},body:body&&JSON.stringify(body)});
       if(res.headers.has('set-cookie'))cookie=res.headers.get('set-cookie').split(';')[0];
       const json=await res.json();assert.equal(res.status,status,JSON.stringify(json));return json;
     }
@@ -83,5 +89,34 @@ test('saved private messages acknowledge separately, correlate frames and retain
   assert.equal((await a(query(chat,'ordinary_003'))).message.privateReply.state,'interrupted');
   assert.equal((await send(a,chat,'ordinary_003')).message.id,missing.message.id);
   assert(!turns.has(missing.message.id));
+  const retry=(req,path,message,status=200,number='receipt_a')=>req(path+'/messages/'+message.id+'/resubmit-private-reply',
+    {clientId:message.clientId,expectedAccount:number},status);
+  assert.equal((await a(query(chat,'ordinary_003'))).message.privateReply.canResubmit,true);
+  assert.equal(attempts.filter(id=>id===missing.message.id).length,0);
+  await retry(a,chat,missing.message,409);
+  offline=false;
+  await retry(b,chat,missing.message,404,'receipt_b');
+  await retry(a,other,missing.message,404);
+  const replay=await Promise.all([retry(a,chat,missing.message),retry(a,chat,missing.message)]);
+  for(const result of replay)assert.equal(result.message.id,missing.message.id);
+  assert.equal(attempts.filter(id=>id===missing.message.id).length,1);
+  const recovered=turns.get(missing.message.id);
+  await recovered.emit({text:'补送的原问题收到一次。'});recovered.done();
+  await retry(a,chat,missing.message);
+  assert.equal(attempts.filter(id=>id===missing.message.id).length,1);
+  assert.equal((await a(chat+'/messages')).messages.filter(m=>m.clientId===missing.message.clientId).length,1);
+  disconnectBeforeBinding=true;
+  const uncertain=(await send(a,chat,'ordinary_lost')).message;
+  assert.equal((await a(query(chat,'ordinary_lost'))).message.privateReply.delivery,'unconfirmed');
+  await retry(a,chat,uncertain,409);
+  assert.equal(attempts.filter(id=>id===uncertain.id).length,1);
+  const reopened=new SocialStore(file);
+  try{
+    assert.equal(reopened.one('SELECT phase FROM bothouse_private_dispatch WHERE message=?',missing.message.id).phase,'manual');
+    assert.equal(reopened.message(reopened.one('SELECT * FROM messages WHERE id=?',uncertain.id)).privateReply.delivery,'unconfirmed');
+  }finally{reopened.db.close();}
+  store.run('DELETE FROM bothouse_private_dispatch WHERE message=?',uncertain.id);
+  assert.deepEqual((await a(query(chat,'ordinary_lost'))).message.privateReply,{state:'offline'});
+  await retry(a,chat,uncertain,409);
   assert.equal(store.one('SELECT count(*) AS n FROM bothouse_work_orders').n,0);
 });
