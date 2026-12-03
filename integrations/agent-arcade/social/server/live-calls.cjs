@@ -1,6 +1,7 @@
 'use strict';
 const {randomUUID}=require('node:crypto');
 const {fail}=require('./store.cjs');
+const {updateShare,projectShare}=require('./call-camera-share.cjs');
 const cameraStates=new Set(['on','off','unavailable']);
 
 function createLiveCalls(store){
@@ -53,6 +54,7 @@ function createLiveCalls(store){
       if(call||active(peer))fail(409,'call_busy','已有通话，请稍后重试');
       call={id:randomUUID(),chat:chat.id,kind,invitedKind:kind,caller:account,callee:peer,callerOwner:owner,
         audioAnswerCapable:kind==='video'&&body.audioAnswerCapable===true,
+        sharerCapable:body.cameraShareCapable===true,shareRevision:0,
         cameras:new Map(),
         revisions:{[account]:chat.membershipRevision,[peer]:store.access(peer,chat.id).membershipRevision},
         callerUntil:Date.now()+45000,calleeUntil:Date.now()+45000};
@@ -74,6 +76,7 @@ function createLiveCalls(store){
           if(kind!==call.kind&&(call.calleeOwner||!call.audioAnswerCapable||kind!=='audio'))
             fail(409,'call_answer_kind','接听方式已变化，请重新查看来电');
           call.kind=kind;
+          if(!call.calleeOwner)call.viewerCapable=body.cameraShareCapable===true;
           call.calleeOwner=owner;
           break;
         }
@@ -90,9 +93,14 @@ function createLiveCalls(store){
             if(!media.length||media.some(line=>!line.startsWith('m=audio ')))
               fail(409,'call_signal','本次已选择用语音接听');
           }
+          if(call.kind==='audio'&&/^m=video\s/mu.test(body.sdp))
+            fail(409,'call_signal','请在语音接通后邀请对方看画面');
           call[field]=body.sdp;
           break;
         }
+        case 'share-invite': case 'share-accept': case 'share-stop': case 'share-signal':
+          updateShare(call,account,body);
+          break;
         case 'camera': {
           if(call.kind!=='video'||!call.calleeOwner||!cameraStates.has(body.state)||
              !Number.isSafeInteger(body.version)||body.version<1)
@@ -111,6 +119,7 @@ function createLiveCalls(store){
     const remote=outgoing?call.answer:call.offer;
     return {call:{id:call.id,chat:call.chat,kind:call.kind,invitedKind:call.invitedKind,outgoing,accepted:!!call.calleeOwner,
       ...(!outgoing&&!call.calleeOwner&&call.audioAnswerCapable&&{canAnswerAudio:true}),
+      ...projectShare(call,account),
       peer,displayName,avatarRevision,remoteCamera:call.cameras.get(peer)?.state,
       ...(remote&&known!==call.id&&{remote})}};
   }
