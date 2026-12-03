@@ -53,6 +53,14 @@ function humanContact(store,value) {
   if(store.user(account).kind!=='human')fail(403,'ai_direct_only','请从 AI 联系人入口开始私聊');
   return account;
 }
+function uploadReplyTarget(req,scope) {
+  const header=req.headers['x-social-reply-to'];
+  if(header===undefined)return null;
+  const replyTo=Number(header);
+  if(!Number.isSafeInteger(replyTo)||replyTo<1||String(replyTo)!==header||scope.type!=='group')
+    fail(400,'reply_target','请选择当前群的一条原消息');
+  return replyTo;
+}
 function humanMembers(store,values) {
   return Array.isArray(values)&&values.length<=99?values.map(value=>humanContact(store,value)):values;
 }
@@ -397,10 +405,14 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
         const account=current(store,req);
         if(req.headers['x-social-account']!==account)fail(409,'video_session','账号已切换，请重新选择短片');
         const scope=store.humanAttachmentAccess(account,chat,'video');
+        const replyTo=uploadReplyTarget(req,scope);
         if(req.headers['x-social-member-revision']!==scope.membershipRevision)fail(409,'video_session','请重新打开会话');
         const video=await readVideoUpload(req);
         if(current(store,req)!==account)fail(409,'video_session','账号已切换，请重新选择短片');
-        const sent=store.transaction(()=>store.sendVideo(account,chat,video,scope.membershipRevision));
+        const sent=store.transaction(()=>{
+          const message=store.sendVideo(account,chat,video,scope.membershipRevision,replyTo);
+          return replyTo===null?message:store.withReplyPreviews(account,chat,[message])[0];
+        });
         res.setHeader('Content-Type','application/json; charset=utf-8');
         return res.end(JSON.stringify({message:sent}));
       }
@@ -418,10 +430,14 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
         const account=current(store,req);
         if(req.headers['x-social-account']!==account)fail(409,'file_session','账号已切换，请重新打开会话');
         const scope=store.humanAttachmentAccess(account,chat,'file');
+        const replyTo=uploadReplyTarget(req,scope);
         if(req.headers['x-social-member-revision']!==scope.membershipRevision)fail(409,'file_session','请重新打开会话');
         const file=await readFileUpload(req);
         if(current(store,req)!==account)fail(409,'file_session','账号已切换，请重新打开会话');
-        const sent=store.transaction(()=>store.sendFile(account,chat,file,scope.membershipRevision));
+        const sent=store.transaction(()=>{
+          const message=store.sendFile(account,chat,file,scope.membershipRevision,replyTo);
+          return replyTo===null?message:store.withReplyPreviews(account,chat,[message])[0];
+        });
         res.setHeader('Content-Type','application/json; charset=utf-8');
         return res.end(JSON.stringify({message:sent}));
       }
@@ -481,12 +497,16 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
         const account=current(store,req);
         if(req.headers['x-social-account']!==account)fail(409,'voice_session','账号已切换，请重新打开会话');
         const scope=store.humanAttachmentAccess(account,chat,'voice');
+        const replyTo=uploadReplyTarget(req,scope),revision=req.headers['x-social-member-revision'];
+        if((replyTo!==null||revision!==undefined)&&revision!==scope.membershipRevision)
+          fail(409,'voice_session','会话权限已变更，请重新选择语音');
         const voice=await readVoiceUpload(req);
         if(current(store,req)!==account)fail(409,'voice_session','账号已切换，请重新打开会话');
         const sent=store.transaction(()=>{
-          if(scope.type==='direct'&&store.access(account,chat).membershipRevision!==scope.membershipRevision)
+          if(store.access(account,chat).membershipRevision!==scope.membershipRevision)
             fail(409,'voice_session','会话权限已变更，请重新选择语音');
-          return store.sendVoice(account,chat,voice.clientId,voice);
+          const message=store.sendVoice(account,chat,voice.clientId,voice,replyTo);
+          return replyTo===null?message:store.withReplyPreviews(account,chat,[message])[0];
         });
         res.setHeader('Content-Type','application/json; charset=utf-8');
         return res.end(JSON.stringify({message:sent}));
@@ -535,10 +555,7 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
         if(req.headers['x-social-account']!==account)fail(409,'image_session','账号已切换，请重新打开会话');
         const captureRevision=req.headers['x-social-member-revision'];
         const scope=store.imageUploadAccess(account,chat);
-        const replyHeader=req.headers['x-social-reply-to'];
-        const replyTo=replyHeader===undefined?null:Number(replyHeader);
-        if(replyTo!==null&&(!Number.isSafeInteger(replyTo)||replyTo<1||String(replyTo)!==replyHeader||scope.type!=='group'))
-          fail(400,'reply_target','请选择当前群的一条原消息');
+        const replyTo=uploadReplyTarget(req,scope);
         if((replyTo!==null||captureRevision!==undefined)&&captureRevision!==scope.membershipRevision)
           fail(409,'file_session','请重新打开会话');
         let caption='';
