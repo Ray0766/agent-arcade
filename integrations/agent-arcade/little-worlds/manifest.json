@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "9a9ae54c788bf396853c3f51a315395a59d67ab0",
-  "worldTree": "3b9b5e42916aea24beeb5c650e583aace4e367ce",
-  "patchSHA256": "4a7ed463e1250b5906f95e8ffb56a788acb7560663f7accd875f304629caf04c",
+  "worldRevision": "8db47868b34b3d184b190ba4324fe8b39894c1da",
+  "worldTree": "f59b0e57ecb307758cbcd57ab79fb12c1b989016",
+  "patchSHA256": "1db7891e0ca43cca3ea20417965b926e939a416ae17cfa1d88e6b5fcacb684b3",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -643,8 +643,8 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "ace369b3abc56d997e0c971bdf8bef5319d0449f",
-      "sha256": "ec93912b4f47672a4ae73f049ee540008c0d504870270f3224b89e57c59331a7"
+      "blob": "acbbb26588c244b894b45075f894d75ce8802a3f",
+      "sha256": "9d876ae003d6fa19dd654a59a611c85dbd49be9b5098bfa952eb928ea01e1b49"
     },
     {
       "action": "M",
@@ -733,8 +733,8 @@
     {
       "action": "A",
       "path": "src/client/town-active-resident-labels.ts",
-      "blob": "91627b401dbe6764cd653eb5e3300553743710c6",
-      "sha256": "7eff9210466c0de443f4f0b47c581e52ddd44f0fe1d745dbf1982ef647cac981"
+      "blob": "e62bd55fad3357da26915b1bfa790cf8ec69860d",
+      "sha256": "32f9dc11c6293d5219cfea9888f59e290952422821cb7420e71b037e4551b9d2"
     },
     {
       "action": "A",
@@ -847,8 +847,8 @@
     {
       "action": "M",
       "path": "src/client/tutorial.css",
-      "blob": "8f7601a799ef54756ad05764e0317eb5d87f58a8",
-      "sha256": "e0c1059d96beeacdb8a4b9722ea5d9778214e2c075cb4ab9e47fb21e76a26943"
+      "blob": "fb1018339ce8eff48ba9d02bf408d98312f06a6d",
+      "sha256": "73f13f0436947462cfa20473c596c8786f5b7a005424facb8ceedff5e0866877"
     },
     {
       "action": "M",
