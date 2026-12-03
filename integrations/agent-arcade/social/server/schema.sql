@@ -216,6 +216,17 @@ CREATE TABLE IF NOT EXISTS saved_stickers (
   UNIQUE(account,message)
 );
 CREATE INDEX IF NOT EXISTS saved_stickers_account ON saved_stickers(account);
+CREATE TABLE IF NOT EXISTS message_bookmarks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  account TEXT NOT NULL REFERENCES users(number) ON DELETE CASCADE,
+  message INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  UNIQUE(account,message)
+);
+CREATE INDEX IF NOT EXISTS message_bookmarks_page ON message_bookmarks(account,id);
+CREATE TABLE IF NOT EXISTS message_bookmark_notes (
+  bookmark INTEGER PRIMARY KEY REFERENCES message_bookmarks(id) ON DELETE CASCADE,
+  body TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS message_stickers (
   message INTEGER PRIMARY KEY REFERENCES message_images(message) ON DELETE CASCADE,
   label TEXT NOT NULL
@@ -632,6 +643,11 @@ CREATE TABLE IF NOT EXISTS group_event_edit_receipts (
   message INTEGER NOT NULL REFERENCES group_message_events(message) ON DELETE CASCADE, digest TEXT NOT NULL,
   PRIMARY KEY(account,nonce)
 );
+CREATE TABLE IF NOT EXISTS group_event_cancellations (
+  message INTEGER PRIMARY KEY REFERENCES group_message_events(message) ON DELETE CASCADE,
+  account TEXT NOT NULL REFERENCES users(number), nonce TEXT NOT NULL, cancelled_at TEXT NOT NULL,
+  UNIQUE(account,nonce)
+);
 CREATE TABLE IF NOT EXISTS group_event_attendees (
   message INTEGER NOT NULL, chat TEXT NOT NULL, account TEXT NOT NULL,
   PRIMARY KEY(message,account),
@@ -639,6 +655,32 @@ CREATE TABLE IF NOT EXISTS group_event_attendees (
   FOREIGN KEY(chat,account) REFERENCES members(chat,account) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS group_event_attendees_by_member ON group_event_attendees(chat,account);
+CREATE INDEX IF NOT EXISTS group_event_attendees_by_account ON group_event_attendees(account,message);
+CREATE TABLE IF NOT EXISTS group_event_change_reminders (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  account TEXT NOT NULL, message INTEGER NOT NULL, revision INTEGER NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'changed' CHECK(kind IN ('changed','cancelled')),
+  UNIQUE(account,message),
+  FOREIGN KEY(message,account) REFERENCES group_event_attendees(message,account) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS group_event_change_reminders_by_recipient ON group_event_change_reminders(account,id);
+CREATE TABLE IF NOT EXISTS group_event_checkins (
+  message INTEGER NOT NULL, account TEXT NOT NULL,
+  registration TEXT NOT NULL DEFAULT (lower(hex(randomblob(16)))),
+  arrived INTEGER NOT NULL DEFAULT 0 CHECK(arrived IN (0,1)),
+  PRIMARY KEY(message,account),
+  FOREIGN KEY(message,account) REFERENCES group_event_attendees(message,account) ON DELETE CASCADE
+);
+CREATE TRIGGER IF NOT EXISTS group_event_registration_created AFTER INSERT ON group_event_attendees BEGIN
+  INSERT INTO group_event_checkins(message,account) VALUES(NEW.message,NEW.account);
+END;
+INSERT INTO group_event_checkins(message,account)
+  SELECT a.message,a.account FROM group_event_attendees a WHERE NOT EXISTS
+  (SELECT 1 FROM group_event_checkins c WHERE c.message=a.message AND c.account=a.account);
+CREATE TABLE IF NOT EXISTS group_event_arrival_receipts (
+  account TEXT NOT NULL REFERENCES users, nonce TEXT NOT NULL, message INTEGER NOT NULL REFERENCES group_message_events(message) ON DELETE CASCADE,
+  registration TEXT NOT NULL, arrived INTEGER NOT NULL CHECK(arrived IN (0,1)), PRIMARY KEY(account,nonce)
+);
 CREATE TRIGGER IF NOT EXISTS group_event_joined AFTER INSERT ON group_event_attendees BEGIN
   UPDATE group_message_events SET version=version+1 WHERE message=NEW.message;
 END;
@@ -654,3 +696,10 @@ CREATE TABLE IF NOT EXISTS group_event_attendance_receipts (
   message INTEGER NOT NULL REFERENCES group_message_events(message) ON DELETE CASCADE,
   attending INTEGER NOT NULL CHECK(attending IN (0,1)), PRIMARY KEY(account,nonce)
 );
+CREATE TABLE IF NOT EXISTS message_pending (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  account TEXT NOT NULL REFERENCES users(number) ON DELETE CASCADE,
+  message INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  UNIQUE(account,message)
+);
+CREATE INDEX IF NOT EXISTS message_pending_page ON message_pending(account,id);

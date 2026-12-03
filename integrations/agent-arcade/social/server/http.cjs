@@ -6,6 +6,8 @@ const {createWorkOrders}=require('./bothouse/work-orders.cjs');
 const {commentPage,commentsRoute}=require('./feed-comments.cjs');
 const {chatFeedbackReview} = require('./chat-feedback-review.cjs');
 
+const {pendingMessageStatus,setPendingMessage,pendingMessagePage}=require('./message-pending.cjs');
+
 const http = require('node:http');
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -85,6 +87,29 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     case 'GET personal-ai/private-profile': return {profile:personal.publicProfile(a,true)};
     case 'POST personal-ai/private-profile': return {profile:personal.saveProfile(a,body,true)};
     case 'GET me': return {user:store.profile(a)};
+    case 'GET group-event-change-reminders': return groupEvents.changeReminders(store,a,params);
+    case 'GET my-group-events': return groupEvents.myUpcomingEvents(store,a,params);
+    case 'GET message-pending': return pendingMessagePage(store,a,params);
+    case 'GET message-pending/status': return pendingMessageStatus(store,a,params);
+    case 'POST message-pending': return setPendingMessage(store,a,body);
+    case 'GET message-bookmarks':
+      if(params.get('account')!==a)fail(409,'bookmark_session','账号已切换，请重新打开收藏夹');
+      return store.messageBookmarkPage(a,params.get('before'),params.get('q'),params.get('id'),params.get('type'),params.get('chat'));
+    case 'GET message-bookmarks/sources':
+      if(params.get('account')!==a)fail(409,'bookmark_session','账号已切换，请重新打开收藏夹');
+      return store.messageBookmarkSources(a);
+    case 'POST message-bookmarks/save':
+      if(body.expectedAccount!==a)fail(409,'bookmark_session','账号已切换，请重新打开收藏夹');
+      if(typeof body.chat!=='string'||!Number.isSafeInteger(body.message)||body.message<1)
+        fail(400,'bookmark_type','请选择一条聊天消息');
+      return store.saveMessageBookmark(a,body.chat,body.message);
+    case 'POST message-bookmarks/note':
+      if(body.expectedAccount!==a)fail(409,'bookmark_session','账号已切换，请重新打开收藏夹');
+      return store.writeMessageBookmarkNote(a,body.id,body.note);
+    case 'POST message-bookmarks/remove':
+      if(body.expectedAccount!==a)fail(409,'bookmark_session','账号已切换，请重新打开收藏夹');
+      if(!Number.isSafeInteger(body.id)||body.id<1)fail(400,'bookmark_type','请选择一条收藏');
+      return store.removeMessageBookmark(a,body.id);
     case 'GET stickers': return {stickers:bundledStickerOptions(),...store.savedStickerPage(a,params.get('before'))};
     case 'POST stickers/save': {
       if(body.expectedAccount!==a)fail(409,'image_session','账号已切换，请重新打开会话');
@@ -212,10 +237,16 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     if (parts.length === 3 && action === 'appointments' && ['GET','POST'].includes(method))
       return method==='GET'?appointments.view(a,id):appointments.save(a,id,body);
     if(parts.length===3&&action==='events'&&method==='POST')return groupEvents.createEvent(store,a,id,body);
+    if(parts.length===5&&action==='messages'&&sub==='attendance-review'&&method==='GET'&&/^[1-9]\d*$/u.test(msg)&&Number.isSafeInteger(Number(msg)))
+      return groupEvents.attendanceReview(store,a,id,Number(msg),params);
     if(parts.length===5&&action==='messages'&&sub==='attendance'&&method==='POST'&&/^[1-9]\d*$/u.test(msg)&&Number.isSafeInteger(Number(msg)))
       return groupEvents.setAttendance(store,a,id,Number(msg),body);
+    if(parts.length===5&&action==='messages'&&sub==='arrival'&&method==='POST'&&/^[1-9]\d*$/u.test(msg)&&Number.isSafeInteger(Number(msg)))
+      return groupEvents.setArrival(store,a,id,Number(msg),body);
     if(parts.length===5&&action==='messages'&&sub==='edit-event'&&method==='POST'&&/^[1-9]\d*$/u.test(msg)&&Number.isSafeInteger(Number(msg)))
       return groupEvents.editEvent(store,a,id,Number(msg),body);
+    if(parts.length===5&&action==='messages'&&sub==='cancel-event'&&method==='POST'&&/^[1-9]\d*$/u.test(msg)&&Number.isSafeInteger(Number(msg)))
+      return groupEvents.cancelEvent(store,a,id,Number(msg),body);
     if(parts.length===3&&action==='polls'&&method==='POST')return groupPolls.createPoll(store,a,id,body);
     if(parts.length===5&&action==='messages'&&sub==='vote'&&method==='POST'&&/^[1-9]\d*$/u.test(msg)&&Number.isSafeInteger(Number(msg)))
       return groupPolls.vote(store,a,id,Number(msg),body);
@@ -526,7 +557,8 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
       if(collection==='conversations'&&action==='messages'&&asset==='image'&&req.method==='GET'&&
           (parts.length===5||parts.length===6&&variant==='download')&&/^[1-9]\d*$/u.test(message)) {
         const account=current(store,req);
-        if(req.headers['x-social-account']!==undefined&&req.headers['x-social-account']!==account)
+        if((req.headers['x-social-account']!==undefined&&req.headers['x-social-account']!==account)||
+          (url.searchParams.has('account')&&url.searchParams.get('account')!==account))
           fail(409,'image_session','账号已切换，请重新打开会话');
         const file=store.messageImage(account,chat,message);
         res.setHeader('Content-Type',file.mime);
@@ -567,7 +599,7 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
         const account = current(store,req);
         if(req.method==='GET'&&req.headers['x-social-account']!==undefined&&
            req.headers['x-social-account']!==account&&
-           (['ai-contacts','ai-contacts/pair','personal-ai','conversations','stickers'].includes(key)||
+           (['ai-contacts','ai-contacts/pair','personal-ai','conversations','stickers','group-event-change-reminders','my-group-events'].includes(key)||
             collection==='conversations'&&(!action||action==='messages')))
           fail(409,'account_changed','请回到当前账号');
         if((key==='world-session-ticket'&&req.method==='POST')||key==='planet-visits'){
