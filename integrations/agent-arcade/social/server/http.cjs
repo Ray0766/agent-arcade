@@ -16,7 +16,7 @@ const {createHash} = require('node:crypto');
 const {friendShareLookup}=require('./bothouse/friend-share-lookup.cjs');
 const {fail,number} = require('./store.cjs');
 const {createPhotoThumbnails}=require('./photo-thumbnail.cjs');
-const {requireEventPhotoUpload,sendEventPhoto}=require('./group-event-photos.cjs');
+const {requireEventPhotoUpload,sendEventPhoto,existingEventPhotos,linkEventPhoto}=require('./group-event-photos.cjs');
 const {directSharedPhotos,groupSharedPhotos}=require('./direct-shared-photos.cjs');
 const {current,makeAuth,sessionDigest} = require('./auth.cjs');
 const {planetPublishers}=require('./bothouse/planet-residents.cjs');
@@ -218,6 +218,10 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     if (action === 'remove') return store.remove(a,id,number(body.number),false);
   }
   if (root === 'conversations') {
+    if(parts.length===5&&action==='messages'&&sub==='existing-event-photos'){
+      if(method==='GET')return existingEventPhotos(store,a,id,msg,params);
+      if(method==='POST')return linkEventPhoto(store,a,id,msg,body);
+    }
     if (parts.length === 2 && method === 'GET') return {conversation:conversationView(store.conversation(a,id))};
     if (parts.length===3&&method==='POST'&&action==='remove-friend')return store.removeFriend(a,id,body);
     if (parts.length===3&&method==='POST'&&action==='friend-remark')return store.saveFriendRemark(a,id,body);

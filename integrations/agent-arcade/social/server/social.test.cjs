@@ -29,6 +29,64 @@ function client(base) {
   };
 }
 
+test('linking an existing event photo preserves the group message, image bytes and original reply',async t=>{
+  const store=new SocialStore(':memory:');
+  const server=createServer(store).listen(0,'127.0.0.1');
+  t.after(async()=>{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));store.db.close();});
+  await once(server,'listening');
+  const base='http://127.0.0.1:'+server.address().port+'/api/v1';
+  async function actor(number){
+    let cookie='';
+    const request=async(endpoint,body,status=200)=>{
+      const res=await fetch(base+endpoint,{method:body?'POST':'GET',headers:{Cookie:cookie,'Content-Type':'application/json',
+        'X-Social-Account':number},body:body&&JSON.stringify(body)});
+      if(res.headers.has('Set-Cookie'))cookie=res.headers.getSetCookie()[0].split(';')[0];
+      const result=res.headers.get('Content-Type')==='image/png'?Buffer.from(await res.arrayBuffer()):await res.json();
+      assert.equal(res.status,status,endpoint+' '+(result.error?.code??''));return result;
+    };
+    await request('/register',{number,displayName:number,password:'synthetic photo fixture'});return request;
+  }
+  const host='table_lin',guest='table_zhou',a=await actor(host),b=await actor(guest);
+  const {request}=await a('/friend-requests',{number:guest});
+  await b('/friend-requests/'+request.id+'/accept',{});
+  const group=async(title)=>(await a('/groups',{title,memberNumbers:[guest]})).conversation.id;
+  const id=await group('北门换书'),other=await group('其他小组'),chat='/conversations/'+id;
+  const scope=number=>({expectedAccount:number,membershipRevision:store.group(number,id).membershipRevision});
+  const event=async clientId=>(await a(chat+'/events',{...scope(host),title:'北门图书交换日',location:'服务台',
+    timeZone:'Australia/Sydney',startsAt:'2027-01-01T01:00:00.000Z',clientId})).message.id;
+  const first=await event('event_north'),second=await event('event_other');
+  const bytes=await fs.readFile(path.join(__dirname,'../client/art/whale.png'));
+  const image={bytes,mime:'image/png',width:bytes.readUInt32BE(16),height:bytes.readUInt32BE(20),digest:createHash('sha256').update(bytes).digest('hex')};
+  const source=store.sendImage(host,id,'source_photo',image,'服务台位置');
+  const foreign=store.sendImage(host,other,'other_photo',image);
+  const {message:reply}=await b(chat+'/messages',{clientId:'source_reply',replyTo:source.id,text:'我在图里这张桌子等你。'});
+  const route=card=>chat+'/messages/'+card+'/existing-event-photos';
+  const list=()=>a(route(first)+'?account='+host+'&membershipRevision='+encodeURIComponent(scope(host).membershipRevision));
+  const album=(actor,number)=>actor(chat+'/shared-media/photos?expectedAccount='+number+'&event='+first);
+  const link=(actor,number,card,messageId,status=200)=>actor(route(card),{...scope(number),messageId},status);
+  const count=()=>({...store.one('SELECT (SELECT count(*) FROM messages) AS messages,count(*) AS images,sum(length(bytes)) AS bytes FROM message_images')});
+  const initial=count();
+  assert.deepEqual((await album(b,guest)).items,[]);
+  assert.deepEqual((await list()).items.map(m=>m.id),[source.id]);
+  await link(b,guest,first,source.id,404);
+  await link(a,host,first,foreign.id,404);
+  for(const answer of await Promise.all([link(a,host,first,source.id),link(a,host,first,source.id)]))
+    assert.deepEqual(answer,{eventId:first,messageId:source.id});
+  assert.deepEqual(await list(),{items:[],nextBefore:null});
+  await link(a,host,second,source.id,409);
+  for(const [actor,number] of [[a,host],[b,guest]]){
+    assert.deepEqual((await album(actor,number)).items.map(m=>m.id),[source.id]);
+    assert.deepEqual(await actor(chat+'/messages/'+source.id+'/image?account='+number),bytes);
+    const page=await actor(chat+'/messages');
+    assert.equal(page.messages.find(m=>m.id===reply.id).quote.id,source.id);
+  }
+  assert.deepEqual(count(),initial);
+  await a(chat+'/messages/'+first+'/cancel-event',{...scope(host),clientId:'cancel_photo_event',expectedRevision:0});
+  await link(a,host,first,source.id,409);
+  store.run('UPDATE messages SET removed=1 WHERE id=?',source.id);
+  assert.deepEqual((await album(b,guest)).items,[]);
+});
+
 test('authorized AI direct messages are isolated, durable and idempotent across two accounts',async t=>{
   const {createServer:mockServer}=require('node:http');
   const {createDeepSeekProvider}=require('./ai-deepseek.cjs');
