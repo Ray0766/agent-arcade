@@ -94,19 +94,27 @@ function editEvent(store,account,chatId,message,body){
     VALUES(?,?,?,?,?,?,?) ON CONFLICT(message) DO UPDATE SET revision=excluded.revision,starts_at=excluded.starts_at,
     time_zone=excluded.time_zone,location=excluded.location,time_changed=excluded.time_changed,location_changed=excluded.location_changed`,
     message,expectedRevision+1,startsAt,timeZone,location,Number(timeChanged),Number(locationChanged));
-  store.run(`INSERT OR REPLACE INTO group_event_change_reminders(account,message,revision)
-    SELECT a.account,a.message,? FROM group_event_attendees a
-    JOIN members viewer ON viewer.chat=a.chat AND viewer.account=a.account
-    WHERE a.message=? AND a.chat=? AND a.account<>? AND a.message>viewer.since`,
-    expectedRevision+1,message,chatId,account);
+  notifyRegistrants(store,account,chatId,message,expectedRevision+1,'changed');
   store.run('UPDATE group_message_events SET version=version+1 WHERE message=?',message);
   return {event:store.eventSummaries(account,chatId,[message])[message]};
+}
+
+function notifyRegistrants(store,account,chatId,message,revision,kind){
+  store.run(`INSERT OR REPLACE INTO group_event_change_reminders(account,message,revision,kind)
+    SELECT a.account,a.message,?,? FROM group_event_attendees a
+    JOIN members viewer ON viewer.chat=a.chat AND viewer.account=a.account
+    WHERE a.message=? AND a.chat=? AND a.account<>? AND a.message>viewer.since`,
+    revision,kind,message,chatId,account);
 }
 
 function changeReminders(store,account,params){
   if(params.get('account')!==account)fail(409,'event_session','账号已切换，请重新打开提醒');
   const chatId=params.get('chatId'),messageId=params.get('messageId'),before=params.get('before');
   const target=chatId!==null||messageId!==null;
+  const version=params.get('v')??'1',kind=params.get('kind');
+  if(!['1','2'].includes(version)||kind!==null&&(!target||version!=='2')||
+     target&&version==='2'&&!['changed','cancelled'].includes(kind))
+    fail(400,'event_invalid','活动提醒类型无效');
   const positive=value=>/^[1-9][0-9]*$/u.test(value)&&Number.isSafeInteger(Number(value));
   if(target&&(!chatId||!positive(messageId)||before!==null)||before!==null&&!positive(before))
     fail(400,'cursor','活动提醒位置无效');
@@ -114,23 +122,32 @@ function changeReminders(store,account,params){
   if(target){
     filter='AND a.chat=? AND m.id=?';
     values=[chatId,Number(messageId)];
+    if(kind!==null){
+      filter+=' AND r.kind=?';
+      values.push(kind);
+    }
   }else if(before!==null){
     filter='AND r.id<?';
     values=[Number(before)];
   }
   const rows=store.all(`SELECT r.id,a.chat AS chatId,m.id AS messageId,c.title AS groupName,m.body,
-      e.revision,e.starts_at AS startsAt,e.time_zone AS timeZone,e.location,
+      r.revision,r.kind,x.cancelled_at AS cancelledAt,coalesce(e.starts_at,g.starts_at) AS startsAt,
+      coalesce(e.time_zone,g.time_zone) AS timeZone,coalesce(e.location,g.location) AS location,
       e.time_changed AS timeChanged,e.location_changed AS locationChanged
     FROM group_event_change_reminders r
     JOIN group_event_attendees a ON a.account=r.account AND a.message=r.message
     JOIN members viewer ON viewer.account=a.account AND viewer.chat=a.chat
     JOIN chats c ON c.id=a.chat AND c.type='group'
     JOIN messages m ON m.id=a.message AND m.chat=a.chat AND m.removed=0 AND m.id>viewer.since
-    JOIN group_event_edits e ON e.message=m.id AND e.revision=r.revision
-    WHERE r.account=? AND NOT EXISTS (SELECT 1 FROM group_event_cancellations x WHERE x.message=m.id)
-    ${filter} ORDER BY r.id DESC LIMIT 21`,account,...values);
-  const items=rows.slice(0,20).map(({body,timeChanged,locationChanged,...row})=>({
-    ...row,title:body.slice(groupEventPrefix.length),timeChanged:Boolean(timeChanged),locationChanged:Boolean(locationChanged)
+    JOIN group_message_events g ON g.message=m.id AND g.chat=a.chat
+    LEFT JOIN group_event_edits e ON e.message=m.id
+    LEFT JOIN group_event_cancellations x ON x.message=m.id
+    WHERE r.account=? AND ((r.kind='changed' AND x.message IS NULL AND e.revision=r.revision)
+      OR (?='2' AND r.kind='cancelled' AND x.message IS NOT NULL))
+    ${filter} ORDER BY r.id DESC LIMIT 21`,account,version,...values);
+  const items=rows.slice(0,20).map(({body,kind,cancelledAt,timeChanged,locationChanged,...row})=>({
+    ...row,title:body.slice(groupEventPrefix.length),...(version==='2'&&{kind,cancelledAt}),
+    timeChanged:kind==='changed'&&Boolean(timeChanged),locationChanged:kind==='changed'&&Boolean(locationChanged)
   }));
   if(target){
     if(!items.length)fail(404,'unknown_event','当前无法查看这条活动提醒');
@@ -178,6 +195,7 @@ function cancelEvent(store,account,chatId,message,body){
   if(event.editRevision!==body.expectedRevision)fail(409,'event_edit_conflict','集合信息已变化，请重新核对');
   store.run('INSERT INTO group_event_cancellations(message,account,nonce,cancelled_at) VALUES(?,?,?,?)',
     message,account,body.clientId,new Date().toISOString());
+  notifyRegistrants(store,account,chatId,message,event.editRevision,'cancelled');
   store.run('UPDATE group_message_events SET version=version+1 WHERE message=?',message);
   return {event:store.eventSummaries(account,chatId,[message])[message]};
 }

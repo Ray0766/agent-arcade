@@ -634,6 +634,7 @@ CREATE INDEX IF NOT EXISTS group_event_attendees_by_account ON group_event_atten
 CREATE TABLE IF NOT EXISTS group_event_change_reminders (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   account TEXT NOT NULL, message INTEGER NOT NULL, revision INTEGER NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'changed' CHECK(kind IN ('changed','cancelled')),
   UNIQUE(account,message),
   FOREIGN KEY(message,account) REFERENCES group_event_attendees(message,account) ON DELETE CASCADE
 );
