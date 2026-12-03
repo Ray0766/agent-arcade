@@ -1,3 +1,4 @@
+#travel-guidance > #visitor-inspect-exhibit-pot,
 #travel-guidance > #courtyard-pottery-sample-pickup {
   min-height: 42px;
   border-radius: 9px;
@@ -7,4 +8,5 @@
   color: #263e38;
   font: inherit;
 }
+#visitor-inspect-exhibit-pot:focus-visible,
 #courtyard-pottery-sample-pickup:focus-visible { outline: 2px solid var(--ui-preview-focus); outline-offset: 2px; }
