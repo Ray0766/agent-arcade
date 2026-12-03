@@ -1011,17 +1011,59 @@ index eeb7d88eabbcb938873d370abbcf3434b7202330..9f573f8a38940de60ae1646d88f63da3
      if(now-this.hudAt<80)return;this.hudAt=now;
      // Render-enabled roots are not proof of on-screen worlds. Expose the
 diff --git a/src/client/harbour.ts b/src/client/harbour.ts
-index 5e243b9ac17c704ab24ecf75238869f6006af5f8..353faeb78c3b1508899eece2aebc32edcf831162 100644
+index 5e243b9ac17c704ab24ecf75238869f6006af5f8..fc9b9adabbe1932d166044a094e5b72b2402a291 100644
 --- a/src/client/harbour.ts
 +++ b/src/client/harbour.ts
-@@ -24,2 +24,3 @@ import {terrainModel} from './terrain-model.ts';
+@@ -17,11 +17,14 @@ import {makeShip} from './ship-model.ts';
+ import {harbourMaterials} from './harbour-materials.ts';
+ import {worldMaterials} from './shared-assets.ts';
+ import {builtObject} from './build-art.ts';
++import {flowerFoliage} from './nature-art.ts';
++import {courtyardPetalMaterial} from './courtyard-petal-material.ts';
+ import {buildBlueprintModel} from '../shared/blueprint-model3d.ts';
+ import {placedTransform} from '../assets/claude-geometry/blueprint/placement.ts';
+ import type {Obstacle} from './scene.ts';
+ import {terrainModel} from './terrain-model.ts';
  import {buildStructureFinish} from './structure-finish.ts';
 +import {addTownExterior} from './town-exterior.ts';
  import {createPublicTownArt} from './public-town-art.ts';
-@@ -61,2 +62,3 @@ export function createHarbour(scene:T.Scene,village:SamplePublicVillage|null=nul
+ import {MAIN_PLANET_LEDGER,mainPlanetNetwork} from '../shared/planet-plan/main-planet.ts';
+ import {createPlanOverlay} from './plan-overlay.ts';
+@@ -59,6 +62,7 @@ export function createHarbour(scene:T.Scene,village:SamplePublicVillage|null=nul
+   if(town){if(objectHeight(o)>.6)blocks.push({point:new T.Vector3(...o.position),radius:objectRadius(o),height:objectHeight(o)});continue;}
+   if(o.kind==='structure'){
     const parts=contents[o.blueprintHash!],fit=structureFit(parts,o.position,o.rotation,field),model=buildBlueprintModel(parts,worldMaterials(),'medium',{foundationDepth:fit.foundationDepth}),t=placedTransform({dir:o.position,yaw:o.rotation},fit);
 +   addTownExterior(model.object,parts,worldMaterials());
     if(village){
+     model.object.traverse(child=>{if(child.name==='ink-shell')child.userData.publicSilhouette=true;});
+     const finish=buildStructureFinish(parts,worldMaterials());finish.object.traverse(child=>{child.userData.publicFinish=true;});model.object.add(finish.object);finishes.push(finish);
+@@ -80,7 +84,25 @@ export function createHarbour(scene:T.Scene,village:SamplePublicVillage|null=nul
+  // Light columns over the boarding terminal (warm) and the teleport portal (teal), seen from across the town.
+  const portal=terminal?stationSites({id:'hub',radius,environment:null,objects:[],blueprints:{}})[0]:undefined;
+  const beams=terminal?[landmarkBeam(scene,HUB_TERMINAL,TERMINAL.top,46,'#ffb347'),...(portal?[landmarkBeam(scene,portal.ring,portal.ringTop+.1,40,'#b98cff')]:[])]:[];
+- const flowers=new T.Group();scene.add(flowers);
++ const flowers=new T.Group();flowers.visible=false;scene.add(flowers);
++ // The original quest toggles this group for the current player. Grow the
++ // three sprays from the existing glasshouse planter, clear of the door pots.
++ const seedBed=village?.objects.find(o=>o.id==='town-glass-beds-flowers-0' && o.kind==='flowers');
++ if(seedBed){
++   flowers.name='sol-sunseed-bloom';
++   const bed=anchor(flowers,seedBed.position,seedBed.rotation);
++   bed.position.setLength(objectSeat(field,seedBed,contents).baseRadius+.015);
++   const rim=objectHeight(seedBed)*.38;
++   const parts=flowerFoliage();
++   for(const [x,z,height,yaw] of [[-.13,.02,.96,-.64],[.04,-.08,1.18,.26],[.14,.07,.84,1.6]]){
++     const spray=new T.Group();bed.add(spray);spray.position.set(x,rim,z);
++     spray.rotation.y=yaw;spray.scale.set(.82,height,.82);
++     for(const {geometry,material,texture} of parts){
++       const part=new T.Mesh(geometry,texture==='flowers'?courtyardPetalMaterial('gold',material):material);
++       part.castShadow=part.receiveShadow=true;spray.add(part);
++     }
++   }
++ }
+  const npcs=(Object.keys(NPCS) as NpcId[]).map(id=>{const facing=village?npcFacingYaw(id):null,a=anchor(scene,NPCS[id].position,facing??0),avatar=courier(id);a.add(avatar.root);avatar.root.rotation.y=facing!==null?0:id==='mica'?-Math.PI/2:Math.PI/2;const beacon=mesh(a,new T.BoxGeometry(.18,.13,.035),p.pale,[0,1.9,0],false);return{id,anchor:a,avatar,beacon};});
+   // Preserve the established static material batching, without model ink callbacks.
+   function bake(root:T.Group){
 diff --git a/src/client/home-interior.ts b/src/client/home-interior.ts
 index c598904e2a1c8c2e3b4958442be2343bcfaa34f6..50bd78d79a6d1ab3c83b3dfc2d017cfc6274e496 100644
 --- a/src/client/home-interior.ts
