@@ -3403,7 +3403,7 @@ $('#record-voice').addEventListener('click',async()=>{
   const actions=el('div',null,'actions');actions.append(stop,cancel,send);
   const {signal,preview}=voiceDialog('录制语音',audio,[status,audio,actions],id);
   const current=()=>!signal.aborted&&chat===id&&user?.number===account;
-  const reply=groupAttachmentReplyPreview($('#dialog-body'),current,()=>{send.disabled=submitting||!recording||!reply.render();},'语音');
+  const reply=attachmentReplyPreview($('#dialog-body'),current,()=>{send.disabled=submitting||!recording||!reply.render();},'语音');
   const attempt=recorderLoadAttempt;
   let recorder;
   try {
@@ -3577,7 +3577,7 @@ function chatVideoDialog(){
   const scope=openDialog('发送短视频',[field,formats,details,preview,status,controls],id);
   const current=()=>dialog.open&&scope===dialogGeneration&&visit===chatVisit&&epoch===generation&&
     user?.number===account&&routeId()===id&&membershipRevision===revision&&canSendChatVideo(conversation);
-  const reply=groupAttachmentReplyPreview($('#dialog-body'),current,()=>{send.disabled=sending||!selection?.ready||!reply.render();},'短视频');
+  const reply=attachmentReplyPreview($('#dialog-body'),current,()=>{send.disabled=sending||!selection?.ready||!reply.render();},'短视频');
   dialogCleanup=()=>release?.();
   input.addEventListener('change',()=>{
     if(!current()||sending)return;
@@ -3744,7 +3744,7 @@ function fileDialog(droppedFile){
     : [label,info,submit];
   const scope=openDialog('发送文件',fields,id);
   const current=()=>scope===dialogGeneration&&visit===chatVisit&&epoch===generation&&routeId()===id;
-  const reply=groupAttachmentReplyPreview($('#dialog-body'),current,refresh,'文件');
+  const reply=attachmentReplyPreview($('#dialog-body'),current,refresh,'文件');
   function refresh(){submit.disabled=!selected||selected.size>16*1024*1024||Boolean(reply&&!reply.render());}
   const selectFile=file=>{
     selected=file;clientId=clientNonce();
@@ -3790,11 +3790,12 @@ function canSelectLocalPhotoBatch(meta){
 }
 
 // Bind the selected question to this preview. Other composer edits remain independent.
-function groupAttachmentReplyPreview(container,current,onChange,kind,previous){
+function attachmentReplyPreview(container,current,onChange,kind,previous){
   const id=chat,account=user.number,epoch=generation,revision=membershipRevision;
   const draft=previous===undefined?drafts.get(id):previous;
   const target=draft?.replyTo,selection=draft?.replySelection;
-  if(conversation.type!=='group'||!target)return;
+  const direct=user?.kind==='human'&&conversation?.type==='direct'&&canAttach(conversation);
+  if(!target||(conversation?.type!=='group'&&!direct))return;
   const panel=el('section',null,'local-photo-recipient'),heading=el('strong','回复原消息');
   panel.setAttribute('aria-label','待发'+kind+'引用');
   const excerpt=el('p'),hint=el('small',null,'minor');
@@ -3812,12 +3813,13 @@ function groupAttachmentReplyPreview(container,current,onChange,kind,previous){
   let row=visibleHistory().find(item=>item.id===target)||messages.find(item=>item.id===target);
   let unavailable=removedMessages.has(target)||row?.removed;
   function render(count=1){
-    if(separate)return true;
+    panel.hidden=separate||(direct&&count>1);
+    if(panel.hidden)return true;
     if(removedMessages.has(target))unavailable=true;
     excerpt.textContent=unavailable?'这条原消息已撤回或不可查看。':
       row?row.sender.displayName+' · '+[...(row.attachment?.caption||row.attachment?.name||row.text)].slice(0,100).join(''):'正在核对原消息…';
     hint.textContent=unavailable?'可取消后重新选择原消息，也可改为不带引用发送。':
-      count>1?'回复只支持一张照片，请移除多选的图片或改为不带引用。':'群友可以从'+kind+'回到这条原消息。';
+      count>1?'回复只支持一张照片，请移除多选的图片或改为不带引用。':(direct?'对方':'群友')+'可以从'+kind+'回到这条原消息。';
     return !unavailable&&Boolean(row)&&count===1;
   }
   function markUnavailable(){
@@ -3841,7 +3843,7 @@ function groupAttachmentReplyPreview(container,current,onChange,kind,previous){
     });
   }
   function consume(){
-    if(generation!==epoch||user?.number!==account)return;
+    if((direct&&separate)||generation!==epoch||user?.number!==account)return;
     refreshLocalDraft(id);
     const latest=drafts.get(id);
     if(latest?.replyTo!==target||latest.replySelection!==selection||
@@ -3880,7 +3882,7 @@ function localPhotoBatchDialog(droppedFile){
     conversation.photoBatchRevision===meta.photoBatchRevision;
   const feedback=$('#dialog-error');
   let selected=[],selecting=false,busy=false,prepared,editing,selectionSerial=0;
-  const reply=groupAttachmentReplyPreview(form,current,refresh,'照片');
+  const reply=attachmentReplyPreview(form,current,refresh,'照片');
   dialogDismiss=()=>{if(editing)editing.cancel();else if(!busy)closeDialog();};
   function refresh(){
     const allowed=reply?reply.render(selected.length):true;
@@ -4059,7 +4061,7 @@ function localPhotoBatchDialog(droppedFile){
         batchError=chatPhotoBatchError;
         ({messages}=await sendChatPhotoBatch(api,prepared));
       }
-      reply?.consume();
+      if(meta.type==='group'||prepared.photos.length===1)reply?.consume();
       if(!current())return;
       merge(messages,'end');
       closeDialog();
@@ -4133,7 +4135,7 @@ function photoDialog(screenshot,droppedFile,snipRequest){
   const scope=openDialog(screenshot?'发送截图':'发送图片',[form],id);
   const current=()=>scope===dialogGeneration&&visit===chatVisit&&epoch===generation&&routeId()===id;
   let selected,latestFile;
-  const reply=!screenshot&&groupAttachmentReplyPreview(form,current,()=>{submit.disabled=!selected||!reply.render();},'照片');
+  const reply=!screenshot&&attachmentReplyPreview(form,current,()=>{submit.disabled=!selected||!reply.render();},'照片');
   input.addEventListener('change',()=>void selectPhoto(input.files[0]));
   if(droppedFile)void selectPhoto(droppedFile);
   if(snipRequest){
