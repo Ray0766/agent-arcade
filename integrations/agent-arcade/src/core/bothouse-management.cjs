@@ -11,6 +11,9 @@ const {promisify} = require('node:util');
 const {worldResidentControls}=require('./world-resident-controls.cjs');
 const {installVisitPhoto}=require('./visit-photo-return.cjs');
 const {installVisitResidentChat}=require('./visit-resident-chat.cjs');
+const {takeGreenhouseConfig,installGreenhouseHost}=require('./greenhouse-photo-host.cjs');
+const {observeGreenhouseWindow}=require('./greenhouse-photo-authority.cjs');
+const greenhouseConfig=takeGreenhouseConfig(process.env);
 const run = promisify(execFile);
 const fail = code => { throw Object.assign(new Error(code), {code}); };
 const outcomes = new Set(['config', 'offline', 'identity', 'dashboard', 'cancelled', 'login', 'friends-offline', 'friend-unavailable', 'original-home']);
@@ -271,6 +274,7 @@ function mountBothouse({window,WebContentsView,session,dialog,profile,language,i
       isolated.setPermissionRequestHandler((_c,_p,cb)=>cb(false));
       isolated.setPermissionCheckHandler(()=>false);
       isolated.setDevicePermissionHandler(()=>false);
+      let greenhouseObserver;
       let rollbackPending=false;
       isolated.webRequest.onBeforeRequest((details,cb)=>{
         let alive=current();
@@ -279,6 +283,7 @@ function mountBothouse({window,WebContentsView,session,dialog,profile,language,i
         // host's conditional rollback in this same game partition.
         const rollback=rollbackPending && !details.webContentsId && details.method==='POST' &&
           details.url===origin+'/api/app-residents';
+        if(alive)greenhouseObserver?.observe(details);
         cb({cancel:!(alive||rollback) || !belongs(details.url,origin)});
       });
       if(world){
@@ -315,8 +320,13 @@ function mountBothouse({window,WebContentsView,session,dialog,profile,language,i
         destination.searchParams.set('appLang', language() === 'zh' ? 'zh' : 'en');
       }
       const photoBinding=target.planet&&visitPhotos?.claim(value.friend);
+      const photoPage=world&&(!value.friend||photoBinding);
+      const greenhouseEnabled=photoPage && greenhouseConfig?.origin===origin;
       const view=new WebContentsView({webPreferences:{session:isolated,nodeIntegration:false,contextIsolation:true,sandbox:true,devTools:false,
-        ...(photoBinding&&{preload:path.join(__dirname,'visit-photo-preload.cjs'),additionalArguments:['--arcade-photo-page='+destination.href]}),
+        ...(photoPage&&{preload:path.join(__dirname,'visit-photo-preload.cjs'),additionalArguments:[
+          '--arcade-photo-page='+destination.href,...(photoBinding?['--arcade-photo-return']:[]),
+          ...(greenhouseEnabled?['--arcade-greenhouse-shutter']:[]),
+        ]}),
         webSecurity:true,webviewTag:false,navigateOnDragDrop:false}});
       guest={view};top=value.headerBottom;
       if(world){
@@ -339,6 +349,7 @@ function mountBothouse({window,WebContentsView,session,dialog,profile,language,i
           onRollback:value=>{rollbackPending=value;}});
       }
       const wc=view.webContents;
+      if(greenhouseEnabled)greenhouseObserver=observeGreenhouseWindow({wc,page:destination.href,origin,current});
       wc.on('before-input-event',(event,input)=>{
         if(current()&&input.type==='keyDown'&&input.alt&&!input.control&&!input.meta&&input.key==='ArrowLeft'){
           event.preventDefault();window.webContents.send('arcade:storeBothouseReturn');
@@ -381,14 +392,28 @@ function mountBothouse({window,WebContentsView,session,dialog,profile,language,i
       try { await wc.loadURL(destination.href); } finally { clearTimeout(deadline); }
       if(!current())fail('cancelled');
       if(photoBinding){
-        const {account,number}=value.friend;
         installVisitResidentChat({wc,page:destination.href,current:()=>current()&&photoBinding.current(),
           friend:value.friend,planet:target.planet,origin,socialOrigin,world:isolated,friends:session.fromPartition('persist:arcade-social'),
           onOpen:residentTarget=>window.webContents.send('arcade:storeBothouseReturn',{residentTarget,visitId:value.friend.visitId})});
+      }
+      if(greenhouseEnabled)installGreenhouseHost({wc,window,gameView:view,desktop:require('electron'),
+        session:isolated,config:greenhouseConfig,observer:greenhouseObserver,current,page:destination.href});
+      if(photoPage){
+        const {account}=target;
+        const number=value.friend?.number;
         guest.photoReceipt=installVisitPhoto({wc,binding:photoBinding,page:destination.href,planet:target.planet,current,
+          chooseFile:()=>dialog.showSaveDialog(window,{title:tr('保存星球照片','Save world photo'),
+            defaultPath:tr('星球照片.png','World photo.png'),filters:[{name:tr('PNG 图片','PNG image'),extensions:['png']}]}),
           async authorize(){
             const options={credentials:'include',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(7000)};
             const friends=session.fromPartition('persist:arcade-social');
+            if(!number){
+              const [identity,home]=await Promise.all([
+                worldTarget(origin,socialOrigin,friends),isolated.fetch(origin+'/api/app-residents',options),
+              ]);
+              if(home.status>=500)throw Error('offline');
+              return identity.account===account&&home.ok&&(await home.json()).owned===true;
+            }
             const [dest,access]=await Promise.all([
               friends.fetch(socialOrigin+'/api/v1/friend-planet?number='+number,{...options,headers:{'X-Social-Account':account}}),
               isolated.fetch(origin+'/api/planets/'+target.planet+'/residents',options),

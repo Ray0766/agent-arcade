@@ -2,6 +2,8 @@
 
 const {randomUUID}=require('node:crypto');
 const {dimensions}=require('./static-image.cjs');
+const {saveBytes}=require('./store-social-image-save.cjs');
+const path=require('node:path');
 
 // One departure per window. The shell carries only a one-use return receipt.
 function createVisitPhotoReturn(){
@@ -42,25 +44,49 @@ function createVisitPhotoReturn(){
   };
 }
 
-// Installed only on the WebContents of an authorized friend visit.
-function installVisitPhoto({wc,binding,page,planet,current,authorize,onReturn,
+// Each handler belongs to this one document. Only friend departures provide a return binding.
+function installVisitPhoto({wc,binding,page,planet,current,authorize,onReturn,chooseFile,
   decodePng=buffer=>!require('electron').nativeImage.createFromBuffer(buffer).isEmpty()}){
   const frame=wc.mainFrame;
   let live=true,busy=false,receipt;
   const valid=()=>live&&current()&&!wc.isDestroyed()&&wc.mainFrame===frame&&
-    frame.url===page&&binding.current();
+    frame.url===page&&(!binding||binding.current());
   wc.on('did-start-navigation',(_event,_url,_inPlace,isMain)=>{if(isMain)live=false;});
-  wc.ipc.handle('arcade:bringBackVisitPhoto',async(event,bytes)=>{
-    if(event.sender!==wc||event.senderFrame!==frame||!valid()||receipt)return {ok:false,reason:'expired'};
-    if(busy)return {ok:false,reason:'unavailable'};
+  function checkPng(bytes,limit){
     if(!(bytes instanceof ArrayBuffer)||!bytes.byteLength)return {ok:false,reason:'invalid_image'};
-    if(bytes.byteLength>4194304)return {ok:false,reason:'too_large'};
+    if(bytes.byteLength>limit)return {ok:false,reason:'too_large'};
     try{
       const buffer=Buffer.from(bytes);
       dimensions(buffer,'.png');
       if(!decodePng(buffer))return {ok:false,reason:'invalid_image'};
     }
     catch(error){return {ok:false,reason:error.code==='image_too_large'?'too_large':'invalid_image'};}
+  }
+  const permitted=async()=>valid()&&await authorize()&&valid();
+  const fromDocument=event=>valid()&&event.sender===wc&&event.senderFrame===frame;
+  if(chooseFile)wc.ipc.handle('arcade:saveWorldPhoto',async(event,bytes)=>{
+    if(!fromDocument(event)||receipt)return {ok:false,reason:'expired'};
+    if(busy)return {ok:false,reason:'unavailable'};
+    const invalid=checkPng(bytes,8*1024*1024);
+    if(invalid)return invalid;
+    busy=true;
+    try{
+      if(!await permitted())return {ok:false,reason:'expired'};
+      const {canceled,filePath}=await chooseFile();
+      if(!valid())return {ok:false,reason:'expired'};
+      if(canceled)return {ok:false,reason:'cancelled'};
+      if(typeof filePath!=='string'||!path.isAbsolute(filePath)||path.extname(filePath).toLowerCase()!=='.png')
+        return {ok:false,reason:'unavailable'};
+      if(!await permitted())return {ok:false,reason:'expired'};
+      return await saveBytes(filePath,Buffer.from(bytes),valid,permitted)?{ok:true}:{ok:false,reason:'expired'};
+    }catch{return {ok:false,reason:valid()?'unavailable':'expired'};}
+    finally{busy=false;}
+  });
+  if(binding)wc.ipc.handle('arcade:bringBackVisitPhoto',async(event,bytes)=>{
+    if(!fromDocument(event)||receipt)return {ok:false,reason:'expired'};
+    if(busy)return {ok:false,reason:'unavailable'};
+    const invalid=checkPng(bytes,4194304);
+    if(invalid)return invalid;
     busy=true;
     try{
       if(!await authorize()||!valid())return {ok:false,reason:'expired'};
