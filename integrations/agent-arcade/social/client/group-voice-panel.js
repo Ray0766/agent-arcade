@@ -12,6 +12,8 @@ export function mountGroupVoicePanel({api,account,scope,openChat,personAvatar,pr
   const windowNotice=panel.querySelector('#group-voice-window-notice');
   const stage=panel.querySelector('#group-video-stage');
   const tiles=new Map();
+  const microphone=panel.querySelector('[data-voice-microphone]');
+  const micStatus=panel.querySelector('#group-voice-mic-status');
   const mute=panel.querySelector('[data-voice-mute]');
   const leave=panel.querySelector('[data-voice-leave]');
   const resume=panel.querySelector('[data-voice-resume]');
@@ -134,6 +136,26 @@ export function mountGroupVoicePanel({api,account,scope,openChat,personAvatar,pr
     join.hidden=Boolean(call);
     join.disabled=joining||key(current)!==discoveredFor;
     join.textContent=people.length?'加入语音':'发起语音';
+    const micLive=state.microphoneLive,inputs=state.microphones??[];
+    const inputId=micLive?state.microphoneId:'';
+    const optionsKey=JSON.stringify([confirmed,micLive,inputId,inputs]);
+    microphone.parentElement.hidden=!confirmed||detached;
+    if(microphone.dataset.options!==optionsKey){
+      microphone.dataset.options=optionsKey;
+      const options=inputs.map(input=>new Option(input.label,input.deviceId));
+      if(confirmed&&!inputs.length)options.push(new Option('系统默认麦克风','default'));
+      if(!options.some(option=>option.value===inputId)){
+        const prompt=new Option(micLive?'当前麦克风':'选择麦克风','');
+        prompt.disabled=true;
+        options.unshift(prompt);
+      }
+      microphone.replaceChildren(...options);
+    }
+    const selected=inputs.some(input=>input.deviceId===inputId)||!inputs.length&&inputId==='default'?inputId:'';
+    if(microphone.value!==selected)microphone.value=selected;
+    microphone.disabled=!confirmed||!!state.microphonePending;
+    micStatus.textContent=state.microphoneNotice??'';
+    micStatus.hidden=!confirmed||detached||!state.microphoneNotice;
     mute.hidden=!confirmed;
     mute.textContent=state.muted?'取消静音':'静音';
     mute.setAttribute('aria-pressed',String(Boolean(state.muted)));
@@ -211,6 +233,7 @@ export function mountGroupVoicePanel({api,account,scope,openChat,personAvatar,pr
   camera.addEventListener('click',()=>{
     if(state.phase==='active'&&!state.cameraPending)void controller?.setCameraEnabled(!state.cameraEnabled);
   });
+  microphone.addEventListener('change',()=>void controller?.chooseMicrophone(microphone.value));
   mute.addEventListener('click',()=>controller?.setMuted(!state.muted));
   resume.addEventListener('click',()=>controller?.resumeAudio());
   back.addEventListener('click',()=>{if(active)void openChat(active.id);});

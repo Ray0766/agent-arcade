@@ -484,6 +484,9 @@ button.message-quote { display:block; width:100%; font:inherit; color:inherit; b
 .group-voice-summary ul[hidden] {display:none}
 .group-voice-summary li {display:flex;align-items:center;gap:4px;font-size:.82rem;overflow-wrap:anywhere}
 .group-voice-summary li .avatar {width:22px;height:22px;flex:0 0 22px;font-size:.68rem}
+.group-voice-input:not([hidden]) {display:flex;align-items:center;gap:.5rem;min-width:0;font-size:.85rem}
+.group-voice-input select {min-width:0;max-width:100%;min-height:40px;padding:3px 6px;border:1px solid var(--line);border-radius:6px;background:var(--surface,#fff);color:inherit;font:inherit}
+#group-voice-mic-status {margin:0;font-size:.85rem}
 .group-voice-actions {display:flex;gap:6px;flex-wrap:wrap}
 .group-voice-actions button {min-block-size:44px;padding:4px 10px}
 #group-voice.group-voice-detached {
