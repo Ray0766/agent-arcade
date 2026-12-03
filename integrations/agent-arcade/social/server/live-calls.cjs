@@ -49,12 +49,22 @@ function createLiveCalls(store){
       if(chat.type!=='direct'||store.user(peer).kind!=='human')
         fail(403,'call_unavailable','只能呼叫真人好友');
       const kind=body.action==='redial'?store.privateCallRedial(account,chat,body.id):body.kind;
+      let sourceMessageId;
+      if(body.sourceMessageId!==undefined){
+        if(body.action!=='dial'||!Number.isSafeInteger(body.sourceMessageId)||body.sourceMessageId<1||
+            !store.privateCallSource(chat.id,body.sourceMessageId))
+          fail(404,'call_source','原消息已不可查看，请重新选择');
+        sourceMessageId=body.sourceMessageId;
+      }else if(body.action==='redial'){
+        sourceMessageId=store.privateCallRecordSource(chat.id,body.id)?.messageId;
+      }
       if(!['audio','video'].includes(kind))fail(403,'call_unavailable','通话类型无效');
       if(call||active(peer))fail(409,'call_busy','已有通话，请稍后重试');
       call={id:randomUUID(),chat:chat.id,kind,caller:account,callee:peer,callerOwner:owner,
         cameras:new Map(),
         revisions:{[account]:chat.membershipRevision,[peer]:store.access(peer,chat.id).membershipRevision},
         callerUntil:Date.now()+45000,calleeUntil:Date.now()+45000};
+      call.sourceMessageId=sourceMessageId;
       byAccount.set(account,call);
       byAccount.set(peer,call);
     }else if(body&&(!call||body.id!==call.id))fail(409,'call_ended','通话已结束');
@@ -99,6 +109,7 @@ function createLiveCalls(store){
     const {displayName,avatarRevision}=store.profile(peer);
     const remote=outgoing?call.answer:call.offer;
     return {call:{id:call.id,chat:call.chat,kind:call.kind,outgoing,accepted:!!call.calleeOwner,
+      ...(call.sourceMessageId!==undefined&&{source:store.privateCallSource(call.chat,call.sourceMessageId)}),
       peer,displayName,avatarRevision,remoteCamera:call.cameras.get(peer)?.state,
       ...(remote&&known!==call.id&&{remote})}};
   }
