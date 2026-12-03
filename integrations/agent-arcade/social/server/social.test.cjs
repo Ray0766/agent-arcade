@@ -29,6 +29,47 @@ function client(base) {
   };
 }
 
+test('the last event seat belongs to one registration until its owner cancels',async t=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'arcade-event-seats-'));
+  const store=new SocialStore(path.join(dir,'social.sqlite'));
+  const server=createServer(store).listen(0,'127.0.0.1');
+  t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));store.db.close();await fs.rm(dir,{recursive:true,force:true});});
+  await once(server,'listening');
+  const base='http://127.0.0.1:'+server.address().port;
+  const people=['host_walk','zhou_ning','chen_yu'],calls=people.map(()=>client(()=>base));
+  const host=calls[0];
+  for(const [i,number] of people.entries()){
+    await calls[i]('/register',{number,displayName:number,password:'synthetic only'});
+    if(i)await calls[i]('/friend-requests/'+(await host('/friend-requests',{number})).request.id+'/accept',{});
+  }
+  const {conversation:{id}}=await host('/groups',{title:'北门搭车',memberNumbers:people.slice(1)});
+  const chatPath='/conversations/'+id;
+  const fields={expectedAccount:people[0],membershipRevision:store.group(people[0],id).membershipRevision,
+    clientId:'one-seat-at-north',title:'北门搭车',startsAt:'2027-01-01T00:00:00.000Z',timeZone:'Australia/Sydney',location:'北门'};
+  await host(chatPath+'/events',{...fields,capacity:0},400);
+  const {message}=await host(chatPath+'/events',{...fields,capacity:1});
+  assert.deepEqual([message.event.total,message.event.capacity],[0,1]);
+  await host(chatPath+'/events',{...fields,capacity:2},409);
+  const plain=await host(chatPath+'/events',{...fields,clientId:'open-seat-at-north'});
+  assert.equal(plain.message.event.capacity,null);
+  const target=chatPath+'/messages/'+message.id+'/attendance';
+  function join(i,on,nonce,status=200){return calls[i](target,{expectedAccount:people[i],
+    membershipRevision:store.group(people[i],id).membershipRevision,clientId:nonce,attending:on},status);}
+  // Both clients start before either has observed a result. Use real HTTP and
+  // the same persistent SQLite write transaction as the running service.
+  const results=await Promise.allSettled([join(1,true,'zhouning-ride'),join(2,true,'chenyu-ride')]);
+  assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+  const winner=results[0].status==='fulfilled'?1:2,loser=3-winner;
+  assert.match(String(results[loser-1].reason),/event_full/);
+  assert.equal(store.one('SELECT count(*) n FROM group_event_attendees WHERE message=?',message.id).n,1);
+  const nonce=['','zhouning-ride','chenyu-ride'];
+  assert.equal((await join(loser,true,nonce[loser],409)).error.code,'event_full');
+  assert.equal((await join(winner,true,nonce[winner])).event.total,1);
+  assert.equal((await join(winner,false,'release-seat')).event.total,0);
+  const next=await join(loser,true,'manually-join-again');
+  assert.equal(next.event.total,1);assert.equal(next.event.participants[0].number,people[loser]);
+});
+
 test('authorized AI direct messages are isolated, durable and idempotent across two accounts',async t=>{
   const {createServer:mockServer}=require('node:http');
   const {createDeepSeekProvider}=require('./ai-deepseek.cjs');
