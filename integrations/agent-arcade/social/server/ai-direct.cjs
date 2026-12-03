@@ -156,6 +156,21 @@ function createAiDirect(store,providers,voiceReplies,web,personal,drawingProvide
     return configured;
   }
 
+  // Resolve the explicit reply at dispatch time. The chat transcript keeps the player's own words.
+  function quotedContext(context,message,permission,privacy){
+    const chat=message.conversationId, account=message.sender.number;
+    const floor=Math.max(permission.contextFloor,store.access(account,chat).since,store.access(permission.ai,chat).since);
+    const original=store.one(`SELECT m.id,m.body FROM message_replies r JOIN messages m ON m.id=r.original
+      WHERE r.message=? AND m.chat=? AND m.sender IN (?,?) AND m.removed=0 AND m.id>? AND m.id<?`,
+      message.id,chat,account,permission.ai,floor,message.id);
+    if(!original?.body.trim()||!privacy.allowsHistory(message)||context.at(-1)?.content!==message.text)return context;
+    const [source]=store.history(permission.ai,chat,new URLSearchParams({before:String(original.id+1),limit:'1'}));
+    if(source?.id!==original.id||source.text!==original.body||source.attachment||source.task||source.callRecord||
+       source.selfCard||source.forwardRecord||source.groupInvitation||source.feedQuestion||source.planetInvite||
+       source.sharedGreeting||!privacy.allowsHistory(source))return context;
+    return [...context.slice(0,-1),{role:'user',content:message.text+'\n\n引用的原消息：'+JSON.stringify(source.text)}];
+  }
+
   async function finish(message,turn=true){
     const chat=message.conversationId;
     const controller=new AbortController();
@@ -260,7 +275,7 @@ function createAiDirect(store,providers,voiceReplies,web,personal,drawingProvide
         canShareSpeech:text=>privacy.allows({text}),assertCurrent},
         replyHint=>{
           assertCurrent();
-          return adapter.generate(context,{signal:controller.signal,replyHint});
+          return adapter.generate(quotedContext(context,message,permission,privacy),{signal:controller.signal,replyHint});
         });
       if(controller.signal.aborted) return;
       reply=voice?bot.sendVoice(clientId,voice,text,afterSend):

@@ -775,3 +775,35 @@ test('group cloud defaults and AI friendships preserve member permissions on upg
   await addressed(existing,'画一张雨夜的灯塔');
   assert.deepEqual([wire.model.length,wire.draw.length,wire.search.length],[3,2,1]);
 });
+
+test('built-in private chat resolves only the selected text above its consent floor', async t=>{
+  const store=new SocialStore(':memory:');
+  const calls=[];
+  const openaiProvider={name:'龙娘',provider:'openai',generate:async input=>{
+    calls.push(input);return '收到。';
+  }};
+  const server=createServer(store,{openaiProvider}).listen(0,'127.0.0.1');
+  t.after(async()=>{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));store.db.close();});
+  await once(server,'listening');
+  const api=client(()=>'http://127.0.0.1:'+server.address().port);
+  const account='quote_reader';
+  await api('/register',{number:account,displayName:'读者',password:'private-demo-only'});
+  const {conversation}=await api('/ai-contacts/start',{number:'arcade_dragon',provider:'openai',expectedAccount:account,allowCloud:true});
+  const chat=conversation.id,route='/conversations/'+chat;
+  let nonce=0;
+  const save=text=>store.send(account,chat,{clientId:'transcript_'+(++nonce),text}).id;
+  const before=save('旧授权下的话');
+  for(const [revision,allowCloud] of [[0,false],[1,true]])
+    await api(route+'/ai-consent',{expectedAccount:account,provider:'openai',revision,allowCloud});
+  const selected=save('潮汐手记'), other=save('潮汐笔记');
+  for(let i=0;i<11;i++)save('签到 '+i);
+  for(const [replyTo,expected] of [[selected,'潮汐手记'],[other,'潮汐笔记'],[before,null]]){
+    const text='我选的是哪本？';
+    const {message}=await api(route+'/messages',{clientId:'question_'+replyTo,text,replyTo,aiConsentRevision:2});
+    assert.equal(message.text,text);
+    const input=calls.at(-1);
+    assert.equal(input.at(-1).content,expected?text+'\n\n引用的原消息：'+JSON.stringify(expected):text);
+    assert(!input.some(row=>row.content.includes('旧授权下的话')));
+  }
+  assert.equal(calls.length,3);
+});
