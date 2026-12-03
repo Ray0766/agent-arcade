@@ -4956,7 +4956,12 @@ function groupPreparationError(error){
   if(error.status===400||error.status===422)return '请填写 1 到 80 字的单行文字。';
   return textError(error);
 }
-function groupPreparationRoster(entries){
+function preparationItems(preparation){
+  const required=preparation.requiredItems??[];
+  const linked=new Set(required.map(row=>row.claimId).filter(id=>id!=null));
+  return [...required,...preparation.entries.filter(row=>!linked.has(row.claimId))];
+}
+function groupPreparationRoster(entries,choose){
   if(!entries.length)return el('p','还没有人认领。','group-preparation-empty');
   const list=el('ul',null,'group-preparation-roster');
   const members=new Map(conversation?.members.map(person=>[person.number,person.displayName]));
@@ -4969,13 +4974,19 @@ function groupPreparationRoster(entries){
     if(!counts.has(label))counts.set(label,new Set());
     counts.get(label).add(number);
   }
-  for(const {number,label,item,ready,claimId} of named){
+  for(const entry of named){
+    const {number,label,item,ready,claimId,requiredId}=entry;
     const row=el('li'),details=el('div',null,'group-preparation-item');
-    row.dataset.preparationClaim=claimId;
+    if(claimId!=null)row.dataset.preparationClaim=claimId;
+    if(requiredId!=null)row.dataset.requiredSupply=requiredId;
     row.tabIndex=-1;
     const name=counts.get(label).size>1?label+'（'+number+'）':label;
-    details.append(el('strong',item),el('span',name));
-    const state=el('span',ready?'已备好':'待准备','group-preparation-state');
+    details.append(el('strong',item),el('span',requiredId?(number?'必带 · '+name:'必带物品'):name));
+    const labelText=number?(ready?'已备好':'待准备'):'待认领';
+    const interactive=requiredId&&choose&&(!number||number===user?.number);
+    const state=interactive?button(labelText,()=>choose(entry,state),'outline group-preparation-state'):
+      el('span',labelText,'group-preparation-state');
+    if(interactive)state.setAttribute('aria-label',item+' · '+labelText);
     state.toggleAttribute('data-ready',ready);
     row.append(details,state);
     list.append(row);
@@ -4985,14 +4996,16 @@ function groupPreparationRoster(entries){
 function groupPreparationCard(message){
   const {title,entries,sourceMessageId}=message.preparation;
   const card=el('section',null,'group-event-card group-preparation-card');
-  card.append(el('small','准备接龙','minor'),el('h3',title),groupPreparationRoster(entries.slice(0,4)));
-  if(entries.length>4)card.append(el('p','共 '+entries.length+' 件认领','group-preparation-empty'));
-  const context=groupMessageContext();
+  const context=groupMessageContext(),items=preparationItems(message.preparation);
+  const choose=context?(entry,control)=>
+    showGroupPreparationEditor(message,control,entry.claimId,entry.requiredId):undefined;
+  card.append(el('small','准备接龙','minor'),el('h3',title),groupPreparationRoster(items.slice(0,4),choose));
+  if(items.length>4)card.append(el('p','共 '+items.length+(message.preparation.requiredItems?.length?' 件物品':' 件认领'),'group-preparation-empty'));
   if(context){
     const actions=el('div',null,'group-event-response');
     const source=button('查看原约定',()=>void locateQuotedMessage(sourceMessageId),'text-button group-preparation-source');
     const own=entries.some(entry=>entry.number===context.account);
-    const open=button(entries.length>4?'查看全部 / 我的认领':own?'管理我的认领':'认领物品',
+    const open=button(items.length>4?'查看全部 / 我的认领':own?'管理我的认领':'认领物品',
       ()=>showGroupPreparationEditor(message,open),'outline');
     open.dataset.preparationAction=message.id;
     actions.append(source,open);
@@ -5010,7 +5023,8 @@ function applyGroupPreparationUpdates(updates,requested=Object.keys(updates??{})
     if(!latest)return row.preparation?{...row,preparation:null}:row;
     const previous=row.preparation;
     if(previous&&(latest.version<previous.version||
-       latest.version===previous.version&&JSON.stringify(latest.entries)===JSON.stringify(previous.entries)))return row;
+       latest.version===previous.version&&JSON.stringify(latest.entries)===JSON.stringify(previous.entries)&&
+       JSON.stringify(latest.requiredItems)===JSON.stringify(previous.requiredItems)))return row;
     return {...row,preparation:latest};
   });
   messages=update(messages);
@@ -5023,6 +5037,10 @@ $('#preparation-from-message').addEventListener('click',()=>{
   messageActions.hidePopover();
   const form=el('form',null,'group-preparation-form');
   const title=field('接龙名称','title',80,'出发前准备');
+  const requiredLabel=el('label','必带物品（选填，每行一件）'),requiredInput=el('textarea');
+  requiredInput.rows=2;
+  requiredInput.placeholder='保温壶\n纸杯';
+  requiredLabel.append(requiredInput);
   const submit=el('button','发起接龙','primary');
   submit.type='submit';
   const cancel=button('取消',()=>closeDialog(),'outline');
@@ -5030,7 +5048,7 @@ $('#preparation-from-message').addEventListener('click',()=>{
   feedback.setAttribute('role','status');
   const actions=el('div',null,'actions');
   actions.append(cancel,submit);
-  form.append(el('blockquote',source.text),title.node,feedback,actions);
+  form.append(el('blockquote',source.text),title.node,requiredLabel,feedback,actions);
   const scope=openDialog('发起准备接龙',[form],context.id);
   dialogMessage={chatId:context.id,messageId:source.id};
   const current=()=>context.current()&&socialVisible&&routeId()===context.id&&dialog.open&&scope===dialogGeneration;
@@ -5040,9 +5058,13 @@ $('#preparation-from-message').addEventListener('click',()=>{
   form.onsubmit=async event=>{
     event.preventDefault();
     if(busy||!current()||!title.input.value.trim())return;
-    prepared??={title:title.input.value.trim(),sourceMessageId:source.id,clientId:clientNonce(),
+    const requiredItems=requiredInput.value.split('\n').map(line=>line.trim()).filter(Boolean);
+    if(requiredItems.length>20||requiredItems.some(label=>label.length>80)){
+      feedback.textContent='最多列 20 件必带物品，每件最多 80 字。';requiredInput.focus();return;
+    }
+    prepared??={title:title.input.value.trim(),...(requiredItems.length&&{requiredItems}),sourceMessageId:source.id,clientId:clientNonce(),
       expectedAccount:context.account,membershipRevision:context.revision};
-    busy=submit.disabled=cancel.disabled=title.input.readOnly=true;
+    busy=submit.disabled=cancel.disabled=title.input.readOnly=requiredInput.readOnly=true;
     try{
       const {message}=await api(thread(context.id)+'/preparations',prepared,{expectedAccount:context.account});
       if(!current())return;
@@ -5056,13 +5078,13 @@ $('#preparation-from-message').addEventListener('click',()=>{
     }finally{
       if(current()){
         busy=submit.disabled=cancel.disabled=false;
-        title.input.readOnly=Boolean(prepared);
+        title.input.readOnly=requiredInput.readOnly=Boolean(prepared);
         submit.textContent=prepared?'重试发起':'发起接龙';
       }
     }
   };
 });
-function showGroupPreparationEditor(message,trigger,pendingClaimId){
+function showGroupPreparationEditor(message,trigger,pendingClaimId,initialRequiredId){
   const context=groupMessageContext();
   if(!context)return;
   const {id}=message;
@@ -5090,10 +5112,13 @@ function showGroupPreparationEditor(message,trigger,pendingClaimId){
   dialogMessage={chatId:context.id,messageId:id};
   const current=()=>context.current()&&socialVisible&&routeId()===context.id&&dialog.open&&scope===dialogGeneration;
   let latest=message.preparation,busy=false,stale=true,prepared;
-  let selected=pendingClaimId??latest.entries.find(entry=>entry.number===context.account)?.claimId??null;
+  let selected=initialRequiredId?(pendingClaimId??null):(pendingClaimId??latest.entries.find(entry=>entry.number===context.account)?.claimId??null);
+  const linked=id=>id!=null?latest.requiredItems?.find(row=>row.claimId===id)?.requiredId:null;
+  let requiredId=initialRequiredId??linked(selected);
+  const required=()=>latest.requiredItems?.find(row=>row.requiredId===requiredId);
   const mine=()=>latest.entries.filter(entry=>entry.number===context.account);
   const own=()=>mine().find(entry=>entry.claimId===selected);
-  const missing=()=>selected!==null&&!own();
+  const missing=()=>selected!==null&&!own()||Boolean(requiredId&&(!required()||required().number&&required().number!==context.account));
   function loadSelection(){
     const entries=mine(),counts=new Map();
     for(const entry of entries)counts.set(entry.item,(counts.get(entry.item)??0)+1);
@@ -5101,18 +5126,19 @@ function showGroupPreparationEditor(message,trigger,pendingClaimId){
       const label=entry.item+(counts.get(entry.item)>1?' #'+entry.claimId:'');
       return new Option(label+' · '+(entry.ready?'已备好':'待准备'),String(entry.claimId));
     });
-    if(selected===null)options.push(new Option('认领新物品',''));
+    if(selected===null)options.push(new Option(requiredId?(required()?.item??'必带物品')+' · 待认领':'认领新物品',''));
     if(missing())options.push(new Option('这件认领已不可用',String(selected)));
     picker.replaceChildren(...options);
     picker.value=selected===null?'':String(selected);
     pickerLabel.hidden=!entries.length&&!missing();
-    add.hidden=selected===null;
+    add.hidden=selected===null&&!requiredId;
   }
-  function select(id){
+  function select(id,supplyId){
     if(busy||prepared||stale)return;
     selected=id;
+    requiredId=supplyId??linked(id);
     loadSelection();
-    item.input.value=own()?.item??'';
+    item.input.value=required()?.item??own()?.item??'';
     ready.checked=own()?.ready??false;
     feedback.textContent='';
     paint();
@@ -5121,10 +5147,12 @@ function showGroupPreparationEditor(message,trigger,pendingClaimId){
   picker.addEventListener('change',()=>select(picker.value?Number(picker.value):null));
   const paint=()=>{
     picker.disabled=add.disabled=busy||stale||Boolean(prepared);
-    item.input.readOnly=busy||stale||missing()||Boolean(prepared);
-    ready.disabled=item.input.readOnly;
+    const locked=busy||stale||missing()||Boolean(prepared);
+    item.input.readOnly=locked||Boolean(requiredId);
+    readyLabel.hidden=Boolean(requiredId&&!own());
+    ready.disabled=locked||readyLabel.hidden;
     submit.disabled=busy||stale||missing();
-    submit.textContent=prepared?'重试保存':'保存认领';
+    submit.textContent=prepared?'重试保存':requiredId&&!own()?'确认认领':'保存认领';
     remove.hidden=!own()||Boolean(prepared);
     remove.disabled=busy||stale;
     reload.hidden=!stale;
@@ -5147,15 +5175,16 @@ function showGroupPreparationEditor(message,trigger,pendingClaimId){
       const {preparation}=await api(endpoint+'?'+new URLSearchParams({account:context.account}),undefined,options);
       if(!current())return;
       latest=preparation;
+      if(requiredId&&selected===null&&required()?.number===context.account)selected=required().claimId;
       stale=false;
-      roster.replaceChildren(groupPreparationRoster(latest.entries));
+      roster.replaceChildren(groupPreparationRoster(preparationItems(latest),entry=>select(entry.claimId,entry.requiredId)));
       loadSelection();
       if(!keepInput||missing()){
-        item.input.value=own()?.item??'';
+        item.input.value=required()?.item??own()?.item??'';
         ready.checked=own()?.ready??false;
       }
       updateCard(latest);
-      feedback.textContent=missing()?'这件认领已取消，请重新选择。':
+      feedback.textContent=missing()?(required()?.number?'这件物品已由其他成员认领。':'这件认领已取消，请重新选择。'):
         pendingClaimId===selected&&own()?.ready?'这件物品已经备好。':
         keepInput?'已读取最新接龙。核对后可保存。':'';
       if(!missing())item.input.focus();
@@ -5171,7 +5200,9 @@ function showGroupPreparationEditor(message,trigger,pendingClaimId){
   }
   async function save(value,done){
     if(!current()||busy||stale||missing()||value==='')return;
-    prepared??={...requestScope,expectedVersion:latest.version,clientId:clientNonce(),claimId:selected,item:value,ready:done};
+    const change=requiredId?{requiredId,action:value===null?'release':!own()?'claim':done?'ready':'unready'}:
+      {claimId:selected,item:value,ready:done};
+    prepared??={...requestScope,expectedVersion:latest.version,clientId:clientNonce(),...change};
     busy=true;
     paint();
     try{
@@ -5194,7 +5225,11 @@ function showGroupPreparationEditor(message,trigger,pendingClaimId){
     }
   }
   function restoreFocus(){
-    const action=trigger.isConnected?trigger:historyView.querySelector('[data-preparation-action="'+id+'"]');
+    const action=historyView.querySelector('[data-preparation-action="'+id+'"]')??trigger;
+    if(requiredId){
+      const supply=action.closest('.group-preparation-card')?.querySelector('[data-required-supply="'+requiredId+'"]');
+      (supply?.querySelector('button')??supply??action).focus({preventScroll:true});return;
+    }
     const row=selected&&action?.closest('.group-preparation-card')?.querySelector('[data-preparation-claim="'+selected+'"]');
     (row||action)?.focus({preventScroll:true});
   }
@@ -5202,7 +5237,7 @@ function showGroupPreparationEditor(message,trigger,pendingClaimId){
     if(!busy){closeDialog();restoreFocus();}
   };
   form.onsubmit=event=>{event.preventDefault();void save(item.input.value.trim(),ready.checked);};
-  roster.append(groupPreparationRoster(latest.entries));
+  roster.append(groupPreparationRoster(preparationItems(latest)));
   void refresh(false);
 }
 function groupEventDate(startsAt,timeZone){
