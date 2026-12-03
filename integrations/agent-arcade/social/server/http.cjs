@@ -597,6 +597,36 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
            (['ai-contacts','ai-contacts/pair','personal-ai','conversations','stickers','my-group-events'].includes(key)||
             collection==='conversations'&&(!action||action==='messages')))
           fail(409,'account_changed','请回到当前账号');
+        if(req.method==='GET'&&collection==='groups'&&action==='events'&&asset==='courtyard'&&parts.length===5){
+          const messageId=Number(message);
+          if(!/^[1-9]\d*$/.test(message)||!Number.isSafeInteger(messageId))fail(404,'event_unavailable','活动不可用');
+          const authorized=()=>{
+            if(req.headers['x-social-account']!==account||current(store,req)!==account)
+              fail(409,'event_session','账号已变化，请重新打开活动');
+            const group=store.group(account,chat);
+            const event=store.eventSummaries(account,chat,[messageId])[messageId];
+            if(!event?.venue||event.cancelledAt)fail(404,'event_unavailable','院落活动已不可用');
+            const number=event.venue.hostNumber;
+            const direct=store.direct(account,number);
+            if(!direct||number===account||store.user(account).kind!=='human'||store.user(number).kind!=='human')
+              fail(403,'friends_only','仅真人好友可出发');
+            return {number,directId:direct.id,groupRevision:group.membershipRevision,
+              directRevision:store.access(account,direct.id).membershipRevision};
+          };
+          const source=authorized();
+          if(!residents.availableFriendPlanet)fail(503,'planet_unavailable','请从支持访星授权的桌面版出发');
+          const target=await residents.availableFriendPlanet(account,source.number);
+          const latest=authorized();
+          if(latest.number!==source.number||latest.directId!==source.directId||latest.groupRevision!==source.groupRevision||
+             latest.directRevision!==source.directRevision)fail(409,'event_session','会话或成员已变化，请重新打开活动');
+          const grant=residents.friendPlanet(account,source.number);
+          if(!target.available||!grant.planetId||grant.planetId!==target.planetId||grant.worldOrigin!==target.worldOrigin)
+            fail(403,'visit_unavailable','目前无法拜访这处院落');
+          res.setHeader('Cache-Control','no-store');
+          res.setHeader('Content-Type','application/json; charset=utf-8');
+          return res.end(JSON.stringify({account,number:source.number,directId:source.directId,
+            worldOrigin:grant.worldOrigin,planetId:grant.planetId,chatId:chat,messageId}));
+        }
         if((key==='world-session-ticket'&&req.method==='POST')||key==='planet-visits'){
           const audience=key==='planet-visits'&&req.method==='GET'&&url.searchParams.get('audience')==='1';
           if(audience&&req.headers['x-social-account']!==account)

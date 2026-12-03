@@ -655,6 +655,10 @@ CREATE TABLE IF NOT EXISTS group_event_cancellations (
   account TEXT NOT NULL REFERENCES users(number), nonce TEXT NOT NULL, cancelled_at TEXT NOT NULL,
   UNIQUE(account,nonce)
 );
+CREATE TABLE IF NOT EXISTS group_event_courtyards (
+  message INTEGER PRIMARY KEY REFERENCES group_message_events(message) ON DELETE CASCADE,
+  active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1))
+);
 CREATE TABLE IF NOT EXISTS group_event_attendees (
   message INTEGER NOT NULL, chat TEXT NOT NULL, account TEXT NOT NULL,
   PRIMARY KEY(message,account),

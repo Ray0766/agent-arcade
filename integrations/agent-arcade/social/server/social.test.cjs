@@ -29,6 +29,73 @@ function client(base) {
   };
 }
 
+test('a courtyard activity rechecks the original card, friendship and visit grant on departure',async t=>{
+  const world=require('node:http').createServer((req,res)=>res.end(JSON.stringify({ok:req.url==='/healthz'}))).listen(0,'127.0.0.1');
+  await once(world,'listening');
+  const origin='http://127.0.0.1:'+world.address().port;
+  const previous=process.env.LITTLE_WORLDS_ORIGIN;
+  process.env.LITTLE_WORLDS_ORIGIN=origin;
+  t.after(async()=>{
+    if(previous===undefined)delete process.env.LITTLE_WORLDS_ORIGIN;
+    else process.env.LITTLE_WORLDS_ORIGIN=previous;
+    world.closeAllConnections();await new Promise(resolve=>world.close(resolve));
+  });
+  const store=new SocialStore(':memory:');
+  const server=createServer(store).listen(0,'127.0.0.1');
+  t.after(async()=>{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));store.db.close();});
+  await once(server,'listening');
+  const base='http://127.0.0.1:'+server.address().port;
+  const owner=client(()=>base),visitor=client(()=>base);
+  const host='host_leaf',guest='guest_moon',planet='p-01234567-1234-1234-1234-0123456789ab';
+  for(const [call,number] of [[owner,host],[visitor,guest]])
+    await call('/register',{number,displayName:number,password:'isolated pass'});
+  await visitor('/friend-requests/'+(await owner('/friend-requests',{number:guest})).request.id+'/accept',{});
+  const {conversation:{id}}=await owner('/groups',{title:'院落读书会',memberNumbers:[guest]});
+  const fields={expectedAccount:host,membershipRevision:store.group(host,id).membershipRevision,
+    startsAt:'2027-01-04T03:00:00.000Z',timeZone:'Australia/Sydney',title:'读书会',location:'青禾院落'};
+  const make=(clientId,extra={})=>owner('/conversations/'+id+'/events',{...fields,clientId,...extra});
+  const plain=(await make('courtyard-plain')).message;
+  const card=(await make('courtyard-green',{venueType:'host_courtyard',hostNumber:guest})).message;
+  assert.ok(!plain.event.venue);
+  assert.deepEqual(card.event.venue,{type:'host_courtyard',hostNumber:host});
+  assert.equal((await make('courtyard-green',{venueType:'host_courtyard'})).message.id,card.id);
+  const target=(message,status,account=guest)=>visitor('/groups/'+id+'/events/'+message+'/courtyard',undefined,status,{'X-Social-Account':account});
+  await target(plain.id,404);
+  await target(card.id,409,host);
+  const membershipRevision=store.group(guest,id).membershipRevision;
+  await visitor('/conversations/'+id+'/messages/'+card.id+'/attendance',
+    {expectedAccount:guest,membershipRevision,clientId:'courtyard-attend',attending:true});
+  if(!store.one("SELECT 1 FROM sqlite_schema WHERE name='selected_visit_homes'")){
+    await target(card.id,503);
+    return;
+  }
+  store.run("INSERT INTO friend_world_homes(account,issuer,world,planet,visits) VALUES(?,?,?,?,'closed')",host,base,origin,planet);
+  await target(card.id,403);
+  store.run('INSERT INTO selected_visit_homes VALUES(?,?,?)',host,base,origin);
+  const grant=()=>store.run(`INSERT INTO selected_visit_friends
+    SELECT ?,?,?,?,revision FROM active_feed_friendships WHERE owner=? AND account=?`,host,base,origin,guest,host,guest);
+  grant();
+  const count=store.one('SELECT count(*) AS n FROM messages').n;
+  const answer=await target(card.id,200);
+  assert.deepEqual(answer,{account:guest,number:host,directId:store.direct(guest,host).id,worldOrigin:origin,planetId:planet,chatId:id,messageId:card.id});
+  assert.equal(store.eventSummaries(guest,id,[card.id])[card.id].myArrived,false);
+  assert.equal(store.one('SELECT count(*) AS n FROM messages').n,count);
+  store.run('DELETE FROM selected_visit_friends WHERE visitor=?',guest);
+  await target(card.id,403);
+  assert.ok(store.eventSummaries(guest,id,[card.id])[card.id].myAttending);
+  grant();
+  const changed=(await make('courtyard-edit',{venueType:'host_courtyard'})).message;
+  await owner('/conversations/'+id+'/messages/'+changed.id+'/edit-event',
+    {...fields,clientId:'courtyard-edited',expectedRevision:0,location:'北门咖啡店'});
+  await target(changed.id,404);
+  store.run('UPDATE members SET since=? WHERE chat=? AND account=?',card.id,id,guest);
+  await target(card.id,404);
+  store.run('UPDATE members SET since=0 WHERE chat=? AND account=?',id,guest);
+  await owner('/conversations/'+id+'/messages/'+card.id+'/cancel-event',
+    {...fields,clientId:'courtyard-cancel',expectedRevision:0});
+  await target(card.id,404);
+});
+
 test('authorized AI direct messages are isolated, durable and idempotent across two accounts',async t=>{
   const {createServer:mockServer}=require('node:http');
   const {createDeepSeekProvider}=require('./ai-deepseek.cjs');
