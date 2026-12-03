@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "87078d7f9af7554af1d5191b02ec6cd12ce33cc0",
-  "worldTree": "0558236eac666a9c1ae0fa02a6d04ba31098cf16",
-  "patchSHA256": "43bd4b511200a95ad951e3519002fbc131265996363826549093448fbad12d4c",
+  "worldRevision": "0499acd9b01df6a39ddd5bb78a17614d6b2b85c8",
+  "worldTree": "81fbbfbd984798b04ebf7abcc2cecf544c1e21c3",
+  "patchSHA256": "bbdc428de2033d9a1cfac11bf542e462ac0e593ecf44d6d39bd29f2141a61a8f",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -719,10 +719,10 @@
       "sha256": "1d85ad5104bc1b6f40aaa5d2f7238278d181c59c59bdffc1cbd7b3d47e2f59e5"
     },
     {
-      "path": "src/client/home-chair-puzzle.ts",
       "action": "A",
-      "blob": "24c1ad4cdcd86931ea59566dfc76f61a724bb47c",
-      "sha256": "2756da1c50cbbc023325a00d0b811987ed4e51c70da6b1f33591c01cf96266c8"
+      "path": "src/client/home-chair-puzzle.ts",
+      "blob": "f3f0c431dcd2229189b0cb6ac0c691ba833d9a1a",
+      "sha256": "690d547152e173fe339bdba5e6528a5eb906b3e29c5abec74390a52b42de625e"
     },
     {
       "path": "src/client/home-chair-seat.ts",
@@ -757,8 +757,8 @@
     {
       "action": "M",
       "path": "src/client/home-interior.ts",
-      "blob": "5b26930c06c19a277a4523f43c19e327156f31c9",
-      "sha256": "591c77c3fa2fa734d060182ad5f9c5d55460a0cabd3615651a6e422436d67554"
+      "blob": "ec04f3a906c16e35106595e0e168ade1d48b2722",
+      "sha256": "fa973db7db64df3eb901344ec67729d7dfc6a99f6b7a2e7734ac5828e1ba6595"
     },
     {
       "path": "src/client/home-journal.css",
