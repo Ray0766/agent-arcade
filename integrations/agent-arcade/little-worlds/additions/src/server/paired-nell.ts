@@ -28,6 +28,7 @@ export class PairedNellRound {
     round.phase = 'walking';
     return round;
   }
+  get bothPresent() { return this.leftTable.size === 0; }
   get togetherAtFinish() { return this.phase === 'done' && this.leftTable.size === 0; }
   closePlacement() {
     if (this.phase!=='done' || this.placementClosed) return;

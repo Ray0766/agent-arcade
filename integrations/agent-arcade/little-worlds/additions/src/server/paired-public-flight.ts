@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { PlayerState } from '../shared/world.ts';
 import type { PublicFlightCommand, PublicFlightPeer, PublicFlightStage, PublicFlightView } from '../shared/paired-public-flight.ts';
+import { MAIN_PLANET_LEDGER } from '../shared/planet-plan/main-planet.ts';
+import type { NellPhotoCommand, NellPhotoView } from '../shared/paired-public-flight.ts';
 import { mainTownDockBoard } from '../shared/main-town-dock-board.ts';
 import { distance } from '../shared/world.ts';
 import { canBoard } from '../shared/ports.ts';
@@ -16,6 +18,7 @@ interface WindowMember {
 }
 interface Round {
   id: string; from: WindowMember; to: WindowMember; agreed: boolean; until: number;
+  photo?: {id:string; revision:number; peers:[string,string]; proposer?:WindowMember; accepted?:boolean; expires?:number};
   repair?: QuayRepairRound;
   nell?: PairedNellRound;
   next?: { revision:number; proposer?:string; closed?:boolean };
@@ -37,6 +40,11 @@ const windowId = (value: unknown): value is string => typeof value === 'string' 
 const changed = () => new RequestError(409, 'This shared departure is no longer available.');
 function parseCommand(value: unknown): PublicFlightCommand | undefined {
   if (value === undefined) return;
+  if(value && typeof value==='object' && 'action' in value && value.action==='nellPhoto'){
+    const c=value as Record<string,unknown>;
+    if(Object.keys(c).length===3 && uuid(c.id) && ['invite','accept','decline','close','confirm'].includes(String(c.move)))return c as NellPhotoCommand;
+    throw new RequestError(400,'Invalid greenhouse photo action.');
+  }
   if (value && typeof value === 'object' && 'action' in value && value.action === 'nextStop') {
     const c = value as Record<string,unknown>;
     if (Object.keys(c).length === 5 && uuid(c.id) && Number.isSafeInteger(c.version) && Number(c.version)>0 &&
@@ -55,6 +63,47 @@ function parseCommand(value: unknown): PublicFlightCommand | undefined {
 export function pairedPublicFlights(access: Access, now = Date.now) {
   const members = new Map<string, WindowMember>();
   const sign = mainTownDockBoard();
+  const door=MAIN_PLANET_LEDGER.doorPaths.find(p=>p.lot==='glasshouse')!.from;
+  function doorPhoto(r:Round, m:WindowMember, cmd?:NellPhotoCommand):NellPhotoView|undefined {
+    const a=access.state(r.from.player), b=access.state(r.to.player);
+    const from=access.hubPresence(r.from.player,r.from.epoch+2), to=access.hubPresence(r.to.player,r.to.epoch+2);
+    const displays=access.nellDisplays;
+    if(!(r.nell?.bothPresent ?? r.repair?.bothPresent) || !displays || !r.agreed || !from || !to || !a.ground?.grounded || !b.ground?.grounded ||
+        stage(r.from,r)!=='arrived' || stage(r.to,r)!=='arrived' ||
+        distance(a.position,door,a.worldRadius)>5 || distance(b.position,door,b.worldRadius)>5 ||
+        distance(a.position,b.position,a.worldRadius)>4 || !displays.read(r.from.player,r.to.player)) {
+      delete r.photo;
+      if(cmd)throw changed();
+      return;
+    }
+    const revision=displays.revision(r.from.player,r.to.player);
+    if(!r.photo || r.photo.revision!==revision || r.photo.peers[0]!==from || r.photo.peers[1]!==to ||
+        (r.photo.expires!==undefined && r.photo.expires<=now()))
+      r.photo={id:randomUUID(),revision,peers:[from,to]};
+    const photo=r.photo;
+    if(cmd){
+      if(cmd.id!==photo.id)throw changed();
+      switch(cmd.move){
+        case 'invite':
+          if(photo.proposer)throw changed();
+          photo.proposer=m;photo.expires=now()+30000;break;
+        case 'accept':
+          if(!photo.proposer || photo.proposer===m || photo.accepted)throw changed();
+          photo.accepted=true;delete photo.expires;break;
+        case 'decline':
+          if(!photo.proposer || photo.proposer===m || photo.accepted)throw changed();
+          delete r.photo;return;
+        case 'close':
+          if(!photo.proposer)throw changed();
+          delete r.photo;return;
+        case 'confirm':
+          if(!photo.accepted)throw changed();
+          break;
+      }
+    }
+    return {id:photo.id,peerId:m===r.from?to:from,
+      phase:photo.accepted?'accepted':!photo.proposer?'available':photo.proposer===m?'outgoing':'incoming'};
+  }
   function bySign(m: WindowMember) {
     const p = access.state(m.player);
     if (!p.ground?.grounded || p.planetId !== 'hub' || distance(sign,p.position,p.worldRadius)>2.0) return;
@@ -216,6 +265,11 @@ export function pairedPublicFlights(access: Access, now = Date.now) {
           r.nell=new PairedNellRound(met.id,met.version+1,m.player);
           delete r.repair;
         }
+        const photoCommand=command?.action==='nellPhoto'?command:undefined;
+        if(photoCommand){
+          if(!r.nell && !r.repair)throw changed();
+          command=undefined;
+        }
         if(r.nell){
           const other=m===r.from?r.to:r.from,near=access.atNell(m.player);
           const otherNear=access.atNell(other.player);
@@ -235,7 +289,8 @@ export function pairedPublicFlights(access: Access, now = Date.now) {
             nell.peerId=access.hubPresence(other.player,other.epoch+2);
             if(nell.phase==='done')nell.nextStop=nextStop(r,m);
           }
-          return nell?{peers:[],round:null,nell,nellDisplay:access.nellDisplays?.read(m.player,other.player)}:empty();
+          const nellPhoto=doorPhoto(r,m,photoCommand);
+          return nell?{peers:[],round:null,nell,nellPhoto,nellDisplay:access.nellDisplays?.read(m.player,other.player)}:empty();
         }
         if(command?.action==='nell')throw changed();
         if (r.repair) {
@@ -247,7 +302,8 @@ export function pairedPublicFlights(access: Access, now = Date.now) {
           } else if (command && command.action !== 'meet') throw changed();
           const repair = q.view(m.player,other.player,near);
           if(repair?.phase==='done')repair.nextStop=nextStop(r,m);
-          return repair ? {peers:[],round:null,repair,nellDisplay:access.nellDisplays?.read(m.player,other.player)} : empty();
+          const nellPhoto=doorPhoto(r,m,photoCommand);
+          return repair ? {peers:[],round:null,repair,nellPhoto,nellDisplay:access.nellDisplays?.read(m.player,other.player)} : empty();
         }
         if (command?.action === 'repair') throw changed();
         if (command?.action === 'accept') {

@@ -44,6 +44,7 @@ export class QuayRepairRound {
     round.holder = holder;
     return round;
   }
+  get bothPresent() { return this.left.size === 0; }
   get togetherAtFinish() { return this.phase === 'done' && this.left.size === 0; }
   role(member: string): QuayRole | null { return !this.holder ? null : this.holder === member ? 'holder' : 'wrench'; }
 
