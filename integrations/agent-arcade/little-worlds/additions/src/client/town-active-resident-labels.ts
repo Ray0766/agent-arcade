@@ -41,7 +41,7 @@ const legacyIds = ['mica', 'sol'] as const;
 const intersects = (a: Rect, b: Rect) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 const hudSelector = [
   '.minimal-bar > *', '#nearby', '#interact', '#dock-guide', '#town-post-receipt-address',
-  '#town-star-letter', '#notice', '#mouse-look', '#save-status', '#joystick',
+  '.core-tutorial:not([hidden])', '#town-star-letter', '#notice', '#mouse-look', '#save-status', '#joystick',
 ].join(', ');
 
 function nearTasks(input: TownResidentLabelFrame): LabelSubject[] {

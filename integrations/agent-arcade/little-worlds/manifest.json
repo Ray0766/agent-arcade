@@ -2,8 +2,8 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "98056643e5c5a2ab9f5312031a9e1158d411afed",
-  "worldTree": "60f5ef9d283f9e5ca04b485d9911cad348f53561",
+  "worldRevision": "9a9ae54c788bf396853c3f51a315395a59d67ab0",
+  "worldTree": "3b9b5e42916aea24beeb5c650e583aace4e367ce",
   "patchSHA256": "4a7ed463e1250b5906f95e8ffb56a788acb7560663f7accd875f304629caf04c",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
@@ -733,8 +733,8 @@
     {
       "action": "A",
       "path": "src/client/town-active-resident-labels.ts",
-      "blob": "3ca550019851ac2a2ed9590e5dfbb939785e3f23",
-      "sha256": "662cb62a797043fe71f372f49ac0e6d35a07ded65567b5ac86eba49020b570e4"
+      "blob": "91627b401dbe6764cd653eb5e3300553743710c6",
+      "sha256": "7eff9210466c0de443f4f0b47c581e52ddd44f0fe1d745dbf1982ef647cac981"
     },
     {
       "action": "A",
