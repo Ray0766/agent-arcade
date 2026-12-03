@@ -65,9 +65,12 @@ function pendingMessagePage(store,account,params){
 
 function pendingPreparationPage(store,account,params){
   const before=pendingPageCursor(store,account,params);
-  const rows=store.pendingPreparations(account,before,pageSize+1);
+  const version=params.get('v')??'1';
+  if(!['1','2'].includes(version))fail(400,'pending_cursor','待准备分页版本无效');
+  const byItem=version==='2';
+  const rows=store.pendingPreparations(account,before,pageSize+1,byItem);
   const preparations=rows.slice(0,pageSize);
-  return {preparations,nextBefore:rows.length>pageSize?String(preparations.at(-1).id):null};
+  return {preparations,nextBefore:rows.length>pageSize?String(byItem?preparations.at(-1).claimId:preparations.at(-1).id):null};
 }
 
 module.exports={pendingMessageStatus,setPendingMessage,pendingMessagePage,pendingPreparationPage};

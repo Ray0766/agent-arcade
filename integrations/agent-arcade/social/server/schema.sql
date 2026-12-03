@@ -643,15 +643,15 @@ CREATE TABLE IF NOT EXISTS group_preparations (
   chat TEXT NOT NULL REFERENCES chats, title TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 0,
   UNIQUE(message,chat)
 );
-CREATE TABLE IF NOT EXISTS group_preparation_claims (
-  position INTEGER PRIMARY KEY, message INTEGER NOT NULL, chat TEXT NOT NULL,
+CREATE TABLE IF NOT EXISTS group_preparation_items (
+  position INTEGER PRIMARY KEY AUTOINCREMENT, message INTEGER NOT NULL, chat TEXT NOT NULL,
   account TEXT NOT NULL, item TEXT NOT NULL, ready INTEGER NOT NULL CHECK(ready IN (0,1)),
-  UNIQUE(message,account),
   FOREIGN KEY(message,chat) REFERENCES group_preparations(message,chat) ON DELETE CASCADE,
   FOREIGN KEY(chat,account) REFERENCES members(chat,account) ON DELETE CASCADE
 );
-CREATE INDEX IF NOT EXISTS group_preparation_claim_member ON group_preparation_claims(chat,account);
-CREATE TRIGGER IF NOT EXISTS preparation_claim_removed AFTER DELETE ON group_preparation_claims BEGIN
+CREATE INDEX IF NOT EXISTS group_preparation_items_card ON group_preparation_items(message,account,position);
+CREATE INDEX IF NOT EXISTS group_preparation_item_member ON group_preparation_items(chat,account);
+CREATE TRIGGER IF NOT EXISTS preparation_item_removed AFTER DELETE ON group_preparation_items BEGIN
   UPDATE group_preparations SET version=version+1 WHERE message=OLD.message;
 END;
 CREATE TABLE IF NOT EXISTS group_preparation_receipts (
@@ -665,5 +665,5 @@ CREATE TABLE IF NOT EXISTS message_pending (
   UNIQUE(account,message)
 );
 CREATE INDEX IF NOT EXISTS message_pending_page ON message_pending(account,id);
-CREATE INDEX IF NOT EXISTS group_preparation_waiting_by_account
-  ON group_preparation_claims(account,message) WHERE ready=0;
+CREATE INDEX IF NOT EXISTS group_preparation_items_waiting
+  ON group_preparation_items(account,position) WHERE ready=0;
