@@ -780,6 +780,10 @@ class SocialStore {
     if(!ids.length)return polls;
     const rows=this.all(`SELECT m.id,m.body,p.version,c.message IS NOT NULL AS closed,
         (c.message IS NULL AND m.sender=viewer.account AND u.kind='human') AS canClose,
+        m.sender=viewer.account AND u.kind='human' AS creator,
+        s.starts_at,s.time_zone,count(answer.account) AS responded,
+        count(CASE WHEN (answer.choices & (1 << (o.option_id-1)))<>0 THEN 1 END) AS available,
+        max(CASE WHEN answer.account=viewer.account THEN answer.choices END) AS my_choices,
         o.option_id,o.text,count(v.account) AS count,
         max(CASE WHEN v.account=viewer.account THEN o.option_id END) AS mine
       FROM group_message_polls p JOIN messages m ON m.id=p.message
@@ -787,12 +791,23 @@ class SocialStore {
       JOIN users u ON u.number=viewer.account
       LEFT JOIN group_poll_closures c ON c.message=m.id
       JOIN group_poll_options o ON o.message=m.id
+      LEFT JOIN group_poll_time_slots s ON s.message=o.message AND s.option_id=o.option_id
+      LEFT JOIN group_poll_availability answer ON answer.message=s.message
       LEFT JOIN group_poll_votes v ON v.message=m.id AND v.option_id=o.option_id
       WHERE m.chat=? AND m.id>viewer.since AND m.removed=0 AND m.id IN (${ids.map(()=>'?').join(',')})
       GROUP BY m.id,o.option_id ORDER BY m.id,o.option_id`,account,chat,...ids);
     for(const row of rows){
       const poll=polls[row.id]??={question:row.body.slice(groupPollPrefix.length),options:[],myOptionId:null,total:0,
         version:row.version,closed:Boolean(row.closed),canClose:Boolean(row.canClose)};
+      if(row.starts_at!==null){
+        poll.mode='availability';
+        poll.responded=poll.total=row.responded;
+        poll.canSchedule=poll.closed&&Boolean(row.creator);
+        if(poll.myOptionIds===undefined)poll.myOptionIds=row.my_choices===null?null:[];
+        if(row.my_choices & (1 << (row.option_id-1)))poll.myOptionIds.push(row.option_id);
+        poll.options.push({id:row.option_id,text:row.text,count:row.available,startsAt:row.starts_at,timeZone:row.time_zone});
+        continue;
+      }
       poll.options.push({id:row.option_id,text:row.text,count:row.count});
       poll.total+=row.count;
       if(row.mine!==null)poll.myOptionId=row.mine;

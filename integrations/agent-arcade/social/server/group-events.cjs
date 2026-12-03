@@ -17,31 +17,45 @@ function singleLine(input,limit){
   return input.trim();
 }
 
-function meetingDetails(body){
-  const location=singleLine(body.location,160);
-  const {startsAt,timeZone}=body;
+function meetingTime({startsAt,timeZone}){
   if(typeof startsAt!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/u.test(startsAt)||
      !Number.isFinite(Date.parse(startsAt))||new Date(startsAt).toISOString()!==startsAt)
     fail(400,'event_invalid','请核对集合日期和时间');
   if(typeof timeZone!=='string'||timeZone.length>100||!/^[a-zA-Z][a-zA-Z0-9_+/-]*$/u.test(timeZone))
     fail(400,'event_invalid','请选择集合地时区');
   try{new Intl.DateTimeFormat('zh-CN',{timeZone});}catch{fail(400,'event_invalid','请选择集合地时区');}
-  return {startsAt,timeZone,location};
+  return {startsAt,timeZone};
+}
+
+function meetingDetails(body){
+  return {...meetingTime(body),location:singleLine(body.location,160)};
 }
 
 function createEvent(store,account,chatId,body){
   checkWriter(store,account,chatId,body);
   const title=singleLine(body.title,80),{startsAt,timeZone,location}=meetingDetails(body);
-  const pollId=body.sourcePollMessageId;
+  const pollId=body.sourcePollMessageId,slotId=body.sourcePollOptionId;
+  if(slotId!==undefined&&(pollId===undefined||!Number.isSafeInteger(slotId)||slotId<1))
+    fail(400,'event_invalid','请重新选择征集中的时刻');
   if(pollId!==undefined&&(!Number.isSafeInteger(pollId)||pollId<1||body.sourceAnnouncementRevision!==undefined))
     fail(400,'event_invalid','请重新核对活动来源');
   const message=store.send(account,chatId,{clientId:body.clientId,membershipRevision:body.membershipRevision,
     text:groupEventPrefix+title},row=>{
-    if(pollId!==undefined&&!store.pollSummaries(account,chatId,[pollId])[pollId]?.closed)
-      fail(409,'event_poll_unavailable','只能使用当前可见的已结束投票约活动');
+    if(pollId!==undefined){
+      const poll=store.pollSummaries(account,chatId,[pollId])[pollId];
+      if(!poll?.closed)fail(409,'event_poll_unavailable','只能使用当前可见的已结束投票约活动');
+      if(poll.mode==='availability'||slotId!==undefined){
+        const slot=poll.options.find(option=>option.id===slotId);
+        if(!poll.canSchedule||!slot||slot.startsAt!==startsAt||slot.timeZone!==timeZone)
+          fail(409,'event_poll_unavailable','请由发起者选择征集中的原时刻');
+      }
+    }
     store.run('INSERT INTO group_message_events(message,chat,starts_at,time_zone,location) VALUES(?,?,?,?,?)',
       row.id,chatId,startsAt,timeZone,location);
+    if(slotId!==undefined)store.run('INSERT INTO group_event_poll_slots(event,poll,option_id) VALUES(?,?,?)',row.id,pollId,slotId);
   });
+  const source=store.one('SELECT poll,option_id FROM group_event_poll_slots WHERE event=?',message.id);
+  if(source?.option_id!==slotId||source&&source.poll!==pollId)fail(409,'message_conflict','此编号已用于另一场约定');
   const event=store.eventSummaries(account,chatId,[message.id])[message.id];
   if(!event||!store.one('SELECT 1 FROM group_message_events WHERE message=? AND starts_at=? AND time_zone=? AND location=?',
       message.id,startsAt,timeZone,location))
@@ -93,4 +107,4 @@ function editEvent(store,account,chatId,message,body){
   return {event:store.eventSummaries(account,chatId,[message])[message]};
 }
 
-module.exports={createEvent,setAttendance,editEvent};
+module.exports={meetingTime,createEvent,setAttendance,editEvent};
