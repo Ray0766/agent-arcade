@@ -451,6 +451,23 @@ class SocialStore {
     if(person.kind==='ai')Object.assign(person,this.one('SELECT owner AS aiOwner FROM personal_ai WHERE ai=?',account));
     return person;
   }
+  privateCallSource(chatId,sourceId){
+    const row=this.one(`SELECT m.* FROM messages m JOIN friend_chats c ON c.id=m.chat
+      JOIN members a ON a.chat=c.id AND a.account=c.first_user
+      JOIN members b ON b.chat=c.id AND b.account=c.second_user
+      WHERE c.id=? AND m.id=? AND m.id>a.since AND m.id>b.since AND m.removed=0
+        AND m.body<>'' AND NOT EXISTS (SELECT 1 FROM private_call_records r WHERE r.message=m.id)`,chatId,sourceId);
+    if(!row)return null;
+    const message=this.message(row);
+    if(message.attachment||message.task||message.imageQuestion||message.webResults||row.feed_question_post)return null;
+    return {messageId:row.id,text:Array.from(row.body).slice(0,100).join('')};
+  }
+  privateCallRecordSource(chatId,callId){
+    const link=this.one(`SELECT s.source FROM private_call_sources s
+      JOIN private_call_records r ON r.message=s.record
+      JOIN messages m ON m.id=r.message WHERE r.call_id=? AND m.chat=?`,callId,chatId);
+    return link?this.privateCallSource(chatId,link.source):undefined;
+  }
   recordPrivateCall(call) {
     this.transaction(()=>{
       for(const account of [call.caller,call.callee]){
@@ -466,6 +483,10 @@ class SocialStore {
         call.chat,call.caller,'call-record-'+randomUUID(),text,now());
       this.run('INSERT INTO private_call_records(message,call_id,kind,status) VALUES(?,?,?,?)',
         row.lastInsertRowid,call.id,call.kind,status);
+      if(call.sourceMessageId!==undefined){
+        const source=this.privateCallSource(call.chat,call.sourceMessageId);
+        this.run('INSERT INTO private_call_sources(record,source) VALUES(?,?)',row.lastInsertRowid,source?.messageId??null);
+      }
     });
   }
   privateCallRedial(account,chat,callId){
@@ -479,6 +500,10 @@ class SocialStore {
   message(r) {
     const callRecord=!r.removed&&r.nonce.startsWith('call-record-')&&this.one(
       'SELECT call_id AS id,kind,status FROM private_call_records WHERE message=?',r.id);
+    if(callRecord){
+      const source=this.privateCallRecordSource(r.chat,callRecord.id);
+      if(source!==undefined)callRecord.source=source;
+    }
     const task=!r.removed&&this.one('SELECT prompt AS messageId,ai AS target,state,attempt,board_id AS boardId FROM bothouse_work_orders WHERE prompt=?',r.id);
     const pictureQuestion=this.one('SELECT state,image,ai FROM ai_image_turns WHERE prompt=?',r.id);
     const aiReply = pictureQuestion?.state??this.one('SELECT state FROM ai_direct_turns WHERE prompt=? UNION ALL SELECT state FROM ai_group_turns WHERE prompt=?',r.id,r.id)?.state;
