@@ -3,6 +3,7 @@
 const {randomBytes,createHash}=require('node:crypto');
 const {spawn}=require('node:child_process');
 const {createInterface}=require('node:readline');
+const {turnMedia}=require('./private-media.cjs');
 
 const lifetimeMs=5*60*1000;
 const owned=new Set();
@@ -37,6 +38,10 @@ async function readPrivateFrames(python,args,data,{signal,onFrame}){
 // or replays an upstream send. A lost connection can only complete with a real frame.
 function privateReplyReceiver(store,{request,current,resolveMember,nativeNumber,mediaAttachment}){
   const active=new Map();
+  const mediaSlots=new Map();
+  function interruptMedia(id){
+    store.run("UPDATE bothouse_private_media SET state='unconfirmed' WHERE message=? AND state='pending'",id);
+  }
   // The old Bridge cannot distinguish a queue notice from a role answer.
   function closeReceipt(id,state){
     store.run(`UPDATE bothouse_private_replies SET state=?, observation=CASE
@@ -45,10 +50,13 @@ function privateReplyReceiver(store,{request,current,resolveMember,nativeNumber,
       WHERE message=? AND state='waiting'`,state,Date.now(),id);
   }
   function start(){
-    const rows=store.all("SELECT message,owner_pid,reply_ctx,expires FROM bothouse_private_replies WHERE state='waiting'");
+    const rows=store.all(`SELECT message,owner_pid,reply_ctx,expires FROM bothouse_private_replies
+      WHERE state='waiting' OR message IN (SELECT message FROM bothouse_private_media WHERE state='pending')`);
     for(const row of rows){
-      if(row.expires<=Date.now() || (row.owner_pid===process.pid?!owned.has(row.reply_ctx):!alive(row.owner_pid)))
+      if(row.expires<=Date.now() || (row.owner_pid===process.pid?!owned.has(row.reply_ctx):!alive(row.owner_pid))){
         closeReceipt(row.message,'interrupted');
+        interruptMedia(row.message);
+      }
     }
   }
   function stage(turn){
@@ -65,9 +73,14 @@ function privateReplyReceiver(store,{request,current,resolveMember,nativeNumber,
     const timer=setTimeout(()=>controller.abort(),Math.max(0,turn.expires-Date.now()));
     timer.unref();
     const seen=new Set();
-    let binding,negotiated=false,sealed;
-    function protocolError(){
+    let binding,negotiated=false,mediaEnabled=false,sealed;
+    const offerMedia=mediaSlots.size<8;
+    function audit(){
       store.run('INSERT OR IGNORE INTO bothouse_private_protocol_errors(message) VALUES(?)',id);
+    }
+    const items=turnMedia(store,turn,audit);
+    function protocolError(){
+      audit();
       if(!sealed){
         store.run("UPDATE bothouse_private_replies SET state='interrupted',observation='unconfirmed' WHERE message=?",id);
         sealed={event:'invalid'};
@@ -75,7 +88,8 @@ function privateReplyReceiver(store,{request,current,resolveMember,nativeNumber,
     }
     function negotiatedFrame(row){
       if(sealed){
-        if(row.event!=='end'||sealed.outcome!==row.outcome||sealed.parts!==row.parts)protocolError();
+        if(row.event!=='end'||sealed.outcome!==row.outcome||sealed.parts!==row.parts||
+          (mediaEnabled&&JSON.stringify(row.media_pending??[])!==sealed.manifest))protocolError();
         return;
       }
       if(row.event==='queued'){
@@ -99,21 +113,27 @@ function privateReplyReceiver(store,{request,current,resolveMember,nativeNumber,
       if(row.event!=='end'||parts!==n||!['answered','no_text','merged','failed','cancelled'].includes(outcome)||
         (outcome==='answered'&&!n)||(['merged','no_text'].includes(outcome)&&n))return protocolError();
       store.run("UPDATE bothouse_private_replies SET state='replied',observation=? WHERE message=?",outcome,id);
-      sealed={event:'end',parts,outcome};
+      sealed={event:'end',parts,outcome,manifest:JSON.stringify(row.media_pending??[])};
+      if(mediaEnabled&&!items.matches(row.media_pending===undefined?[]:row.media_pending)){
+        audit();
+        interruptMedia(id);
+      }
     }
     function valid(){return !controller.signal.aborted&&Date.now()<turn.expires&&current(turn);}
     async function frame(row){
       // A sealed turn can audit frames already in the pipe while its child exits.
-      if(sealed){
+      if(sealed&&controller.signal.aborted){
         if(Date.now()<turn.expires&&current(turn)&&row.receipt==='reply'&&row.msg_id===String(id)&&
-          row.reply_ctx===turn.receiptRef&&row.session_key===binding)negotiatedFrame(row);
+          row.reply_ctx===turn.receiptRef&&row.session_key===binding&&!row.media_event)negotiatedFrame(row);
         return false;
       }
       if(!valid())return false;
       if(row.msg_id!==String(id)||row.reply_ctx!==turn.receiptRef||!/^arcade:[0-9a-f]{48}$/.test(row.session_key))return true;
       if(row.receipt==='bound'){
-        if(binding)return binding===row.session_key&&negotiated===(row.negotiated===true);
+        if(binding)return binding===row.session_key&&negotiated===(row.negotiated===true)&&mediaEnabled===(row.media===true);
         negotiated=row.negotiated===true;
+        mediaEnabled=negotiated&&offerMedia&&row.media===true;
+        if(!mediaEnabled)mediaSlots.delete(id);
         if(!binding)store.run('UPDATE bothouse_private_replies SET session_key=? WHERE message=? AND reply_ctx=?',
           row.session_key,id,turn.receiptRef);
         binding=row.session_key;
@@ -122,8 +142,16 @@ function privateReplyReceiver(store,{request,current,resolveMember,nativeNumber,
       if(row.receipt!=='reply'||!binding||row.session_key!==binding)return true;
       if(negotiated){
         if(!(await resolveMember(turn.account,turn.number))?.configured||!valid())return false;
-        const listening=store.transaction(()=>{if(!valid())return false;negotiatedFrame(row);return !sealed;});
-        if(sealed)controller.abort();
+        const listening=store.transaction(()=>{
+          if(!valid())return false;
+          if(Object.hasOwn(row,'media_event')){
+            if(mediaEnabled)items.receive(row,Boolean(sealed));
+            else audit();
+          }else negotiatedFrame(row);
+          return !sealed||(sealed.event==='end'&&mediaEnabled&&items.pending().length>0);
+        });
+        if(sealed)active.delete(id);
+        if(!listening)controller.abort();
         return listening;
       }
       const media=row.kind && mediaAttachment?.(row);
@@ -145,26 +173,30 @@ function privateReplyReceiver(store,{request,current,resolveMember,nativeNumber,
         return true;
       });
     }
-    const stop=()=>{controller.abort();owned.delete(turn.receiptRef);update('interrupted');};
+    const stop=()=>{controller.abort();owned.delete(turn.receiptRef);update('interrupted');interruptMedia(id);};
     owned.add(turn.receiptRef);
     active.set(id,stop);
+    if(offerMedia)mediaSlots.set(id,stop);
     async function observe(){
       try{
         if(!valid()||!(await resolveMember(turn.account,turn.number))?.configured||!valid())return;
-        await request({...turn,action:'chat',tracked:true,number:nativeNumber(turn.number)},
+        await request({...turn,action:'chat',tracked:true,offerMedia,number:nativeNumber(turn.number)},
           {onFrame:frame,signal:controller.signal});
       }catch{/* No upstream exception, token or message content is exposed. */}
       finally{
         clearTimeout(timer);
         owned.delete(turn.receiptRef);
+        mediaSlots.delete(id);
+        interruptMedia(id);
         if(active.delete(id))update(binding||!valid()?'interrupted':'offline');
       }
     }
     void observe();
   }
   function close(){
-    for(const stop of active.values())stop();
+    for(const stop of new Set([...active.values(),...mediaSlots.values()]))stop();
     active.clear();
+    mediaSlots.clear();
   }
   return {start,stage,finish,close};
 }

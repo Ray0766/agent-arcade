@@ -19,8 +19,8 @@ test('saved private messages acknowledge separately, correlate frames and retain
     const end=Promise.withResolvers();
     const route={msg_id:String(data.messageId),reply_ctx:data.receiptRef,session_key:'arcade:'+data.number[3].repeat(48)};
     const emit=frame=>opts.onFrame({...route,receipt:'reply',...frame});
-    await emit({receipt:'bound',negotiated:data.text==='v1'});
-    turns.set(data.messageId,{emit,route,done:end.resolve,signal:opts.signal});
+    await emit({receipt:'bound',negotiated:['v1','media'].includes(data.text),media:data.text==='media'&&data.offerMedia});
+    turns.set(data.messageId,{emit,route,done:end.resolve,signal:opts.signal,offerMedia:data.offerMedia});
     if(!opts.signal.aborted)opts.signal.addEventListener('abort',end.resolve,{once:true});
     return end.promise;
   });
@@ -116,6 +116,69 @@ test('saved private messages acknowledge separately, correlate frames and retain
     for(const frame of frames)await t.emit(frame);
     assert.equal(await t.state(),'unconfirmed');t.done();
   }
+  const beginMedia=async nonce=>{
+    const {message}=await a(chat+'/messages',{text:'media',clientId:nonce,privateReplyReceipt:true});
+    return {...turns.get(message.id),id:message.id};
+  };
+  const accept=(media_id,kind)=>({media_event:'accepted',media_id,kind});
+  const wave=Buffer.alloc(44+8000);
+  wave.write('RIFF');wave.writeUInt32LE(wave.length-8,4);wave.write('WAVEfmt ',8);
+  wave.writeUInt32LE(16,16);wave.writeUInt16LE(1,20);wave.writeUInt16LE(1,22);wave.writeUInt32LE(16000,24);
+  wave.writeUInt32LE(32000,28);wave.writeUInt16LE(2,32);wave.writeUInt16LE(16,34);
+  wave.write('data',36);wave.writeUInt32LE(8000,40);
+  const audio={media_event:'payload',kind:'audio',media_id:1,mime:'wav',data:wave.toString('base64')};
+  const png={media_event:'payload',kind:'image',mime:'image/png',
+    data:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jJb8AAAAASUVORK5CYII='};
+  const mediaTurn=await beginMedia('media_with_text');
+  await mediaTurn.emit(accept(1,'audio'));
+  await mediaTurn.emit(accept(2,'image'));
+  await mediaTurn.emit({...png,media_id:2});
+  await mediaTurn.emit({...png,media_id:2});
+  assert.equal(store.one('SELECT COUNT(*) AS n FROM message_images').n,1);
+  await mediaTurn.emit(part(1,'audio follows'));
+  assert.equal(await mediaTurn.emit({...end('answered',1),media_pending:[1]}),true);
+  assert.equal((await a(query(chat,'media_with_text'))).message.privateReply.state,'answered');
+  assert.equal(mediaTurn.signal.aborted,false);
+  assert.equal(store.one('SELECT COUNT(*) AS n FROM message_voices').n,0);
+  await mediaTurn.emit({...audio,reply_ctx:'wrong'});
+  await mediaTurn.emit({...audio,media_id:9});
+  assert.equal(store.one('SELECT COUNT(*) AS n FROM message_voices').n,0);
+  assert.equal(await mediaTurn.emit(audio),false);
+  assert.equal(mediaTurn.signal.aborted,true);
+  await mediaTurn.emit(audio);
+  assert.equal(store.one('SELECT COUNT(*) AS n FROM message_voices').n,1);
+  // A slow synth keeps its media reservation without consuming a text slot.
+  const slow=[];
+  for(let index=0;index<8;index++){
+    const t=await beginMedia('media_pending_'+index);
+    assert.equal(t.offerMedia,true);
+    await t.emit(accept(1,'audio'));
+    assert.equal(await t.emit({...end('no_text',0),media_pending:[1]}),true);
+    slow.push(t);
+  }
+  for(let index=0;index<13;index++){
+    const t=await beginMedia('text_during_media_'+index);
+    assert.equal(t.offerMedia,false);
+    assert.equal(await t.emit(end('no_text',0)),false);
+  }
+  for(const t of slow){
+    assert.equal(await t.emit({media_event:'end',kind:'audio',media_id:1,outcome:'failed'}),false);
+    assert.equal(t.signal.aborted,true);
+  }
+  const invalid=await beginMedia('media_bad_manifest');
+  await invalid.emit(accept(1,'image'));
+  await invalid.emit({...end('no_text',0),media_pending:[2]});
+  assert.equal(invalid.signal.aborted,true);
+  assert.equal((await a(query(chat,'media_bad_manifest'))).message.privateReply.state,'no_text');
+  assert.equal(store.one('SELECT state FROM bothouse_private_media WHERE message=?',invalid.id).state,'unconfirmed');
+  const revoked=await beginMedia('media_revoked');
+  await revoked.emit(accept(1,'audio'));
+  await revoked.emit({...end('no_text',0),media_pending:[1]});
+  denied.add('receipt_a'+roles[0].number);
+  assert.equal(await revoked.emit(audio),false);
+  revoked.done();
+  denied.delete('receipt_a'+roles[0].number);
+  assert.equal(store.one('SELECT COUNT(*) AS n FROM message_voices').n,1);
   offline=true;
   const missing=await send(a,chat,'ordinary_003');
   assert.equal((await a(query(chat,'ordinary_003'))).message.privateReply.state,'offline');
