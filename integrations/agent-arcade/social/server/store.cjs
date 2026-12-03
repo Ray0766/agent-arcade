@@ -43,15 +43,55 @@ const savedStickerVisibility=`FROM saved_stickers s JOIN messages m ON m.id=s.me
   JOIN members viewer ON viewer.chat=m.chat AND viewer.account=s.account
   WHERE s.account=? AND m.removed=0 AND m.id>viewer.since`;
 
+// PR #426 wrote these five literals in place of the supported reactions.
+// Match the entire historical table, including its keys, before rebuilding it.
+function repairReactionConstraint(store) {
+  const legacy = ['馃憤','馃槀','鉂わ笍','馃槷','馃憦'];
+  const supported = ['👍','😂','❤️','😮','👏'];
+  const literals = values => values.map(value => "'"+value+"'").join(',');
+  const definition = values => `CREATE TABLE message_reactions (
+  message INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  account TEXT NOT NULL REFERENCES users(number) ON DELETE CASCADE,
+  emoji TEXT NOT NULL CHECK(emoji IN (${literals(values)})),
+  PRIMARY KEY (message,account,emoji)
+)`;
+  const {sql} = store.one("SELECT sql FROM sqlite_schema WHERE type='table' AND name='message_reactions'");
+  if (sql.replaceAll('\r\n','\n') !== definition(legacy)) return;
+
+  // DROP TABLE could cascade into a locally extended schema or discard an
+  // extension's triggers or indexes. Keep such a database intact for review.
+  const dependent = store.one(`SELECT 1 FROM sqlite_schema s, pragma_foreign_key_list(s.name) fk
+    WHERE s.type='table' AND fk."table"='message_reactions' COLLATE NOCASE LIMIT 1`);
+  if (dependent || store.one("SELECT 1 FROM sqlite_schema WHERE tbl_name='message_reactions' AND type IN ('index','trigger') AND sql IS NOT NULL"))
+    throw new Error('Cannot migrate message_reactions with additional dependencies');
+
+  store.db.exec(`CREATE TEMP TABLE saved_reactions AS SELECT rowid AS original_rowid,* FROM message_reactions;
+    DROP TABLE message_reactions;`);
+  store.db.exec(definition(supported));
+  // Already-correct rows pass through. An unknown value, duplicate mapped
+  // key or broken FK aborts the transaction instead of losing a reaction.
+  const mapping = legacy.map(() => 'WHEN ? THEN ?').join(' ');
+  store.run(`INSERT INTO message_reactions(rowid,message,account,emoji)
+    SELECT original_rowid,message,account,CASE emoji ${mapping} ELSE emoji END FROM temp.saved_reactions`,
+    ...legacy.flatMap((value,index) => [value,supported[index]]));
+  store.db.exec('DROP TABLE temp.saved_reactions');
+}
+
 class SocialStore {
   constructor(filename) {
     this.db = new DatabaseSync(filename);
     const oldVoiceTable=this.one("SELECT 1 FROM sqlite_schema WHERE name='message_voices' AND type='table'");
     this.db.exec(fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));
-    this.transaction(()=>{
-      if(!this.all('PRAGMA table_info(bothouse_private_replies)').some(row=>row.name==='observation'))
-        this.db.exec('ALTER TABLE bothouse_private_replies ADD COLUMN observation TEXT');
-    });
+    try {
+      this.transaction(()=>{
+        repairReactionConstraint(this);
+        if(!this.all('PRAGMA table_info(bothouse_private_replies)').some(row=>row.name==='observation'))
+          this.db.exec('ALTER TABLE bothouse_private_replies ADD COLUMN observation TEXT');
+      });
+    } catch (err) {
+      this.db.close();
+      throw err;
+    }
     if(this.one('PRAGMA user_version').user_version===0)this.transaction(()=>{
       if(oldVoiceTable)this.db.exec(`
         ALTER TABLE message_voices RENAME TO message_voices_v0;
