@@ -87,6 +87,7 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     case 'GET personal-ai/private-profile': return {profile:personal.publicProfile(a,true)};
     case 'POST personal-ai/private-profile': return {profile:personal.saveProfile(a,body,true)};
     case 'GET me': return {user:store.profile(a)};
+    case 'GET group-event-seat-reminders': return groupEvents.seatReminders(store,a,params);
     case 'GET group-event-change-reminders': return groupEvents.changeReminders(store,a,params);
     case 'GET my-group-events': return groupEvents.myUpcomingEvents(store,a,params);
     case 'GET message-pending': return pendingMessagePage(store,a,params);
@@ -239,6 +240,8 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     if(parts.length===3&&action==='events'&&method==='POST')return groupEvents.createEvent(store,a,id,body);
     if(parts.length===5&&action==='messages'&&sub==='attendance-review'&&method==='GET'&&/^[1-9]\d*$/u.test(msg)&&Number.isSafeInteger(Number(msg)))
       return groupEvents.attendanceReview(store,a,id,Number(msg),params);
+    if(parts.length===5&&action==='messages'&&sub==='seat-watch'&&method==='POST'&&/^[1-9]\d*$/u.test(msg)&&Number.isSafeInteger(Number(msg)))
+      return groupEvents.setSeatWatch(store,a,id,Number(msg),body);
     if(parts.length===5&&action==='messages'&&sub==='attendance'&&method==='POST'&&/^[1-9]\d*$/u.test(msg)&&Number.isSafeInteger(Number(msg)))
       return groupEvents.setAttendance(store,a,id,Number(msg),body);
     if(parts.length===5&&action==='messages'&&sub==='arrival'&&method==='POST'&&/^[1-9]\d*$/u.test(msg)&&Number.isSafeInteger(Number(msg)))
@@ -597,7 +600,7 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
         const account = current(store,req);
         if(req.method==='GET'&&req.headers['x-social-account']!==undefined&&
            req.headers['x-social-account']!==account&&
-           (['ai-contacts','ai-contacts/pair','personal-ai','conversations','stickers','group-event-change-reminders','my-group-events'].includes(key)||
+           (['ai-contacts','ai-contacts/pair','personal-ai','conversations','stickers','group-event-seat-reminders','group-event-change-reminders','my-group-events'].includes(key)||
             collection==='conversations'&&(!action||action==='messages')))
           fail(409,'account_changed','请回到当前账号');
         if((key==='world-session-ticket'&&req.method==='POST')||key==='planet-visits'){
