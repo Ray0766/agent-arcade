@@ -33,7 +33,7 @@ let feedRoles=[], feedFollowFlight=false;
 const postDraftKey='arcade.friendPost.pending';
 const removedMessages=new Set();
 let authMode = 'login', authFlight = false;
-const drafts = new Map(), sending = new Set();
+const drafts = new Map(), sending = new Map();
 const chatDraftKey = 'arcade.chat.drafts';
 const localDraftPrefix = 'arcade.chat.local.v1:';
 let interruptedDrafts, draftScope;
@@ -1718,6 +1718,12 @@ async function openChat(id,expectedAccount,reload=false) {
       persistChatDrafts();
     }else refreshLocalDraft(id);
     messageBox.value=drafts.get(id)?.text||'';
+    const submitted=drafts.get(id)?.attempt;
+    if(submitted?.privateReplyReceipt&&conversation.sharedRole){
+      const saved=messages.find(row=>row.clientId===submitted.clientId&&row.privateReply);
+      if(saved)acknowledgeRoleDraft(saved);
+      else void readRoleReceipt(submitted.clientId);
+    }
     historyAfter=messages.at(-1)?.id??0;
     readThrough.set(id,Math.max(readThrough.get(id)??0,conversation.readThrough??0));
     showChatHeader();
@@ -1948,6 +1954,11 @@ function renderHistory(scroll) {
     }
     if(!message.removed&&message.aiReply==='failed')content.append(el('p',conversation.type==='group'?
       '本条没有收到 AI 回复。消息已发到群里。':paused?'AI 未能回复。':'AI 未能回复。你可以再发一条。','meta'));
+    if(!message.removed&&message.privateReply){
+      const label={waiting:'消息已保存，正在等角色回信…',offline:'消息已保存，本次未收到角色回信。',
+        interrupted:'消息已保存，本次回信已中断。'}[message.privateReply.state];
+      if(label)content.append(el('p',label,'meta'));
+    }
     if(!message.removed&&message.aiReply==='pending'&&!paused)content.append(el('p','正在等 AI 回复…','meta'));
     if(!message.removed&&message.reactions?.length)content.append(messageReactionSummary(message));
     nodes.push(bubble);
@@ -2150,7 +2161,8 @@ function mergeHistoryRows(previous,rows,append){
   let changed=false;
   for(const row of rows) {
     const previous=known.get(row.id);
-    if(!previous?append:previous.aiReply==='pending'&&['answered','failed'].includes(row.aiReply)){
+    if(!previous?append:previous.privateReply?.state==='waiting'&&['replied','offline','interrupted'].includes(row.privateReply?.state)||
+      previous.aiReply==='pending'&&['answered','failed'].includes(row.aiReply)){
       known.set(row.id,previous?{...row,reactions:previous.reactions}:row);
       changed=true;
     }
@@ -2167,7 +2179,47 @@ function mergeHistoryRows(previous,rows,append){
   }
   return changed?[...known.values()].sort((a,b)=>a.id-b.id):previous;
 }
+// A history row or a receipt can confirm the send even if the POST response was lost.
+function acknowledgeRoleDraft(row){
+  if(!row.privateReply||row.sender.number!==user?.number||row.conversationId!==chat)return;
+  const id=chat;
+  if(sending.get(id)===row.clientId){sending.delete(id);showChatHeader();}
+  refreshLocalDraft(id);
+  const draft=drafts.get(id),attempt=draft?.attempt;
+  if(!attempt?.privateReplyReceipt||attempt.clientId!==row.clientId)return;
+  const unchanged=draft.replyTo===attempt.replyTo&&withoutMention(draft.text||'',draft.target).trim()===attempt.text;
+  updateChatDraft(id,unchanged?{text:undefined,target:undefined,replyTo:undefined,attempt:undefined}:{attempt:undefined});
+  if(unchanged){messageBox.value='';showMention();drawMentionSuggestions();}
+  if($('#send-error').dataset.uncertain===row.clientId)$('#send-error').textContent='';
+}
+async function readRoleReceipt(clientId){
+  const id=chat,account=user.number,visit=chatVisit,epoch=generation;
+  try{
+    const query=new URLSearchParams({account,clientId});
+    const {message}=await api(thread(id)+'/private-reply?'+query,undefined,{expectedAccount:account});
+    if(visit!==chatVisit||epoch!==generation||id!==chat||account!==user?.number)return;
+    if(message?.clientId!==clientId||message.conversationId!==id||message.sender.number!==account||!message.privateReply)return;
+    acknowledgeRoleDraft(message);
+    const previous=visibleHistory();
+    messages=mergeHistoryRows(messages,[message],false);
+    if(historyContext)historyContext.messages=mergeHistoryRows(historyContext.messages,[message],false);
+    if(visibleHistory()!==previous)renderHistory('keep');
+    return message;
+  }catch{return undefined;}
+}
+let roleReceiptVisit,roleReceiptCursor=0;
+async function refreshWaitingRoleReceipt(){
+  if(roleReceiptVisit===chatVisit||!conversation?.sharedRole)return;
+  const waiting=[...new Set([...messages,...(historyContext?.messages??[])].filter(row=>
+    !row.removed&&row.privateReply?.state==='waiting'&&row.sender.number===user.number).map(row=>row.clientId))];
+  if(!waiting.length)return;
+  const visit=roleReceiptVisit=chatVisit;
+  try{await readRoleReceipt(waiting[roleReceiptCursor++%waiting.length]);}
+  finally{if(roleReceiptVisit===visit)roleReceiptVisit=undefined;}
+}
 function merge(rows,scroll,removedIds=[],intoContext=false){
+  if(conversation?.sharedRole&&(sending.has(chat)||drafts.get(chat)?.attempt?.privateReplyReceipt))
+    for(const row of rows)acknowledgeRoleDraft(row);
   for(const id of removedIds)removedMessages.add(id);
   for(const row of rows)if(row.removed)removedMessages.add(row.id);
   if(removedIds.length)showReplyTarget();
@@ -2183,6 +2235,7 @@ async function syncHistory(loadOlder=false) {
   const context=historyContext;
   if(!chat||!conversation||loadOlder&&!(context?.older??older)) return true;
   if(loadOlder ? olderFlight : historyFlight) return false;
+  if(!loadOlder)void refreshWaitingRoleReceipt();
   const id=chat, epoch=generation, visit=chatVisit, lock={};
   if(loadOlder){
     olderFlight=lock;
@@ -2293,7 +2346,8 @@ window.addEventListener('online',()=>void sync());
 messageBox.addEventListener('input',()=>{
   if(!chat||!conversation||refreshLocalDraft(chat))return;
   const saved=drafts.get(chat),target=editedMention(saved?.text||'',messageBox.value,saved?.target);
-  updateChatDraft(chat,{floor:historyFloor,text:messageBox.value,target});
+  updateChatDraft(chat,{floor:historyFloor,text:messageBox.value,target,
+    ...(saved?.attempt?.privateReplyReceipt&&saved.text!==messageBox.value&&{attempt:undefined})});
   dismissedMention=undefined;
   if(target?.number!==saved?.target?.number)showChatHeader();
   else drawMentionSuggestions();
@@ -2388,9 +2442,11 @@ composer.addEventListener('submit',async event=>{
   const previous=drafts.get(id)?.attempt;
   const reusing=previous?.text===text&&previous.mentionAccount===mentionAccount&&previous.replyTo===replyTo;
   const timeZone=reusing?previous.timeZone:!$('#ai-appointments').hidden?deviceTimeZone():undefined;
-  const attempt={clientId:reusing?previous.clientId:clientNonce(),text,aiConsentRevision:revision,mentionAccount,timeZone,replyTo};
+  const roleText=conversation.type==='direct'&&conversation.sharedRole&&!text.startsWith(taskPrefix)&&!text.startsWith('/');
+  const attempt={clientId:reusing?previous.clientId:clientNonce(),text,aiConsentRevision:revision,mentionAccount,timeZone,replyTo,
+    ...(roleText&&{privateReplyReceipt:true})};
   updateChatDraft(id,{floor:historyFloor,text:messageBox.value,attempt});
-  sending.add(id);
+  sending.set(id,attempt.clientId);
   showChatHeader();
   $('#send-error').textContent='';
   try {
@@ -2415,7 +2471,15 @@ composer.addEventListener('submit',async event=>{
     void sync();
   } catch(error) {
     if(chatVisit===visit&&generation===epoch) {
-      if(error.message==='reply_unavailable') {
+      if(attempt.privateReplyReceipt&&(!error.status||error.status>=500||error.status===200)){
+        const saved=messages.find(row=>row.clientId===attempt.clientId&&row.privateReply&&row.sender.number===user.number);
+        if(saved){acknowledgeRoleDraft(saved);return;}
+        if(await readRoleReceipt(attempt.clientId)){void sync();return;}
+        if(chatVisit===visit&&generation===epoch&&drafts.get(id)?.attempt?.clientId===attempt.clientId){
+          $('#send-error').dataset.uncertain=attempt.clientId;
+          $('#send-error').textContent='尚未确认是否保存。保留原文重试会使用同一发送编号。';
+        }
+      }else if(error.message==='reply_unavailable') {
         $('#send-error').textContent='原消息已移除或不可查看。可取消引用后发送。';
       } else if(error.message==='mention_unavailable') {
         $('#send-error').textContent='原点名对象已不在群内。请重新点名或明确取消。';
@@ -2433,7 +2497,7 @@ composer.addEventListener('submit',async event=>{
       } else $('#send-error').textContent=textError(error)+' 消息仍在输入框，可再次发送。';
     }
   } finally {
-    if(generation===epoch) {sending.delete(id);if(chat===id)showChatHeader();}
+    if(generation===epoch&&sending.get(id)===attempt.clientId){sending.delete(id);if(chat===id)showChatHeader();}
   }
 });
 const wideMembers=matchMedia('(min-width: 1024px)');
