@@ -1892,8 +1892,9 @@ function renderHistory(scroll) {
     }
     if(message.recalled){
       const notice=el('div',null,'message-recalled');
-      notice.append(el('span',mine?'你撤回了一条消息':sender+'撤回了一条消息'));
-      if(mine&&canUseMessageRecall())
+      const label=message.recalledKind==='file'?'文件已撤回':mine?'你撤回了一条消息':sender+'撤回了一条消息';
+      notice.append(el('span',label));
+      if(mine&&message.recalledKind!=='file'&&canUseMessageRecall())
         notice.append(button('重新编辑',()=>void editRecalledMessage(message)));
       content.append(meta,notice);
     }else if(message.attachment?.type==='image'&&!message.removed){
@@ -2089,7 +2090,7 @@ function showMessageActions(id,control){
   if(reply)reply.hidden=messageBox.readOnly||sending.has(chat)||!$('#reply-target');
   $('#copy-message').hidden=!!row.attachment;
   $('#recall-message').hidden=!canUseMessageRecall()||row.sender.number!==user.number||
-    !row.text.trim()||!!(row.attachment||row.task||row.imageQuestion);
+    (!directRecallFile(row)&&(!row.text.trim()||!!row.attachment))||!!(row.task||row.imageQuestion);
   const favorite=$('#save-message-sticker');
   favorite.hidden=row.attachment?.type!=='image';
   favorite.disabled=false;favorite.textContent='收藏为表情';
@@ -2097,6 +2098,9 @@ function showMessageActions(id,control){
   messageActions.showPopover({source:control});
   positionMessageActions();
   messageActions.querySelector('button:not([hidden])').focus();
+}
+function directRecallFile(row){
+  return conversation?.type==='direct'&&row.attachment?.type==='file'&&row.sender?.kind==='human';
 }
 function canUseMessageRecall(){
   return user?.kind==='human'&&Boolean(membershipRevision)&&canAttach(conversation);
@@ -2122,9 +2126,14 @@ $('#recall-message').addEventListener('click',()=>{
     merge([recalledMessage],'keep',[],Boolean(historyContext));
     void sync();
   },submit,scope),'primary');
+  const file=directRecallFile(row);
+  const cancel=()=>{closeDialog();if(file&&current())historyView.querySelector('[data-message-action="'+row.id+'"]')?.focus({preventScroll:true});};
   const actions=el('div',null,'actions');
-  actions.append(button('取消',closeDialog),submit);
-  const scope=openDialog('撤回消息',[el('p','会话成员会看到你撤回了一条消息。撤回后，你可以重新编辑正文。'),actions],id);
+  actions.append(button('取消',cancel),submit);
+  const details=file?'撤回后，双方无法再从这条消息下载文件。已经保存到设备的副本仍会保留。':'会话成员会看到你撤回了一条消息。撤回后，你可以重新编辑正文。';
+  const nodes=file?[el('strong',row.attachment.name,'chat-file-name')]:[];
+  nodes.push(el('p',details),actions);
+  const scope=openDialog(file?'撤回文件':'撤回消息',nodes,id);
 });
 async function editRecalledMessage(row){
   if(!canUseMessageRecall()||row.sender.number!==user.number)return;
@@ -2256,11 +2265,25 @@ function mergeHistoryRows(previous,rows,append){
     const recalled=recalledMessages.has(id);
     if(!row.removed&&removedMessages.has(id)||recalled&&!row.recalled){
       const {sender,conversationId,createdAt}=row;
-      known.set(id,{id,sender,conversationId,createdAt,removed:true,recalled,text:recalled?'[已撤回]':'[已移除]'});
+      const recalledKind=row.attachment?.type==='file'?'file':row.recalledKind;
+      known.set(id,{id,sender,conversationId,createdAt,removed:true,recalled,recalledKind,text:recalled?'[已撤回]':'[已移除]'});
       changed=true;
     }
   }
   return changed?[...known.values()].sort((a,b)=>a.id-b.id):previous;
+}
+function removeUnavailableDirectFiles(){
+  const list=dialog.querySelector('.direct-shared-files');
+  if(!list)return;
+  let removed=false;
+  for(const row of list.querySelectorAll('[data-group-media-id]')){
+    if(!removedMessages.has(Number(row.dataset.groupMediaId)))continue;
+    if(row.contains(document.activeElement))dialog.querySelector('form input')?.focus({preventScroll:true});
+    row.remove();
+    removed=true;
+  }
+  if(removed&&!list.childElementCount)
+    dialog.querySelector('[data-direct-file-status]').textContent='此页已无可查看的文件。';
 }
 function merge(rows,scroll,removedIds=[],intoContext=false,recalledIds=[]){
   for(const id of removedIds)removedMessages.add(id);
@@ -2272,6 +2295,7 @@ function merge(rows,scroll,removedIds=[],intoContext=false,recalledIds=[]){
   if(removedIds.length)showReplyTarget();
   historyFinder?.removeResults();
   if(dialogMessage?.chatId===chat&&removedMessages.has(dialogMessage.messageId))closeDialog();
+  if(dialogGroup===chat&&(removedIds.length||rows.some(row=>row.removed)))removeUnavailableDirectFiles();
   if(inlineVoice&&removedMessages.has(inlineVoice.id))stopVoicePlayback();
   const before=visibleHistory();
   messages=mergeHistoryRows(messages,intoContext?[]:rows,true);
@@ -2756,6 +2780,7 @@ function showSharedFiles(direct=false,resume){
   search.type='submit';
   form.append(label,search);
   const list=el('div',null,direct?'direct-shared-files':undefined),status=el('p',null,'minor');
+  if(direct)status.dataset.directFileStatus='';
   status.setAttribute('role','status');
   const more=button('加载更多',()=>void load());
   const scope=openDialog(title,[form,list,status,more],id);
