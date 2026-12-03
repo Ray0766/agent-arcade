@@ -2409,7 +2409,7 @@ async function sync() {
           if(active.cloudChat.revision!==conversation.cloudChat?.revision||
             active.webSearch?.revision!==conversation.webSearch?.revision)applyCloudConversation(active);
         }
-        else if(active.title!==conversation.title||active.webSearch?.revision!==conversation.webSearch?.revision||
+        else if(active.ownerNumber!==conversation.ownerNumber||active.title!==conversation.title||active.webSearch?.revision!==conversation.webSearch?.revision||
             active.groupPinRevision!==conversation.groupPinRevision||
             active.pinnedMessage?.revision!==conversation.pinnedMessage?.revision||
             active.announcement?.revision!==conversation.announcement?.revision||
@@ -2427,6 +2427,7 @@ async function sync() {
       }
 
     }
+    if(dialog.open&&dialog.dataset.memberPanel===chat)void refreshMemberTransfer?.();
     const received = await syncHistory();
     if(received&&generation===epoch&&syncFlight===lock) setReceiveStatus();
   } catch(error) {
@@ -4661,6 +4662,96 @@ $('#group-pinned-message').addEventListener('click',()=>{
   if(message&&!removedMessages.has(message.id))void locateQuotedMessage(message.id);
 });
 
+let refreshMemberTransfer;
+function mountOwnerTransfer(group, panel, scope){
+  const context=groupMessageContext();
+  if(!context||context.id!==group.id)return;
+  const {account,revision}=context,route='/groups/'+encodeURIComponent(group.id)+'/owner-transfer';
+  const current=()=>context.current()&&scope===dialogGeneration;
+  let last,loading=false,writing=false,change=0;
+  function decide(action,offerId){
+    if(writing||!current())return;
+    writing=true;++change;
+    for(const control of panel.querySelectorAll('button'))control.disabled=true;
+    void submit({action,offerId},current).finally(()=>{
+      writing=false;
+      if(current()){last=undefined;void refresh();}
+    });
+  }
+  async function submit(body,visible){
+    try{
+      await api(route,{...body,expectedAccount:account,membershipRevision:revision},{expectedAccount:account});
+      if(!context.current())return;
+      syncFlight=undefined;
+      if(visible()&&!current())showGroupMembers(conversation);
+      await sync();
+    }catch(error){
+      if(!visible())return;
+      if(error.status===403||error.status===404||error.status===409){
+        showGroupMembers(conversation);
+        $('#dialog-error').textContent='交接状态或群成员身份已变化，请按最新成员列表操作。';
+        void sync();
+      }else $('#dialog-error').textContent='暂时无法确认交接结果，请重试或重开群成员查看。';
+    }
+  }
+  function choose(state){
+    if(!current())return;
+    const field=el('label','接任成员'),select=el('select');
+    select.append(new Option('请选择真人成员',''));
+    for(const m of state.candidates)select.append(new Option(m.displayName+' · '+m.number,m.number));
+    field.append(select);
+    const hint=el('p','对方接手后才会成为群主。你会继续留在本群。','minor');
+    const back=button('返回群成员',()=>showGroupMembers(conversation));
+    let request;
+    const confirm=button('发出交接邀请',async()=>{
+      if(confirm.disabled||pickScope!==dialogGeneration||!context.current())return;
+      const target=state.candidates.find(m=>m.number===select.value);
+      if(!target)return;
+      request??={action:'offer',target:target.number,targetRevision:target.membershipRevision,revision:state.revision,clientId:clientNonce()};
+      confirm.disabled=select.disabled=true;
+      await submit(request,()=>context.current()&&pickScope===dialogGeneration);
+      confirm.disabled=false;
+    },'primary');
+    confirm.disabled=true;
+    const identity=el('p',null,'minor');
+    select.addEventListener('change',()=>{
+      confirm.disabled=!select.value;
+      identity.textContent=select.value?'好友号 '+select.value:'';
+    });
+    const actions=el('div',null,'actions');actions.append(back,confirm);
+    const pickScope=openDialog('交接群主 · '+group.title,[field,identity,hint,actions],group.id);
+    select.focus();
+  }
+  async function refresh(){
+    if(!current()||loading||writing)return;
+    loading=true;
+    const version=change;
+    try{
+      const state=await api(route+'?'+new URLSearchParams({account,membershipRevision:revision}),undefined,{expectedAccount:account});
+      if(!current()||writing||version!==change)return;
+      const key=JSON.stringify(state);
+      if(key===last)return;
+      last=key;panel.replaceChildren();panel.hidden=true;
+      if(state.offer){
+        const {id,from,to}=state.offer,mine=to.number===account,peer=mine?from:to;
+        panel.append(el('strong',mine?'邀请你接任群主':'已发出群主交接邀请'),
+          el('p',peer.displayName+' · '+peer.number,'minor'));
+        const actions=el('div',null,'actions');
+        if(mine)actions.append(button('接任群主',()=>decide('accept',id),'primary'),button('婉拒',()=>decide('decline',id)));
+        else actions.append(button('撤销交接邀请',()=>decide('cancel',id)));
+        panel.append(actions);panel.hidden=false;
+      }else if(state.owner===account&&state.candidates.length){
+        panel.append(button('交接群主',()=>choose(state)));panel.hidden=false;
+      }
+    }catch{
+      if(current()&&!writing){last=undefined;panel.replaceChildren(el('small','暂时无法读取群主交接信息。','minor'));panel.hidden=false;}
+    }finally{loading=false;}
+  }
+  refreshMemberTransfer=refresh;
+  dialogCleanup=()=>{refreshMemberTransfer=undefined;};
+  void refresh();
+}
+
 function showGroupMembers(group,{mentionOnly=false}={}) {
   if(!group||group.type!=='group')return;
   const list=el('div'), actions=el('div',null,'actions');
@@ -4680,7 +4771,10 @@ function showGroupMembers(group,{mentionOnly=false}={}) {
   actions.append(button('添加成员',()=>showMemberPicker(group),'primary'),
     button('群内 AI',()=>showGroupAi(group)));
   if(group.ownerNumber!==user.number) actions.append(button('退出群聊',()=>confirmLeaveGroup(group)));
-  const scope=openDialog(mentionOnly?'点名群成员':'群成员',mentionOnly?[list]:[actions,list],group.id,!mentionOnly);
+  const transfer=el('section',null,'group-owner-transfer');
+  transfer.setAttribute('aria-label','群主交接');transfer.hidden=true;
+  const scope=openDialog(mentionOnly?'点名群成员':'群成员',mentionOnly?[list]:[transfer,actions,list],group.id,!mentionOnly);
+  if(!mentionOnly)mountOwnerTransfer(group,transfer,scope);
 }
 wideMembers.addEventListener('change',()=>{
   if(dialog.open&&dialog.dataset.memberPanel===chat)showGroupMembers(conversation);
