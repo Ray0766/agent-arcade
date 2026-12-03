@@ -51,7 +51,8 @@ function createLiveCalls(store){
       const kind=body.action==='redial'?store.privateCallRedial(account,chat,body.id):body.kind;
       if(!['audio','video'].includes(kind))fail(403,'call_unavailable','通话类型无效');
       if(call||active(peer))fail(409,'call_busy','已有通话，请稍后重试');
-      call={id:randomUUID(),chat:chat.id,kind,caller:account,callee:peer,callerOwner:owner,
+      call={id:randomUUID(),chat:chat.id,kind,invitedKind:kind,caller:account,callee:peer,callerOwner:owner,
+        audioAnswerCapable:kind==='video'&&body.audioAnswerCapable===true,
         cameras:new Map(),
         revisions:{[account]:chat.membershipRevision,[peer]:store.access(peer,chat.id).membershipRevision},
         callerUntil:Date.now()+45000,calleeUntil:Date.now()+45000};
@@ -67,10 +68,15 @@ function createLiveCalls(store){
     }
     if(body&&!starting){
       switch(body.action){
-        case 'accept':
+        case 'accept': {
           if(outgoing)fail(403,'call_direction','仅接听方可操作');
+          const kind=body.acceptKind===undefined?call.kind:body.acceptKind;
+          if(kind!==call.kind&&(call.calleeOwner||!call.audioAnswerCapable||kind!=='audio'))
+            fail(409,'call_answer_kind','接听方式已变化，请重新查看来电');
+          call.kind=kind;
           call.calleeOwner=owner;
           break;
+        }
         case 'end':
           finish(call);
           return {call:null};
@@ -79,6 +85,11 @@ function createLiveCalls(store){
           if(!call.calleeOwner||(!outgoing&&!call.offer)||typeof body.sdp!=='string'||
               !body.sdp.startsWith('v=0')||body.sdp.length>60000||(call[field]&&call[field]!==body.sdp))
             fail(409,'call_signal','通话协商状态已改变');
+          if(call.invitedKind==='video'&&call.kind==='audio'){
+            const media=body.sdp.split(/\r\n|[\r\n]/u).filter(line=>line.startsWith('m='));
+            if(!media.length||media.some(line=>!line.startsWith('m=audio ')))
+              fail(409,'call_signal','本次已选择用语音接听');
+          }
           call[field]=body.sdp;
           break;
         }
@@ -98,7 +109,8 @@ function createLiveCalls(store){
     const peer=outgoing?call.callee:call.caller;
     const {displayName,avatarRevision}=store.profile(peer);
     const remote=outgoing?call.answer:call.offer;
-    return {call:{id:call.id,chat:call.chat,kind:call.kind,outgoing,accepted:!!call.calleeOwner,
+    return {call:{id:call.id,chat:call.chat,kind:call.kind,invitedKind:call.invitedKind,outgoing,accepted:!!call.calleeOwner,
+      ...(!outgoing&&!call.calleeOwner&&call.audioAnswerCapable&&{canAnswerAudio:true}),
       peer,displayName,avatarRevision,remoteCamera:call.cameras.get(peer)?.state,
       ...(remote&&known!==call.id&&{remote})}};
   }
