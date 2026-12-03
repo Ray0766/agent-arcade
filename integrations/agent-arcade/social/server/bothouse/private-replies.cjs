@@ -22,7 +22,9 @@ async function readPrivateFrames(python,args,data,{signal,onFrame}){
   try{
     for await(const line of lines){
       const frame=JSON.parse(line);
-      if(frame.receipt && !await onFrame(frame))break;
+      // On terminal abort the child is already stopping. Drain its buffered lines
+      // so conflicting frames it already delivered can still be audited.
+      if(frame.receipt && !await onFrame(frame) && !signal.aborted)break;
     }
   }finally{
     lines.close();
@@ -101,6 +103,12 @@ function privateReplyReceiver(store,{request,current,resolveMember,nativeNumber,
     }
     function valid(){return !controller.signal.aborted&&Date.now()<turn.expires&&current(turn);}
     async function frame(row){
+      // A sealed turn can audit frames already in the pipe while its child exits.
+      if(sealed){
+        if(Date.now()<turn.expires&&current(turn)&&row.receipt==='reply'&&row.msg_id===String(id)&&
+          row.reply_ctx===turn.receiptRef&&row.session_key===binding)negotiatedFrame(row);
+        return false;
+      }
       if(!valid())return false;
       if(row.msg_id!==String(id)||row.reply_ctx!==turn.receiptRef||!/^arcade:[0-9a-f]{48}$/.test(row.session_key))return true;
       if(row.receipt==='bound'){
@@ -114,7 +122,9 @@ function privateReplyReceiver(store,{request,current,resolveMember,nativeNumber,
       if(row.receipt!=='reply'||!binding||row.session_key!==binding)return true;
       if(negotiated){
         if(!(await resolveMember(turn.account,turn.number))?.configured||!valid())return false;
-        return store.transaction(()=>{if(!valid())return false;negotiatedFrame(row);return true;});
+        const listening=store.transaction(()=>{if(!valid())return false;negotiatedFrame(row);return !sealed;});
+        if(sealed)controller.abort();
+        return listening;
       }
       const media=row.kind && mediaAttachment?.(row);
       if(!media && (row.kind || typeof row.text!=='string'||!row.text.trim()||Array.from(row.text).length>4000))return true;

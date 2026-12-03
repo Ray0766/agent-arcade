@@ -20,7 +20,7 @@ test('saved private messages acknowledge separately, correlate frames and retain
     const route={msg_id:String(data.messageId),reply_ctx:data.receiptRef,session_key:'arcade:'+data.number[3].repeat(48)};
     const emit=frame=>opts.onFrame({...route,receipt:'reply',...frame});
     await emit({receipt:'bound',negotiated:data.text==='v1'});
-    turns.set(data.messageId,{emit,route,done:end.resolve});
+    turns.set(data.messageId,{emit,route,done:end.resolve,signal:opts.signal});
     if(!opts.signal.aborted)opts.signal.addEventListener('abort',end.resolve,{once:true});
     return end.promise;
   });
@@ -84,13 +84,29 @@ test('saved private messages acknowledge separately, correlate frames and retain
   const end=(outcome,parts)=>({event:'end',outcome,parts});
   await active.emit({event:'queued'});await active.emit({event:'queued'});
   assert.equal(await active.state(),'queued');
+  assert.equal(active.signal.aborted,false);
   await active.emit(part(1,'same'));await active.emit(part(1,'same'));await active.emit(part(2,'same'));
+  assert.equal(active.signal.aborted,false);
   await active.emit(end('answered',2));await active.emit(end('answered',2));
   await active.emit(end('failed',2));await active.emit(part(3,'after sealing'));
   assert.equal(await active.state(),'answered');
+  assert.equal(active.signal.aborted,true);
+  assert.equal(store.one('SELECT COUNT(*) AS n FROM bothouse_private_protocol_errors').n,1);
   assert.equal((await a(chat+'/messages')).messages.filter(m=>m.text==='same').length,2);
   assert.equal((await a(chat+'/messages')).messages.some(m=>m.text==='after sealing'),false);
   active.done();
+  // More completed turns than the concurrent observer limit, with peers that
+  // stay connected until the receiver itself cancels the observation.
+  for(let ix=0;ix<13;ix++){
+    const turn=await tracked('full_turn_'+ix);
+    const count=ix===0?32:1;
+    await turn.emit({event:'queued'});
+    await turn.emit({event:'queued'});
+    for(let n=1;n<=count;n++)await turn.emit(part(n,'part '+n));
+    assert.equal(await turn.emit(end('answered',count)),false);
+    assert.equal(turn.signal.aborted,true);
+    assert.equal(await turn.state(),'answered');
+  }
   for(const outcome of ['merged','failed','cancelled','no_text']){
     const t=await tracked('outcome_'+outcome);
     await t.emit(end(outcome,0));assert.equal(await t.state(),outcome);t.done();

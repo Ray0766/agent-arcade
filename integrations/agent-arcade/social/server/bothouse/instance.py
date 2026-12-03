@@ -110,18 +110,33 @@ def is_bridge_role(row):
 def private_replies(ws, ref, session, deadline, emit, message_id=None, negotiated=False):
     # Stock Bridge sends independent frames, including TTS after the text.
     # Neither reply nor typing_stop acknowledges the last frame of a turn.
-    count = 0
+    legacy_count = 0
+    queued = False
+    parts = {}
+    # After end, only inspect frames already buffered by this socket.
+    drain = None
+    # All inbound WS messages share this wire budget, including repeats and
+    # unrelated/control messages. The 32 distinct text parts are a separate limit.
+    remaining_events = 512
     heartbeat = time.monotonic() + 25
-    while count < 32 and time.monotonic() < deadline:
+    while time.monotonic() < deadline and (not negotiated or remaining_events > 0):
         try:
             now = time.monotonic()
-            if message_id is not None and now >= heartbeat:
+            if drain is None and message_id is not None and now >= heartbeat:
                 ws.send(json.dumps({"type": "ping", "ts": int(time.time() * 1000)}))
                 heartbeat = now + 25
             until = min(heartbeat, deadline) if message_id is not None else deadline
-            row = json.loads(ws.recv(timeout=max(0.01, until - now)))
+            timeout = max(0, until - now)
+            if drain is not None:
+                if drain == 0:
+                    return
+                drain -= 1
+                timeout = 0
+            row = json.loads(ws.recv(timeout=timeout))
+            if negotiated:
+                remaining_events -= 1
         except TimeoutError:
-            if message_id is not None:
+            if message_id is not None and drain is None:
                 continue
             break
         if message_id is not None and "msg_id" in row and row["msg_id"] != message_id:
@@ -134,13 +149,23 @@ def private_replies(ws, ref, session, deadline, emit, message_id=None, negotiate
                 continue
             if kind == "private_text_turn":
                 frame = {key: row.get(key) for key in ("event", "parts", "outcome")}
+                if drain is None and frame["event"] == "queued":
+                    if queued:
+                        continue
+                    queued = True
             else:
                 frame = {"event": "part", "part": row.get("part"), "text": row.get("content")}
                 if (row.get("format") != "text" or not isinstance(frame["text"], str)
                         or not frame["text"].strip() or len(frame["text"]) > 4000):
                     frame = {"event": "invalid"}
+                elif drain is None and type(frame["part"]) is int and 1 <= frame["part"] <= 32:
+                    part = frame["part"]
+                    if parts.get(part) == frame["text"]:
+                        continue
+                    parts.setdefault(part, frame["text"])
             emit(frame)
-            count += 1
+            if drain is None and frame["event"] == "end":
+                drain = 32
             continue
         if kind == "reply":
             text = row.get("content")
@@ -149,8 +174,9 @@ def private_replies(ws, ref, session, deadline, emit, message_id=None, negotiate
             frame = {"text": text}
         else:
             continue
-        emit(frame)
-        count += 1
+        if legacy_count < 32:
+            emit(frame)
+            legacy_count += 1
 
 
 def run(file, request):
@@ -260,6 +286,10 @@ def run(file, request):
         deadline = None if task else time.monotonic() + 60
         try:
             if tracked:
+                remaining = min(300, request["expires"] / 1000 - time.time())
+                if remaining <= 0:
+                    return {}
+                deadline = time.monotonic() + remaining
                 receipt = dict(msg_id=str(request["messageId"]), session_key=session, reply_ctx=ref)
                 print(json.dumps(dict(receipt, receipt="bound", negotiated=negotiated)), flush=True)
             ws.send(json.dumps(dict(type="message", project=target, msg_id=str(request["messageId"]),
@@ -267,7 +297,7 @@ def run(file, request):
                                     direct=request["direct"], mentioned=not request["direct"],
                                     from_bot=False, content=request["text"], **({"receipt_mode":"private_text_turn_v1"} if negotiated else {}))))
             if tracked:
-                private_replies(ws, ref, session, time.monotonic() + 300,
+                private_replies(ws, ref, session, deadline,
                                 lambda frame: print(json.dumps(dict(receipt, receipt="reply", **frame)), flush=True),
                                 str(request["messageId"]), negotiated)
                 return {}
