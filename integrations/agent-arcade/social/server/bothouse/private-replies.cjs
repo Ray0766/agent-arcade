@@ -35,7 +35,7 @@ async function readPrivateFrames(python,args,data,{signal,onFrame}){
 
 // A pending receipt belongs to a saved ordinary message. Nothing here submits a work order
 // or replays an upstream send. A lost connection can only complete with a real frame.
-function privateReplyReceiver(store,{request,current,resolveMember,nativeNumber,mediaAttachment}){
+function privateReplyReceiver(store,{request,current,resolveMember,textForRole,nativeNumber,mediaAttachment}){
   const active=new Map();
   // The old Bridge cannot distinguish a queue notice from a role answer.
   function closeReceipt(id,state){
@@ -136,7 +136,7 @@ function privateReplyReceiver(store,{request,current,resolveMember,nativeNumber,
         // Commit before invoking the transport. After a crash this is an uncertain
         // attempt, even if the adapter never returned a binding or wrote a frame.
         if(!manual&&!store.run("UPDATE bothouse_private_dispatch SET phase='dispatched' WHERE message=? AND phase='unsent'",id).changes)return;
-        await request({...turn,action:'chat',tracked:true,number:nativeNumber(turn.number)},
+        await request({...turn,text:textForRole(turn),action:'chat',tracked:true,number:nativeNumber(turn.number)},
           {onFrame:frame,signal:controller.signal});
       }catch{/* No upstream exception, token or message content is exposed. */}
       finally{

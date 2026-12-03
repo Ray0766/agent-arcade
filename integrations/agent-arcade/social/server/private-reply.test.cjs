@@ -17,10 +17,12 @@ test('saved private messages acknowledge separately, correlate frames and retain
   const denied=new Set();
   let offline=false,disconnectBeforeBinding=false;
   const attempts=[];
+  const deliveredText=new Map();
   const directory=bothouseDirectory(store,async(data,opts={})=>{
     if(data.action==='list')return {contacts:offline?[]:roles.filter(r=>!denied.has(data.account+r.number)),directoryStatus:offline?'offline':'ready'};
     if(!data.tracked)return {};
     attempts.push(data.messageId);
+    deliveredText.set(data.messageId,data.text);
     if(disconnectBeforeBinding)return {};
     const end=Promise.withResolvers();
     const route={msg_id:String(data.messageId),reply_ctx:data.receiptRef,session_key:'arcade:'+data.number[3].repeat(48)};
@@ -110,6 +112,36 @@ test('saved private messages acknowledge separately, correlate frames and retain
   assert.equal((await a(query(chat,'ordinary_lost'))).message.privateReply.delivery,'unconfirmed');
   await retry(a,chat,uncertain,409);
   assert.equal(attempts.filter(id=>id===uncertain.id).length,1);
+  disconnectBeforeBinding=false;
+  // The two questions are identical on screen. Only the selected visible text travels.
+  const chatId=chat.slice('/conversations/'.length);
+  const titles=['海边书目：《潮汐笔记》','海边书目：《潮汐手记》'];
+  const books=titles.map((text,i)=>store.send(roles[0].number,chatId,{text,clientId:'book_list_'+i}));
+  const question='把我引用的那本书名写出来';
+  const quoted=(book,clientId)=>a(chat+'/messages',{clientId,text:question,replyTo:book.id,privateReplyReceipt:true});
+  for(const [i,book] of books.entries()){
+    const {message}=await quoted(book,'quote_book_'+i);
+    assert.equal(message.text,question);
+    assert.equal(deliveredText.get(message.id),question+'\n\n引用的原消息：'+JSON.stringify(titles[i]));
+    const saved=(await a(chat+'/messages')).messages.find(m=>m.id===message.id);
+    assert.equal(saved.quote.id,book.id);
+    turns.get(message.id).done();
+  }
+  await a(other+'/messages',{clientId:'wrong_book_1',text:question,replyTo:books[0].id},409);
+  offline=true;
+  const waiting=(await quoted(books[0],'quote_offline')).message;
+  assert.equal(deliveredText.has(waiting.id),false);
+  store.run('UPDATE messages SET removed=1 WHERE id=?',books[0].id);
+  offline=false;
+  denied.add('receipt_a'+roles[0].number);
+  await retry(a,chat,waiting,409);
+  assert.equal(deliveredText.has(waiting.id),false);
+  denied.delete('receipt_a'+roles[0].number);
+  await retry(b,chat,waiting,404,'receipt_b');
+  await Promise.all([retry(a,chat,waiting),retry(a,chat,waiting)]);
+  assert.equal(attempts.filter(id=>id===waiting.id).length,1);
+  assert.equal(deliveredText.get(waiting.id),question);
+  turns.get(waiting.id).done();
   const reopened=new SocialStore(file);
   try{
     assert.equal(reopened.one('SELECT phase FROM bothouse_private_dispatch WHERE message=?',missing.message.id).phase,'manual');
