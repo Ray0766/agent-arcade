@@ -1,7 +1,21 @@
 // Opened from a post in the current, account-scoped feed.
-export function openComments(post,{account,api,el,button,openDialog,closeDialog,clientNonce,textError,current,refresh,
+export function openComments(post,{account,draftScope,api,el,button,openDialog,closeDialog,clientNonce,textError,current,refresh,
   anchor,backToInbox,feedImageUrl}){
   const path='/friend-feed/'+post.id+'/comments',key='arcade.feed.comment.'+account+'.'+post.id;
+  const draftKey='arcade.feed.comment-local.'+account+'.'+(draftScope?.epoch??'')+'.'+post.id;
+  function storageActive(){
+    return draftScope&&(localStorage.getItem(draftScope.root)??'')===draftScope.epoch;
+  }
+  function saved(suffix=''){
+    try{return storageActive()?JSON.parse(localStorage.getItem(draftKey+suffix)):null;}catch{return null;}
+  }
+  function save(value,suffix=''){
+    try{
+      if(!storageActive())return;
+      if(value)localStorage.setItem(draftKey+suffix,JSON.stringify(value));
+      else localStorage.removeItem(draftKey+suffix);
+    }catch{}
+  }
   const list=el('div',null,'feed-comment-list'),status=el('p',null,'minor');
   status.setAttribute('role','status');
   const more=button('更早的评论',()=>void read(cursor));
@@ -15,18 +29,46 @@ export function openComments(post,{account,api,el,button,openDialog,closeDialog,
   const replyAuthor=el('strong'),replyText=el('p'),cancelReply=button('取消回复',()=>{
     remember(null);
     selectReply();
+    saveInput();
     input.focus();
   },'text-button');
   replyContext.append(replyAuthor,replyText,cancelReply);
   const send=el('button','发送评论','primary');send.type='submit';
-  form.append(replyContext,label,el('p','评论对能看这条动态的你和你的好友可见。','minor'),send);
+  const discard=button('丢弃草稿',()=>{
+    if(!current(scope)||posting)return;
+    remember(null);
+    input.value='';
+    selectReply();
+    saveInput();
+    input.focus();
+  },'text-button');
+  form.append(replyContext,label,el('p','评论对能看这条动态的你和你的好友可见。','minor'),send,discard);
   more.hidden=reload.hidden=form.hidden=true;
   let cursor=null,failedPage=null,pending,target,replyId,readVersion=0,posting=false,checkingReply=false;
-  try{pending=JSON.parse(sessionStorage.getItem(key));}catch{}
-  if(pending?.expectedAccount===account&&typeof pending.text==='string'){
-    input.value=pending.text;
-    if(Number.isSafeInteger(pending.replyTo)&&pending.replyTo>0)replyId=pending.replyTo;
-  }else pending=null;
+  let hydrated=false,draftId;
+  function restoreInput(){
+    if(hydrated)return;
+    hydrated=true;
+    pending=saved('.attempt');
+    // Migrate a pending send from the previous tab-scoped implementation.
+    try{
+      if(!pending&&!draftScope?.epoch)pending=JSON.parse(sessionStorage.getItem(key));
+    }catch{}
+    if(pending?.expectedAccount!==account||typeof pending?.text!=='string'||typeof pending?.clientId!=='string')pending=null;
+    const draft=saved()??pending;
+    if(typeof draft?.text!=='string')return;
+    input.value=draft.text;
+    if(Number.isSafeInteger(draft.replyTo)&&draft.replyTo>0)replyId=draft.replyTo;
+    draftId=draft.draftId;
+  }
+  function saveInput(){
+    if(!hydrated||!current(scope))return;
+    if(pending&&(pending.text!==input.value.trim()||pending.replyTo!==replyId))remember(null);
+    draftId=clientNonce();
+    save(input.value||replyId!==undefined?{draftId,text:input.value,...(replyId!==undefined&&{replyTo:replyId})}:null);
+    discard.hidden=!input.value&&replyId===undefined;
+  }
+  input.addEventListener('input',saveInput);
   const latest=button('查看最新评论',()=>void read(null));
   latest.hidden=!anchor;
   const nodes=[];
@@ -35,7 +77,8 @@ export function openComments(post,{account,api,el,button,openDialog,closeDialog,
     actions.append(button('返回回复我的',backToInbox,'text-button'),latest);
     nodes.push(actions,el('p',post.author.displayName+'（'+post.author.number+'）','minor'));
   }
-  nodes.push(el('p',post.text,'feed-post__body feed-comment-post'));
+  const postBody=el('p',null,'feed-post__body feed-comment-post');
+  nodes.push(postBody);
   if(anchor&&post.images?.length){
     const gallery=el('div',null,'feed-images');
     for(const {position} of post.images){
@@ -50,7 +93,12 @@ export function openComments(post,{account,api,el,button,openDialog,closeDialog,
   const authorName=author=>author.displayName+'（'+author.number+'）';
   function remember(value){
     pending=value;
-    try{if(value)sessionStorage.setItem(key,JSON.stringify(value));else sessionStorage.removeItem(key);}catch{}
+    save(value,'.attempt');
+    try{
+      if(draftScope&&storageActive())sessionStorage.removeItem(key);
+      else if(!draftScope&&value)sessionStorage.setItem(key,JSON.stringify(value));
+      else sessionStorage.removeItem(key);
+    }catch{}
   }
   function paintComposer(){
     const replying=replyId!==undefined;
@@ -63,6 +111,8 @@ export function openComments(post,{account,api,el,button,openDialog,closeDialog,
     send.textContent=replying?'发送回复':'发送评论';
     if(replying)input.setAttribute('aria-describedby',replyContext.id);
     else input.removeAttribute('aria-describedby');
+    discard.hidden=!input.value&&!replying;
+    discard.disabled=posting;
     send.disabled=posting||replying&&!target;
     input.disabled=cancelReply.disabled=posting;
     list.querySelectorAll('[data-comment-reply]').forEach(control=>control.disabled=posting);
@@ -89,6 +139,7 @@ export function openComments(post,{account,api,el,button,openDialog,closeDialog,
       if(!current(scope)||posting)return;
       if(replyId!==row.id)remember(null);
       selectReply(row);
+      saveInput();
       input.focus();
     },'text-button');
     reply.dataset.commentReply='';
@@ -101,16 +152,18 @@ export function openComments(post,{account,api,el,button,openDialog,closeDialog,
     return line;
   }
   async function restoreReply(rows){
-    if(target||replyId===undefined)return;
+    if(replyId===undefined)return;
     const id=replyId;
     const visible=rows.find(row=>row.id===id);
     if(visible){selectReply(visible);return;}
+    target=undefined;
     checkingReply=true;
     paintComposer();
     try{
       const result=await api(path+'?comment='+id);
       if(!current(scope)||replyId!==id)return;
       if(result.account!==account){unavailable(new Error('feed_session'));return;}
+      if(result.comment?.id!==id)throw Error('unknown_comment');
       selectReply(result.comment);
     }catch(error){
       if(!current(scope)||replyId!==id||unavailable(error))return;
@@ -143,6 +196,8 @@ export function openComments(post,{account,api,el,button,openDialog,closeDialog,
     }finally{if(active())more.disabled=reload.disabled=false;}
   }
   function renderPage(result,before){
+    postBody.textContent=post.text;
+    restoreInput();
     if(!before)list.replaceChildren();
     list.append(...result.comments.map(commentRow));
     cursor=result.nextBefore;
@@ -155,13 +210,17 @@ export function openComments(post,{account,api,el,button,openDialog,closeDialog,
     if(Array.from(text).length>500){status.textContent='评论最多 500 字。';return;}
     const attempt=pending?.text===text&&pending.replyTo===replyId?pending:
       {clientId:clientNonce(),text,expectedAccount:account,...(replyId!==undefined&&{replyTo:replyId})};
+    const submittedDraft=draftId;
     remember(attempt);posting=true;paintComposer();
     status.textContent=replyId===undefined?'正在发送评论…':'正在发送回复…';
     try{
       const result=await api(path,attempt);
+      if(result.account!==account){if(current(scope))unavailable(new Error('feed_session'));return;}
+      // A late acknowledgement may clear only the edit and send it belongs to.
+      if(saved()?.draftId===submittedDraft)save(null);
+      if(!draftScope||saved('.attempt')?.clientId===attempt.clientId)remember(null);
+      pending=null;
       if(!current(scope))return;
-      if(result.account!==account){unavailable(new Error('feed_session'));return;}
-      remember(null);
       if(attempt.replyTo===undefined){
         closeDialog();
         await refresh('评论已发送。');

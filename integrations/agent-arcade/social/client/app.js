@@ -87,6 +87,12 @@ function clearLocalDrafts() {
     localStorage.setItem(draftScope.root,clientNonce());
     for(const key of localDraftKeys(draftScope))localStorage.removeItem(key);
     localStorage.removeItem(postKey);
+    for(const key of Object.keys(localStorage)){
+      if(key.startsWith('arcade.feed.comment-local.'+user.number+'.'))localStorage.removeItem(key);
+    }
+    for(const key of Object.keys(sessionStorage)){
+      if(key.startsWith('arcade.feed.comment.'+user.number+'.'))sessionStorage.removeItem(key);
+    }
   } catch {}
   if(hadImages)void removeDraftImages(postKey).catch(()=>{});
 }
@@ -1098,7 +1104,7 @@ function openFeedPhotoViewer(author,initialPage,initialIndex,{account,active,res
 }
 
 function feedCommentsContext(account,epoch){
-  return {account,api,el,button,openDialog,closeDialog,clientNonce,textError,feedImageUrl,
+  return {account,draftScope,api,el,button,openDialog,closeDialog,clientNonce,textError,feedImageUrl,
     current:scope=>generation===epoch&&tab==='feed'&&dialogGeneration===scope,
     refresh:notice=>loadFeed(null,notice,true)};
 }
@@ -3466,7 +3472,21 @@ function showFeedBookmarks(){
       openFeedPhotoViewer(post.author,{index:0,photos,nextBefore:null},photos.findIndex(photo=>photo.position===position),
         {account,active,restoreFocus:showFeedBookmarks});
     },account));
-    openDialog('收藏的动态',[button('返回动态收藏',showFeedBookmarks,'text-button'),entry]);
+    const comments=button('评论',()=>void perform(async()=>{
+      const {openComments}=await import('./feed-comments.js');
+      if(!active()||dialogGeneration!==detail)return;
+      try{
+        const result=await api('/friend-feed/'+post.id,undefined,{expectedAccount:account});
+        if(!active()||dialogGeneration!==detail||result.account!==account)return;
+        openComments(result.post,{...feedCommentsContext(account,epoch),
+          current:scope=>active()&&dialogGeneration===scope,
+          refresh:notice=>{if(notice&&active())showFeedBookmarks();}});
+      }catch(error){
+        if(error.message!=='unknown_post')throw error;
+        if(active()&&dialogGeneration===detail)showFeedBookmarks();
+      }
+    },comments,detail),'text-button');
+    const detail=openDialog('收藏的动态',[button('返回动态收藏',showFeedBookmarks,'text-button'),entry,comments]);
   }
   void perform(load,undefined,scope);
 }
