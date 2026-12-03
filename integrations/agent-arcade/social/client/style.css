@@ -517,3 +517,7 @@ body > #call-compact { position: fixed; z-index: 15; top: max(.65rem, env(safe-a
   #live-call { right: .65rem; bottom: .65rem; max-width: calc(100vw - 1.3rem); padding: .65rem; }
   #call-status { font-size: .94rem; }
 }
+
+#call-share-status:empty{display:none}
+#call-share-video{width:100%;max-height:30dvh;object-fit:contain;background:#18201f;border-radius:.65rem}
+#call-share .actions{flex-wrap:wrap}

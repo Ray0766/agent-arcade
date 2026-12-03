@@ -157,6 +157,15 @@
   <video id="call-local" aria-label="我的画面" muted autoplay playsinline hidden></video>
  </div>
  <p id="call-video-status" class="sr-only" role="status"></p>
+ <section id="call-share" aria-label="单向展示画面" hidden>
+  <p id="call-share-status" role="status"></p>
+  <video id="call-share-video" aria-label="本次展示画面" autoplay muted playsinline hidden></video>
+  <div class="actions">
+   <button id="call-share-invite" type="button" class="outline"></button>
+   <button id="call-share-accept" type="button" class="primary" hidden>同意观看</button>
+   <button id="call-share-stop" type="button" class="outline" hidden></button>
+  </div>
+ </section>
  <p id="call-media-error" role="status"></p>
  <div class="actions call-actions">
   <button id="call-mic" aria-label="麦克风静音" aria-pressed="false" class="outline call-toggle" hidden><strong>麦克风</strong><span></span></button>
