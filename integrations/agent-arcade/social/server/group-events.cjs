@@ -94,6 +94,50 @@ function attendanceReview(store,account,chatId,message,params){
   return currentAttendanceReview(store,account,chat,message,event);
 }
 
+function setSeatWatch(store,account,chatId,message,body){
+  checkWriter(store,account,chatId,body);
+  if(typeof body.watching!=='boolean')fail(400,'event_invalid','请选择关注或取消空位提醒');
+  const read=()=>store.eventSummaries(account,chatId,[message])[message];
+  const event=read();
+  if(!event)fail(404,'unknown_event','这项群活动已不可查看');
+  const watching=Number(body.watching);
+  const old=store.one('SELECT message,watching FROM group_event_seat_watch_receipts WHERE account=? AND nonce=?',account,body.clientId);
+  if(old){
+    if(old.message!==message||old.watching!==watching)fail(409,'message_conflict','此编号已用于其他操作');
+    return {event};
+  }
+  if(watching){
+    if(event.cancelledAt||Date.parse(event.startsAt)<=Date.now()||event.myAttending||!event.capacity||
+        (!event.mySeatWatch&&event.total<event.capacity))
+      fail(409,'event_seat_changed','活动名额已变化，请重新查看');
+    store.run('INSERT INTO group_event_seat_watches(message,chat,account) VALUES(?,?,?) ON CONFLICT DO NOTHING',message,chatId,account);
+  }else store.run('DELETE FROM group_event_seat_watches WHERE account=? AND message=?',account,message);
+  store.run('INSERT INTO group_event_seat_watch_receipts(account,nonce,message,chat,watching) VALUES(?,?,?,?,?)',
+    account,body.clientId,message,chatId,watching);
+  return {event:read()};
+}
+
+function seatReminders(store,account,params){
+  if(params.get('account')!==account)fail(409,'event_session','账号已切换，请重新打开提醒');
+  const before=params.get('before');
+  if(before!==null&&(!/^[1-9][0-9]*$/u.test(before)||!Number.isSafeInteger(Number(before))))fail(400,'cursor','提醒位置无效');
+  const rows=store.all(`SELECT w.chat AS chatId,w.message AS messageId,c.title AS groupName,m.body,
+    coalesce(e.starts_at,g.starts_at) AS startsAt,l.capacity,l.capacity-count(a.account) AS available
+    FROM group_event_seat_watches w JOIN group_message_events g ON g.message=w.message AND g.chat=w.chat
+    JOIN messages m ON m.id=w.message AND m.chat=w.chat AND m.removed=0
+    JOIN members viewer ON viewer.chat=w.chat AND viewer.account=w.account AND m.id>viewer.since
+    JOIN chats c ON c.id=w.chat AND c.type='group' JOIN group_event_limits l ON l.message=w.message
+    LEFT JOIN group_event_edits e ON e.message=w.message
+    LEFT JOIN group_event_attendees a ON a.message=w.message
+    WHERE w.account=? AND coalesce(e.starts_at,g.starts_at)>? AND (? IS NULL OR w.message<?)
+      AND NOT EXISTS (SELECT 1 FROM group_event_cancellations x WHERE x.message=w.message)
+      AND NOT EXISTS (SELECT 1 FROM group_event_attendees mine WHERE mine.message=w.message AND mine.account=w.account)
+    GROUP BY w.message HAVING count(a.account)<l.capacity ORDER BY w.message DESC LIMIT 21`,
+    account,new Date(Date.now()).toISOString(),before,before===null?null:Number(before));
+  const items=rows.slice(0,20).map(({body,...row})=>({...row,title:body.slice(groupEventPrefix.length)}));
+  return {items,nextBefore:rows.length>20?items.at(-1).messageId:null};
+}
+
 function setAttendance(store,account,chatId,message,body){
   const chat=checkWriter(store,account,chatId,body);
   if(typeof body.attending!=='boolean')fail(400,'event_invalid','请选择参加或取消报名');
@@ -117,6 +161,7 @@ function setAttendance(store,account,chatId,message,body){
   if(event.myAttending===body.attending)return {event};
   if(body.attending)store.run('INSERT INTO group_event_attendees(message,chat,account) VALUES(?,?,?)',message,chatId,account);
   else store.run('DELETE FROM group_event_attendees WHERE message=? AND account=?',message,account);
+  if(body.attending)store.run('DELETE FROM group_event_seat_watches WHERE account=? AND message=?',account,message);
   return {event:store.eventSummaries(account,chatId,[message])[message]};
 }
 
@@ -291,4 +336,4 @@ function myUpcomingEvents(store,account,params){
   return {events,next:rows.length>limit?{afterStartsAt:last.startsAt,afterId:last.id,afterCancelled:Number(Boolean(last.cancelledAt))}:null};
 }
 
-module.exports={attendanceReview,changeReminders,createEvent,setAttendance,editEvent,setArrival,cancelEvent,myUpcomingEvents};
+module.exports={seatReminders,setSeatWatch,attendanceReview,changeReminders,createEvent,setAttendance,editEvent,setArrival,cancelEvent,myUpcomingEvents};
