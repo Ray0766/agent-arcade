@@ -13,6 +13,7 @@ interface RadioDuetIdentity {
   id: string;
   peerId: string;
   host: boolean;
+  invitedByOwner?:true;
   radioId: string;
   track: RadioDuetTrack;
   expiresAt: number;
