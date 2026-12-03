@@ -5028,6 +5028,7 @@ function groupEventDate({startsAt,timeZone,timeZoneLabel}){
   return {main:weekday+' '+clock,detail:fullDate+' · '+(zone||timeZone)};
 }
 function groupEventError(error){
+  if(error.message==='event_full')return '名额刚满，你这次没有报上。';
   if(error.message==='event_registration_changed')return '报名已变化，请核对当前活动后再确认到场。';
   if(error.message==='event_invalid')return '请检查活动名称、集合时间和地点。';
   if(['event_session','event_human_only','group_required','unknown_chat'].includes(error.message))return '群成员身份已变化，请重新打开群聊。';
@@ -5049,13 +5050,17 @@ function groupEventCard(message){
   const dateValue=el('dd');
   dateValue.append(when,el('small',date.detail,'group-event-zone'));
   facts.append(el('dt','时间'),dateValue,el('dt','地点'),el('dd',event.location));
+  const limited=Number.isSafeInteger(event.capacity)&&event.capacity>0&&!event.cancelledAt;
+  const remaining=limited?Math.max(0,event.capacity-event.total):undefined;
   const roster=el('div',null,'minor group-event-participants');
-  roster.append(el('strong',event.cancelledAt?'取消前 '+event.total+' 人报名':event.total+' 人参加'));
+  const count=limited?'已报 '+event.total+'/'+event.capacity+' 人 · '+(remaining?'还可报 '+remaining+' 人':'名额已满'):
+    event.cancelledAt?'取消前 '+event.total+' 人报名':event.total+' 人参加';
+  roster.append(el('strong',count));
   const names=event.participants;
   if(names.length){
     const nameCounts=new Map();
     for(const {displayName} of names)nameCounts.set(displayName,(nameCounts.get(displayName)??0)+1);
-    for(const [arrived,label] of [[true,'已到'],[false,'未确认到场']]){
+    for(const [arrived,label] of [[true,'已到'],[false,limited?'已报名':'未确认到场']]){
       const labels=names.filter(person=>Boolean(person.arrived)===arrived)
         .map(({displayName,number})=>nameCounts.get(displayName)>1?displayName+'（'+number+'）':displayName);
       if(labels.length)roster.append(el('span',label+' · '+labels.join('、')));
@@ -5063,7 +5068,7 @@ function groupEventCard(message){
   }
   const response=el('div',null,'group-event-response');
   response.append(el('span',event.cancelledAt?(event.myArrived?'你曾确认到场':event.myAttending?'你曾报名':''):
-    event.myArrived?'你已到场':event.myAttending?'你已参加':'你未参加',
+    event.myArrived?'你已到场':limited?(event.myAttending?'你已占 1 席':'你未报名'):event.myAttending?'你已参加':'你未参加',
     event.myAttending?'minor group-event-joined':'minor'));
   if(!event.cancelledAt&&groupMessageContext()){
     if(event.myRegistration){
@@ -5072,8 +5077,9 @@ function groupEventCard(message){
       if(state?.busy)arrival.setAttribute('aria-disabled','true');
       response.append(arrival);
     }
-    const change=button(event.myAttending?'取消参加':'参加',
+    const change=button(event.myAttending?'取消参加':remaining===0?'已满员':'参加',
       ()=>void changeGroupEventResponse(message.id,'attendance',!event.myAttending),event.myAttending?'text-button':'primary');
+    change.disabled=remaining===0&&!event.myAttending;
     change.dataset.eventAction=message.id;
     if(state?.busy)change.setAttribute('aria-disabled','true');
     response.append(change);
@@ -5136,7 +5142,7 @@ function applyGroupEventUpdates(updates){
     const latest=updates[row.id];
     if(!row.event||row.removed||!(latest?.version>row.event.version))return row;
     const pending=groupEventResponses.get(row.id);
-    if(latest.cancelledAt||pending?.error&&(latest[pending.field]===pending.value||
+    if(latest.cancelledAt||(pending?.seatFull&&latest.total<latest.capacity)||pending?.error&&(latest[pending.field]===pending.value||
       pending.field==='myArrived'&&latest.myRegistration!==pending.registration))groupEventResponses.delete(row.id);
     return {...row,event:latest};
   });
@@ -5222,7 +5228,7 @@ async function changeGroupEventResponse(id,action,value){
   const arrival=action==='arrival',field=arrival?'myArrived':'myAttending';
   const registration=arrival?row?.event?.myRegistration:undefined;
   if(!context||!row?.event||row.event.cancelledAt||previous?.busy||row.event[field]===value||arrival&&!registration)return;
-  const clientId=previous?.field===field&&previous.value===value&&previous.registration===registration?previous.clientId:clientNonce();
+  const clientId=previous?.field===field&&!previous.seatFull&&previous.value===value&&previous.registration===registration?previous.clientId:clientNonce();
   const state={field,value,registration,clientId,busy:true};
   groupEventResponses.set(id,state);
   renderHistory('keep');
@@ -5240,8 +5246,13 @@ async function changeGroupEventResponse(id,action,value){
     if(!context.current())return;
     const latest=visibleHistory().find(item=>item.id===id&&!item.removed)?.event;
     if(latest?.[field]===value)groupEventResponses.delete(id);
-    else state.error=groupEventError(error);
-    if(['unknown_event','event_session','event_registration_changed','event_cancelled'].includes(error.message))void sync();
+    else {
+      state.error=groupEventError(error);
+      state.seatFull=error.message==='event_full';
+      if(state.seatFull&&latest?.version>row.event.version&&latest.total<latest.capacity)
+        state.error='刚才没有报上，当前已有空位，可以再次点「参加」。';
+    }
+    if(['unknown_event','event_session','event_registration_changed','event_cancelled','event_full'].includes(error.message))void sync();
   }finally{
     if(context.current()){
       state.busy=false;
@@ -5281,6 +5292,10 @@ function openGroupEventForm(message){
   const timeZone=event?.timeZone??deviceTimeZone();
   starts.node.append(el('small','集合地时区 · '+timeZone,'group-event-zone'));
   const location=field('集合地点','location');
+  const seats=field('报名人数上限（选填）','capacity');
+  seats.input.type='number';
+  seats.input.min='1';seats.input.step='1';seats.input.required=false;
+  seats.input.inputMode='numeric';seats.input.placeholder='不限人数';
   const originalMinute=event?eventWallMinute(new Date(event.startsAt),timeZone):'';
   if(event){
     title.input.value=event.title;
@@ -5293,12 +5308,14 @@ function openGroupEventForm(message){
   const cancel=button('取消',()=>{if(!busy)closeDialog();});
   const actions=el('div',null,'actions');
   actions.append(cancel,send);
-  form.append(title.node,starts.node,location.node,actions);
+  form.append(title.node,starts.node,location.node);
+  if(!event)form.append(seats.node);
+  form.append(actions);
   const scope=openDialog(event?'更正时间或地点':'发起群活动',[form],context.id);
   const current=()=>context.current()&&scope===dialogGeneration;
   const feedback=$('#dialog-error');
   let busy=false,prepared,stale=false;
-  const inputs=[title.input,starts.input,location.input];
+  const inputs=[title.input,starts.input,location.input,seats.input];
   function paint(){
     for(const input of inputs)input.readOnly=stale||busy||Boolean(prepared)||(input===title.input&&Boolean(event));
     send.disabled=busy||stale;
@@ -5321,7 +5338,13 @@ function openGroupEventForm(message){
         feedback.textContent=groupEventError(Error('event_invalid'));
         return;
       }
+      const capacity=seats.input.valueAsNumber;
+      if(!event&&seats.input.value&&(!Number.isSafeInteger(capacity)||capacity<1)){
+        feedback.textContent='报名人数上限须为正整数，留空表示不限。';
+        seats.input.focus();return;
+      }
       prepared={...(event?{expectedRevision:event.editRevision}:{title:name}),
+        ...(!event&&seats.input.value&&{capacity}),
         startsAt:instant,timeZone,location:place,
         expectedAccount:context.account,membershipRevision:context.revision,clientId:clientNonce()};
     }
