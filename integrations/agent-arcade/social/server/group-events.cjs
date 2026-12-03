@@ -44,14 +44,19 @@ function meetingDetails(body){
 }
 
 function createEvent(store,account,chatId,body){
+  const capacity=body.capacity;
+  if(capacity!==undefined&&(!Number.isSafeInteger(capacity)||capacity<1))
+    fail(400,'event_capacity','报名上限须为正整数');
   checkWriter(store,account,chatId,body);
   const title=singleLine(body.title,80),{startsAt,timeZone,location}=meetingDetails(body);
   const message=store.send(account,chatId,{clientId:body.clientId,membershipRevision:body.membershipRevision,
     text:groupEventPrefix+title},row=>{
     store.run('INSERT INTO group_message_events(message,chat,starts_at,time_zone,location) VALUES(?,?,?,?,?)',
       row.id,chatId,startsAt,timeZone,location);
+    if(capacity!==undefined)store.run('INSERT INTO group_event_limits(message,capacity) VALUES(?,?)',row.id,capacity);
   });
   const event=store.eventSummaries(account,chatId,[message.id])[message.id];
+  if(event&&event.capacity!==(capacity??null))fail(409,'message_conflict','此编号已用于另一种报名上限');
   if(!event||!store.one('SELECT 1 FROM group_message_events WHERE message=? AND starts_at=? AND time_zone=? AND location=?',
       message.id,startsAt,timeZone,location))
     fail(409,'message_conflict','此编号已用于另一条消息或群活动');
@@ -102,6 +107,7 @@ function setAttendance(store,account,chatId,message,body){
   }
   requireOpen(event);
   if(body.attending&&!event.myAttending){
+    if(event.capacity!==null&&event.total>=event.capacity)fail(409,'event_full','名额已满，请刷新活动');
     const {conflicts,review}=currentAttendanceReview(store,account,chat,message,event);
     if((conflicts.length||body.attendanceReview!==undefined)&&body.attendanceReview!==review)
       fail(409,'event_attendance_conflict','请核对同一时刻的活动，再决定是否参加');

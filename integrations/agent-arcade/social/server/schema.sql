@@ -623,6 +623,10 @@ CREATE TABLE IF NOT EXISTS group_event_cancellations (
   account TEXT NOT NULL REFERENCES users(number), nonce TEXT NOT NULL, cancelled_at TEXT NOT NULL,
   UNIQUE(account,nonce)
 );
+CREATE TABLE IF NOT EXISTS group_event_limits (
+  message INTEGER PRIMARY KEY REFERENCES group_message_events(message) ON DELETE CASCADE,
+  capacity INTEGER NOT NULL CHECK(typeof(capacity)='integer' AND capacity BETWEEN 1 AND 9007199254740991)
+);
 CREATE TABLE IF NOT EXISTS group_event_attendees (
   message INTEGER NOT NULL, chat TEXT NOT NULL, account TEXT NOT NULL,
   PRIMARY KEY(message,account),

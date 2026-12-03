@@ -906,9 +906,10 @@ class SocialStore {
     const rows=this.all(`SELECT m.id,m.body,coalesce(edit.starts_at,e.starts_at) AS startsAt,
       coalesce(edit.time_zone,e.time_zone) AS timeZone,coalesce(edit.location,e.location) AS location,e.version,
       coalesce(edit.revision,0) AS editRevision,edit.time_changed,edit.location_changed,
-      cancellation.cancelled_at AS cancelledAt,m.sender=viewer.account AS canEdit,
+      seats.capacity,cancellation.cancelled_at AS cancelledAt,m.sender=viewer.account AS canEdit,
       u.number,u.name AS displayName,c.arrived,CASE WHEN a.account=viewer.account THEN c.registration END AS registration
       FROM group_message_events e JOIN messages m ON m.id=e.message AND m.chat=e.chat
+      LEFT JOIN group_event_limits seats ON seats.message=m.id
       LEFT JOIN group_event_edits edit ON edit.message=m.id
       LEFT JOIN group_event_cancellations cancellation ON cancellation.message=m.id
       JOIN members viewer ON viewer.chat=m.chat AND viewer.account=?
@@ -917,8 +918,8 @@ class SocialStore {
       LEFT JOIN users u ON u.number=a.account
       WHERE m.chat=? AND m.id>viewer.since AND m.removed=0 AND m.id IN (${ids.map(()=>'?').join(',')})
       ORDER BY m.id,u.number`,account,chat,...ids);
-    for(const {id,body,startsAt,timeZone,location,version,editRevision,time_changed,location_changed,cancelledAt,canEdit,number,displayName,arrived,registration} of rows){
-      const event=events[id]??={title:body.slice(groupEventPrefix.length),startsAt,location,version,
+    for(const {id,body,startsAt,timeZone,location,version,editRevision,time_changed,location_changed,capacity,cancelledAt,canEdit,number,displayName,arrived,registration} of rows){
+      const event=events[id]??={capacity,title:body.slice(groupEventPrefix.length),startsAt,location,version,
         ...(timeZone&&{timeZone,
           timeZoneLabel:new Intl.DateTimeFormat('zh-CN',{timeZone,timeZoneName:'shortGeneric'}).formatToParts(new Date(startsAt))
             .find(part=>part.type==='timeZoneName')?.value??timeZone}),
