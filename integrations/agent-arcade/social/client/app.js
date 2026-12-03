@@ -4799,6 +4799,7 @@ function eventListControl(event,onOpen,tag){
   const date=groupEventDate(event),when=el('time',date.main);
   when.dateTime=event.startsAt;
   const facts=el('span',null,'my-group-event-date');
+  if(event.kind==='cancelled')facts.append(el('small','原定集合'));
   facts.append(when,el('small',date.detail));
   const heading=el('span',null,'my-group-event-heading');
   heading.append(el('strong',event.title));
@@ -4818,9 +4819,10 @@ function currentEventBadge(){
 }
 function paintEventChangeBadge(control,badge){
   const unseen=badge.latest>badge.seen;
-  const label=unseen?'活动变更 · 新':'活动变更';
+  const cancelled=unseen&&badge.latestKind==='cancelled';
+  const label=cancelled?'活动已取消':unseen?'活动变更 · 新':'活动变更';
   if(control.textContent!==label)control.textContent=label;
-  control.setAttribute('aria-label',unseen?'活动变更，有新提醒':'活动变更');
+  control.setAttribute('aria-label',cancelled?'活动变更，活动已取消，有新提醒':unseen?'活动变更，有新提醒':'活动变更');
 }
 function eventChangeEntry(){
   const entry=button('活动变更',()=>showEventChanges(),'');
@@ -4830,7 +4832,7 @@ function eventChangeEntry(){
   return entry;
 }
 function eventChangesRequest(account,params={}){
-  return api('/group-event-change-reminders?'+new URLSearchParams({account,...params}),undefined,{expectedAccount:account});
+  return api('/group-event-change-reminders?'+new URLSearchParams({account,v:2,...params}),undefined,{expectedAccount:account});
 }
 async function refreshEventChangeBadge(){
   const badge=currentEventBadge();
@@ -4840,6 +4842,7 @@ async function refreshEventChangeBadge(){
     const page=await eventChangesRequest(badge.account);
     if(user?.number!==badge.account||generation!==badge.epoch)return;
     badge.latest=page.items[0]?.id??0;
+    badge.latestKind=page.items[0]?.kind;
     const control=$('[data-event-changes]');
     if(control)paintEventChangeBadge(control,badge);
   }catch{
@@ -4883,7 +4886,9 @@ function showEventChanges(resume){
         }
         for(const event of page.items){
           if(list.querySelector('[data-event-change-message="'+event.messageId+'"]'))continue;
-          const tag=event.timeChanged?(event.locationChanged?'时间和地点已改':'时间已改'):'地点已改';
+          let tag='地点已改';
+          if(event.kind==='cancelled')tag='活动已取消';
+          else if(event.timeChanged)tag=event.locationChanged?'时间和地点已改':'时间已改';
           const control=eventListControl(event,openChange,tag),item=el('li');
           control.dataset.eventChangeMessage=event.messageId;
           item.append(control);list.append(item);first??=control;
@@ -4913,14 +4918,14 @@ function showEventChanges(resume){
     const origin={account,epoch,pages,messageId:event.messageId,
       offset:control.getBoundingClientRect().top-list.getBoundingClientRect().top};
     try{
-      const {item}=await eventChangesRequest(account,{chatId:event.chatId,messageId:event.messageId});
+      const {item}=await eventChangesRequest(account,{chatId:event.chatId,messageId:event.messageId,kind:event.kind});
       if(!current())return;
-      if(item?.chatId!==event.chatId||item?.messageId!==event.messageId)throw Error('unknown_event');
+      if(item?.chatId!==event.chatId||item?.messageId!==event.messageId||item.kind!==event.kind)throw Error('unknown_event');
       const params=new URLSearchParams({account,around:item.messageId});
       const page=await api(thread(item.chatId)+'/history-search?'+params,undefined,options);
       if(!current())return;
       const card=page.messages.find(row=>row.id===item.messageId&&!row.removed)?.event;
-      if(page.anchor!==item.messageId||!card?.myAttending||card.cancelledAt||card.editRevision<item.revision)
+      if(page.anchor!==item.messageId||!card?.myAttending||Boolean(card.cancelledAt)!==(item.kind==='cancelled')||card.editRevision<item.revision)
         throw Error('unknown_event');
       closeDialog();
       await goChat(item.chatId,false,account,{historyTarget:{...page,eventChangeOrigin:origin},preserveRead:true});
