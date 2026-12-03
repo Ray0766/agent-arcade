@@ -393,7 +393,7 @@ test('a planet visit uses the peer in the current active human conversation',asy
     async fetch(url,{headers}){
       assert.equal(url,origin+'/api/v1/conversations/'+chat);assert.equal(headers['X-Social-Account'],'visitor');
       if(changeDuringRead)view.webContents.mainFrame.url=origin+'/';
-      return Response.json({conversation:{type:'direct',members:[{number:'visitor',kind:'human'},{number:'friend',kind:'human'}]}});
+      return Response.json({conversation:{id:chat,type:'direct',members:[{number:'visitor',kind:'human'},{number:'friend',kind:'human'}]}});
     }
   });
   class Guest{
@@ -406,10 +406,12 @@ test('a planet visit uses the peer in the current active human conversation',asy
     isActive:()=>active,visitFriend:request=>sent.push(request)});
   const event={sender:view.webContents,senderFrame:view.webContents.mainFrame};
   assert.equal((await handler(event,peer)).state,'opened');
+  assert.equal((await handler(event,{...peer,invitation:7,chat:'ignored'})).state,'opened');
+  assert.equal((await handler(event,{...peer,invitation:-1})).state,'changed');
   assert.equal((await handler(event,{...peer,number:'other'})).state,'changed');
   active=false;assert.equal((await handler(event,peer)).state,'changed');
   active=true;changeDuringRead=true;assert.equal((await handler(event,peer)).state,'changed');
-  assert.deepEqual(sent,[peer]);
+  assert.deepEqual(sent,[peer,{...peer,invitation:7,chat}]);
 });
 
 test('the signed test desktop loads the configured HTTPS Friends origin', async () => {

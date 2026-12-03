@@ -31,6 +31,29 @@ CREATE TABLE IF NOT EXISTS friend_world_homes (
   PRIMARY KEY(account,issuer,world)
 );
 CREATE INDEX IF NOT EXISTS friend_world_homes_planet ON friend_world_homes(issuer,world,planet);
+-- A restricted home is 'closed' to clients running the old all-friends policy.
+CREATE TABLE IF NOT EXISTS selected_visit_homes (
+  account TEXT NOT NULL, issuer TEXT NOT NULL, world TEXT NOT NULL,
+  PRIMARY KEY(account,issuer,world),
+  FOREIGN KEY(account,issuer,world) REFERENCES friend_world_homes ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS selected_visit_friends (
+  account TEXT NOT NULL, issuer TEXT NOT NULL, world TEXT NOT NULL,
+  visitor TEXT NOT NULL REFERENCES users(number), friendship_revision TEXT NOT NULL,
+  PRIMARY KEY(account,issuer,world,visitor),
+  FOREIGN KEY(account,issuer,world) REFERENCES selected_visit_homes ON DELETE CASCADE
+);
+-- This also invalidates a selection if an older server changes the preference.
+CREATE TRIGGER IF NOT EXISTS replace_selected_visits AFTER UPDATE OF visits ON friend_world_homes
+WHEN NEW.visits<>OLD.visits OR NEW.resident_source IS OLD.resident_source
+BEGIN
+  DELETE FROM selected_visit_homes WHERE account=NEW.account AND issuer=NEW.issuer AND world=NEW.world;
+END;
+CREATE TRIGGER IF NOT EXISTS changed_selected_planet AFTER UPDATE OF planet ON friend_world_homes
+WHEN NEW.planet IS NOT OLD.planet
+BEGIN
+  DELETE FROM selected_visit_homes WHERE account=NEW.account AND issuer=NEW.issuer AND world=NEW.world;
+END;
 CREATE TABLE IF NOT EXISTS world_resident_publishers (
   account TEXT NOT NULL, issuer TEXT NOT NULL, world TEXT NOT NULL,
   session TEXT NOT NULL REFERENCES sessions(digest) ON DELETE CASCADE,
@@ -154,6 +177,11 @@ CREATE TRIGGER IF NOT EXISTS assign_conversation_membership_revision AFTER INSER
 BEGIN
   INSERT INTO conversation_membership_revisions VALUES(NEW.chat,NEW.account,lower(hex(randomblob(16))));
 END;
+CREATE VIEW IF NOT EXISTS active_feed_friendships AS
+  SELECT m.account,CASE WHEN c.first_user=m.account THEN c.second_user ELSE c.first_user END AS owner,
+    coalesce(r.revision,c.id||'/'||m.account) AS revision
+  FROM friend_chats c JOIN members m ON m.chat=c.id AND m.account IN (c.first_user,c.second_user)
+  LEFT JOIN conversation_membership_revisions r ON r.chat=m.chat AND r.account=m.account;
 CREATE TABLE IF NOT EXISTS messages (
   id INTEGER PRIMARY KEY AUTOINCREMENT, chat TEXT NOT NULL REFERENCES chats,
   sender TEXT NOT NULL REFERENCES users, nonce TEXT NOT NULL, body TEXT NOT NULL,
@@ -202,6 +230,10 @@ CREATE TABLE IF NOT EXISTS message_replies (
 CREATE TABLE IF NOT EXISTS message_mentions (
   message INTEGER PRIMARY KEY REFERENCES messages,
   account TEXT NOT NULL REFERENCES users
+);
+CREATE TABLE IF NOT EXISTS planet_visit_invites (
+  message INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+  world TEXT NOT NULL, planet TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS message_images (
   message INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
