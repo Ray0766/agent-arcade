@@ -53,12 +53,12 @@ function humanContact(store,value) {
   if(store.user(account).kind!=='human')fail(403,'ai_direct_only','请从 AI 联系人入口开始私聊');
   return account;
 }
-function uploadReplyTarget(req,scope) {
+function uploadReplyTarget(req,scope,kind) {
   const header=req.headers['x-social-reply-to'];
   if(header===undefined)return null;
   const replyTo=Number(header);
-  if(!Number.isSafeInteger(replyTo)||replyTo<1||String(replyTo)!==header||scope.type!=='group')
-    fail(400,'reply_target','请选择当前群的一条原消息');
+  if(!Number.isSafeInteger(replyTo)||replyTo<1||String(replyTo)!==header||!(scope.type==='group'||(kind==='file'&&scope.type==='direct')))
+    fail(400,'reply_target','请选择当前会话的一条原消息');
   return replyTo;
 }
 function humanMembers(store,values) {
@@ -430,7 +430,7 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
         const account=current(store,req);
         if(req.headers['x-social-account']!==account)fail(409,'file_session','账号已切换，请重新打开会话');
         const scope=store.humanAttachmentAccess(account,chat,'file');
-        const replyTo=uploadReplyTarget(req,scope);
+        const replyTo=uploadReplyTarget(req,scope,'file');
         if(req.headers['x-social-member-revision']!==scope.membershipRevision)fail(409,'file_session','请重新打开会话');
         const file=await readFileUpload(req);
         if(current(store,req)!==account)fail(409,'file_session','账号已切换，请重新打开会话');

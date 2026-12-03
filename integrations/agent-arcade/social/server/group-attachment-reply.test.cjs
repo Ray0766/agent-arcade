@@ -36,7 +36,17 @@ for(const kind of ['file','voice','video']){
       assert.deepEqual(counts(),before);
     }
     denied(()=>send(foreign),'reply_unavailable');
-    denied(()=>send(foreign,'private-reply',direct),'reply_target');
+    if(kind==='file'){
+      const later=store.send(owner,direct,{clientId:'later-question',text:'南门另约'}).id;
+      const reply=send(foreign,'private-reply',direct);
+      assert.equal(store.withReplyPreviews(owner,direct,[reply])[0].quote.id,foreign);
+      assert.equal(send(foreign,'private-reply',direct).id,reply.id);
+      denied(()=>send(later,'private-reply',direct),'message_conflict');
+      denied(()=>send(north,'other-chat',direct),'reply_unavailable');
+      store.run('UPDATE messages SET removed=1 WHERE id=?',foreign);
+      denied(()=>send(foreign,'removed-question',direct),'reply_unavailable');
+      assert.deepEqual(store.withReplyPreviews(owner,direct,[reply])[0].quote,{unavailable:true});
+    }else denied(()=>send(foreign,'private-reply',direct),'reply_target');
     const plain=send(null,'plain-upload');
     assert.equal(plain.attachment.type,kind);
     assert.equal(send(null,'plain-upload').id,plain.id);
