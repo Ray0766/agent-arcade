@@ -9,9 +9,9 @@ export async function readPersonalPotterySample(signal: AbortSignal): Promise<Po
   return reply.json();
 }
 
-export function collectPotterySample(offer: PotterySampleOffer) {
+export function collectPotterySample(offer: PotterySampleOffer, expectedPersonalVersion?: string) {
   return fetch('/api/courtyard/pottery-sample/collect',{
-    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(offer),
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...offer,expectedPersonalVersion}),
     signal:AbortSignal.timeout(7000),cache:'no-store',
   });
 }

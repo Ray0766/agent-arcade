@@ -27,6 +27,7 @@ export function courtyardPotteryStore(db: DatabaseSync) {
   const withdraw = db.prepare('DELETE FROM courtyard_pottery_samples WHERE planet_id=?');
   const personal = db.prepare('SELECT version,pottery FROM personal_pottery_samples WHERE player_id=?');
   const collect = db.prepare('INSERT INTO personal_pottery_samples(player_id,version,pottery) VALUES(?,?,?)');
+  const replace = db.prepare('UPDATE personal_pottery_samples SET version=?,pottery=? WHERE player_id=? AND version=?');
   const versionOf = (planetId: string) => sample.get(planetId)?.version as string | undefined;
   function transaction<T>(fn: () => T): T {
     db.exec('BEGIN IMMEDIATE');
@@ -68,18 +69,28 @@ export function courtyardPotteryStore(db: DatabaseSync) {
         bumpPlayers.run(planetId);
       });
     },
-    collectSample(playerId: string, planetId: string, version: string) {
+    collectSample(playerId: string, planetId: string, version: string, expectedPersonalVersion?: string) {
       return transaction(() => {
         const pottery = readPottery(planetId);
         if (!pottery || versionOf(planetId) !== version)
           throw new RequestError(409, 'This pottery sample is no longer on offer.');
         const owned = personalSample(playerId);
-        if (owned) {
-          if (owned.version === version) return owned;
-          throw new RequestError(409, 'You already have a pottery sample.');
+        if (owned?.version === version) return owned;
+        const offered: PotterySample = { version, pottery };
+        if (expectedPersonalVersion !== undefined) {
+          if (owned?.version !== expectedPersonalVersion ||
+              replace.run(version, JSON.stringify(pottery), playerId, expectedPersonalVersion).changes !== 1)
+            return { code: 'sample-replacement-stale', error: 'Your pottery sample changed. Compare the samples again.' } as const;
+        } else {
+          if (owned) return {
+            code: 'sample-replacement-required',
+            error: 'You already have a pottery sample.',
+            personal: owned,
+            offered,
+          } as const;
+          collect.run(playerId, version, JSON.stringify(pottery));
         }
-        collect.run(playerId, version, JSON.stringify(pottery));
-        return { version, pottery };
+        return offered;
       });
     },
     save(planetId: string, expectedRevision: number, expected: HomePottery | null, value: HomePottery | null) {

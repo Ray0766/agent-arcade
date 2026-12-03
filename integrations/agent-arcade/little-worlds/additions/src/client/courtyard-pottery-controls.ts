@@ -1,3 +1,6 @@
+import { Box3, DirectionalLight, HemisphereLight, OrthographicCamera, Scene, Vector3, WebGLRenderer } from 'three';
+import { disposeObject3D } from '../assets/claude-geometry/core/dispose.ts';
+import { buildHomePottery } from './home-furniture-models.ts';
 import { isHomePottery, sameHomePottery, type HomePottery } from '../shared/home.ts';
 import type { Universe } from '../shared/planets.ts';
 import { setAttribute, setText, translate } from './i18n.ts';
@@ -89,15 +92,47 @@ export function createCourtyardPotteryControls(anchor: HTMLElement, save: (body:
         const selection = list.value;
         const option = new Option(translate('Choose saved pottery'), '');
         list.replaceChildren(option, ...next.map(({ id, pottery }, index) => {
-          const { belly, mouth } = pottery, label = translate(glaze(pottery.glaze));
-          const desc = document.documentElement.lang.startsWith('zh')
-            ? `${index + 1}. ${label} · 腹 ${Math.round(belly * 100)} · 口 ${Math.round(mouth * 100)}`
-            : `${index + 1}. ${label} · Belly ${Math.round(belly * 100)} · Mouth ${Math.round(mouth * 100)}`;
-          return new Option(desc, id);
+          return new Option(`${index + 1}. ${describePottery(pottery)}`, id);
         }));
         if (next.some(item => item.id === selection)) list.value = selection;
       }
       paint();
     },
   };
+}
+
+const text = (zh:string,en:string) => document.documentElement.lang.startsWith('zh') ? zh : en;
+
+export function describePottery(pottery:HomePottery) {
+  const label=translate(glaze(pottery.glaze)), belly=Math.round(pottery.belly*100), mouth=Math.round(pottery.mouth*100);
+  return `${label} · ${text('腹','Belly')} ${belly} · ${text('口','Mouth')} ${mouth}`;
+}
+
+export function mountPottery(canvas:HTMLCanvasElement,pottery:HomePottery) {
+  let renderer:WebGLRenderer;
+  try { renderer = new WebGLRenderer({canvas,antialias:true,alpha:true}); }
+  catch { canvas.hidden=true; return; }
+  const scene = new Scene(), camera = new OrthographicCamera();
+  const key = new DirectionalLight('#fff1dc',2.1);
+  key.position.set(1.2,2,1.4);
+  const model = buildHomePottery(pottery);
+  scene.add(new HemisphereLight('#fff5e8','#6b877c',2),key,model);
+  const bounds = new Box3().setFromObject(model), centre = bounds.getCenter(new Vector3());
+  const size = bounds.getSize(new Vector3()), span = Math.max(size.x,size.y,size.z)*.68;
+  camera.position.copy(centre).add(new Vector3(.78,.94,1.84));
+  camera.lookAt(centre);
+  renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
+  const draw = () => {
+    const {width,height} = canvas.getBoundingClientRect();
+    if (width<1 || height<1) return;
+    const vertical = span*Math.max(1,height/width), horizontal = vertical*width/height;
+    camera.left=-horizontal; camera.right=horizontal; camera.top=vertical; camera.bottom=-vertical;
+    camera.updateProjectionMatrix();
+    renderer.setSize(width,height,false);
+    renderer.render(scene,camera);
+  };
+  const observer = new ResizeObserver(draw);
+  observer.observe(canvas);
+  draw();
+  return () => {observer.disconnect(); disposeObject3D(model); renderer.dispose(); renderer.forceContextLoss();};
 }
