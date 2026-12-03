@@ -6,7 +6,7 @@ import './paired-nell-greenhouse-controls.css';
 type GreenhouseMove = Exclude<PairedNellMove, 'offer'>;
 type LocalMove = GreenhouseMove | NextStopAction;
 type Site = {interactive:boolean; nearby:boolean};
-const moves:LocalMove[] = ['accept','decline','ready','plantCoral','plantGold','plant','water',...nextStopActions,'leave'];
+const moves:LocalMove[] = ['accept','decline','ready','plantCoral','plantGold','plant','water','place',...nextStopActions,'leave'];
 const sides:NellSide[] = ['left','right'];
 const opposing = (side:NellSide):NellSide => side === 'left' ? 'right' : 'left';
 const text = (zh:string,en:string) => document.documentElement.lang.startsWith('zh') ? zh : en;
@@ -148,6 +148,14 @@ export class PairedNellGreenhouseControls {
       case 'done': {
         const nextStop = nextStopCopy(this.actions.nextStop && atNell ? view.nextStop : undefined, document.documentElement.lang.startsWith('zh'));
         status=text('奈尔：两色都栽好、浇过了。一起看看这盘苗吧。','Nell: Both colours are planted and watered. See how the tray turned out.');
+        const placed = view.placement;
+        if (placed) {
+          if (placed.left && placed.right) status=text('两盆都摆在奈尔门前了。下次和这位同伴来，还能认出它们。','Both pots are outside Nell’s door. You can see them again when you return with this companion.');
+          else if (placed[view.side]) status=text('你的盆已摆好。等同伴把另一盆端来。','Your pot is outside. Wait for your companion to bring theirs.');
+          else if (placed[otherSide]) status=text('同伴的盆已摆好。现在可以把你这盆端去门旁。','Your companion’s pot is outside. You can bring yours to the door.');
+          else status=text('奈尔：两盆都浇好了。愿意的话，各自把自己那盆摆到门旁。','Nell: Both pots are watered. If you’d like, each of you can put your own pot by the door.');
+          if (placed.canPlace && atNell) choices.set('place',text('把我的盆摆到门前','Place my pot outside'));
+        }
         if (nextStop.status) status += ' ' + nextStop.status;
         for (const [move,label] of nextStop.actions) choices.set(move,label);
         break;
@@ -168,9 +176,12 @@ export class PairedNellGreenhouseControls {
       const contribution = view[side], mine = side===view.side;
       pot.root.dataset.color = contribution.color ?? '';
       pot.root.dataset.wet = String(contribution.wet);
+      pot.root.dataset.placed = String(!!view.placement?.[side]);
       pot.label.textContent = text(`${sideName(side)} · ${mine?'你':'同伴'}`,`${sideName(side)} · ${mine?'You':'Companion'}`);
       const wet = contribution.wet ? text(mine?'同伴已浇':'你已浇',mine?'Watered by companion':'Watered by you') : text('待浇','Needs water');
-      pot.detail.textContent = contribution.color ? `${flower(contribution.color)} · ${wet}` : text('待移苗','Awaiting seedling');
+      pot.detail.textContent = view.placement?.[side] && contribution.color
+        ? text(`${flower(contribution.color)} · 已摆门前`,`${flower(contribution.color)} · Outside the door`)
+        : contribution.color ? `${flower(contribution.color)} · ${wet}` : text('待移苗','Awaiting seedling');
     }
     this.feedback.hidden = !this.error;
     this.feedback.textContent = this.error === 'stale' ? text('进度已更新，请按当前提示继续。','The tray has changed. Follow the current instructions.')

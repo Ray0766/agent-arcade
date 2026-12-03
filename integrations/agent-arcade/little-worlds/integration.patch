@@ -1456,7 +1456,7 @@ index 7a870819b29ebed6159a71a69de0600400265e76..bf706cd6fa139b03cabbd15bbdea1995
 +  language = saved === 'en' || saved === 'zh' ? saved : fallback;
    document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'en';
 diff --git a/src/client/main.ts b/src/client/main.ts
-index 0639a7b2e636be2963ca2599618308f12632025a..b7c3e734dff227d7784f7b9cca51f94cfcb430b6 100644
+index 0639a7b2e636be2963ca2599618308f12632025a..f7be2ac02128e416eb440ea6b1a831c91917765c 100644
 --- a/src/client/main.ts
 +++ b/src/client/main.ts
 @@ -1,3 +1,10 @@
@@ -1974,7 +1974,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..b7c3e734dff227d7784f7b9cca51f94c
        // Retain the baseline hub/craft geometry checks alongside static proxies.
        const shortenAgainst=(root:T.Object3D)=>{
          const offset=pose.position.clone().sub(headPoint),length=offset.length();
-@@ -908,14 +1232,42 @@ function animate(now:number) {
+@@ -908,14 +1232,43 @@ function animate(now:number) {
    fitGroundSunShadowDepth(sun);
    if('setSunDirection' in world)world.setSunDirection(sun.position.clone().sub(sun.target.position).normalize().toArray() as Vec3);
    const cutawayFrame=cameraLocalExceptionB&&!overview?committedCutawayFrame:activeTownCutaway&&groundWorld?activeTownCutaway.update({world:groundWorld,camera,feet,up:renderUp,dt,enabled:cameraCutawayB&&!overview,diagnostics:measureCamera}):null;
@@ -1986,7 +1986,8 @@ index 0639a7b2e636be2963ca2599618308f12632025a..b7c3e734dff227d7784f7b9cca51f94c
 +  const activeBench=tending && !scenePaused && pairedNell ? pairedNell : null;
 +  const companion=presence.greenhousePeer(activeBench?.peerId);
 +  const actors=activeBench?.side==='left' ? {left:player,right:companion} : {right:player,left:companion};
-+  residents?.pairedNellBenchFrame(activeBench,actors,reduced,now);
++  const nellDisplay=repairExterior ? publicFlightView?.nellDisplay??null : null;
++  residents?.pairedNellBenchFrame(activeBench,actors,reduced,now,nellDisplay);
    colony?.updateShadows(feet);
 -  practical.update(scene,renderCamera(),dt);if(indoorRoomView.room)indoorRoomView.render();else drawing.render(new T.Vector3(),overview);readyWelcome();
 +  practical.update(scene,renderCamera(),dt);
@@ -2018,7 +2019,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..b7c3e734dff227d7784f7b9cca51f94c
      frameSeq:++cameraFrameSequence,frameTime:now,recordedAt:performance.now(),planet:activePlanet,overview,fov:camera.fov,aspect:camera.aspect,near:camera.near,
      position:walker.up.toArray(),radius:standing?.radius??groundRadius(),grounded:standing?.grounded??true,
      head:headPoint.toArray(),eye:camera.position.toArray(),heading:walker.north.toArray(),pitch:cameraPitch,
-@@ -947,10 +1299,11 @@ function animate(now:number) {
+@@ -947,10 +1300,11 @@ function animate(now:number) {
        const d=distance(walker.up.toArray() as Vec3,NPCS[n.id].position,groundRadius());
        if(canTalkToTaskResident(n.id))near=n.id;
        const p=n.anchor.position.clone().addScaledVector(n.anchor.position.clone().normalize(),2.12);
@@ -2033,7 +2034,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..b7c3e734dff227d7784f7b9cca51f94c
        const active=state.quest!=='delivered'&&n.id===(state.quest==='available'?'mica':'sol');
        const offscreen=Math.abs(p.x)>.84||Math.abs(p.y)>.84;
        label.hidden=!visible||p.z>1||(!active&&offscreen)||(d>3&&!document.body.classList.contains('delivery-open'));
-@@ -962,10 +1315,31 @@ function animate(now:number) {
+@@ -962,10 +1316,31 @@ function animate(now:number) {
      // readable and updates in place. Menus and scene transitions still close it.
      teleportStations?.frame(walker.up.toArray() as Vec3,groundRadius(),!scenePaused&&!paused&&!nearDock&&!!standing?.grounded&&online&&state.flight.mode==='ground'&&state.location?.kind!=='interior'&&!colony?.building&&!homeTransition);
      nearResident=!scenePaused&&standing?.grounded&&!near&&!nearDock&&!homeControls?.canEnter&&!teleportStations?.canUse?residents?.nearest(walker.up.toArray() as Vec3,standing.radius)??null:null;
@@ -2066,7 +2067,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..b7c3e734dff227d7784f7b9cca51f94c
      else if(nearResident){
        const language=document.documentElement.lang.startsWith('zh')?'zh':'en';
        const promptKey=`${nearResident.id}|${language}`;
-@@ -976,6 +1350,24 @@ function animate(now:number) {
+@@ -976,6 +1351,24 @@ function animate(now:number) {
          setText($('nearby'),`${language==='zh'?'小镇居民':'Village resident'} · ${nearResident.role[language]} · ${nearResident.place[language]}`,true);
        }
      }
@@ -2091,7 +2092,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..b7c3e734dff227d7784f7b9cca51f94c
      else{delete action.dataset.residentPrompt;setText($('nearby'), '');}
      if(state.quest!=='delivered') {
        const destination=new T.Vector3(...NPCS[state.quest==='available'?'mica':'sol'].position);
-@@ -1030,15 +1422,22 @@ function ensureColony() {
+@@ -1030,15 +1423,22 @@ function ensureColony() {
      confirm:body=>serial(()=>request<Universe>('teleport/station/confirm',body)),
      ghost:addition=>{colony?.previewHome(addition);if(addition){overview=true;setAttribute($('view-mode'),'aria-label','Walking view');setHTML($('view-mode'),'↗ <span>Walking view</span>');}},
      apply:next=>{if(colony?.universe!==next)colony?.accept(next);},notice});
@@ -2116,7 +2117,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..b7c3e734dff227d7784f7b9cca51f94c
    });
    mountOnboarding({findShip:()=>worldGuide.findShip(),read:()=>colony?.universe?{universe:colony.universe,mode:state.flight.mode,building:colony.building,nearDock,online:online&&colony.syncing}:null});
    tutorial=mountTutorial({read:tutorialContext,retryHome:async()=>{const next=await serial(()=>request<PlayerState>('arrival/retry',{}));accept(next);tutorial?.frame(tutorialContext());}});
-@@ -1059,12 +1458,36 @@ photoMode=new PhotoMode({renderer,
+@@ -1059,12 +1459,36 @@ photoMode=new PhotoMode({renderer,
        const bearing=camera.position.clone().normalize();view.position.copy(bearing.multiplyScalar(distance));view.up.copy(walker.north);view.lookAt(target);
      }
      view.updateProjectionMatrix();view.updateMatrixWorld(true);
@@ -2334,7 +2335,7 @@ index af46a0e52754af0f16119b6056df5c529454dee6..fb9b2ec315a9892be7b8651a0ce89058
 + }
   model.stats.generationMs+=performance.now()-adaptedAt;
 diff --git a/src/client/town-residents.ts b/src/client/town-residents.ts
-index da3e7f54005a4d8cc94c24f7f5504e6e4fc118cb..c9cdaee1695457dbb5aa857d9cc4fbb92ca3fcc2 100644
+index da3e7f54005a4d8cc94c24f7f5504e6e4fc118cb..26ed8beee6a151cc6fdbeac139dc485267ff5b65 100644
 --- a/src/client/town-residents.ts
 +++ b/src/client/town-residents.ts
 @@ -1,5 +1,15 @@
@@ -2342,7 +2343,7 @@ index da3e7f54005a4d8cc94c24f7f5504e6e4fc118cb..c9cdaee1695457dbb5aa857d9cc4fbb9
 +import { NELL_GARDENER } from '../shared/nell-seedlings.ts';
 +import { nellSeedlingStage, type NellStage } from './nell-seedling-art.ts';
 +import { PairedNellBenchArt, type NellBenchActors } from './paired-nell-greenhouse-art.ts';
-+import type { PairedNellView } from '../shared/paired-nell.ts';
++import { NellDoorPots, type NellDoorDisplay, type NellDoorRound } from './nell-door-pots.ts';
 +import { isPairedQuayRepairScene, quayRepairProp, QUAY_WRENCH_PARTS, type PairedQuayRepairScene } from './town-quay-repair-prop.ts';
 +import { IVO_REPAIR, type QuayRepairPose } from './town-quay-repair.ts';
  import * as T from 'three';
@@ -2521,7 +2522,7 @@ index da3e7f54005a4d8cc94c24f7f5504e6e4fc118cb..c9cdaee1695457dbb5aa857d9cc4fbb9
    }
    if (definition.activity === 'tend') {
      wateringCan = new T.Group(); wateringCan.position.set(0, -.255, .014); leftForearm.add(wateringCan);
-@@ -166,13 +182,19 @@ function residentRig(definition: TownResidentDefinition, index: number): Rig {
+@@ -166,13 +182,20 @@ function residentRig(definition: TownResidentDefinition, index: number): Rig {
  export class TownResidents {
    readonly root = new T.Group();
    readonly definitions: readonly TownResidentDefinition[];
@@ -2536,6 +2537,7 @@ index da3e7f54005a4d8cc94c24f7f5504e6e4fc118cb..c9cdaee1695457dbb5aa857d9cc4fbb9
    private animationTime = 0;
 +  private nellStage?: ReturnType<typeof nellSeedlingStage>;
 +  private pairedNell?: PairedNellBenchArt;
++  private nellDoorPots?: NellDoorPots;
 +  private pairedNellActors: NellBenchActors = {};
 +  private nellPose: NellStage|null=null;
 +  private repairPose: QuayRepairPose | null = null;
@@ -2543,7 +2545,7 @@ index da3e7f54005a4d8cc94c24f7f5504e6e4fc118cb..c9cdaee1695457dbb5aa857d9cc4fbb9
    private frustum = new T.Frustum();
    private projection = new T.Matrix4();
    private basis = new T.Matrix4();
-@@ -186,36 +208,51 @@ export class TownResidents {
+@@ -186,36 +209,51 @@ export class TownResidents {
    constructor(parent: T.Object3D, world: GroundWorld, definitions: readonly TownResidentDefinition[] = townResidents()) {
      this.world = world; this.definitions = definitions; this.root.name = 'town-residents';
      this.residents = definitions.map((definition, index) => ({ definition, motion: new TownResidentMotion(world, definition), rig: residentRig(definition, index), elapsed: 0, renderElapsed: Infinity, greetUntil: 0, visible: false, distance: 0 }));
@@ -2608,7 +2610,7 @@ index da3e7f54005a4d8cc94c24f7f5504e6e4fc118cb..c9cdaee1695457dbb5aa857d9cc4fbb9
      parent.add(this.root);
    }
  
-@@ -238,7 +275,9 @@ export class TownResidents {
+@@ -238,7 +276,9 @@ export class TownResidents {
        resident.distance = distance;
        this.sphere.center.copy(this.up).multiplyScalar(motion.pose.radius + .8);
        const horizon = this.sphere.center.dot(this.cameraPosition) >= this.world.baseRadius ** 2 - 2.8 * eyeRadius;
@@ -2619,7 +2621,7 @@ index da3e7f54005a4d8cc94c24f7f5504e6e4fc118cb..c9cdaee1695457dbb5aa857d9cc4fbb9
        const interval = distance < 9 ? 1 / 30 : distance < 18 ? 1 / 10 : .5;
        if (visible) this.diagnostics.visible++;
        if (enabled && visible && distance < 18 && resident.elapsed >= .1) {
-@@ -251,21 +290,36 @@ export class TownResidents {
+@@ -251,21 +291,36 @@ export class TownResidents {
          this.diagnostics.animated++;
          this.pose(resident, this.animationTime, reducedMotion || distance >= 18);
          rig.anchor.updateMatrixWorld(true);
@@ -2660,7 +2662,7 @@ index da3e7f54005a4d8cc94c24f7f5504e6e4fc118cb..c9cdaee1695457dbb5aa857d9cc4fbb9
          if (batch.instanceColor) batch.instanceColor.needsUpdate = true;
          this.diagnostics.visibleInstances += batch.count;
          this.diagnostics.visibleTriangles += (batch.geometry.index?.count ?? batch.geometry.attributes.position.count) / 3 * batch.count;
-@@ -295,34 +349,54 @@ export class TownResidents {
+@@ -295,34 +350,54 @@ export class TownResidents {
      } else if (definition.activity === 'repair') {
        rig.body.rotation.x = .11; rig.head.rotation.x = .2;
        const lift = reduced ? .015 : (1 + Math.sin(t * 1.8)) * .015;
@@ -2733,7 +2735,7 @@ index da3e7f54005a4d8cc94c24f7f5504e6e4fc118cb..c9cdaee1695457dbb5aa857d9cc4fbb9
        // Wave beside the shoulder; never sweep a hand through the face or hat.
        // Repairers acknowledge a visitor with the free hand, keeping the wrench
        // over its bench instead of sweeping a tool beside their head.
-@@ -350,6 +424,83 @@ export class TownResidents {
+@@ -350,6 +425,88 @@ export class TownResidents {
      return nearest;
    }
  
@@ -2763,16 +2765,21 @@ index da3e7f54005a4d8cc94c24f7f5504e6e4fc118cb..c9cdaee1695457dbb5aa857d9cc4fbb9
 +      pot:stage.root.localToWorld(stage.bed.clone()),stream,color:this.nellPose.color};
 +  }
 +
-+  pairedNellBenchFrame(view: PairedNellView | null, actors: NellBenchActors, reduced: boolean, now: number) {
++  pairedNellBenchFrame(view: NellDoorRound | null, actors: NellBenchActors, reduced: boolean, now: number,
++                      display: NellDoorDisplay | null = null) {
 +    this.pairedNellActors = {};
++    if (this.disposed) return;
++    if (display || view?.phase === 'done') this.nellDoorPots ??= new NellDoorPots(this.root,this.world);
 +    const resident = this.residents.find(r => r.definition.id === NELL_GARDENER && r.motion.valid);
-+    if (this.disposed || !resident || !view || view.phase === 'offered' || view.phase === 'walking') {
++    if (!resident || !view || view.phase === 'offered' || view.phase === 'walking') {
 +      this.pairedNell?.clear();
++      this.nellDoorPots?.frame(null,display,{},null,reduced,now);
 +      return;
 +    }
 +    this.pairedNell ??= new PairedNellBenchArt(this.root);
 +    this.pairedNellActors = actors;
 +    this.pairedNell.frame(view, resident.rig.anchor, actors, reduced, now);
++    this.nellDoorPots?.frame(view,display,actors,this.pairedNell.focusPoints(),reduced,now);
 +  }
 +
 +  pairedNellBenchFocus() {
@@ -2817,7 +2824,7 @@ index da3e7f54005a4d8cc94c24f7f5504e6e4fc118cb..c9cdaee1695457dbb5aa857d9cc4fbb9
    greet(id: string, time: number) {
      const resident = this.residents.find(r => r.definition.id === id);
      if (resident?.definition.conversational) resident.greetUntil = Math.max(resident.greetUntil, time + 1.2);
-@@ -361,7 +512,15 @@ export class TownResidents {
+@@ -361,7 +518,16 @@ export class TownResidents {
    dispose() {
      if (this.disposed) return; this.disposed = true; this.root.removeFromParent();
      const materials = new Set<T.Material>();
@@ -2832,6 +2839,7 @@ index da3e7f54005a4d8cc94c24f7f5504e6e4fc118cb..c9cdaee1695457dbb5aa857d9cc4fbb9
 +    for(const resident of this.residents)resident.quayRepair?.dispose();
 +    this.nellStage?.art.dispose();
 +    this.pairedNell?.dispose();
++    this.nellDoorPots?.dispose();
 +    this.root.clear();
    }
  }
@@ -3374,11 +3382,12 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..faed0a799741bf12007cbf4f0d224884
 +    paint();return {mode:talking?'talking':selected?'route':'idle',position:actor.root.visible?actor.root.position.toArray():null,topic,selected,route:route.root.visible?route.diagnostics.reason:'hidden',routeVisible:route.root.visible,routeTarget:selected?target?.position??null:null,routeResidentId:selected==='resident'?residentId:null,aiEnabled:ai?.enabled??false,actorVisible:actor.root.visible};
    }};
 diff --git a/src/server/index.ts b/src/server/index.ts
-index 9321f714cc1187e76b4445145ff9a6722db64e26..446ceab489a3029ba3c4c9575cb1f00126ea48ff 100644
+index 9321f714cc1187e76b4445145ff9a6722db64e26..50b17de5576242dc6f5f532a3e0a979db40161b0 100644
 --- a/src/server/index.ts
 +++ b/src/server/index.ts
-@@ -1,7 +1,8 @@
+@@ -1,7 +1,9 @@
 +import { pairedPublicFlights } from './paired-public-flight.ts';
++import { nellDoorDisplays } from './nell-door-display.ts';
  import { createServer } from 'node:http';
  import { createHash, randomBytes } from 'node:crypto';
  import { readFile } from 'node:fs/promises';
@@ -3387,7 +3396,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..446ceab489a3029ba3c4c9575cb1f001
  import { marked } from 'marked';
  import { BLUEPRINT_BODY_LIMIT } from '../shared/blueprints.ts';
  import { presenceStore } from './presence.ts';
-@@ -12,6 +13,12 @@ import { workerScript } from './worker-script.ts';
+@@ -12,6 +14,12 @@ import { workerScript } from './worker-script.ts';
  import { createGuideHelp } from './guide-help.ts';
  import {GuideLedger,createGuideAI,GuideAIError} from './guide-ai.ts';
  import {guideConfiguration} from './guide-config.ts';
@@ -3400,7 +3409,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..446ceab489a3029ba3c4c9575cb1f001
  import { businessLog } from './business-log.ts';
  
  const homeSample=process.env.HOME_SAMPLE==='1';
-@@ -25,11 +32,23 @@ if(homeSample&&!store.homeSample){store.close();throw new Error('HOME_SAMPLE ref
+@@ -25,11 +33,24 @@ if(homeSample&&!store.homeSample){store.close();throw new Error('HOME_SAMPLE ref
  const cookieName=homeSample?(samplePort===8126?'little_home_sample':`little_home_sample_p${samplePort}`):'little_post';
  if (store.migrationBackup) console.log(`Before migration, saved a consistent backup: ${store.migrationBackup}`);
  const audit=businessLog(databasePath);
@@ -3417,6 +3426,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..446ceab489a3029ba3c4c9575cb1f001
  const presence=presenceStore(store.state);
 +const activeFriend = store.db.prepare('SELECT player FROM friends_world_sessions WHERE digest=? AND expires>?');
 +const publicFlights = pairedPublicFlights({
++  nellDisplays:nellDoorDisplays(store.db),
 +  state:store.state, session:digest=>String(activeFriend.get(digest,Date.now())?.player ?? ''),
 +  owner:residentSources.owned, visit:(player,session,planet)=>friendsWorld.visitCheck(player,session,planet)?.access,
 +  allowed:friendsAuthority.canReadVisit, hubPresence:presence.hubPublicId, atQuay:store.atIvoBench, atNell:store.atNellTable,
@@ -3424,7 +3434,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..446ceab489a3029ba3c4c9575cb1f001
  // New homes, station searches and other planets' ground are prepared on a worker thread, so one
  // player's arrival never holds everyone else's movement and presence. The harbour is built now,
  // before the server takes requests.
-@@ -53,22 +72,130 @@ const server = createServer(async (req, res) => {
+@@ -53,22 +74,130 @@ const server = createServer(async (req, res) => {
    try {
      const url = new URL(req.url ?? '/', 'http://localhost');
      if (url.pathname === '/healthz') { send(200, { ok: true, profile:homeSample?'home-sample':store.integratedWorld?'integrated':'legacy-test' }); return; }
@@ -3559,7 +3569,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..446ceab489a3029ba3c4c9575cb1f001
        if (url.pathname === '/api/universe' && req.method === 'GET') {
          if (!id || !store.has(id)) throw new RequestError(401, 'Reload to reconnect your visit.');
          send(200, store.universe(id)); return;
-@@ -95,12 +222,13 @@ const server = createServer(async (req, res) => {
+@@ -95,12 +224,13 @@ const server = createServer(async (req, res) => {
        if (!rate || now - rate.start > 10_000) limits.set(id, { start: now, count: 1 });
        else if (++rate.count > 90) throw new RequestError(429, 'A little too fast. Try again in a moment.');
        const bodyLimit = ['/api/blueprints/save','/api/home/save'].includes(url.pathname) ? BLUEPRINT_BODY_LIMIT : 2048;
@@ -3579,7 +3589,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..446ceab489a3029ba3c4c9575cb1f001
        auditContext=url.pathname.startsWith('/api/guide/')?{}:body;
        if(!['/api/appearance','/api/arrival/retry'].includes(url.pathname))store.requireAppearance(id);
        if(url.pathname==='/api/guide/ask'){
-@@ -128,6 +256,11 @@ const server = createServer(async (req, res) => {
+@@ -128,6 +258,11 @@ const server = createServer(async (req, res) => {
        else if(url.pathname==='/api/objects/undo')send(200,store.undoObject(id,body));
        else if(url.pathname==='/api/terrain/apply')send(200,store.terrain(id,body));
        else if(url.pathname==='/api/ship/save')send(200,store.saveShip(id,body));
@@ -3591,7 +3601,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..446ceab489a3029ba3c4c9575cb1f001
        else if(url.pathname==='/api/presence')send(200,presence.heartbeat(id,body));
        else if (url.pathname === '/api/appearance') send(200,store.appearance(id,body));
        else if (url.pathname === '/api/character') send(200, store.character(id, body.character));
-@@ -136,11 +269,31 @@ const server = createServer(async (req, res) => {
+@@ -136,11 +271,31 @@ const server = createServer(async (req, res) => {
          send(200, store.move(id, body.position, Date.now(), body.planetId,body.motion,body.visitEpoch));
        }
        else if(url.pathname==='/api/ground/recover'){const result=store.recoverGround(id,body);presence.leave(id);send(200,result);}
@@ -3625,7 +3635,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..446ceab489a3029ba3c4c9575cb1f001
        else if (url.pathname === '/api/flight/takeoff') {const result=store.takeoff(id,body);presence.leave(id);send(200,result);}
        else if (url.pathname === '/api/flight/checkpoint') send(200,store.flight(id,body));
        else if (url.pathname === '/api/flight/land') {await store.prepareLanding(id,body);const result=store.land(id,body);presence.leave(id);send(200,result);}
-@@ -168,7 +321,7 @@ const server = createServer(async (req, res) => {
+@@ -168,7 +323,7 @@ const server = createServer(async (req, res) => {
        type = 'text/html; charset=utf-8';
      } else {
        const path = resolve(root, '.' + decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname));

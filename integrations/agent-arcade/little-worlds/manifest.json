@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "2e0450bb4a7690c926e230c3ae518816bec8c290",
-  "worldTree": "b0771af4b142a6cb7fe48d41d2c11307ba1273fa",
-  "patchSHA256": "ca4ba6718c9391eef173eaa27c0346ab637cc16dc81250c5046f90483f5a933e",
+  "worldRevision": "a4dd1382c7c9b86480c52b17794da018065d7473",
+  "worldTree": "7d15d92af1033c3ce5c90bae0af7f2af3566e557",
+  "patchSHA256": "4666661a972c300fc4d643b77f9419a4a7525f19d01b74de30f27d3023565b65",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -637,8 +637,8 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "b7c3e734dff227d7784f7b9cca51f94cfcb430b6",
-      "sha256": "82015d7077041f990e6dba867fb1b38b86f9e12db8def7a5ea5b96b0c11395bc"
+      "blob": "f7be2ac02128e416eb440ea6b1a831c91917765c",
+      "sha256": "f606425b460e22fc39d72fb96b363e340fc8b4bdb0eae82ce1fc337a5904b5a1"
     },
     {
       "action": "M",
@@ -651,6 +651,12 @@
       "path": "src/client/nature-art.ts",
       "blob": "8aa416594f66a3d8764793983162463db52ba6f3",
       "sha256": "d14121ff855126c7ab951e8e716e01069560a0c677edfabe2e54855d648babb4"
+    },
+    {
+      "action": "A",
+      "path": "src/client/nell-door-pots.ts",
+      "blob": "4bc28e336aedf6742f1b80470d54877f1d2ce813",
+      "sha256": "4381104a8a318f776e0f2205bcfe06ddd8e82d6958b99df91fc6a4780859713b"
     },
     {
       "action": "A",
@@ -673,8 +679,8 @@
     {
       "action": "A",
       "path": "src/client/paired-nell-greenhouse-art.ts",
-      "blob": "5152c76c34a4ba33ca99b06d05f0bb8a1678e7f9",
-      "sha256": "d4b93a677e998321438ee367b2a3d43b8e026388d8f189b63dc25837405f4fff"
+      "blob": "430ffad0cbaca50f62149d1bc62fb9807976d955",
+      "sha256": "2274413c8b271cb1f7f6ba0d8f578e91361a6fa247e699d15ede4148c5b26d03"
     },
     {
       "action": "A",
@@ -685,8 +691,8 @@
     {
       "action": "A",
       "path": "src/client/paired-nell-greenhouse-controls.ts",
-      "blob": "8d9b7fe416e9fe2ac8a29e124da92dab0fdf0285",
-      "sha256": "8bac8c7463b65e5a6ea33356020bbffe65ff77a97fb8b8c3f60cb1a1b1de20d3"
+      "blob": "8d0cc38af04301c777982157fa8a69d5bea20ab7",
+      "sha256": "fedd0ebe706806f2ab146ccd956cdf95f7365d8dea1c30885089d2abad86b0d8"
     },
     {
       "action": "A",
@@ -865,8 +871,8 @@
     {
       "action": "M",
       "path": "src/client/town-residents.ts",
-      "blob": "c9cdaee1695457dbb5aa857d9cc4fbb92ca3fcc2",
-      "sha256": "4bc23587f103e034969dfd37eb410e410261d3d7152e252cfb60de52b7ab2ce0"
+      "blob": "26ed8beee6a151cc6fdbeac139dc485267ff5b65",
+      "sha256": "332fa5b1f1cf41c59e5c17e9ad021322828d4fe29cf7cfb27fa9ee5abb201032"
     },
     {
       "action": "A",
@@ -949,8 +955,14 @@
     {
       "action": "M",
       "path": "src/server/index.ts",
-      "blob": "446ceab489a3029ba3c4c9575cb1f00126ea48ff",
-      "sha256": "e31aeafa6851611a53c6403e918e1e01801564d2d91de060255d96f743ab65a6"
+      "blob": "50b17de5576242dc6f5f532a3e0a979db40161b0",
+      "sha256": "e0270d847d8396985f3e021d7c5f7c4201253ad234d19027d9d91e79ae03420f"
+    },
+    {
+      "action": "A",
+      "path": "src/server/nell-door-display.ts",
+      "blob": "060a08739e3bfa865dbafdd356ba247e2193fd5d",
+      "sha256": "f6ed9ea302b5e25852fefd752ba95de35a8673af09a4bc39ab438d53fa0221e9"
     },
     {
       "action": "A",
@@ -961,14 +973,14 @@
     {
       "action": "A",
       "path": "src/server/paired-nell.ts",
-      "blob": "dff10c1cb95e9f9cb2bf9d97f6662c35cefc35e2",
-      "sha256": "4b65fb09f66407d4f6792f980311c2141a30e24748a89c00f1b3b7eecebd2bc4"
+      "blob": "5244120a076548b78241113bcf2d47907dcb9b6f",
+      "sha256": "835b19cb6a8586f15099d46421b6db504adc1a472068595078565c16d4cf824d"
     },
     {
       "action": "A",
       "path": "src/server/paired-public-flight.ts",
-      "blob": "3ee9351cdb095df59df71c663a571d09e93835ba",
-      "sha256": "83a7f04448a066b818f18eacbdbe54be776ec170e5f01833f67d0ef7077a24b8"
+      "blob": "708514d2f030f95d18caa9cca8ea6f4acb56de6a",
+      "sha256": "bd4ea9c48bb138076fed142c0395a44928253eac8aebc4cf923c457fae78494b"
     },
     {
       "action": "A",
@@ -1045,8 +1057,8 @@
     {
       "action": "A",
       "path": "src/shared/paired-nell.ts",
-      "blob": "b7015e67ce6f29adbf2ef2bbb03ab8846a06c611",
-      "sha256": "2aa79c2f8e38f4d88ca992c6b0d1a531c9ba35df55f5456ae5892ddbb4eb8663"
+      "blob": "3051d11bd1a87397ab215c40812b44f25fc4bcde",
+      "sha256": "5a1b636b7220a897196770f8d3e3f24789ab4047cbd4adf548f23833c45f24bc"
     },
     {
       "action": "A",
@@ -1057,8 +1069,8 @@
     {
       "action": "A",
       "path": "src/shared/paired-public-flight.ts",
-      "blob": "127e3eb74a9f9bdc64d4c36a6c7958a62d0578cc",
-      "sha256": "1d41879ab3d745c3fcbaffd81bf5dcacca4bdc5bf4e6bbbb72525d454dd05b67"
+      "blob": "55feac2c277881aa529f2846875043b383e9b67b",
+      "sha256": "2cc46849f183d2e6fe678d77e6162bfcb45a2aa14b5ea97daadbc1956d6f7e33"
     },
     {
       "action": "A",
