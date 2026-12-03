@@ -1696,7 +1696,7 @@ index fe2d73710c28b3c18654ea14a8b1f377be925f85..fd93bd9dd610d8a1960b20fb987e8e92
 +  document.getElementById('travel-guidance')!.append(root);
    const get = <E extends HTMLElement = HTMLElement>(name: string) => root.querySelector<E>(name)!;
 diff --git a/src/client/village-polish.ts b/src/client/village-polish.ts
-index fb01ffaebf2bdb880563ee0e1fdbbc7a26ddaae6..5343c6934d3748aaf621bb80922fed15e172827c 100644
+index fb01ffaebf2bdb880563ee0e1fdbbc7a26ddaae6..38fcd9b48b8c4b9ca7ea23d17d48975d6d6b043b 100644
 --- a/src/client/village-polish.ts
 +++ b/src/client/village-polish.ts
 @@ -1,16 +1,25 @@
@@ -1718,7 +1718,7 @@ index fb01ffaebf2bdb880563ee0e1fdbbc7a26ddaae6..5343c6934d3748aaf621bb80922fed15
  import { ART_PALETTE, applyArtMaterial } from './art-profile.ts';
 +import { townMeshPieces } from './authored-town-mesh.ts';
  import type { TutorialSurface } from './tutorial-route.ts';
-
+ 
  export type VillagePolishTier = 'smooth' | 'standard' | 'beautiful';
  export interface VillagePolishFrame {
    planetId: string; radius: number; quality: VillagePolishTier; home?: HomeDescriptor | null;
@@ -1801,7 +1801,7 @@ index fb01ffaebf2bdb880563ee0e1fdbbc7a26ddaae6..5343c6934d3748aaf621bb80922fed15
 +  for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - (top + bandHeight * (1 - uv.getY(i))) / atlasHeight);
 +  return plane;
 +}
-
+ 
  /** Always-bounded host art, separate from temporary tutorial guidance. Three
   * shared draws at most; no lights, bloom, particle systems or per-frame mesh
 @@ -46,13 +122,14 @@ export function createVillagePolish(parent: T.Object3D, surface: TutorialSurface
@@ -1827,7 +1827,7 @@ index fb01ffaebf2bdb880563ee0e1fdbbc7a26ddaae6..5343c6934d3748aaf621bb80922fed15
 -  const diagnostics = { sites: 0, triangles: 0, detailTriangles: 0, drawCalls: 0, collision: false, animation: false };
 +  const diagnostics = { sites: 0, courtyardPosition: null as Vec3 | null, triangles: 0, detailTriangles: 0, drawCalls: 0, collision: false, animation: false };
    root.userData.villagePolish = diagnostics;
-
+ 
    function rebuild(input: VillagePolishFrame) {
 +    diagnostics.courtyardPosition = null;
      const basic: T.BufferGeometry[] = [], fine: T.BufferGeometry[] = [], labels: T.BufferGeometry[] = [];
@@ -1917,16 +1917,21 @@ index fb01ffaebf2bdb880563ee0e1fdbbc7a26ddaae6..5343c6934d3748aaf621bb80922fed15
      const finish = (mesh: T.Mesh, pieces: T.BufferGeometry[]) => {
        const merged = pieces.length ? mergeGeometries(pieces) : null; pieces.forEach(g => g.dispose());
        mesh.geometry.dispose(); mesh.geometry = merged ?? new T.BufferGeometry(); if (merged) merged.computeBoundingSphere(); mesh.visible = pieces.length > 0;
-@@ -129,7 +243,8 @@ export function createVillagePolish(parent: T.Object3D, surface: TutorialSurface
+@@ -129,8 +243,12 @@ export function createVillagePolish(parent: T.Object3D, surface: TutorialSurface
    }
    function frame(input: VillagePolishFrame) {
      if (disposed) return;
 -    const nextKey = JSON.stringify([input.planetId, input.radius, input.home?.buildingId, input.home?.door.frame]);
+-    if (nextKey !== key) { rebuild(input); key = nextKey; }
 +    const nextKey = JSON.stringify([input.planetId, input.radius, input.home?.buildingId, input.home?.door.frame,
 +      input.courtyard?.planet.revision]);
-     if (nextKey !== key) { rebuild(input); key = nextKey; }
++    // During a cold arrival, the hub ID and radius arrive before the surface used by its signs.
++    if (nextKey !== key && (input.planetId !== 'hub' || input.visible !== false)) {
++      rebuild(input); key = nextKey;
++    }
      root.visible = input.visible !== false;
      details.visible = input.quality === 'beautiful' && diagnostics.detailTriangles > 0;
+     petalTime.value = input.reducedMotion ? 0 : input.time ?? 0;
 diff --git a/src/client/world-guide.ts b/src/client/world-guide.ts
 index f533e71cfc73d2be94e83498c99214dc9d9a3057..faed0a799741bf12007cbf4f0d224884b266918f 100644
 --- a/src/client/world-guide.ts
@@ -3086,3 +3091,32 @@ index d278b7997d1a0d93aee240860913b8a73f16fb6a..17521eef977a179cab5891569819ee83
 -#world-guide-close{position:absolute;top:4px;right:4px;width:44px;font-size:22px}#world-guide-topics{display:flex;flex-wrap:wrap;gap:5px}#world-guide-topics button[aria-pressed=true]{outline:2px solid #378f79}
 +#world-guide-close{position:absolute;top:4px;right:4px;width:44px;font-size:22px}#world-guide-topics,#world-guide-residents{display:flex;flex-wrap:wrap;gap:5px}#world-guide-topics button[aria-pressed=true],#world-guide-residents button[aria-pressed=true]{outline:2px solid #378f79}
  #world-guide-dialog button,#world-guide-hud button,#world-guide-home{min-height:44px;border-radius:10px;border:1px solid #acbcaa;padding:7px 10px;cursor:pointer;background:#f5f1e2;color:#293c38;font:13px system-ui}
+diff --git a/spec/village-polish.test.ts b/spec/village-polish.test.ts
+index dde868cbd21d542f55f433735d40c7eb21e2bb21..b711372e307bd141e87b78f4c5f1ccf61a9ac082 100644
+--- a/spec/village-polish.test.ts
++++ b/spec/village-polish.test.ts
+@@ -18,3 +18,24 @@ it('binds focus signs to existing entries, caps draw calls and keeps the shared
+   polish.frame({ planetId: 'unrelated-home', radius: 10, quality: 'standard' }); expect(polish.diagnostics.sites).toBe(0);
+   polish.dispose(); expect(parent.children).toHaveLength(0);
+ });
++
++it('anchors the dock directions on the committed hub terrain after a cold arrival', () => {
++  let radius = 14;
++  const surface = { surfacePoint: (p: T.Vector3) => p.clone().multiplyScalar(radius) };
++  const parent = new T.Group(), arriving = createVillagePolish(parent, surface);
++  const input = { planetId: 'hub', radius: 21.6, quality: 'standard' as const };
++  arriving.frame({ ...input, visible: false });
++  radius = 21.6;
++  arriving.frame({ ...input, visible: true });
++
++  const warm = createVillagePolish(parent, surface);
++  warm.frame(input);
++  const vertices = (polish: typeof warm) => {
++    const signs = polish.root.getObjectByName('village-bilingual-sign-atlas') as T.Mesh;
++    return Array.from(signs.geometry.getAttribute('position').array);
++  };
++  expect(vertices(warm).length).toBeGreaterThan(0);
++  expect(vertices(arriving)).toEqual(vertices(warm));
++  arriving.dispose();
++  warm.dispose();
++});

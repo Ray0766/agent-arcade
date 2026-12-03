@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "82a4c86c5a105e084e957d80fbe6d496fb318cfe",
-  "worldTree": "a386c58f75a40b32328ddbb8c13b30ce7c5b3cc5",
-  "patchSHA256": "96f3b11df896aca6abd7d15bdf938e00e22a7621e02435fd0f1f9ce8d16fa0fa",
+  "worldRevision": "aff6b0e7c209aac43ef55b80b1b737f996091240",
+  "worldTree": "60aeb34e9d570e163724e61ec060644100ec24ff",
+  "patchSHA256": "2d57846159ae0f6897e504cd31ff4988a2e99083cb7d73c0c98a588e7fa19450",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -213,6 +213,12 @@
       "path": "spec/tutorial-navigation.test.ts",
       "blob": "a08299f008c3e82b05d8a63c53f9d95a6bdafb91",
       "sha256": "b6e7a101d642c1bbe25115eac5df7c4166b02a97f5f9ca5fa292e8674dc914b0"
+    },
+    {
+      "path": "spec/village-polish.test.ts",
+      "action": "M",
+      "blob": "b711372e307bd141e87b78f4c5f1ccf61a9ac082",
+      "sha256": "0656e6ba3f9f2b72e0d17305885b46ae3289cbd55ad6bf5d5f8972876a12d9dc"
     },
     {
       "action": "M",
@@ -727,8 +733,8 @@
     {
       "action": "M",
       "path": "src/client/village-polish.ts",
-      "blob": "5343c6934d3748aaf621bb80922fed15e172827c",
-      "sha256": "73414343961c689064a6f04c3292959a2d9ef4d5275a6a05fcfd036ea151eb7e"
+      "blob": "38fcd9b48b8c4b9ca7ea23d17d48975d6d6b043b",
+      "sha256": "007625eefe3312bf7d08572eff3abf5c37e01f60c008c83829a6efba9e1ebf24"
     },
     {
       "action": "M",
