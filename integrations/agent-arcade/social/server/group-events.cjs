@@ -141,6 +141,26 @@ function cancelEvent(store,account,chatId,message,body){
   return {event:store.eventSummaries(account,chatId,[message])[message]};
 }
 
+const eventDayReaders=new WeakSet();
+function registerEventDayReader(db){
+  if(eventDayReaders.has(db))return;
+  let lastZone,formatter;
+  db.function('same_group_event_day',{deterministic:true},(startsAt,now,timeZone)=>{
+    if(!timeZone)return 0;
+    try{
+      if(timeZone!==lastZone){
+        formatter=new Intl.DateTimeFormat('en',{timeZone,year:'numeric',month:'numeric',day:'numeric'});
+        lastZone=timeZone;
+      }
+      return Number(formatter.format(new Date(startsAt))===formatter.format(new Date(now)));
+    }catch{
+      // Do not expose a started event if a legacy timestamp or zone cannot be resolved.
+      return 0;
+    }
+  });
+  eventDayReaders.add(db);
+}
+
 function myUpcomingEvents(store,account,params){
   if(params.get('account')!==account)fail(409,'event_session','账号已切换，请重新打开我的活动');
   const at=params.get('afterStartsAt'),cursor=params.get('afterId'),cancelled=params.get('afterCancelled')??'0';
@@ -148,6 +168,8 @@ function myUpcomingEvents(store,account,params){
   if(!/^[01]$/.test(cancelled)||(at!==null||cursor!==null)&&
     (!eventInstant(at)||!/^\d+$/u.test(cursor)||!Number.isSafeInteger(afterId)||afterId<1))
     fail(400,'cursor','活动位置无效');
+  registerEventDayReader(store.db);
+  const now=new Date().toISOString();
   const rows=store.all(`WITH upcoming AS (
     SELECT m.id,e.chat AS chatId,c.title AS groupName,m.body,
       coalesce(edit.starts_at,e.starts_at) AS startsAt,coalesce(edit.time_zone,e.time_zone) AS timeZone,
@@ -162,9 +184,13 @@ function myUpcomingEvents(store,account,params){
     LEFT JOIN group_event_cancellations cancellation ON cancellation.message=e.message
     WHERE a.account=? AND m.id>viewer.since AND m.removed=0
   )
-  SELECT * FROM upcoming WHERE (cancelled=1 OR startsAt>?) AND (? IS NULL OR (cancelled,startsAt,id)>(?,?,?))
-  ORDER BY cancelled,startsAt,id LIMIT ?`,account,new Date().toISOString(),at,Number(cancelled),at,afterId,limit+1);
-  const events=rows.slice(0,limit).map(({body,cancelled,...event})=>({...event,title:body.slice(groupEventPrefix.length)}));
+  SELECT *,cancelled=0 AND startsAt<=? AS startedToday FROM upcoming
+  WHERE (cancelled=1 OR startsAt>? OR same_group_event_day(startsAt,?,timeZone))
+    AND (? IS NULL OR (cancelled,startsAt,id)>(?,?,?))
+  ORDER BY cancelled,startsAt,id LIMIT ?`,account,now,now,now,at,Number(cancelled),at,afterId,limit+1);
+  const events=rows.slice(0,limit).map(({body,cancelled,startedToday,timeZone,...event})=>({
+    ...event,title:body.slice(groupEventPrefix.length),...(timeZone&&{timeZone}),...(startedToday&&{startedToday:true})
+  }));
   const last=events.at(-1);
   return {events,next:rows.length>limit?{afterStartsAt:last.startsAt,afterId:last.id,afterCancelled:Number(Boolean(last.cancelledAt))}:null};
 }
