@@ -541,12 +541,17 @@ class SocialStore {
     if(!this.one('SELECT 1 FROM messages WHERE id=? AND chat=? AND id>? AND removed=0',original,chat.id,chat.since))
       fail(409,'reply_unavailable','原消息已移除或不可查看。可取消引用后发送。');
   }
+  requireAttachmentReply(chat,replyTo) {
+    if(replyTo===null)return;
+    if(chat.type!=='group'||!Number.isSafeInteger(replyTo)||replyTo<1)fail(400,'reply_target','请选择当前群的一条原消息');
+    this.requireReplyTarget(chat,replyTo);
+  }
+  recordAttachmentReply(message,replyTo) {
+    if(replyTo!==null)this.run('INSERT INTO message_replies(message,original) VALUES(?,?)',message,replyTo);
+  }
   sendImage(a,id,clientId,image,caption='',replyTo=null) {
     const chat=caption?this.humanAttachmentAccess(a,id,'image'):this.imageUploadAccess(a,id);
-    if(replyTo!==null){
-      if(chat.type!=='group'||!Number.isSafeInteger(replyTo)||replyTo<1)fail(400,'reply_target','请选择当前群的一条原消息');
-      this.requireReplyTarget(chat,replyTo);
-    }
+    this.requireAttachmentReply(chat,replyTo);
     return this.writeImage(a,chat,clientId,image,null,null,null,caption,replyTo);
   }
   sendChatPhotoBatch(account,id,{clientId,revision,photos}){
@@ -654,7 +659,7 @@ class SocialStore {
     this.run('INSERT INTO message_images VALUES(?,?,?,?,?,?)',row.lastInsertRowid,
       image.mime,image.width,image.height,image.digest,image.bytes);
     if(caption)this.run('INSERT INTO message_image_captions VALUES(?,?)',row.lastInsertRowid,caption);
-    if(replyTo!==null)this.run('INSERT INTO message_replies(message,original) VALUES(?,?)',row.lastInsertRowid,replyTo);
+    this.recordAttachmentReply(row.lastInsertRowid,replyTo);
     if(label)this.run('INSERT INTO message_stickers VALUES(?,?)',row.lastInsertRowid,label);
     if(sourceCode)this.run('INSERT INTO message_sticker_sources VALUES(?,?)',row.lastInsertRowid,sourceCode);
     if(drawing)this.run('INSERT INTO message_drawings VALUES(?,?,?)',row.lastInsertRowid,
@@ -668,13 +673,14 @@ class SocialStore {
     if(!image)fail(404,'unknown_image','没有找到该图片');
     return image;
   }
-  sendVideo(account,id,video,revision){
+  sendVideo(account,id,video,revision,replyTo=null){
     const chat=this.humanAttachmentAccess(account,id,'video');
     if(revision!==chat.membershipRevision)fail(409,'video_session','成员身份已变化，请重新选择短片');
+    this.requireAttachmentReply(chat,replyTo);
     const old=this.one('SELECT * FROM messages WHERE chat=? AND sender=? AND nonce=?',id,account,video.clientId);
     if(old){
-      const saved=this.one('SELECT name,digest FROM message_videos WHERE message=?',old.id);
-      if(old.removed||old.id<=chat.since||saved?.digest!==video.digest||saved.name!==video.name)
+      const saved=this.one('SELECT name,digest,original FROM message_videos LEFT JOIN message_replies USING(message) WHERE message=?',old.id);
+      if(old.removed||old.id<=chat.since||saved?.digest!==video.digest||saved.name!==video.name||saved.original!==replyTo)
         fail(409,'message_conflict','此编号已被使用');
       return this.message(old);
     }
@@ -682,6 +688,7 @@ class SocialStore {
       id,account,video.clientId,'[短视频]',now());
     this.run('INSERT INTO message_videos(message,name,width,height,duration_ms,digest,bytes,mime) VALUES(?,?,?,?,?,?,?,?)',
       row.lastInsertRowid,video.name,video.width,video.height,video.durationMs,video.digest,video.bytes,video.mime??'video/webm');
+    this.recordAttachmentReply(row.lastInsertRowid,replyTo);
     return this.message(this.one('SELECT * FROM messages WHERE id=?',row.lastInsertRowid));
   }
   messageVideo(account,id,message){
@@ -691,18 +698,20 @@ class SocialStore {
     if(!video)fail(404,'unknown_video','这段视频已无法查看');
     return video;
   }
-  sendFile(a,id,file,expectedRevision) {
+  sendFile(a,id,file,expectedRevision,replyTo=null) {
     const chat=this.humanAttachmentAccess(a,id,'file');
     if(chat.membershipRevision!==expectedRevision)fail(409,'file_session','群成员身份已变化，请重新选择文件');
+    this.requireAttachmentReply(chat,replyTo);
     const old=this.one('SELECT * FROM messages WHERE chat=? AND sender=? AND nonce=?',id,a,file.clientId);
     if(old){
-      const saved=this.one('SELECT name,digest FROM message_files WHERE message=?',old.id);
-      if(old.removed || old.id<=chat.since || saved?.digest!==file.digest || saved.name!==file.name)
+      const saved=this.one('SELECT name,digest,original FROM message_files LEFT JOIN message_replies USING(message) WHERE message=?',old.id);
+      if(old.removed || old.id<=chat.since || saved?.digest!==file.digest || saved.name!==file.name||saved.original!==replyTo)
         fail(409,'message_conflict','此编号已被使用');
       return this.message(old);
     }
     const row=this.run("INSERT INTO messages(chat,sender,nonce,body,created) VALUES(?,?,?,'',?)",id,a,file.clientId,now());
     this.run('INSERT INTO message_files VALUES(?,?,?,?)',row.lastInsertRowid,file.name,file.digest,file.bytes);
+    this.recordAttachmentReply(row.lastInsertRowid,replyTo);
     return this.message(this.one('SELECT * FROM messages WHERE id=?',row.lastInsertRowid));
   }
   messageFile(a,id,message) {
@@ -711,24 +720,28 @@ class SocialStore {
     if(!file)fail(404,'unknown_file','该文件已无法下载');
     return file;
   }
-  sendVoice(a,id,clientId,voice) {
-    return this.writeVoice(a,this.humanAttachmentAccess(a,id,'voice'),clientId,voice,'');
+  sendVoice(a,id,clientId,voice,replyTo=null) {
+    const chat=this.humanAttachmentAccess(a,id,'voice');
+    this.requireAttachmentReply(chat,replyTo);
+    return this.writeVoice(a,chat,clientId,voice,'',replyTo);
   }
   sendAiVoice(a,id,clientId,voice,transcript) {
     const chat=this.access(a,id);
     if(this.user(a).kind!=='ai')fail(403,'ai_required','语音回复必须来自当前 AI 角色');
     return this.writeVoice(a,chat,clientId,voice,string(transcript,600,'语音台词'));
   }
-  writeVoice(a,chat,clientId,voice,transcript) {
+  writeVoice(a,chat,clientId,voice,transcript,replyTo=null) {
     const id=chat.id;
     const old=this.one('SELECT * FROM messages WHERE chat=? AND sender=? AND nonce=?',id,a,clientId);
     if(old){
-      const saved=this.one('SELECT digest FROM message_voices WHERE message=?',old.id);
-      if(old.id<=chat.since||saved?.digest!==voice.digest||old.body!==transcript)fail(409,'message_conflict','此编号已被使用');
+      const saved=this.one('SELECT digest,original FROM message_voices LEFT JOIN message_replies USING(message) WHERE message=?',old.id);
+      if(old.id<=chat.since||saved?.digest!==voice.digest||old.body!==transcript||saved.original!==replyTo)
+        fail(409,'message_conflict','此编号已被使用');
       return this.message(old);
     }
     const row=this.run('INSERT INTO messages(chat,sender,nonce,body,created) VALUES(?,?,?,?,?)',id,a,clientId,transcript,now());
     this.run('INSERT INTO message_voices VALUES(?,?,?,?)',row.lastInsertRowid,voice.durationMs,voice.digest,voice.bytes);
+    this.recordAttachmentReply(row.lastInsertRowid,replyTo);
     return this.message(this.one('SELECT * FROM messages WHERE id=?',row.lastInsertRowid));
   }
   messageVoice(a,id,message) {
