@@ -1,11 +1,17 @@
-import { CanvasTexture, Mesh, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace, type Object3D } from 'three';
+import { BufferGeometry, Float32BufferAttribute, DoubleSide, Quaternion, Vector3, CanvasTexture, Mesh, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace, type Object3D } from 'three';
 import dock from '../assets/home-journal-dock.webp';
 import bench from '../assets/courtyard-inspiration.webp';
 
 export type CourtyardIllustration = 'fork' | 'dock' | 'bench';
 
-const textures = new Map<CourtyardIllustration, CanvasTexture>();
+const textures = new Map<CourtyardIllustration | 'letter' | 'fold', CanvasTexture>();
 const leaf = new PlaneGeometry(.342,.224).rotateX(-Math.PI/2);
+const turnedCorner=new BufferGeometry();
+turnedCorner.setAttribute('position',new Float32BufferAttribute([
+  .163,.001,-.038, .098,.001,-.102, .099,.018,-.044,
+],3));
+turnedCorner.computeVertexNormals();
+const cornerPaper=new MeshStandardMaterial({color:'#f3d8a1',roughness:1,side:DoubleSide});
 const meshName = 'courtyard-illustrated-pages';
 const outline = '#36554e';
 const paper = '#f4e7c9';
@@ -54,7 +60,7 @@ function motif(c: CanvasRenderingContext2D, page: CourtyardIllustration) {
   for (const [x,y,length] of [[31,177,129],[52,188,88]]) { c.beginPath(); c.moveTo(x,y); c.lineTo(x+length,y); c.stroke(); }
 }
 
-function textureFor(page: CourtyardIllustration) {
+function textureFor(page: CourtyardIllustration | 'letter' | 'fold') {
   const existing=textures.get(page);
   if(existing)return existing;
   const canvas=document.createElement('canvas');
@@ -67,7 +73,7 @@ function textureFor(page: CourtyardIllustration) {
   c.fillStyle=paper; c.fillRect(0,0,512,336);
   c.strokeStyle='#b6996b'; c.lineWidth=2;
   for(const x of [19,273])c.strokeRect(x,16,220,304);
-  c.save(); c.translate(288,48); motif(c,page); c.restore();
+  c.save(); c.translate(288,48); motif(c,page==='letter'||page==='fold'?'dock':page); c.restore();
   c.save(); c.translate(34,43);
   if(page==='fork')fork(c);
   else { c.fillStyle='#cad5bc'; c.fillRect(0,0,190,205); }
@@ -75,16 +81,28 @@ function textureFor(page: CourtyardIllustration) {
   c.strokeStyle='#8e8063';
   c.strokeRect(32,41,194,209);
   c.beginPath(); c.moveTo(54,275); c.lineTo(202,275); c.moveTo(77,287); c.lineTo(180,287); c.stroke();
+  if(page==='letter'){
+    // Repeat the fork illustration's little wooden sign at letter scale.
+    c.fillStyle='#ebdab2'; c.fillRect(275,22,213,286);
+    c.fillStyle=outline; c.fillRect(374,130,19,100);
+    polygon(c,'#765039',[[303,82],[436,82],[465,119],[436,154],[303,154]]);
+    polygon(c,'#f4da8e',[[368,87],[378,106],[400,109],[384,124],[388,144],[368,134],[349,144],[352,124],[336,109],[359,106]]);
+  }
+  if(page==='letter'||page==='fold'){
+    polygon(c,'#907250',[[408,18],[494,18],[494,109]]);
+    polygon(c,'#e1bc79',[[407,16],[491,102],[409,94]]);
+    polygon(c,'#fff2cf',[[407,16],[409,94],[398,84]]);
+  }
   if(page!=='fork'){
     const image=new Image();
     image.onload=()=>{
       const side=Math.min(image.width,image.height);
-      const x=page==='dock'?Math.min(image.width-side,170):Math.min(image.width-side,205);
+      const x=page!=='bench'?Math.min(image.width-side,170):Math.min(image.width-side,205);
       c.drawImage(image,x,0,side,side,34,43,190,205);
       c.fillStyle='#ead7af35'; c.fillRect(34,43,190,205);
       texture.needsUpdate=true;
     };
-    image.src=page==='dock'?dock:bench;
+    image.src=page==='bench'?bench:dock;
   }
   return texture;
 }
@@ -95,6 +113,10 @@ export function attachCourtyardBookIllustration(book: Object3D) {
   // The cream page block from townResidentLedger ends at local y=.0525.
   pages.position.y=.0535;
   pages.visible=false;
+  const corner=new Mesh(turnedCorner,cornerPaper);
+  corner.name='courtyard-turned-corner';
+  corner.visible=false;
+  pages.add(corner);
   book.add(pages);
   return ()=>pages.material.dispose();
 }
@@ -108,4 +130,44 @@ export function setCourtyardBookIllustration(reader: Object3D,page: CourtyardIll
     mesh.material.needsUpdate=true;
   }
   mesh.visible=true;
+}
+
+export type CourtyardReplyPhase = 'fold' | 'letter' | 'point';
+
+/** Temporary presentation on the actual book, reset even if the scene draw fails. */
+export function drawCourtyardReply(reader: Object3D,phase: CourtyardReplyPhase,draw: ()=>void) {
+  const pages=reader.getObjectByName(meshName) as Mesh<PlaneGeometry,MeshStandardMaterial>|undefined;
+  const book=pages?.parent;
+  if(!pages||!book?.visible){draw();return;}
+  const corner=pages.getObjectByName('courtyard-turned-corner');
+  const original=pages.material.map, pose=book.quaternion.clone();
+  const elbow=reader.getObjectByName('elbow-1'), arm=elbow?.parent;
+  const support=reader.getObjectByName('upper1'), supportPose=support?.quaternion.clone();
+  const armPose=arm?.quaternion.clone(), elbowPose=elbow?.quaternion.clone();
+  try {
+    if(corner)corner.visible=true;
+    pages.material.map=textureFor(phase==='fold'?'fold':'letter');
+    if(!original)pages.material.needsUpdate=true;
+    if(phase!=='fold')book.rotateX(.12);
+    if(phase==='point'&&arm&&elbow){
+      support?.quaternion.premultiply(new Quaternion().setFromAxisAngle(new Vector3(0,1,0),-.65));
+      const target=book.localToWorld(new Vector3(.086,.074,-.024));
+      // Aim the existing free hand just below the sign, using its actual rig.
+      for(let i=0;i<3;i++)for(const joint of [elbow,arm]){
+        const tip=joint.worldToLocal(elbow.localToWorld(new Vector3(0,-.232,.012)));
+        const goal=joint.worldToLocal(target.clone());
+        if(tip.lengthSq()&&goal.lengthSq())
+          joint.quaternion.multiply(new Quaternion().setFromUnitVectors(tip.normalize(),goal.normalize()));
+      }
+    }
+    draw();
+  }finally{
+    if(corner)corner.visible=false;
+    pages.material.map=original;
+    if(!original)pages.material.needsUpdate=true;
+    book.quaternion.copy(pose);
+    if(support&&supportPose)support.quaternion.copy(supportPose);
+    if(arm&&armPose)arm.quaternion.copy(armPose);
+    if(elbow&&elbowPose)elbow.quaternion.copy(elbowPose);
+  }
 }
