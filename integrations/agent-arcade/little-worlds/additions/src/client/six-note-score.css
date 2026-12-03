@@ -1,0 +1,100 @@
+.six-note-score {
+  --score-ink: #294841;
+  --score-line: #c8b593;
+  --score-surface: #f7ecd5;
+  --score-accent: #416951;
+  box-sizing: border-box;
+  inline-size: min(100%, 23rem);
+  max-inline-size: calc(100vw - 24px);
+  padding: 12px;
+  border: 1px solid var(--score-line);
+  border-radius: 11px;
+  background: var(--score-surface);
+  color: var(--score-ink);
+  text-align: start;
+}
+.six-note-score[hidden], .six-note-score [hidden] { display: none !important; }
+.six-note-score .six-note-title {
+  margin: 0 0 9px;
+  font: 600 1.05rem/1.25 Georgia, KaiTi, "Songti SC", serif;
+}
+.six-note-spread {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-block: 1px solid var(--score-line);
+  margin-block-end: 9px;
+}
+.six-note-part { min-inline-size: 0; padding: 8px 7px; }
+.six-note-part + .six-note-part { border-inline-start: 1px solid var(--score-line); }
+.six-note-part-title {
+  color: #556153;
+  font: 500 .75rem/1.3 system-ui, sans-serif;
+  margin: 0 0 6px;
+  overflow-wrap: anywhere;
+}
+.six-note-part[data-mine] .six-note-part-title { color: var(--score-ink); font-weight: 720; }
+.six-note-row, .six-note-score .six-note-keys {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+.six-note-score :is(.six-note-cell, .six-note-key, .six-note-replay) {
+  box-sizing: border-box;
+  min-inline-size: 0;
+  min-block-size: 34px;
+  padding: 0 4px;
+  border: 1px solid var(--score-line);
+  border-radius: 5px;
+  background: #fff8e6;
+  color: var(--score-ink);
+  font: 650 .9rem/1.2 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  box-shadow: none;
+  opacity: 1;
+}
+.six-note-score button:enabled { cursor: pointer; }
+.six-note-score button:enabled:hover { background: #e8e4c9; }
+.six-note-score button:focus-visible { outline: 2px solid var(--score-accent); outline-offset: 2px; }
+.six-note-score .six-note-cell:disabled { border-color: transparent; background: transparent; }
+.six-note-score .six-note-cell[data-selected] { border-color: var(--score-accent); box-shadow: inset 0 0 0 1px var(--score-accent); }
+.six-note-score .six-note-cell[data-key="empty"] { color: #846f52; }
+.six-note-score .six-note-hint { margin: 0 0 7px; font: .75rem/1.35 system-ui, sans-serif; }
+.six-note-score .six-note-keys { margin-block-end: 7px; }
+.six-note-score .six-note-key { min-block-size: 38px; }
+.six-note-score .six-note-key:disabled:not([data-cue]) { background: #eadfc9; color: #665c4b; }
+.six-note-score :is(.six-note-cell, .six-note-key)[data-cue] {
+  background: #ffe393;
+  border-color: #967326;
+  color: #3c311d;
+  box-shadow: inset 0 0 0 1px #967326;
+}
+.six-note-score .six-note-replay { inline-size: 100%; padding: 6px 10px; }
+.six-note-score .six-note-replay:disabled { opacity: .5; }
+
+.six-note-paper {
+  inline-size: min(calc(100% - 20px), 41rem);
+  margin: clamp(10px, 2vw, 16px) auto;
+  border-radius: 3px;
+  padding: clamp(12px, 3vw, 26px);
+}
+.six-note-paper .six-note-title { font-size: clamp(1.15rem, 3vw, 1.65rem); }
+.six-note-paper .six-note-spread {
+  background: linear-gradient(90deg, #fff8e8 0%, #f4e6ca 49.75%, #dac8a8 50%, #f4e6ca 50.25%, #fff8e8 100%);
+}
+.six-note-paper .six-note-part { padding: 13px 8px; }
+.six-note-paper .six-note-row {
+  background: repeating-linear-gradient(to bottom, transparent 0 11px, #9d87604d 11px 12px);
+}
+.six-note-paper .six-note-cell {
+  min-block-size: 50px;
+  display: grid;
+  place-items: center;
+  border-color: transparent;
+  background: transparent;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 1.28rem;
+}
+.six-note-paper .six-note-cell[data-key="1"] { padding-block-start: 15px; }
+.six-note-paper .six-note-cell[data-key="3"] { padding-block-end: 15px; }
+.six-note-paper .six-note-keys { max-inline-size: 11rem; margin-inline: auto; }
+.six-note-paper .six-note-key { display: grid; place-items: center; }
