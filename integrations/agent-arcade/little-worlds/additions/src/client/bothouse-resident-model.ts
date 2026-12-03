@@ -68,6 +68,11 @@ function sculpt(look:Look){
   if(look==='lanxi'||look==='dragon')ledger.position.set(-.10,-.257,.099);
   for(const {color,offset,size} of townResidentLedger)s.box(ledger,color,offset,size);
   ledger.visible=false;
+  const storyBook=joint(root.getObjectByName('elbow1')!,'courtyard-story-book',-.10,-.257,.099);
+  for(const [index,{color,offset,size}] of townResidentLedger.entries())
+    s.box(storyBook,index===0?'#416767':color,offset,size);
+  storyBook.rotation.set(2.266,-.096,-.670);
+  storyBook.visible=false;
   if(look==='generic'){
     for(const side of [-1,1])s.strand(body,'#745b41',[[side*.062,.209,.048],[side*.094,.148,.127],[0,.069,.165]],.009,.008);
     s.shape(body,new T.CylinderGeometry(.098,.093,.025,24),'#b79b69',[0,.001,.162],[1,1,1],[Math.PI/2,0,0]);
@@ -89,6 +94,7 @@ export function createBothouseResidentModel(appearanceKey:string){
   const get=(name:string)=>root.getObjectByName(name)!;
   const body=get('body'),rig=get('rig'),head=get('head');
   const ledger=get('work-ledger');
+  const storyBook=get('courtyard-story-book');
   const face=root.getObjectByName('authored-face') as T.Mesh|undefined;
   const limbs=[-1,1].map(side=>({side,arm:get('upper'+side),elbow:get('elbow'+side),hip:get('hip'+side),knee:get('knee'+side),eye:get('eye'+side)}));
   const badge=new T.Mesh(new T.CircleGeometry(.082,32),new T.MeshStandardMaterial({color:0xffffff,roughness:.86,metalness:0}));
@@ -98,16 +104,18 @@ export function createBothouseResidentModel(appearanceKey:string){
   body.add(badge);
   const holdsOpenLedger=look==='lanxi'||look==='dragon';
   let disposed=false;
-  const animate=(activity:Activity,seconds:number,reducedMotion:boolean,walk=0,wave=0,flowerLean=0,benchRest=0)=>{
+  const animate=(activity:Activity,seconds:number,reducedMotion:boolean,walk=0,wave=0,flowerLean=0,benchRest=0,readTogether=false)=>{
     const t=reducedMotion?0:seconds,pace=reducedMotion?0:T.MathUtils.clamp(walk,0,1);
     const rest=activity==='offline',think=activity==='thinking',talk=activity==='talking',work=activity==='working';
+    const reading=activity==='idle'&&readTogether;
     const lean=activity==='idle'&&!reducedMotion?flowerLean:0;
     const seated=activity==='idle'&&!reducedMotion&&!wave?T.MathUtils.clamp(benchRest,0,1):0;
     const swing=Math.sin(t*6.2)*pace;
     rig.position.y=-standingSoleOffset+Math.abs(swing)*.014;
     ledger.visible=work;
-    body.rotation.x=work?.10:rest?.045:.018*pace+.48*lean;
-    head.rotation.set(think?.10:work?.14:rest?.19:talk?-.025:.30*lean,reducedMotion?0:Math.sin(t*.73)*.042,think?-.105:0);
+    storyBook.visible=reading;
+    body.rotation.x=(work||reading)?.10:rest?.045:.018*pace+.48*lean;
+    head.rotation.set(think?.10:(work||reading)?.14:rest?.19:talk?-.025:.30*lean,reducedMotion?0:Math.sin(t*.73)*.042,think?-.105:0);
     if(face?.morphTargetInfluences&&face.morphTargetDictionary){
       const weights=face.morphTargetInfluences, keys=face.morphTargetDictionary;
       weights[keys.blink]=rest?.58:!reducedMotion&&t%5.1>.12&&t%5.1<.23?1:0;
@@ -118,11 +126,11 @@ export function createBothouseResidentModel(appearanceKey:string){
       if(l.eye)l.eye.scale.y=rest?.40:!reducedMotion&&t%5.1>.12&&t%5.1<.23?.16:1;
       l.hip.rotation.x=sign*swing*.48;l.knee.rotation.x=Math.max(0,-sign*swing)*.56;
       const book=look==='orange';
-      if(work){
+      if(work||reading){
         // Hold the reader's ledger beside the hair and sleeves. The free
         // hand repeats the town sorter's small reach as the resident works.
         const holding=sign===1;
-        if(holdsOpenLedger){
+        if(holdsOpenLedger||reading){
           // Support the cover below its edge and keep the reading hand beside
           // the pages, clear of the raised book and Dragon's flared cuff.
           const reach=reducedMotion?0:Math.sin(t*2.8)*.05;

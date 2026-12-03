@@ -1,0 +1,62 @@
+#courtyard-reading {
+  position: fixed;
+  z-index: 19;
+  right: clamp(16px, 3vw, 42px);
+  top: 50%;
+  transform: translateY(-50%);
+  width: min(21rem, calc(100vw - 32px));
+  max-height: min(70dvh, 35rem);
+  overflow: auto;
+  padding: 14px 16px 16px;
+  border: 1px solid #a49270;
+  border-radius: 8px;
+  background: #f5edd7;
+  color: #293b30;
+  box-shadow: -4px 0 #416767, 0 6px 20px #20362b36;
+  font: 14px/1.6 system-ui, "Microsoft YaHei", sans-serif;
+}
+#courtyard-reading[hidden], #courtyard-reading [hidden] { display: none; }
+#courtyard-reading header {
+  position: static;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 0 8px;
+  border-bottom: 1px solid #c9b99a;
+}
+#courtyard-reading h2, #courtyard-reading h3 {
+  margin: 0;
+  color: inherit;
+  font: 600 1rem/1.4 Georgia, "Songti SC", SimSun, serif;
+}
+#courtyard-reading h3 { margin: 10px 0 7px; }
+#courtyard-reading p { margin: 10px 0 0; }
+#courtyard-reading img {
+  display: block;
+  width: 100%;
+  max-height: 24dvh;
+  object-fit: contain;
+  background: #e9dfc6;
+  border-radius: 4px;
+}
+#courtyard-reading button {
+  min-height: 44px;
+  padding: 6px 9px;
+  border: 1px solid #82977b;
+  border-radius: 6px;
+  background: #f3eedc;
+  color: #254744;
+}
+#courtyard-reading button:hover { background: #e3e6cd; }
+.courtyard-reading-choices { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+
+@media (max-width: 650px) {
+  #courtyard-reading {
+    top: auto;
+    right: 16px;
+    bottom: 18px;
+    max-height: 47dvh;
+    transform: none;
+  }
+}

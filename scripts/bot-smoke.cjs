@@ -3,28 +3,54 @@
 // No WeChat pairing, messages, model requests, or commands are executed.
 const {_electron:electron}=require('playwright');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),assert=require('node:assert/strict');
-(async()=>{
+async function runIsolatedProfile(){
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'arcade-bot-ui-'));
-  fs.writeFileSync(path.join(root,'config.json'),JSON.stringify({language:'en'}));
-  const env={...process.env,AGENT_ARCADE_HOME:root,AGENT_ARCADE_CLAUDE_SETTINGS:path.join(root,'observer-settings.json')};delete env.ELECTRON_RUN_AS_NODE;
-  const executablePath=process.env.ARCADE_EXECUTABLE||require('electron');
-  const profile=`--user-data-dir=${path.join(root,'electron-profile')}`;
-  const app=await electron.launch({executablePath,args:process.env.ARCADE_EXECUTABLE?[profile]:[path.resolve(__dirname,'..'),profile],env});
   try{
+    const child=require('node:child_process').spawnSync(process.execPath,
+      [...process.execArgv,__filename,'--bot-smoke-worker',root],{stdio:'inherit',windowsHide:true});
+    if(child.error)throw child.error;
+    process.exitCode=child.status??1;
+  }finally{
+    assert(root.startsWith(path.resolve(os.tmpdir())+path.sep));
+    await fs.promises.rm(root,{recursive:true,force:true,maxRetries:8,retryDelay:150});
+  }
+}
+async function check(root){
+  let app, result, timer, stage='launch';
+  function deadline(ms){
+    clearTimeout(timer);
+    timer=setTimeout(()=>{
+      fs.writeSync(2,`bot-ui timed out during ${stage} (${ms} ms)\n`);
+      // Let Playwright's exit hook terminate its own Electron process tree.
+      process.exit(1);
+    },ms);
+  }
+  deadline(120000);
+  try{
+    fs.writeFileSync(path.join(root,'config.json'),JSON.stringify({language:'en'}));
+    const env={...process.env,AGENT_ARCADE_HOME:root,AGENT_ARCADE_CLAUDE_SETTINGS:path.join(root,'observer-settings.json')};delete env.ELECTRON_RUN_AS_NODE;
+    const executablePath=process.env.ARCADE_EXECUTABLE||require('electron');
+    const profile=`--user-data-dir=${path.join(root,'electron-profile')}`;
+    app=await electron.launch({executablePath,args:process.env.ARCADE_EXECUTABLE?[profile]:[path.resolve(__dirname,'..'),profile],env});
+    stage='first window';
     const page=await app.firstWindow(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+    stage='open bot view';
     await page.locator('nav [data-view="bot"]').click();
     await page.locator('#bot-view').waitFor();assert.equal(await page.locator('#bot-start').isDisabled(),true);
     fs.mkdirSync('outputs',{recursive:true});await page.screenshot({path:process.env.ARCADE_EXECUTABLE?'outputs/bot-packaged-setup.png':'outputs/bot-setup.png',fullPage:true});
     // Conversation settings start closed for an App-only profile; the owner opens them from the chat header.
+    stage='save encrypted fixture key';
     await page.locator('#bot-settings-toggle').click();
     await page.locator('#bot-key').fill('fixture-invalid-api-key');await page.locator('#bot-save').click();
     await page.locator('#bot-key-status').filter({hasText:'Key saved with OS encryption'}).waitFor();
     assert.equal(await page.locator('#bot-key').inputValue(),'');
     assert.doesNotMatch(fs.readFileSync(path.join(root,'bot-vault.json'),'utf8'),/fixture-invalid-api-key/);
     assert.equal((await page.evaluate(()=>window.arcade.snapshot())).bot.hasKey,true);
+    stage='configure workspace and budget';
     await page.evaluate(async workspace=>window.arcade.botConfigure({workspace}),root);
     await page.locator('#bot-advanced>summary').click();await page.locator('#bot-budget').fill('0.5');await page.locator('#bot-budget').press('Tab');
     await page.waitForFunction(async()=> (await window.arcade.snapshot()).bot.budget===0.5);
+    stage='Chinese UI and native status fixtures';
     await page.locator('#language').click();await page.locator('#bot-view h1').filter({hasText:'橘'}).waitFor();
     await page.emulateMedia({reducedMotion:'reduce'});
     // Clearly labelled synthetic output exercises long text and semantic states.
@@ -59,15 +85,18 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),asse
       assert.equal(attached.openHidden,true);
     }
     await showFixture();
+    stage='compact view';
     await page.locator('#shell-compact').click();await page.locator('body.compact').waitFor();
     await page.locator('#view-picker').selectOption('bot');
     await showFixture();
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     await page.screenshot({path:process.env.ARCADE_EXECUTABLE?'outputs/bot-packaged-compact.png':'outputs/bot-compact.png',fullPage:true});
+    stage='forget encrypted fixture key';
     await page.evaluate(async()=>{const state=await window.arcade.snapshot();return window.arcade.botForget({profileId:state.accounts.selectedId});});
     assert.equal(fs.existsSync(path.join(root,'bot-vault.json')),false);
     assert.deepEqual(errors,[]);
     // A source run's application root is this repository, whichever entry file Electron was started with.
+    stage='check optional SDK';
     const appRoot=process.env.ARCADE_EXECUTABLE?await app.evaluate(({app})=>app.getAppPath()):path.resolve(__dirname,'..');
     const binaryPath=path.join(appRoot.replace(/app\.asar$/, 'app.asar.unpacked'),'node_modules',`@anthropic-ai/claude-agent-sdk-${process.platform}-${process.arch}`,process.platform==='win32'?'claude.exe':'claude');
     // The proprietary Claude Agent SDK is an optional dependency for source runs and is excluded from
@@ -75,6 +104,17 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),asse
     let binary='not shipped in the package';
     if(process.env.ARCADE_EXECUTABLE)assert.equal(fs.existsSync(binaryPath),false,'The proprietary SDK executable is not packaged');
     else{assert.equal(fs.existsSync(binaryPath),true,'Optional SDK executable is installed for the source run');binary=require('node:child_process').execFileSync(binaryPath,['--version'],{timeout:15000,windowsHide:true,encoding:'utf8'}).trim();}
-    console.log(JSON.stringify({ui:'passed',osVault:'fixture key encrypted and removed',nativeSdk:binary,liveWeChat:false,liveModel:false}));
-  }finally{await app.close();assert(root.startsWith(path.resolve(os.tmpdir())+path.sep));fs.rmSync(root,{recursive:true,force:true});}
-})().catch(e=>{console.error(e);process.exitCode=1;});
+    result={ui:'passed',osVault:'fixture key encrypted and removed',nativeSdk:binary,liveWeChat:false,liveModel:false};
+  }catch(error){
+    console.error('bot-ui failed during '+stage,error);
+    throw error;
+  }finally{
+    stage='Electron close';
+    deadline(15000);
+    try{if(app)await app.close();}
+    finally{clearTimeout(timer);}
+  }
+  console.log(JSON.stringify(result));
+}
+if(process.argv[2]==='--bot-smoke-worker')check(process.argv[3]).catch(error=>{console.error(error);process.exitCode=1;});
+else runIsolatedProfile().catch(error=>{console.error(error);process.exitCode=1;});
