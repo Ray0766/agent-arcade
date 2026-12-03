@@ -2849,6 +2849,7 @@ function displayOriginal(page,messageId){
 }
 let quoteNavigation=0;
 async function locateQuotedMessage(messageId){
+  const reminder=historyContext?.reminder;
   const visit=chatVisit,epoch=generation,serial=++quoteNavigation;
   const current=()=>visit===chatVisit&&epoch===generation&&serial===quoteNavigation;
   try{
@@ -2857,7 +2858,7 @@ async function locateQuotedMessage(messageId){
     if(!current())return;
     if(page.anchor!==messageId||page.historyFloor!==historyFloor||page.membershipRevision!==membershipRevision||
       removedMessages.has(messageId))throw Error('unknown_message');
-    displayOriginal(page,messageId);
+    displayOriginal(reminder?{...page,reminder}:page,messageId);
   }catch(error){
     if(current())$('#send-error').textContent=error.status===404||error.message==='unknown_message'?
       '原消息已移除或不可查看。':textError(error);
@@ -3001,7 +3002,7 @@ function showMentionsInbox({initialMode='mentions',resume}={}){
   footer?.append(reading);
   let mode=resume?.mode??initialMode,before=resume?.before??null,next=before,loading=false,opening=false,pages=0,version=0;
   let restoring=Boolean(resume);
-  const scope=openDialog('群聊提醒',[filters,status,results,more,...(footer?[footer]:[])]);
+  const scope=openDialog('消息提醒',[filters,status,results,more,...(footer?[footer]:[])]);
   const current=()=>dialog.open&&dialogGeneration===scope&&generation===epoch&&chatVisit===visit&&user?.number===account;
   for(const [value,label] of labels){
     const filter=button(label,()=>{
@@ -3024,7 +3025,7 @@ function showMentionsInbox({initialMode='mentions',resume}={}){
   }
   function paintFilters(){
     for(const control of filters.children)control.setAttribute('aria-pressed',String(control.dataset.mode===mode));
-    $('#dialog-title').textContent=mode==='all'?'群聊提醒':labels.get(mode);
+    $('#dialog-title').textContent=mode==='all'?'消息提醒':labels.get(mode);
   }
   async function openHit(hit,control){
     if(!current()||loading||opening)return;
@@ -3075,7 +3076,8 @@ function showMentionsInbox({initialMode='mentions',resume}={}){
     const excerpt=el('span',null,'history-search-snippet');
     highlightHistoryHit(excerpt,hit.text);
     const category=hit.replied?(hit.mentioned?' · 回复并 @ 你':' · 回复你'):' · @ 你';
-    open.append(el('span',hit.groupTitle+category,'mentions-inbox-group'),header,excerpt);
+    const source=hit.chatType==='direct'?'私聊 · '+hit.sender:'群聊 · '+hit.groupTitle;
+    open.append(el('span',source+category,'mentions-inbox-group'),header,excerpt);
     entry.append(open);
     results.append(entry);
   }
@@ -3098,10 +3100,10 @@ function showMentionsInbox({initialMode='mentions',resume}={}){
       }while(restoring&&next&&pages<resume.pages);
       more.textContent='加载更多';
       more.hidden=!next;
-      const empty={replies:'暂无群聊回复。',mentions:'暂无群聊成员 @ 你。',reactions:'暂无群友对你消息的表情回应。'};
+      const empty={replies:'还没有人回复你的消息。',mentions:'暂无群聊成员 @ 你。',reactions:'暂无群友对你消息的表情回应。'};
       const count=results.childElementCount;
       status.textContent=count?(mode==='reactions'?'已显示 '+count+' 条原消息，按原消息从新到旧。':
-        '已显示 '+count+' 条提醒。'):(empty[mode]??'暂无群聊提醒。');
+        '已显示 '+count+' 条提醒。'):(empty[mode]??'暂无消息提醒。');
       if(restoring){
         const row=results.querySelector('[data-mention-hit="'+resume.focus+'"]');
         if(row){
