@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "5680daad03729c3d0fa3d33ccba1a51e30c3d7f4",
-  "worldTree": "de163adaf398ca383f8ad43ade1f18805237d93d",
-  "patchSHA256": "6dd57848273f39b2ea36192b403ff80f1c4e79deb86f14ac5e1c9e8173a098ea",
+  "worldRevision": "9dbbc29aea5f6d41f85978c9446b97dc776aef82",
+  "worldTree": "47a4f31e83895b855cda331dbdd8b95eecda1b95",
+  "patchSHA256": "27706dbfb134f948015c04d35fd4d724d9ed42f3907257ded627b3260c5d4339",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -529,8 +529,8 @@
     {
       "action": "A",
       "path": "src/client/bench-rest.ts",
-      "blob": "177039b289069410d3fe136ad178a23c8b0f0d97",
-      "sha256": "6bd2e8ba05a31c39634708d91b559295df2fe9778ef9c63abdb320bd1263ef09"
+      "blob": "c072f3cc2dc25e955ab31f83cb02f51f086e5dd9",
+      "sha256": "e43cb08bc2ef449fe01acb4af86ebf6b2b07d6053f5efd6be3534e5caf754d11"
     },
     {
       "action": "A",
@@ -667,8 +667,8 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "a93927713e5a5de54c04587b8dfbae791774f43c",
-      "sha256": "538d7be440e4876f90a6e8f1bf623d54a61fcfd83f1b4f15b1fd23f61ad0958b"
+      "blob": "40cf981787d62f65f77d44235a9d38097691b392",
+      "sha256": "3845ad6ceb1661da30ebc11d763547f1195dc3335330f0ce0130676a941eb9de"
     },
     {
       "action": "M",
@@ -739,8 +739,8 @@
     {
       "path": "src/client/presence.ts",
       "action": "M",
-      "blob": "3cbc81baa8a63fe85be2e71ea0709741eeb84b39",
-      "sha256": "4e674c6832fa1657d8a615a794b9656a400566592e5611ffb392179d7c9e927f"
+      "blob": "76032c61cda15bfa6f0a28263cc7843c7e480335",
+      "sha256": "2181d89968249a36eecddaa112b80002c6436dd2b976a2a94e62da13a66a0ea6"
     },
     {
       "action": "M",
@@ -901,8 +901,8 @@
     {
       "action": "M",
       "path": "src/server/index.ts",
-      "blob": "4e58a1684a82e9120781d78f4dc77ecd1adb7b2a",
-      "sha256": "c64f1dd5e75939dc52bb1c05634d39c80104e3aaeb1a6a6b39dea5d26e1755d5"
+      "blob": "87ab292cf9c3570fffa7885c132413db50280bdb",
+      "sha256": "caf7630b77e0ca82090e51cb6dff7609065f036504309e85bcb93b3cf5bea4e3"
     },
     {
       "action": "A",
@@ -925,8 +925,8 @@
     {
       "path": "src/server/presence.ts",
       "action": "M",
-      "blob": "7fe5247c841a4ed445fc690b11fb32f6da2cc009",
-      "sha256": "49884a85bd7411e18bd98b93d8c81973af519013f49b6bea97afa5bd80d4264c"
+      "blob": "e5dac91d2910885fde21dda29776dd9fe6d6ce4c",
+      "sha256": "00744eaf815c884c65b623e6831c05609c89a34c44f54d4fbcb873f5017e9513"
     },
     {
       "action": "A",
@@ -943,14 +943,26 @@
     {
       "action": "M",
       "path": "src/server/store.ts",
-      "blob": "0a679fcba74b10ca6fedb33b0efb56c7e95afc92",
-      "sha256": "e2fac63f5ac814221f9436648a29afb6eb6f67585397fb6df1ce884328a18a71"
+      "blob": "aaf6a54fdf24f7536e61e509fe14caa5db50edbf",
+      "sha256": "392111a25a57e1709bd49ac2b90e93c192f68004b6f62ea2c611024301bb4126"
+    },
+    {
+      "path": "src/shared/bench-seat.ts",
+      "action": "A",
+      "blob": "5f4972715523de5e1d249de0f024b5dc95fa139a",
+      "sha256": "5b8174de17698a5d64bef899afbd583b4b48ea2e613348255b60a83bd0325c74"
     },
     {
       "action": "A",
       "path": "src/shared/courtyard-arrival.ts",
       "blob": "c3ff42a4c1edccdd15a868eeea00a4fc4bba1d93",
       "sha256": "43565b441e61e0077903d884d39ae6c122df58f85afe997c0a736e3260b39b07"
+    },
+    {
+      "path": "src/shared/orchard-bench.ts",
+      "action": "A",
+      "blob": "8f49e87f8203c3bef9831bb7840f4dca5ec02a15",
+      "sha256": "95492c18b4ada154579c2ea58691b2ff651459d34ad97cda1807d4687947577b"
     },
     {
       "action": "A",
@@ -967,8 +979,8 @@
     {
       "path": "src/shared/presence.ts",
       "action": "M",
-      "blob": "aecf2d10c8253f91eb99faf1ff29b5d787d4d54b",
-      "sha256": "17cd753228ec7199a95f2e2e0b495fae2954c297e5328d851a96803c22d82db6"
+      "blob": "28b560c91984e07d9aff57d5562af373dd300bcc",
+      "sha256": "4cd31c9a9a7076b093814c494bfec30ee11ddf6f04b657f0ed90d0685200b889"
     },
     {
       "action": "A",

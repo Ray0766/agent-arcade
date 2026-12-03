@@ -1317,10 +1317,10 @@ index 7a870819b29ebed6159a71a69de0600400265e76..bf706cd6fa139b03cabbd15bbdea1995
 +  language = saved === 'en' || saved === 'zh' ? saved : fallback;
    document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'en';
 diff --git a/src/client/main.ts b/src/client/main.ts
-index 0639a7b2e636be2963ca2599618308f12632025a..a93927713e5a5de54c04587b8dfbae791774f43c 100644
+index 0639a7b2e636be2963ca2599618308f12632025a..40cf981787d62f65f77d44235a9d38097691b392 100644
 --- a/src/client/main.ts
 +++ b/src/client/main.ts
-@@ -26,14 +26,17 @@ import { mountOnboarding } from './onboarding.ts';
+@@ -26,16 +26,20 @@ import { mountOnboarding } from './onboarding.ts';
  import { mountTutorial } from './tutorial.ts';
  import type {TutorialRouteFeedback} from './tutorial.ts';
  import { createWorldGuide } from './world-guide.ts';
@@ -1337,9 +1337,13 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a93927713e5a5de54c04587b8dfbae79
 -import { PRESENCE_INTERVAL } from '../shared/presence.ts';
 +import { PRESENCE_INTERVAL,PLAYER_WAVE_MS } from '../shared/presence.ts';
  import { arrivalRetryDelay } from './arrival-retry.ts';
- import type { PresenceSnapshot } from '../shared/presence.ts';
+-import type { PresenceSnapshot } from '../shared/presence.ts';
++import { benchPoseKey, type PresenceSnapshot, type PlayerBenchPose } from '../shared/presence.ts';
++import { orchardBenchSeats } from '../shared/orchard-bench.ts';
  import { SpaceFlight } from './flight.ts';
-@@ -69,12 +72,19 @@ import { createHomeDoor, placeHomeDoor } from './home-door.ts';
+ import { Colony } from './colony.ts';
+ import { disposeGeometry } from './build-art.ts';
+@@ -69,12 +73,19 @@ import { createHomeDoor, placeHomeDoor } from './home-door.ts';
  import { createStateLoader } from './state-loader.ts';
  import { worldVisualSignature } from './world-visual-signature.ts';
  import { PhotoMode } from './photo-mode.ts';
@@ -1359,7 +1363,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a93927713e5a5de54c04587b8dfbae79
  import { HomeSetup } from './home-setup.ts';
  import { TeleportStations } from './teleport-station.ts';
  import { SaveProgress } from './save-progress.ts';
-@@ -144,6 +154,27 @@ let residentConversationKey='';
+@@ -144,6 +155,28 @@ let residentConversationKey='';
  let queue: Promise<unknown> = Promise.resolve();
  const helpDialog = $<HTMLDialogElement>('help-dialog');
  const action = $<HTMLButtonElement>('interact');
@@ -1382,12 +1386,13 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a93927713e5a5de54c04587b8dfbae79
 +let playerWaveInFlight=false;
 +let humanWave:{id:string;until:number}|null=null;
 +let clearCourtyardWalkArrows: (() => void) | null = null;
-+let benchRest: { id: string; version: number; model: T.Object3D; seat: BenchSeat; footing: T.Vector3; companion?: SeatedBenchCompanion } | null = null;
++type OutdoorRest = { id: string; part?: number; version: number; key: string; model: T.Object3D; seat: BenchSeat; footing: T.Vector3; companion?: SeatedBenchCompanion };
++let benchRest: OutdoorRest | null = null;
 +let visitorWave: { id: string; until: number } | null = null;
  function status(message: string, error = false) { setText($('save-status'), message); $('save-status').classList.toggle('error', error); }
  function renderSaveProgress(){
    if(!state||physicsMismatch)return;
-@@ -268,16 +299,20 @@ function accept(next: PlayerState) {
+@@ -268,16 +301,20 @@ function accept(next: PlayerState) {
    const design=(state.ship??defaultShip()).design;world.parked.setDesign(design);flight?.setDesign(design);renderer.domElement.dataset.shipDesign=world.parked.document;
    flight?.receive(state.flight,reconnecting);
    if(previousMode==='ground'&&state.flight.mode==='space'&&activePlanet==='hub'&&!reduced&&flight){departure={time:0,base:world.parked.root.position.clone(),start:camera.position.clone(),rotation:camera.quaternion.clone()};flight.presentation=true;document.body.classList.add('departing');notice('Departure clearance granted · Sunseed Harbour',4200);}
@@ -1413,7 +1418,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a93927713e5a5de54c04587b8dfbae79
    notice(error instanceof Error ? error.message : 'Could not save. Reconnecting…');
  }
  function renderTask() {
-@@ -317,6 +352,7 @@ renderer.domElement.addEventListener('webglcontextlost',event=>{
+@@ -317,6 +354,7 @@ renderer.domElement.addEventListener('webglcontextlost',event=>{
  setAttribute(renderer.domElement, 'aria-label', 'Little Worlds planet. Use WASD or arrows to walk, hold Shift to run; board your ship to fly between worlds.');
  worldMaterials().attachRenderer(renderer,textureFormat());
  const scene = new T.Scene();
@@ -1421,7 +1426,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a93927713e5a5de54c04587b8dfbae79
  const exteriorHomeDoor=createHomeDoor();scene.add(exteriorHomeDoor.root);exteriorHomeDoor.root.visible=false;
  const practical=createWorldPracticalLights();scene.add(practical.group);
  const camera = new T.PerspectiveCamera(52, innerWidth / innerHeight, .08, 2400);
-@@ -341,7 +377,56 @@ const tutorialRoute=createTutorialRoute(scene,{surfacePoint:(normal,offset=0)=>{
+@@ -341,7 +379,56 @@ const tutorialRoute=createTutorialRoute(scene,{surfacePoint:(normal,offset=0)=>{
    return point;
  }});
  const villagePolish=createVillagePolish(scene,{surfacePoint});
@@ -1479,7 +1484,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a93927713e5a5de54c04587b8dfbae79
  function tutorialContext(){
    const u=colony?.universe;if(!u||!state||u.currentPlanet.id!==state.planetId)return null;
    return {universe:u.player===state?u:{...u,player:state},online:online&&colony!.syncing,
-@@ -349,11 +434,15 @@ function tutorialContext(){
+@@ -349,11 +436,15 @@ function tutorialContext(){
      paused:photoPaused||!!colony?.paused||!!document.querySelector('dialog[open]'),touch:matchMedia('(pointer: coarse)').matches||navigator.maxTouchPoints>0,route:guideRouteFeedback,fixedIndoor:!!indoorRoomView.room||!!homeInterior?.active};
  }
  function frameVillageGuide(){
@@ -1499,7 +1504,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a93927713e5a5de54c04587b8dfbae79
    tutorialRoute.frame({position:walker?walker.up.toArray() as Vec3:SPAWN,target:guideTarget,planetId:activePlanet,radius:activeRadius,
      visible:visible&&!!context?.ready&&!worldGuide.active,paused:photoPaused||!!context?.paused,reducedMotion:reduced,time:elapsed,
      homeRoutes:planet?.homeManifest?.routes,routeRevision:planet?.revision,stationApproaches:guideStationApproaches,
-@@ -362,12 +451,17 @@ function frameVillageGuide(){
+@@ -362,12 +453,17 @@ function frameVillageGuide(){
    if(context&&planet&&groundWorld&&walker){
      const room=homeInterior?.guideContext(),indoor=!!room||!!indoorRoomView.room,feet=room?.feet??walker.up.clone().multiplyScalar(standing?.radius??groundRadius());
      const guideState=worldGuide.frame({universe:context.universe,position:walker.up.toArray() as Vec3,world:groundWorld,
@@ -1518,7 +1523,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a93927713e5a5de54c04587b8dfbae79
    renderer.domElement.dataset.tutorialStep=tutorial?.step?.kind??'';
    renderer.domElement.dataset.tutorialRoute=JSON.stringify(tutorialRoute.diagnostics);
    renderer.domElement.dataset.villagePolish=JSON.stringify(villagePolish.diagnostics);
-@@ -470,6 +564,7 @@ function prepareSurface(planet:PlanetView){
+@@ -470,6 +566,7 @@ function prepareSurface(planet:PlanetView){
  }
  configureGround();
  const player = courier('clay');scene.add(player.root);
@@ -1526,7 +1531,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a93927713e5a5de54c04587b8dfbae79
  // The same head/coat/shoulder/satchel/parcel set as the independent upper-body
  // framing contract. Bounds follow the actual current animation, including yaw.
  const cameraUpperMeshes:T.Mesh[]=[];
-@@ -538,12 +633,21 @@ function resize() { if(photoMode?.capturing)return;qualityApplyPending=false;ren
+@@ -538,12 +635,21 @@ function resize() { if(photoMode?.capturing)return;qualityApplyPending=false;ren
  window.addEventListener('resize',resize);resize();
  function clearInput() { keys.clear();joy.set(0,0);$('stick').style.transform='';target=null;pointerStart=null;mouseLook?.release(); }
  window.addEventListener('blur',clearInput);
@@ -1549,7 +1554,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a93927713e5a5de54c04587b8dfbae79
      event.preventDefault();keys.add(key);target=null;
      if(key==='e' && !event.repeat){if(homeControls?.canEnter)void homeControls.enter();else if(nearDock)flight?.openLaunch();else if(teleportStations?.canUse){clearInput();void teleportStations.use();}else void interact();}
    }
-@@ -573,7 +677,13 @@ function probeParkedCamera(start:T.Vector3,end:T.Vector3,radius:number){
+@@ -573,7 +679,13 @@ function probeParkedCamera(start:T.Vector3,end:T.Vector3,radius:number){
  let pointerStart: {x:number;y:number;lastX:number;lastY:number;dragged:boolean} | null=null;
  const lookButton=$<HTMLButtonElement>('mouse-look');let lookMode='ready',lookHint='';
  function paintLookHint(){const hint=lookMode==='locked'?'Mouse to look · Esc for cursor':lookMode==='pending'?'Starting mouse look…':lookMode==='drag'?'Drag to look · click here to retry mouse look':'Click to look · WASD to walk';if(hint!==lookHint){lookHint=hint;setText(lookButton,hint);}}
@@ -1564,7 +1569,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a93927713e5a5de54c04587b8dfbae79
  function canLook(){return canSceneInput()&&!indoorRoomView.room;}
  function turnLook(x:number,y:number){const next=lookDelta(x,y,cameraPitch);walker.turnView(next.yaw);cameraPitch=next.pitch;target=null;}
  const mouseLook=createMouseLook({element:renderer.domElement,canLook:()=>canLook()&&!overview,move:turnLook,released:()=>{clearInput();flight?.clear();},changed:mode=>{
-@@ -584,7 +694,7 @@ lookButton.onclick=()=>{clearInput();mouseLook?.request();lookButton.blur();};
+@@ -584,7 +696,7 @@ lookButton.onclick=()=>{clearInput();mouseLook?.request();lookButton.blur();};
  renderer.domElement.addEventListener('pointerdown',e=> {
    if(!canSceneInput()||e.button!==0)return;
    if(mouseLook.locked())return;
@@ -1573,7 +1578,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a93927713e5a5de54c04587b8dfbae79
    pointerStart={x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY,dragged:false};renderer.domElement.setPointerCapture(e.pointerId);
  });
  renderer.domElement.addEventListener('pointermove',e=>{
-@@ -597,7 +707,12 @@ renderer.domElement.addEventListener('pointercancel',()=>pointerStart=null);
+@@ -597,7 +709,12 @@ renderer.domElement.addEventListener('pointercancel',()=>pointerStart=null);
  renderer.domElement.addEventListener('lostpointercapture',()=>pointerStart=null);
  renderer.domElement.addEventListener('pointerup',e=> {
    const released=pointerStart;pointerStart=null;
@@ -1587,7 +1592,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a93927713e5a5de54c04587b8dfbae79
    raycaster.setFromCamera(new T.Vector2(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1),renderCamera());
    const hit=raycaster.intersectObject(world.globe)[0];
    if(hit) {target=logicalNormal(hit.point.normalize());destinationRing.position.copy(surfacePoint(target,.05));destinationRing.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),surfaceNormal(target));}
-@@ -623,7 +738,7 @@ const menu=$<HTMLDialogElement>('menu-dialog');
+@@ -623,7 +740,7 @@ const menu=$<HTMLDialogElement>('menu-dialog');
  const menuQualityHost=document.createElement('div');menu.querySelector('.menu-note')!.before(menuQualityHost);mountQualitySettings(menuQualityHost);
  const replayGuide=document.createElement('button');replayGuide.id='open-village-guide';setText(replayGuide,'Village guide');
  $('help').after(replayGuide);replayGuide.onclick=()=>{menu.close();clearInput();tutorial?.replay();};
@@ -1596,7 +1601,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a93927713e5a5de54c04587b8dfbae79
  $('open-menu').onclick=openPauseMenu;
  mountSceneShortcuts({scene:()=>renderer.domElement,canOpenMenu:()=>!!state&&!state.appearanceRequired&&online&&!worldPending&&!sceneLoadingActive()&&!homeInterior?.active&&!homeTransition&&!photoPaused&&!worldGuide.talking&&!speakingResident&&!colony?.paused,openMenu:openPauseMenu,releaseMouse:()=>clearInput()});
  $('close-menu').onclick=$('resume').onclick=()=>menu.close();
-@@ -698,15 +813,192 @@ async function interact() {
+@@ -698,15 +815,211 @@ async function interact() {
      player.greet(elapsed);
    }catch(error){failed(error);}finally{busy=false;action.disabled=false;}
  }
@@ -1625,7 +1630,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a93927713e5a5de54c04587b8dfbae79
 +}
 +function seatedPlayerPhotoPair(peerId: string, preview = false) {
 +  const world = groundWorld, rest = benchRest;
-+  if (!world || !rest || !standing?.grounded || !canUseOutdoorBench(world) ||
++  if (!world || !rest || rest.part !== undefined || !standing?.grounded || !canUseOutdoorBench(world) ||
 +      colony?.savedObjectModel(rest.id) !== rest.model || bothouseResidents.occupiesBench(rest.id) ||
 +      walker.up.angleTo(rest.footing) > .002 || world.blocked(standing) ||
 +      player.root.position.distanceTo(rest.seat.position) > .09) return;
@@ -1715,32 +1720,46 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a93927713e5a5de54c04587b8dfbae79
 +    garden.id === activePlanet && world.planetId === garden.id &&
 +    (garden.mine || bothouseResidents.hasApprovedVisit(world));
 +}
++function validOrchardRest(rest: OutdoorRest, garden: PlanetView|undefined|null, world: GroundWorld, feet:GroundPose) {
++  const object=garden?.objects.find(o=>o.id===rest.id && o.version===rest.version);
++  return !!garden && !!object && orchardBenchSeats(garden,object,world,feet,rest.part).length>0;
++}
 +function nearestOutdoorBench() {
 +  if (!groundWorld || !standing?.grounded || !canGreetVisitor() || !canUseOutdoorBench(groundWorld) ||
 +    groundWorld.blocked(standing)) return null;
 +  const companions = bothouseResidents.seatedBenchCompanions(groundWorld, state.location?.visitEpoch??0)
 +    .filter(companion => colony?.savedObjectModel(companion.benchId) === companion.model);
-+  let nearest: typeof benchRest = null;
-+  for (const object of colony?.universe?.currentPlanet.objects ?? []) {
-+    if (object.kind !== 'bench' || object.assetVersion !== 2 || bothouseResidents.occupiesBench(object.id) || presence.usesBench(object.id)) continue;
++  const garden = colony?.universe?.currentPlanet;
++  if (!garden) return null;
++  let nearest: OutdoorRest | null = null;
++  for (const object of garden.objects) {
++    const standalone = object.kind === 'bench' && object.assetVersion === 2;
++    if (!standalone && object.kind !== 'structure') continue;
++    if (standalone && bothouseResidents.occupiesBench(object.id)) continue;
 +    const model = colony?.savedObjectModel(object.id);
-+    const seat = model && benchSeat(model,standing,groundWorld);
-+    if (!model || !seat) continue;
-+    const companion = adjacentBenchCompanion(object.id, seat, companions, groundWorld);
-+    if (!nearest || (companion && !nearest.companion) ||
-+      (!!companion === !!nearest.companion && seat.distance < nearest.seat.distance)) {
-+      nearest = { id: object.id, version: object.version, model, seat, footing: walker.up.clone(), companion };
++    if (!model) continue;
++    const seat = standalone ? benchSeat(model,standing,groundWorld) : null;
++    const options: {seat:BenchSeat;part?:number}[] = standalone
++      ? (seat ? [{seat}] : []) : orchardBenchSeats(garden,object,groundWorld,standing);
++    for (const {seat,part} of options) {
++      const key = benchPoseKey({benchId:object.id,part});
++      if (presence.usesBench(key)) continue;
++      const companion = standalone ? adjacentBenchCompanion(object.id,seat,companions,groundWorld) : undefined;
++      if (!nearest || (companion && !nearest.companion) ||
++          (!!companion === !!nearest.companion && seat.distance < nearest.seat.distance)) {
++        nearest = {id:object.id,version:object.version,key,part,model,seat,footing:walker.up.clone(),companion};
++      }
 +    }
 +  }
 +  return nearest;
 +}
 +function useOutdoorBench(id: string, companionId?: string) {
 +  if (benchRest) {
-+    if (benchRest.id === id) benchRest = null;
++    if (benchRest.key === id) benchRest = null;
 +    return;
 +  }
 +  const candidate = nearestOutdoorBench();
-+  if (candidate?.id === id && (!companionId || candidate.companion?.residentId === companionId)) {
++  if (candidate?.key === id && (!companionId || candidate.companion?.residentId === companionId)) {
 +    clearInput(); benchRest = candidate;
 +  }
 +}
@@ -1766,13 +1785,16 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a93927713e5a5de54c04587b8dfbae79
 -    if(snapshot&&activePlanet===planetId&&state.flight.mode==='ground'&&(state.location?.visitEpoch??0)===epoch){if(interior)homeInterior?.receivePresence(snapshot);else presence.receive(snapshot,performance.now(),ticket);}}
 -  catch{/* Presence is ephemeral; a failed heartbeat must not alter durable saves. */}
 +  let requestedWave:string|null=null;
++  let reportedBench: OutdoorRest | null = null;
 +  try{
 +    const snapshot=await presenceVisit.heartbeat(()=>{
 +      const waveAllowed=!interior&&waveVisitAllowed();
 +      requestedWave=waveAllowed&&canWaveWithPlayer()?pendingPlayerWave:null;
 +      pendingPlayerWave=null;
 +      playerWaveInFlight=!!requestedWave;
-+      const benchPose=benchRest&&standing?.grounded?{benchId:benchRest.id,version:benchRest.version}:undefined;
++      reportedBench=waveAllowed&&standing?.grounded?benchRest:null;
++      const benchPose:PlayerBenchPose|undefined=reportedBench?{benchId:reportedBench.id,version:reportedBench.version,
++        ...(reportedBench.part!==undefined&&{part:reportedBench.part})}:undefined;
 +      const photoCommand=takePlayerPhotoCommand(waveAllowed);
 +      return request<PresenceSnapshot>('presence',{planetId,
 +        facing:interior?[Math.sin(location.yaw),0,Math.cos(location.yaw)]:walker.facing.toArray(),
@@ -1781,7 +1803,9 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a93927713e5a5de54c04587b8dfbae79
 +    });
 +    if(!snapshot||activePlanet!==planetId||state.flight.mode!=='ground'||(state.location?.visitEpoch??0)!==epoch)return;
 +    if(interior)homeInterior?.receivePresence(snapshot);
-+    else if(presence.receive(snapshot,performance.now(),ticket)&&requestedWave&&snapshot.waveSent&&canWaveWithPlayer()){
++    else if(presence.receive(snapshot,performance.now(),ticket)){
++      if(snapshot.benchPartAccepted===false && reportedBench===benchRest)benchRest=null;
++      if(!requestedWave||!snapshot.waveSent||!canWaveWithPlayer())return;
 +      notice(document.documentElement.lang.startsWith('zh')?'已向玩家挥手':'You waved to the other player');
 +      if(!reduced){
 +        player.greet(elapsed,true);
@@ -1793,7 +1817,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a93927713e5a5de54c04587b8dfbae79
  },PRESENCE_INTERVAL);
  // A first visit the server could not prepare yet is retried a few times, then left to the player.
  const arrival={failures:0,next:0,stopped:false};
-@@ -721,18 +1013,59 @@ setInterval(async()=>{
+@@ -721,18 +1034,60 @@ setInterval(async()=>{
    if(online || busy || physicsMismatch || stateLoader.pending) return;
    if(!state&&(arrival.stopped||Date.now()<arrival.next))return;
    try {
@@ -1843,9 +1867,10 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a93927713e5a5de54c04587b8dfbae79
 +  if (benchRest && (!visitVisible || !groundWorld || !standing?.grounded ||
 +    !canUseOutdoorBench(groundWorld) || bothouseResidents.occupiesBench(benchRest.id) || !canSceneInput(menu.open||photoPaused) || overview || indoorRoomView.room ||
 +    colony?.savedObjectModel(benchRest.id) !== benchRest.model || walker.up.angleTo(benchRest.footing) > .002 ||
++    (benchRest.part !== undefined && !validOrchardRest(benchRest,garden,groundWorld,standing)) ||
 +    groundWorld.blocked(standing) || joy.lengthSq() > 0)) benchRest = null;
 +  if (measureCamera) {
-+    renderer.domElement.dataset.benchRest = benchRest?.id ?? '';
++    renderer.domElement.dataset.benchRest = benchRest?.key ?? '';
 +    renderer.domElement.dataset.benchFacing = benchRest
 +      ? JSON.stringify(new T.Vector3(0,0,1).applyQuaternion(benchRest.seat.rotation).toArray()) : '';
 +  }
@@ -1857,7 +1882,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a93927713e5a5de54c04587b8dfbae79
    if(qualityApplyPending&&!photoMode?.capturing)resize();
    observeQualityFrame(now-previous,{ready:!!walker&&!worldPending&&!homeInterior?.preparing,foreground:!document.hidden,paused:photoPaused||homeTransition||!!document.querySelector('dialog[open]')||document.body.matches('.workshop-open,.shipyard-open,.history-open,.terrain-workshop-open')});
    const dt=Math.min((now-previous)/1000,.05);previous=now;elapsed+=dt;
-@@ -779,7 +1112,7 @@ function animate(now:number) {
+@@ -779,7 +1134,7 @@ function animate(now:number) {
    // A rejected isolated pose must not let unrendered motion reach the save
    // timer. Only this synchronous frame's new movement can be rolled back.
    if(groundWorld&&standing){
@@ -1866,7 +1891,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a93927713e5a5de54c04587b8dfbae79
        physicsClock=Math.min(.05,physicsClock+dt);
        while(physicsClock>=FIXED_STEP&&motionPending.length<MAX_PATH_STEPS){
          physicsClock-=FIXED_STEP;const before=standing;
-@@ -798,7 +1131,27 @@ function animate(now:number) {
+@@ -798,7 +1153,27 @@ function animate(now:number) {
    }
    destinationRing.visible=!!target;
    const feet=walker.up.clone().multiplyScalar(standing?.radius??groundPose(walker.up.toArray() as Vec3,groundField()).radius);
@@ -1895,7 +1920,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a93927713e5a5de54c04587b8dfbae79
    const fov=activeRadius>20&&!overview?(innerWidth<600?62:54):activePlanet==='hub'?(innerWidth<600?65:55):(innerWidth<600&&!overview?58:48);if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix();}
    const renderUp=surfaceNormal(walker.up);
    const hub=activePlanet==='hub',phone=innerWidth<600;
-@@ -871,7 +1224,7 @@ function animate(now:number) {
+@@ -871,7 +1246,7 @@ function animate(now:number) {
      }else{
        const probe=(start:T.Vector3,end:T.Vector3)=>groundWorld?.cameraDistance(start,end,.06)??start.distanceTo(end);
        const pose=legacyOutdoorCameraPose(walker,phone,groundRadius(),feet,renderUp,cameraPitch,probe);
@@ -1904,7 +1929,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a93927713e5a5de54c04587b8dfbae79
        // Retain the baseline hub/craft geometry checks alongside static proxies.
        const shortenAgainst=(root:T.Object3D)=>{
          const offset=pose.position.clone().sub(headPoint),length=offset.length();
-@@ -908,11 +1261,19 @@ function animate(now:number) {
+@@ -908,11 +1283,20 @@ function animate(now:number) {
    fitGroundSunShadowDepth(sun);
    if('setSunDirection' in world)world.setSunDirection(sun.position.clone().sub(sun.target.position).normalize().toArray() as Vec3);
    const cutawayFrame=cameraLocalExceptionB&&!overview?committedCutawayFrame:activeTownCutaway&&groundWorld?activeTownCutaway.update({world:groundWorld,camera,feet,up:renderUp,dt,enabled:cameraCutawayB&&!overview,diagnostics:measureCamera}):null;
@@ -1914,9 +1939,10 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a93927713e5a5de54c04587b8dfbae79
    world.npcs.forEach(n=>{n.avatar.animate(elapsed,0,reduced);if(near===n.id){const local=n.anchor.worldToLocal(player.root.position.clone());const yaw=Math.atan2(local.x,local.z);const diff=Math.atan2(Math.sin(yaw-n.avatar.root.rotation.y),Math.cos(yaw-n.avatar.root.rotation.y));n.avatar.root.rotation.y+=diff*(1-Math.exp(-4*dt));}n.beacon.position.y=2.0+(reduced?0:Math.sin(elapsed*2)*.06);n.beacon.visible=state.quest!=='delivered'&&n.id===(state.quest==='available'?'mica':'sol');});
 -  presence.frame(now,dt,walker.up,reduced);
 +  presence.frame(now,dt,walker.up,reduced,waveVisitAllowed(),measureCamera,groundWorld&&garden?{
-+    world:groundWorld,
-+    getModel:({benchId,version})=>garden.objects.some(object=>object.id===benchId&&object.version===version&&
-+      object.kind==='bench'&&object.assetVersion===2)?colony?.savedObjectModel(benchId):undefined,
++    world:groundWorld, garden,
++    getModel:({benchId,version,part})=>garden.objects.some(object=>object.id===benchId&&object.version===version&&
++      (part===undefined ? object.kind==='bench'&&object.assetVersion===2 : object.kind==='structure'))
++      ?colony?.savedObjectModel(benchId):undefined,
 +  }:undefined);
 +  if(measureCamera)renderer.domElement.dataset.localPlayerWave=String(!!humanWave&&playerWaving);
    colony?.updateShadows(feet);
@@ -1925,7 +1951,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a93927713e5a5de54c04587b8dfbae79
    // Opt-in, atomic evidence from this rendered frame. Reading this snapshot can
    // never move the player, steer the camera, or write a saved position.
    if(measureCamera)renderer.domElement.dataset.cameraFrame=JSON.stringify({
-@@ -921,6 +1282,7 @@ function animate(now:number) {
+@@ -921,6 +1305,7 @@ function animate(now:number) {
      head:headPoint.toArray(),eye:camera.position.toArray(),heading:walker.north.toArray(),pitch:cameraPitch,
      up:camera.up.toArray(),forward:camera.getWorldDirection(new T.Vector3()).toArray(),quaternion:camera.quaternion.toArray(),
      facing:walker.facing.toArray(),smoothedHeading,smoothedPitch,arm:resolvedCameraArm,playerVisible:player.root.visible,avatarOpacity,
@@ -1933,7 +1959,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a93927713e5a5de54c04587b8dfbae79
      cameraStrategy:renderer.domElement.dataset.cameraRoom==='outdoors'?'4f0d596-wall-fix':'indoor-2.5d',cutaway:cutawayFrame,
      collision:frameCollision,renderGeometry:frameRenderEvidence,collisionAccepted:frameCollision?true:null,rawEyeClear,exceptionsExplicit,
      avatarBounds:cameraAvatar?.bounds??null,avatarMeshes:cameraAvatar?.meshes??null,
-@@ -928,6 +1290,9 @@ function animate(now:number) {
+@@ -928,6 +1313,9 @@ function animate(now:number) {
    });
    uiTick+=dt;
    if(uiTick>.1) {
@@ -1943,7 +1969,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a93927713e5a5de54c04587b8dfbae79
      renderer.domElement.dataset.publicCounts=JSON.stringify(world.scenery.userData.publicCounts??null);renderer.domElement.dataset.townStats=JSON.stringify(world.scenery.userData.townStats??null);renderer.domElement.dataset.practical=JSON.stringify(practical.stats());if(renderer.domElement.dataset.renderCpuMs!==undefined)renderer.domElement.dataset.lightLevels=JSON.stringify(practical.group.children.filter((o):o is T.Light=>o instanceof T.Light).map(o=>o.userData.fullIntensity?o.intensity/o.userData.fullIntensity:0));renderer.domElement.dataset.textureFormat=worldMaterials().textureFormat;renderer.domElement.dataset.scanFormats=JSON.stringify(worldMaterials().scanStats().map(s=>s.format));
      safeGround.hidden=state?.flight.mode!=='ground'||state?.location?.kind==='interior';safeGround.disabled=!online||sceneLoadingActive();
      renderer.domElement.dataset.appearanceRequired=String(!!state.appearanceRequired);renderer.domElement.dataset.characterVariant=String(player.root.userData.characterVariant);renderer.domElement.dataset.appearance=JSON.stringify(player.root.userData.appearance);
-@@ -964,7 +1329,25 @@ function animate(now:number) {
+@@ -964,7 +1352,25 @@ function animate(now:number) {
      nearResident=!scenePaused&&standing?.grounded&&!near&&!nearDock&&!homeControls?.canEnter&&!teleportStations?.canUse?residents?.nearest(walker.up.toArray() as Vec3,standing.radius)??null:null;
      renderer.domElement.dataset.nearResident=nearResident?.id??'';
      if(speakingResident){if(scenePaused||nearResident?.id!==speakingResident.id)closeResidentConversation();else renderResidentConversation();}
@@ -1957,7 +1983,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a93927713e5a5de54c04587b8dfbae79
 +    const benchText = companion ? 'Sit nearby' : 'Rest on the bench';
 +    delete benchChoice.dataset.benchCompanion;
 +    if (offerBenchChoice) {
-+      benchChoice.dataset.benchRest = bench.id;
++      benchChoice.dataset.benchRest = bench.key;
 +      if (companion) benchChoice.dataset.benchCompanion = companion.residentId;
 +      setText(benchChoice, benchText);
 +    } else delete benchChoice.dataset.benchRest;
@@ -1970,7 +1996,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a93927713e5a5de54c04587b8dfbae79
      if(near){delete action.dataset.residentPrompt;setHTML(action, (state.quest==='available'&&near==='mica'?'Collect the parcel':state.quest==='carrying'&&near==='sol'?'Deliver to Sol':`Talk to ${NPCS[near].name}`)+' <kbd>E</kbd>');setText($('nearby'), near==='mica'?'A little sunshine, ready to go.':'Something’s waiting to grow.');}
      else if(nearResident){
        const language=document.documentElement.lang.startsWith('zh')?'zh':'en';
-@@ -976,6 +1359,26 @@ function animate(now:number) {
+@@ -976,6 +1382,26 @@ function animate(now:number) {
          setText($('nearby'),`${language==='zh'?'小镇居民':'Village resident'} · ${nearResident.role[language]} · ${nearResident.place[language]}`,true);
        }
      }
@@ -1988,7 +2014,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a93927713e5a5de54c04587b8dfbae79
 +    }
 +    else if(bench){
 +      delete action.dataset.residentPrompt;
-+      action.dataset.benchRest=bench.id;
++      action.dataset.benchRest=bench.key;
 +      if (companion) action.dataset.benchCompanion=companion.residentId;
 +      setText(action,benchRest?'Stand up':benchText);
 +      const chinese=document.documentElement.lang.startsWith('zh');
@@ -1997,7 +2023,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a93927713e5a5de54c04587b8dfbae79
      else{delete action.dataset.residentPrompt;setText($('nearby'), '');}
      if(state.quest!=='delivered') {
        const destination=new T.Vector3(...NPCS[state.quest==='available'?'mica':'sol'].position);
-@@ -1030,20 +1433,28 @@ function ensureColony() {
+@@ -1030,20 +1456,28 @@ function ensureColony() {
      confirm:body=>serial(()=>request<Universe>('teleport/station/confirm',body)),
      ghost:addition=>{colony?.previewHome(addition);if(addition){overview=true;setAttribute($('view-mode'),'aria-label','Walking view');setHTML($('view-mode'),'↗ <span>Walking view</span>');}},
      apply:next=>{if(colony?.universe!==next)colony?.accept(next);},notice});
@@ -2028,7 +2054,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..a93927713e5a5de54c04587b8dfbae79
  photoMode=new PhotoMode({renderer,
    ready:()=>!sceneLoadingActive()&&!!walker&&online&&!homeTransition&&!departure&&!colony?.paused,
    flush:async()=>{if(homeInterior?.active){await homeInterior.flush();await homeInterior.flush();}else if(flight?.active)await flight.flush();else await savePosition(true);await queue;},
-@@ -1059,12 +1470,225 @@ photoMode=new PhotoMode({renderer,
+@@ -1059,12 +1493,225 @@ photoMode=new PhotoMode({renderer,
        const bearing=camera.position.clone().normalize();view.position.copy(bearing.multiplyScalar(distance));view.up.copy(walker.north);view.lookAt(target);
      }
      view.updateProjectionMatrix();view.updateMatrixWorld(true);
@@ -3423,7 +3449,7 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..95a781be5a88d9051a71560f3dcb22a1
    }};
  }
 diff --git a/src/server/index.ts b/src/server/index.ts
-index 9321f714cc1187e76b4445145ff9a6722db64e26..4e58a1684a82e9120781d78f4dc77ecd1adb7b2a 100644
+index 9321f714cc1187e76b4445145ff9a6722db64e26..87ab292cf9c3570fffa7885c132413db50280bdb 100644
 --- a/src/server/index.ts
 +++ b/src/server/index.ts
 @@ -1,10 +1,11 @@
@@ -3476,7 +3502,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..4e58a1684a82e9120781d78f4dc77ecd
 +  if(typeof row?.position!=='string'||typeof row.version!=='number')return;
 +  const position:unknown=JSON.parse(row.position);
 +  return validPosition(position)?{position,version:row.version}:undefined;
-+});
++},store.atOrchardBench);
 +// A short lease shares the existing Friends visit decision across heartbeats.
 +// Old clients and worlds with no bound Friends visit never need this check.
 +const waveChecks=new Map<string,{until:number;allowed:Promise<boolean>}>();
@@ -3657,10 +3683,18 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..4e58a1684a82e9120781d78f4dc77ecd
        type = ({ '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg':'image/jpeg', '.jpeg':'image/jpeg','.webp':'image/webp','.ktx2':'image/ktx2','.wasm':'application/wasm','.json':'application/json','.hdr':'image/vnd.radiance' } as Record<string, string>)[extname(path)] ?? 'application/octet-stream';
      }
 diff --git a/src/server/store.ts b/src/server/store.ts
-index 78de6a6d453b52aed7cc7567eac6ad492a624c92..0a679fcba74b10ca6fedb33b0efb56c7e95afc92 100644
+index 78de6a6d453b52aed7cc7567eac6ad492a624c92..aaf6a54fdf24f7536e61e509fe14caa5db50edbf 100644
 --- a/src/server/store.ts
 +++ b/src/server/store.ts
-@@ -187,3 +187,6 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+@@ -1,3 +1,5 @@
++import { orchardBenchSeats } from '../shared/orchard-bench.ts';
++import type { PlayerBenchPose } from '../shared/presence.ts';
+ import { createHash, randomUUID } from 'node:crypto';
+ import { encodeBlueprint, hashInput } from '../shared/blueprint-codec.ts';
+ import { canonicalJson } from '../assets/claude-geometry/core/doc.ts';
+@@ -185,7 +187,10 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+       migrateArrivalHomes(db);
+       migrateTrips(db);
        migrateAppearances(db);
 -      db.exec('PRAGMA user_version=20; COMMIT;');
 +      db.exec(`CREATE TABLE IF NOT EXISTS courtyard_arrivals (
@@ -3668,7 +3702,11 @@ index 78de6a6d453b52aed7cc7567eac6ad492a624c92..0a679fcba74b10ca6fedb33b0efb56c7
 +        route TEXT NOT NULL
 +      ); PRAGMA user_version=${STORE_SCHEMA}; COMMIT;`);
      } catch (error) { db.exec('ROLLBACK'); db.close(); throw error; }
-@@ -210,2 +213,7 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+   }
+   const history = historyStore(db);
+@@ -208,6 +213,11 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+     if (!result) throw new RequestError(401, 'Your session has expired. Reload to start a new visit.');
+     return result;
    };
 +  function enrollArrival(id:string,now:number){
 +    db.prepare('INSERT INTO players(id,position,moved_at) VALUES(?,?,?)').run(id,JSON.stringify(SPAWN),now);
@@ -3676,21 +3714,32 @@ index 78de6a6d453b52aed7cc7567eac6ad492a624c92..0a679fcba74b10ca6fedb33b0efb56c7
 +    appearances.enroll(id);
 +  }
    const state = (id: string): PlayerState => {
-@@ -330,2 +338,6 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+     row(id);const flight=navigation.flight(id);
+     const location=homeEnabled?homes.location(id):undefined;
+@@ -328,14 +338,18 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+     flight(id:string,body:Record<string,unknown>,now=Date.now()){homes.exterior(id,body.visitEpoch);const clean={...body};delete clean.visitEpoch;navigation.checkpoint(id,clean,now);return state(id);},
+     land(id:string,body:Record<string,unknown>,now=Date.now()){homes.exterior(id,body.visitEpoch);const clean={...body};delete clean.visitEpoch;navigation.land(id,clean,now);homes.movedExterior(id);return universe(id);},
      has: (id: string) => Boolean(db.prepare('SELECT id FROM players WHERE id=?').get(id)),
 +    enrollFriendsPlayer(id:string){
 +      if(!integratedWorld||!db.isTransaction)throw new RequestError(409,'Open an integrated world to link Friends.');
 +      enrollArrival(id,Date.now());
 +    },
      /** Establish identity and Hub spawn before any expensive home generation. */
-@@ -336,4 +348,4 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+     createArrival(id:string,now=Date.now()){
+       if(this.has(id))return state(id);
+       if(!integratedWorld)return this.create(id,now);
+       db.exec('BEGIN IMMEDIATE');
        try{
 -        db.prepare('INSERT INTO players(id,position,moved_at) VALUES(?,?,?)').run(id,JSON.stringify(SPAWN),now);
 -        arrivalHomes.enroll(id,now);appearances.enroll(id);db.exec('COMMIT');
 +        enrollArrival(id,now);
 +        db.exec('COMMIT');
        }catch(error){if(db.isTransaction)db.exec('ROLLBACK');throw error;}
-@@ -362,4 +374,7 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+       return state(id);
+     },
+@@ -360,8 +374,11 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+     /** The same arrival as `create`, with the home layout and its station search run on the worker so other
+      * players are answered meanwhile. Every write still happens here, after re-checking what was read: the
       * home, its owner and the new player's place at the door in one transaction, then the station. */
 -    async createPrepared(id: string, now = Date.now(), attempt = 0): Promise<PlayerState> {
 -      const work=heavy;if(!homeEnabled||!work)return this.create(id,now);
@@ -3700,17 +3749,43 @@ index 78de6a6d453b52aed7cc7567eac6ad492a624c92..0a679fcba74b10ca6fedb33b0efb56c7
 +        return this.create(id,now);
 +      }
        const planetId=planets.freshHomePlanet(reservedHomes);reservedHomes.add(planetId);
-@@ -376,3 +391,3 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+       try{
+         const inputs=homes.generationInputs(planetId,id);
+@@ -374,12 +391,12 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+           const door=homes.door(planetId);
+           if(!door)throw new RequestError(409,'The sample home could not be prepared.');
            db.prepare('UPDATE players SET planet_id=?,position=? WHERE id=?').run(planetId,JSON.stringify(door.position),id);
 -          homes.movedExterior(id);db.exec('COMMIT');
 +          homes.movedExterior(id);bind?.();db.exec('COMMIT');
          }catch(error){
-@@ -381,3 +396,3 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+           if(db.isTransaction)db.exec('ROLLBACK');
+           // Rare: the reserved planet was claimed meanwhile. Prepare another one, twice at most.
            if(error instanceof RequestError&&error.status===409&&!this.has(id)){
 -            if(attempt<2)return this.createPrepared(id,now,attempt+1);
 +            if(attempt<2)return this.createPrepared(id,now,attempt+1,bind);
              throw new RequestError(503,BUSY);
-@@ -449,2 +464,9 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+           }
+           throw error;
+@@ -396,6 +413,16 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+     /** Before a landing: only a planet this flight can actually land on is prepared, after the same checks. */
+     async prepareLanding(id:string,body:Record<string,unknown>){if(!heavy)return;homes.exterior(id,body.visitEpoch);const clean={...body};delete clean.visitEpoch;const target=navigation.landingTarget(id,clean);if(target)await prepareWorld(heavy,target);},
+     /** Build a planet's ground now, before anyone is waiting (the harbour at startup). */
++    atOrchardBench(id:string,player:PlayerState,pose:PlayerBenchPose) {
++      if(pose.part===undefined||!player.ground?.grounded)return false;
++      const planet=planets.view(id,player.planetId);
++      if(planet.kind!=='garden'||!planet.claimed)return false;
++      const object=planet.objects.find(item=>item.id===pose.benchId&&item.version===pose.version);
++      if(!object)return false;
++      const world=ground.world(player.planetId);
++      const feet={...player.ground,position:player.position};
++      return orchardBenchSeats(planet,object,world,feet,pose.part).length===1;
++    },
+     warmGround(planetId:string){ground.world(planetId);},
+     character(id: string, value: unknown) {
+       if (!CHARACTERS.includes(value as Character)) throw new RequestError(400, 'Choose one of the three couriers.');
+@@ -447,6 +474,13 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+       homes.movedExterior(id);return universe(id);
+     },
      terrain(id:string,body:Record<string,unknown>){row(id);homes.requireOutside(id);planets.terrain(id,body);return universe(id);},
 +    saveCourtyardArrival(id:string,body:Record<string,unknown>){
 +      homes.exterior(id,body.visitEpoch);
@@ -3720,6 +3795,8 @@ index 78de6a6d453b52aed7cc7567eac6ad492a624c92..0a679fcba74b10ca6fedb33b0efb56c7
 +      return universe(id);
 +    },
      claim(id: string, planetId: unknown) { row(id); planets.claim(id, planetId); if(homeSample){homes.initialise(String(planetId));teleport.ensureHomeStation(String(planetId));} return universe(id); },
+     createObject(id: string, body: Record<string, unknown>) { row(id); homes.requireOutside(id); planets.create(id, body); return universe(id); },
+     updateObject(id: string, body: Record<string, unknown>) { row(id); homes.requireOutside(id); planets.update(id, body); return universe(id); },
 diff --git a/src/shared/town-resident-motion.ts b/src/shared/town-resident-motion.ts
 index 30b342267729476ac36ece59318dd512aa98f329..220d883f09acba1b6517ecd7d996b7b6399fe3c0 100644
 --- a/src/shared/town-resident-motion.ts
@@ -4584,10 +4661,10 @@ index 2d9db89cef799a6eb2825d3dc785a47c72aa7296..ac77442cbb33884f647252b05e911659
 +  }finally{s.close();}
 +});
 diff --git a/src/client/presence.ts b/src/client/presence.ts
-index 1187765030e0e3a2d9971395814fd059c7280402..3cbc81baa8a63fe85be2e71ea0709741eeb84b39 100644
+index 1187765030e0e3a2d9971395814fd059c7280402..76032c61cda15bfa6f0a28263cc7843c7e480335 100644
 --- a/src/client/presence.ts
 +++ b/src/client/presence.ts
-@@ -5,21 +5,100 @@ import * as T from 'three';
+@@ -5,21 +5,104 @@ import * as T from 'three';
  import { courier,PALETTES } from './character.ts';
  import { surfacePoint,surfaceOrientation,groundRadius } from './terrain.ts';
  import { disposeGeometry } from './build-art.ts';
@@ -4598,10 +4675,14 @@ index 1187765030e0e3a2d9971395814fd059c7280402..3cbc81baa8a63fe85be2e71ea0709741
  import { COURIER_LOOK } from './presentation-materials.ts';
  import {applyArtMaterial} from './art-profile.ts';
 -interface Remote {visitor:Visitor;root:T.Group;low:T.Group;body:T.MeshStandardMaterial;avatar:ReturnType<typeof courier>|null;position:T.Vector3;from:T.Vector3;facing:T.Vector3;at:number;speed:number;radius:number;fromRadius:number}
++import {benchPoseKey} from '../shared/presence.ts';
++import {orchardBenchSeats} from '../shared/orchard-bench.ts';
++import type {PlanetView} from '../shared/planets.ts';
 +import {benchSeat,type BenchSeat} from './bench-rest.ts';
 +import type {GroundWorld} from '../shared/physics/world.ts';
 +
 +interface BenchView {
++  garden:PlanetView;
 +  world:GroundWorld;
 +  getModel(pose:PlayerBenchPose):T.Object3D|undefined;
 +}
@@ -4669,7 +4750,7 @@ index 1187765030e0e3a2d9971395814fd059c7280402..3cbc81baa8a63fe85be2e71ea0709741
 +    // The caller's live accepted photo session guards a frozen render while the next
 +    // seat pulse is in flight. Accessible actions and export always require the pose.
 +    const pose = peer?.visitor.benchPose ?? (preview ? seated?.pose : undefined);
-+    if (!peer || !pose || !seated || !peer.visitor.photoPeer || !peer.visitor.grounded ||
++    if (!peer || !pose || pose.part!==undefined || !seated || seated.pose.part!==undefined || !peer.visitor.photoPeer || !peer.visitor.grounded ||
 +        !peer.root.visible || !peer.avatar || seated.weight !== 1 || peer.root.position.distanceTo(seated.seat.position) > .09 ||
 +        seated.pose.benchId !== pose.benchId || seated.pose.version !== pose.version) return;
 +    return { root: peer.root, model: seated.model, seat: seated.seat, pose };
@@ -4677,9 +4758,9 @@ index 1187765030e0e3a2d9971395814fd059c7280402..3cbc81baa8a63fe85be2e71ea0709741
 +  photoBystanders(except:T.Object3D){
 +    return [...this.people.values()].filter(peer=>peer.root!==except&&peer.root.visible).map(peer=>peer.root.position);
 +  }
-+  usesBench(benchId:string,now=performance.now()) {
++  usesBench(key:string,now=performance.now()) {
 +    if(now-this.receivedAt>=PLAYER_BENCH_PRESENCE_MS)return false;
-+    return [...this.people.values()].some(peer=>peer.visitor.benchPose?.benchId===benchId);
++    return [...this.people.values()].some(peer=>peer.visitor.benchPose && benchPoseKey(peer.visitor.benchPose)===key);
 +  }
    clear(){
 +    this.invitation=undefined;
@@ -4691,7 +4772,7 @@ index 1187765030e0e3a2d9971395814fd059c7280402..3cbc81baa8a63fe85be2e71ea0709741
      delete this.canvas.dataset.presencePlanet;delete this.canvas.dataset.visitorRadii;delete this.canvas.dataset.visitorAppearances;
      setText(document.getElementById('presence-summary')!, 'No other visitors nearby.');
    }
-@@ -27,7 +106,7 @@ export class GroundPresence {
+@@ -27,7 +110,7 @@ export class GroundPresence {
      if(ticket.epoch!==this.epoch||ticket.request<=this.accepted||ticket.planetId!==snapshot.planetId)return false;
      this.accepted=ticket.request;
      if(snapshot.planetId!==this.planet){this.clear();this.planet=snapshot.planetId;}
@@ -4700,7 +4781,7 @@ index 1187765030e0e3a2d9971395814fd059c7280402..3cbc81baa8a63fe85be2e71ea0709741
      for(const[id,r]of this.people)if(!ids.has(id)){disposeGeometry(r.root);this.people.delete(id);}
      for(const visitor of snapshot.visitors.slice(0,MAX_NEIGHBOURS)){
        let r=this.people.get(visitor.id);
-@@ -36,30 +115,78 @@ export class GroundPresence {
+@@ -36,30 +119,81 @@ export class GroundPresence {
          const body=applyArtMaterial(new T.MeshStandardMaterial({color:PALETTES[visitor.character],...COURIER_LOOK.surface}));body.userData.ownedResource=true;
          const torso=new T.Mesh(new T.CapsuleGeometry(.19,.64,3,6),body);torso.position.y=.74;low.add(torso);
          const helmet=new T.Mesh(new T.IcosahedronGeometry(.24,1),new T.MeshBasicMaterial({color:'#f3ecdb'}));helmet.position.y=1.39;low.add(helmet);
@@ -4725,7 +4806,7 @@ index 1187765030e0e3a2d9971395814fd059c7280402..3cbc81baa8a63fe85be2e71ea0709741
      if(now-this.receivedAt>PRESENCE_TTL){if(this.people.size)this.clear();return;}
      const ordered=[...this.people.values()].sort((a,b)=>self.angleTo(a.position)-self.angleTo(b.position));let detailed=0,visible=0;
 +    const visibleWaves:string[]=[];
-+    const visibleSeats:{id:string;benchId:string;pose:'sitting'|'seated'|'rising'}[]=[];
++    const visibleSeats:{id:string;benchId:string;part?:number;pose:'sitting'|'seated'|'rising'}[]=[];
      for(const r of ordered){
        const t=Math.min(1,(now-r.at)/PRESENCE_INTERVAL),target=new T.Vector3(...r.visitor.position);r.position.copy(r.from).lerp(target,reduced?1:t).normalize();
        const near=self.angleTo(r.position)*groundRadius(),detail=near<6&&detailed<4;r.root.visible=near<21;if(r.root.visible)visible++;
@@ -4752,7 +4833,7 @@ index 1187765030e0e3a2d9971395814fd059c7280402..3cbc81baa8a63fe85be2e71ea0709741
 +        r.root.position.lerp(seat.seat.position,seat.weight);
 +        r.root.quaternion.slerp(seat.seat.rotation,seat.weight);
 +        r.avatar?.sit(seat.weight);
-+        if(measure)visibleSeats.push({id:r.visitor.id,benchId:seat.pose.benchId,
++        if(measure)visibleSeats.push({id:r.visitor.id,benchId:seat.pose.benchId,...(seat.pose.part!==undefined&&{part:seat.pose.part}),
 +          pose:!r.visitor.benchPose?'rising':seat.weight===1?'seated':'sitting'});
 +      }
      }
@@ -4771,8 +4852,11 @@ index 1187765030e0e3a2d9971395814fd059c7280402..3cbc81baa8a63fe85be2e71ea0709741
 +    if(pose){
 +      const model=benches.getModel(pose);
 +      if(!model||remote.visitor.radius===undefined)return;
-+      if(seat?.model!==model||seat.pose.version!==pose.version){
-+        const anchor=benchSeat(model,{position:remote.visitor.position,radius:remote.visitor.radius},benches.world);
++      if(seat?.model!==model||seat.pose.version!==pose.version||seat.pose.part!==pose.part){
++        const feet={position:remote.visitor.position,radius:remote.visitor.radius};
++        const object=pose.part!==undefined?benches.garden.objects.find(o=>o.id===pose.benchId&&o.version===pose.version):undefined;
++        const anchor=pose.part===undefined?benchSeat(model,feet,benches.world):
++          object&&orchardBenchSeats(benches.garden,object,benches.world,feet,pose.part)[0]?.seat;
 +        if(!anchor)return;
 +        seat={pose,model,seat:anchor,weight:0};
 +      }
@@ -4784,16 +4868,16 @@ index 1187765030e0e3a2d9971395814fd059c7280402..3cbc81baa8a63fe85be2e71ea0709741
 +  }
  }
 diff --git a/src/server/presence.ts b/src/server/presence.ts
-index 2e52112eb2e9bfaa74459f422816437680c265a7..7fe5247c841a4ed445fc690b11fb32f6da2cc009 100644
+index 2e52112eb2e9bfaa74459f422816437680c265a7..e5dac91d2910885fde21dda29776dd9fe6d6ce4c 100644
 --- a/src/server/presence.ts
 +++ b/src/server/presence.ts
-@@ -1,21 +1,51 @@
+@@ -1,21 +1,56 @@
  import { randomUUID } from 'node:crypto';
  import { distance, normalize,validPosition } from '../shared/world.ts';
  import type { PlayerState,Vec3 } from '../shared/world.ts';
 -import { MAX_NEIGHBOURS,MAX_PRESENCE,PRESENCE_TTL } from '../shared/presence.ts';
 -import type { PresenceSnapshot,Visitor } from '../shared/presence.ts';
-+import { isPlayerBenchPose,PLAYER_BENCH_PRESENCE_MS,PLAYER_BENCH_REACH,MAX_NEIGHBOURS,MAX_PRESENCE,PRESENCE_TTL,PLAYER_WAVE_MS,PLAYER_WAVE_REACH } from '../shared/presence.ts';
++import { benchPoseKey,isPlayerBenchPose,PLAYER_BENCH_PRESENCE_MS,PLAYER_BENCH_REACH,MAX_NEIGHBOURS,MAX_PRESENCE,PRESENCE_TTL,PLAYER_WAVE_MS,PLAYER_WAVE_REACH } from '../shared/presence.ts';
 +import type { PlayerBenchPose,PlayerPhotoCommand,PresenceSnapshot,Visitor } from '../shared/presence.ts';
  import { RequestError } from './errors.ts';
 -interface Entry {publicId:string;planetId:string;scope:string;facing:Vec3;seenAt:number}
@@ -4817,13 +4901,18 @@ index 2e52112eb2e9bfaa74459f422816437680c265a7..7fe5247c841a4ed445fc690b11fb32f6
 +const party=(a:Entry,b:Entry,now:number)=>!!a.role&&!!b.role&&a.role.kind!==b.role.kind&&a.role.until>now&&b.role.until>now;
  /** Ephemeral presence has no account rights; positions come from validated saves. */
 -export function presenceStore(state:(id:string)=>PlayerState){
-+export function presenceStore(state:(id:string)=>PlayerState,lookupBench?:BenchLookup){
++export function presenceStore(state:(id:string)=>PlayerState,lookupBench?:BenchLookup,
++  atBenchPart?:(id:string,player:PlayerState,pose:PlayerBenchPose)=>boolean){
    const entries=new Map<string,Entry>();
 -  const sweep=(now:number)=>{for(const[id,e]of entries)if(now-e.seenAt>=PRESENCE_TTL)entries.delete(id);};
 +  const validBench=(player:PlayerState,pose:PlayerBenchPose)=>{
-+    if(player.ground?.grounded!==true)return false;
++    if(pose.part!==undefined||player.ground?.grounded!==true)return false;
 +    const bench=lookupBench?.(player.planetId,pose.benchId);
 +    return bench?.version===pose.version&&distance(player.position,bench.position,player.worldRadius)<=PLAYER_BENCH_REACH;
++  };
++  const validBenchPart=(id:string,player:PlayerState,pose:PlayerBenchPose)=>{
++    return player.flight.mode==='ground'&&player.ground?.grounded===true&&player.location?.kind==='exterior'&&
++      atBenchPart?.(id,player,pose)===true;
 +  };
 +  const photos=presencePhotos();
 +  const leave=(id:string)=>{const entry=entries.get(id);if(entry)photos.clear(entry.publicId);entries.delete(id);};
@@ -4848,7 +4937,7 @@ index 2e52112eb2e9bfaa74459f422816437680c265a7..7fe5247c841a4ed445fc690b11fb32f6
        // A delayed request from the previous planet must not erase a newer visit.
        if(body.planetId!==self.planetId)throw new RequestError(409,'Your surface visit has changed.');
        const inside=self.location?.kind==='interior'?self.location:null,scope=inside?'home:'+inside.buildingId:'exterior';
-@@ -24,17 +54,75 @@ export function presenceStore(state:(id:string)=>PlayerState){
+@@ -24,17 +59,92 @@ export function presenceStore(state:(id:string)=>PlayerState){
        if(Math.abs(radial)>.35)throw new RequestError(400,'Facing must follow the planet surface.');
        const facing=inside?normalize([body.facing[0],0,body.facing[2]]):normalize(body.facing.map((v,i)=>v-radial*self.position[i]) as Vec3);
        if(!entries.has(id)&&entries.size>=MAX_PRESENCE)throw new RequestError(429,'This local presence service is full. Try again shortly.');
@@ -4856,8 +4945,23 @@ index 2e52112eb2e9bfaa74459f422816437680c265a7..7fe5247c841a4ed445fc690b11fb32f6
 +      const previous=entries.get(id),epoch=self.location?.visitEpoch;
 +      const waveClient=isWaveClient(body.waveClient)&&!inside?body.waveClient:undefined;
 +      const sameVisit=previous?.planetId===self.planetId&&previous.scope===scope&&previous.epoch===epoch&&previous.waveClient===waveClient;
-+      const benchPose=waveClient&&role&&isPlayerBenchPose(body.benchPose)&&validBench(self,body.benchPose)
-+        ?body.benchPose:undefined;
++      const wantedBench=isPlayerBenchPose(body.benchPose)?body.benchPose:undefined;
++      const requestedPart=wantedBench?.part!==undefined;
++      let benchPose:PlayerBenchPose|undefined;
++      if(waveClient&&role&&wantedBench){
++        if(requestedPart){
++          const key=benchPoseKey(wantedBench);
++          if(role.until>now&&validBenchPart(id,self,wantedBench)&&
++            ![...entries].some(([other,entry])=>{
++              const occupied=entry.benchPose;
++              if(other===id||entry.planetId!==self.planetId||entry.scope!=='exterior'||
++                !entry.role||entry.role.until<=now||
++                !occupied||occupied.version!==wantedBench.version||benchPoseKey(occupied)!==key)return false;
++              const player=state(other);
++              return player.planetId===self.planetId&&player.location?.visitEpoch===entry.epoch&&validBenchPart(other,player,occupied);
++            }))benchPose=wantedBench;
++        }else if(validBench(self,wantedBench))benchPose=wantedBench;
++      }
 +      const photoClient=waveClient&&role&&body.photoClient===true?true:undefined;
 +      if(previous&&(!sameVisit||!photoClient))photos.clear(previous.publicId);
 +      const entry:Entry={benchPose,publicId:sameVisit?previous.publicId:randomUUID(),planetId:self.planetId,scope,facing,seenAt:now,epoch,waveClient,
@@ -4884,7 +4988,7 @@ index 2e52112eb2e9bfaa74459f422816437680c265a7..7fe5247c841a4ed445fc690b11fb32f6
 +        let seats;
 +        if(seatPeer===e.publicId||seatedInvite){
 +          const mine=entry.benchPose,other=e.benchPose;
-+          if(photoPair&&mine&&other&&mine.benchId!==other.benchId&&validBench(p,other)){
++          if(photoPair&&mine&&other&&mine.part===undefined&&other.part===undefined&&mine.benchId!==other.benchId&&validBench(p,other)){
 +            // Both poses were checked against the installed versions. Also
 +            // measure the chairs themselves, not just the players' feet.
 +            const a=lookupBench?.(self.planetId,mine.benchId),b=lookupBench?.(p.planetId,other.benchId);
@@ -4906,8 +5010,10 @@ index 2e52112eb2e9bfaa74459f422816437680c265a7..7fe5247c841a4ed445fc690b11fb32f6
 +          entry.wave={id:randomUUID(),to:e.publicId,until:now+PLAYER_WAVE_MS};
 +          waveSent={id:entry.wave.id,remainingMs:PLAYER_WAVE_MS};
 +        }
-+        const benchPose=wavePeer&&now-e.seenAt<PLAYER_BENCH_PRESENCE_MS&&e.benchPose&&validBench(p,e.benchPose)
-+          ?e.benchPose:undefined;
++        const remoteBench=e.benchPose;
++        const benchPose=wavePeer&&now-e.seenAt<PLAYER_BENCH_PRESENCE_MS&&remoteBench&&
++          (remoteBench.part===undefined?validBench(p,remoteBench):e.epoch===p.location?.visitEpoch&&validBenchPart(other,p,remoteBench))
++          ?remoteBench:undefined;
 +        const wave=wavePeer&&e.wave?.to===entry.publicId&&e.wave.until>now?
 +          {id:e.wave.id,remainingMs:e.wave.until-now}:undefined;
 +        nearby.push({id:e.publicId,position:p.location?.kind==='interior'?p.location.position:p.position,facing:e.facing,character:p.character,
@@ -4924,32 +5030,37 @@ index 2e52112eb2e9bfaa74459f422816437680c265a7..7fe5247c841a4ed445fc690b11fb32f6
 +      // An expired Friends lease pauses the prompt until the next heartbeat. A
 +      // missing or changed participant clears it. Rendering can delay one pulse.
 +      if(session&&!photoPairs.has(session.peerId))photos.clear(entry.publicId);
-+      return{...(self.location?{scope,visitEpoch:self.location.visitEpoch}:{}),planetId:self.planetId,selfId:entry.publicId,visitors,nearbyCount:nearby.length,ttlMs:PRESENCE_TTL,...(waveSent?{waveSent}:{}),...(photoSession?{photoSession}:{})};
++      return{...(self.location?{scope,visitEpoch:self.location.visitEpoch}:{}),...(requestedPart?{benchPartAccepted:!!benchPose}:{}),planetId:self.planetId,selfId:entry.publicId,visitors,nearbyCount:nearby.length,ttlMs:PRESENCE_TTL,...(waveSent?{waveSent}:{}),...(photoSession?{photoSession}:{})};
      },
    };
  }
 diff --git a/src/shared/presence.ts b/src/shared/presence.ts
-index 7ce04b4e1c61c2007eae5e964e0bb3da7e601336..aecf2d10c8253f91eb99faf1ff29b5d787d4d54b 100644
+index 7ce04b4e1c61c2007eae5e964e0bb3da7e601336..28b560c91984e07d9aff57d5562af373dd300bcc 100644
 --- a/src/shared/presence.ts
 +++ b/src/shared/presence.ts
-@@ -1,4 +1,18 @@
+@@ -1,4 +1,23 @@
  import type { Character,Vec3 } from './world.ts';
  export const PRESENCE_TTL=6000,PRESENCE_INTERVAL=250,MAX_PRESENCE=256,MAX_NEIGHBOURS=16;
 -export interface Visitor {id:string;position:Vec3;facing:Vec3;character:Character;appearance?:import('./appearance.ts').SavedAppearance;radius?:number;grounded?:boolean}
 -export interface PresenceSnapshot {planetId:string;selfId:string;visitors:Visitor[];nearbyCount:number;ttlMs:number;scope?:string;visitEpoch?:number}
 +export const PLAYER_WAVE_MS=1500, PLAYER_WAVE_REACH=3.5;
 +export const PLAYER_BENCH_REACH=1.3, PLAYER_BENCH_PRESENCE_MS=1750;
-+export interface PlayerBenchPose { benchId:string; version:number }
++export interface PlayerBenchPose { benchId:string; version:number; part?:number }
++export function benchPoseKey({benchId,part}:Pick<PlayerBenchPose,'benchId'|'part'>) {
++  return part===undefined?benchId:`${benchId}:${part}`;
++}
 +export function isPlayerBenchPose(value:unknown):value is PlayerBenchPose {
 +  if(!value||typeof value!=='object'||Array.isArray(value))return false;
 +  const pose=value as Record<string,unknown>;
-+  return Object.keys(pose).length===2&&typeof pose.benchId==='string'&&
++  const part=pose.part;
++  return Object.keys(pose).length===(part===undefined?2:3)&&typeof pose.benchId==='string'&&
 +    /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(pose.benchId)&&
-+    typeof pose.version==='number'&&Number.isSafeInteger(pose.version)&&pose.version>=0;
++    typeof pose.version==='number'&&Number.isSafeInteger(pose.version)&&pose.version>=0&&
++    (part===undefined||typeof part==='number'&&Number.isSafeInteger(part)&&part>0);
 +}
 +export const PLAYER_PHOTO_INVITE_MS=18000, PLAYER_PHOTO_ACCEPTED_MS=60000;
 +export type PlayerPhotoCommand = { action:'invite';id:string;seated?:true } | { action:'accept'|'cancel';id:string };
 +export interface PlayerPhotoSession { id:string;peerId:string;host:boolean;accepted:boolean;remainingMs:number;seated?:true }
 +export interface PlayerWave { id:string; remainingMs:number }
 +export interface Visitor {id:string;position:Vec3;facing:Vec3;character:Character;appearance?:import('./appearance.ts').SavedAppearance;radius?:number;grounded?:boolean;wavePeer?:true;wave?:PlayerWave;photoPeer?:true;benchPose?:PlayerBenchPose}
-+export interface PresenceSnapshot {planetId:string;selfId:string;visitors:Visitor[];nearbyCount:number;ttlMs:number;scope?:string;visitEpoch?:number;waveSent?:PlayerWave;photoSession?:PlayerPhotoSession}
++export interface PresenceSnapshot {planetId:string;selfId:string;visitors:Visitor[];nearbyCount:number;ttlMs:number;scope?:string;visitEpoch?:number;benchPartAccepted?:boolean;waveSent?:PlayerWave;photoSession?:PlayerPhotoSession}
