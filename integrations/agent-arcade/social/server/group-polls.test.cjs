@@ -37,6 +37,33 @@ async function pollGroup(t,groupTitle='周日河边小队'){
   return {store,owner,peer,third,guest,direct,group,request,write,api};
 }
 
+test('required supplies stay on the card when a member releases a claimed item',async t=>{
+  const {store,owner,peer,third,group,request,write}=await pollGroup(t,'读书会');
+  const source=store.send(owner,group,{clientId:'readers-meeting',text:'来读书会请带上必需品'});
+  const create={...write(owner,'book-supplies'),sourceMessageId:source.id,title:'读书会准备',requiredItems:['保温壶','纸杯']};
+  const {message}=await request(owner,'/preparations',create);
+  const card=message.preparation,route='/messages/'+message.id+'/preparation';
+  assert.deepEqual(card.requiredItems.map(r=>[r.requiredId,r.item,r.number]),[[1,'保温壶',null],[2,'纸杯',null]]);
+  await request(owner,'/preparations',{...create,requiredItems:['纸杯']},409);
+  const choice=(who,nonce,version,action)=>({...write(who,nonce),expectedVersion:version,requiredId:2,action});
+  const bodies=[choice(peer,'cup-claim-a',card.version,'claim'),choice(third,'cup-claim-b',card.version,'claim')];
+  const people=[peer,third];
+  const results=await Promise.all(people.map((who,i)=>request(who,route,bodies[i],[200,409])));
+  const i=results.findIndex(r=>r.preparation);
+  assert.notEqual(i,-1);assert.equal(results[1-i].error.code,'preparation_changed');
+  const chosen=results[i].preparation;
+  assert.equal(chosen.requiredItems[1].number,people[i]);
+  assert.equal((await request(people[i],route,bodies[i])).preparation.version,chosen.version);
+  const marked=(await request(people[i],route,choice(people[i],'cups-ready',chosen.version,'ready'))).preparation;
+  assert.equal(marked.requiredItems[1].ready,true);
+  await request(people[1-i],route,choice(people[1-i],'foreign-release',marked.version,'release'),409);
+  const freed=(await request(people[i],route,choice(people[i],'cup-release',marked.version,'release'))).preparation;
+  assert.deepEqual(freed.requiredItems,card.requiredItems);
+  const next=(await request(people[1-i],route,choice(people[1-i],'cup-new-owner',freed.version,'claim'))).preparation;
+  assert.equal(next.requiredItems[1].number,people[1-i]);assert.equal(next.entries.length,1);
+  const reread=await request(owner,route+'?account='+owner);assert.deepEqual(reread.preparation,next);
+});
+
 test('group poll messages keep one private choice per voter across reads, retries and membership changes',async t=>{
   const {store,owner,peer,third,guest,group,direct,request,write}=await pollGroup(t);
   const options=['北门蓝色长椅','东桥入口','桥下台阶'];
