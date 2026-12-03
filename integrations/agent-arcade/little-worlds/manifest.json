@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "9dbbc29aea5f6d41f85978c9446b97dc776aef82",
-  "worldTree": "47a4f31e83895b855cda331dbdd8b95eecda1b95",
-  "patchSHA256": "27706dbfb134f948015c04d35fd4d724d9ed42f3907257ded627b3260c5d4339",
+  "worldRevision": "3babec8b63fb0bb572776b5ff85101cb09aadc7f",
+  "worldTree": "8de4757f45871dacd60b26a1d789609b958156ce",
+  "patchSHA256": "5adcdc59305ec183853104bbfc2ed7a09f73e18004761e5bccf200fa13f8c441",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -577,14 +577,14 @@
     {
       "action": "M",
       "path": "src/client/character-sample.ts",
-      "blob": "65eb036530dba7e7948c51c559674cade0324161",
-      "sha256": "14f3697a1d7bcda10bafd244ae620816c0cd700df4b8018a483607b30519588b"
+      "blob": "c8e50f2111fe75c0c8446436796792be566b52d4",
+      "sha256": "b1adb8b38b830793e1a9cb0c728a670d34108d534e23b691e85efa8a706eabc8"
     },
     {
       "action": "M",
       "path": "src/client/character.ts",
-      "blob": "aaa244d299619657e9e2d1426e41338c31bde8f6",
-      "sha256": "3d15fc44a549c6a75a08ac81b65ec88fe34fecdab7d97d4972f8c193bcbba6d0"
+      "blob": "64102329d2d0c57e90f95d03ed90dcce323620e2",
+      "sha256": "77041024bb6a965cdf5e2e295bac37d0757af16ea727e1faa33df23b5e67f058"
     },
     {
       "action": "M",
@@ -667,8 +667,8 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "40cf981787d62f65f77d44235a9d38097691b392",
-      "sha256": "3845ad6ceb1661da30ebc11d763547f1195dc3335330f0ce0130676a941eb9de"
+      "blob": "bee3dab94ac91a877160bae7ba32bbc24aed7b27",
+      "sha256": "ea85a779e92f707f297f37d923368054133af49de9e7890055e1932076ff9235"
     },
     {
       "action": "M",
@@ -739,8 +739,8 @@
     {
       "path": "src/client/presence.ts",
       "action": "M",
-      "blob": "76032c61cda15bfa6f0a28263cc7843c7e480335",
-      "sha256": "2181d89968249a36eecddaa112b80002c6436dd2b976a2a94e62da13a66a0ea6"
+      "blob": "a58db784f8d7d018de7c05fa7734db9d0901f659",
+      "sha256": "005a1504f44d2862209e6b3346ece0ae46bcc92698403f694401dd7e50d0f4fe"
     },
     {
       "action": "M",
