@@ -541,9 +541,10 @@ class SocialStore {
     if(!this.one('SELECT 1 FROM messages WHERE id=? AND chat=? AND id>? AND removed=0',original,chat.id,chat.since))
       fail(409,'reply_unavailable','原消息已移除或不可查看。可取消引用后发送。');
   }
-  requireAttachmentReply(chat,replyTo) {
+  requireAttachmentReply(chat,replyTo,kind) {
     if(replyTo===null)return;
-    if(chat.type!=='group'||!Number.isSafeInteger(replyTo)||replyTo<1)fail(400,'reply_target','请选择当前群的一条原消息');
+    if(!(chat.type==='group'||(kind==='file'&&chat.type==='direct'))||!Number.isSafeInteger(replyTo)||replyTo<1)
+      fail(400,'reply_target','请选择当前会话的一条原消息');
     this.requireReplyTarget(chat,replyTo);
   }
   recordAttachmentReply(message,replyTo) {
@@ -701,7 +702,7 @@ class SocialStore {
   sendFile(a,id,file,expectedRevision,replyTo=null) {
     const chat=this.humanAttachmentAccess(a,id,'file');
     if(chat.membershipRevision!==expectedRevision)fail(409,'file_session','群成员身份已变化，请重新选择文件');
-    this.requireAttachmentReply(chat,replyTo);
+    this.requireAttachmentReply(chat,replyTo,'file');
     const old=this.one('SELECT * FROM messages WHERE chat=? AND sender=? AND nonce=?',id,a,file.clientId);
     if(old){
       const saved=this.one('SELECT name,digest,original FROM message_files LEFT JOIN message_replies USING(message) WHERE message=?',old.id);
