@@ -1220,6 +1220,11 @@ function showReplyTarget() {
   const row=id&&visibleHistory().find(row=>row.id===id);
   holder.querySelector('span').textContent=!id?'':removedMessages.has(id)?'原消息已移除':
     row?'回复 '+row.sender.displayName+' · '+[...row.text].slice(0,80).join(''):'已选原消息，发送时附上引用';
+  if(!row?.removed&&!removedMessages.has(id)&&row?.attachment?.type==='image'&&!row.attachment.sticker&&!row.attachment.drawing&&directAiPeer(conversation)){
+    const guide=row.sender.kind==='human'&&!conversation.sharedRole?
+      '要看图，请打开这张原图，点「问 AI」核对角色和授权。':'可用文字描述想问的细节。';
+    holder.querySelector('span').textContent+='。普通回复不发送画面。'+guide;
+  }
 }
 const visitFriendPlanet=$('#visit-friend-planet');
 visitFriendPlanet?.addEventListener('click',async()=>{
