@@ -468,3 +468,7 @@ button.message-quote { display:block; width:100%; font:inherit; color:inherit; b
 .direct-shared-files .group-shared-file {display:grid;gap:4px;min-width:0}
 .direct-shared-files .group-shared-file p {margin:0;overflow-wrap:anywhere}
 .direct-shared-files .group-shared-file button {justify-self:start;margin-top:4px;min-height:44px}
+
+.file-delivery-list {list-style:none;margin:0;padding:0}
+.file-delivery-list li {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.6rem;align-items:center;padding:.5rem 0;border-bottom:1px solid var(--line)}
+.file-delivery-count {display:block;margin-top:.3rem}
