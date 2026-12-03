@@ -29,6 +29,54 @@ function client(base) {
   };
 }
 
+test('announcement reminders reach only currently pending members of the selected revision',async t=>{
+  const actor=await consentFixture(t,{});
+  const owner=await actor('notice_owner'),zhou=await actor('notice_zhou'),chen=await actor('notice_chen');
+  for(const [number,session] of [['notice_zhou',zhou],['notice_chen',chen]]){
+    const {request}=await owner('/friend-requests',{number});
+    await session('/friend-requests/'+request.id+'/accept',{});
+  }
+  const title='换书小组';
+  const {conversation:{id}}=await owner('/groups',{title,memberNumbers:['notice_zhou','notice_chen']});
+  const group='/groups/'+id, path=group+'/announcement';
+  const messages='/conversations/'+id+'/messages';
+  const before=await owner(messages);
+  const save=async revision=>(await owner(path,{action:'save',expectedAccount:'notice_owner',revision,text:'换书改到北门'})).announcement.revision;
+  const inbox=async(session,number)=>(await session('/announcement-reminders?account='+number)).items;
+  const acknowledge=async(session,number)=>{
+    const {announcement,membershipRevision}=await session(path);
+    await session(path,{action:'acknowledge',expectedAccount:number,revision:announcement.revision,membershipRevision});
+  };
+  let revision=await save(null);
+  await acknowledge(zhou,'notice_zhou');
+  const remind=()=>owner(path,{action:'remind',expectedAccount:'notice_owner',revision});
+  assert.deepEqual(await inbox(chen,'notice_chen'),[]);
+  for(const result of await Promise.all([remind(),remind()])){
+    assert.deepEqual(Object.keys(result).sort(),['announcement','canManage','pending']);
+    assert.equal(result.pending,1);
+  }
+  assert.deepEqual(await inbox(chen,'notice_chen'),[{chatId:id,groupTitle:title,revision}]);
+  assert.deepEqual(await inbox(zhou,'notice_zhou'),[]);
+  await chen('/announcement-reminders?account=notice_zhou',undefined,409);
+  await chen(path,{action:'remind',expectedAccount:'notice_chen',revision},403);
+  await acknowledge(chen,'notice_chen');
+  assert.equal((await owner(path)).pending,0);
+  assert.deepEqual(await inbox(chen,'notice_chen'),[]);
+  assert.deepEqual((await owner(messages)).messages,before.messages);
+  revision=await save(revision);
+  await remind();
+  const stale=revision;
+  revision=await save(revision);
+  assert.deepEqual(await inbox(chen,'notice_chen'),[]);
+  await owner(path,{action:'remind',expectedAccount:'notice_owner',revision:stale},409);
+  await remind();
+  await chen(group+'/leave',{});
+  await owner(group+'/members',{memberNumbers:['notice_chen']});
+  assert.deepEqual(await inbox(chen,'notice_chen'),[]);
+  await owner(path,{action:'withdraw',expectedAccount:'notice_owner',revision});
+  assert.deepEqual(await inbox(zhou,'notice_zhou'),[]);
+});
+
 test('authorized AI direct messages are isolated, durable and idempotent across two accounts',async t=>{
   const {createServer:mockServer}=require('node:http');
   const {createDeepSeekProvider}=require('./ai-deepseek.cjs');
