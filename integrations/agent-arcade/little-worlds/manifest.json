@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "7af89f03efedd652eb3074da1c38e2da12f89fce",
-  "worldTree": "e2dc9cb52c3ea3e76c69107c84e033b408497c50",
-  "patchSHA256": "014ccc2149281eb74bda14bfb0cadb10756d26473bbb5d706de3c83b897a1700",
+  "worldRevision": "2b2b9e52439c7f373098a37938070fe51cbea548",
+  "worldTree": "94d8e2c93d79b886557ffdb5b292293f711f4d6d",
+  "patchSHA256": "435cb357d855775b72460660ababc61dc2af370cc22e7c11982b9484926f6c20",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -649,14 +649,14 @@
     {
       "action": "A",
       "path": "src/client/courtyard-recommendation-controls.ts",
-      "blob": "b37c8f584a2b5447334e17b136da01c2da717092",
-      "sha256": "33b46625947c01883fed4290eed665ef6c8a3015d473ded1d3caebef644e6043"
+      "blob": "79e7e99be33c3237ea76dad09c4950ad085d004d",
+      "sha256": "042a7e9bcd4f75cc52685a4030c5c84ff59c348d2ffb7d1e86c4174329480b45"
     },
     {
       "action": "A",
       "path": "src/client/courtyard-recommendation.css",
-      "blob": "8e1896cdc7a5132cf776141ba1ffc53d4385f31b",
-      "sha256": "dee62ab66a0730a5edba13344a49bc9a94980a63718e1707c004937799843eb0"
+      "blob": "6302e13d7a5518102d4e381d59facdfc9aacce4d",
+      "sha256": "7291b011dccfb0cd309e3a416b35a199bb9400fedc0553233a7df1be53a2b83d"
     },
     {
       "action": "A",
@@ -721,8 +721,8 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "26ce6e75f49e0ca33bb8ab5f9edba98fbd345576",
-      "sha256": "dd094ffca2198e1995c76ece74469c7a10632479540b08e7b833b7e7394129be"
+      "blob": "5e7dc660cc71d97a2960c94bd367d74a511a986e",
+      "sha256": "f8434b2cf73129959d0b1351a819cc5ea65c9ead301dad345008efddbcc58123"
     },
     {
       "action": "M",
@@ -913,8 +913,8 @@
     {
       "action": "A",
       "path": "src/client/visitor-courtyard-radio.ts",
-      "blob": "bc81fcac04ff2c3d0728dcf8db6919795a505be5",
-      "sha256": "f707418c0fcbcde7f18af28e54f5e7053c5eb62eb99d55e7deb3db99df32901a"
+      "blob": "151435b0cabf0bbfa67cd06819a2f4e694b79555",
+      "sha256": "ba94abf79b7a1f1ba8eb80b8be6a78d8252fd269fb2cf1dfba755a1d09ca5461"
     },
     {
       "path": "src/client/visitor-flower-bouquet.css",
@@ -973,8 +973,8 @@
     {
       "action": "M",
       "path": "src/client/world-guide.ts",
-      "blob": "b1854bdaeae7517bfc542a57be7b90c6ac9b76ff",
-      "sha256": "d2f008553985b37a6f4c3306481eab8f303c1f9f8adaf3aac10a60821dec006e"
+      "blob": "1bce241c6e33dec6d52706d5488c0bb2330468f2",
+      "sha256": "5048d50f9e47ef00051c070d0b5ef806365ef95c10a02b2c703da077c026b105"
     },
     {
       "action": "A",
@@ -1009,8 +1009,8 @@
     {
       "action": "A",
       "path": "src/server/courtyard-recommendation.ts",
-      "blob": "a42450e0b2fc8fe9128611e2ec34ac5723865d94",
-      "sha256": "c44599f6150773d90949d0e6f843a9f20f3967432cda8f9cd39b0ef1b93487d5"
+      "blob": "aff302193119cebb594531eea8a0cd1ce1881b56",
+      "sha256": "4de3220fef161e4eb6081df3a17de9c00022d5da70f833fa09b8f32764720dd8"
     },
     {
       "action": "A",
@@ -1027,8 +1027,8 @@
     {
       "action": "M",
       "path": "src/server/index.ts",
-      "blob": "2c8040f72606b333b106dd4a392c912444c7ed0d",
-      "sha256": "db28c0d62bdcc37959c88bd90729bdedd7040b1ac2591de6af1a6e8d18bc864d"
+      "blob": "dbdb0d9b13ccba099e01a27a0a6d17c81c50db62",
+      "sha256": "eb5dcf739c26f361bd3a162fd46e70e0f31445aeb7ec36b9dfc8f439bbdfe5d0"
     },
     {
       "action": "A",
@@ -1063,8 +1063,8 @@
     {
       "action": "M",
       "path": "src/server/store.ts",
-      "blob": "f8b7c2e40ce715b1b6f9556197d25f9c5d89cdf8",
-      "sha256": "7d6429ca4ad9d295ca18e998afdc7aa10f0ec6d2062e2f2993a7c8d52921a37f"
+      "blob": "4c189cb5f86277ce01aa8d9c11ecdbed4babbc9b",
+      "sha256": "adc87a80771a6a98e279ccae8430b6cf635eb5fad86a849f9f548003086d8464"
     },
     {
       "action": "A",
@@ -1087,8 +1087,8 @@
     {
       "action": "A",
       "path": "src/shared/courtyard-recommendation.ts",
-      "blob": "9319e06fb1187f88433110c7e0430d329893e3b3",
-      "sha256": "376ef5fbe11ac507c25edd3c0a35ccacc25ce0dd7d567f85fe2d1b5f7054d079"
+      "blob": "a0a50b3016e4288061c095c77b76e6a264bb0000",
+      "sha256": "5365223c523b36a10accd8031acea0bbc7acb648961047af8b263f9b17570d9c"
     },
     {
       "action": "A",

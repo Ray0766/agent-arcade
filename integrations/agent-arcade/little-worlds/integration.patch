@@ -1592,7 +1592,7 @@ index 7a870819b29ebed6159a71a69de0600400265e76..bf706cd6fa139b03cabbd15bbdea1995
 +  language = saved === 'en' || saved === 'zh' ? saved : fallback;
    document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'en';
 diff --git a/src/client/main.ts b/src/client/main.ts
-index 0639a7b2e636be2963ca2599618308f12632025a..26ce6e75f49e0ca33bb8ab5f9edba98fbd345576 100644
+index 0639a7b2e636be2963ca2599618308f12632025a..5e7dc660cc71d97a2960c94bd367d74a511a986e 100644
 --- a/src/client/main.ts
 +++ b/src/client/main.ts
 @@ -26,14 +26,25 @@ import { mountOnboarding } from './onboarding.ts';
@@ -1805,7 +1805,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..26ce6e75f49e0ca33bb8ab5f9edba98f
 +    !worldGuide.active&&!worldGuide.talking&&canSceneInput();
 +  courtyardRecommendationButton.hidden=!plaqueButton;
 +  if (plaqueButton && recommendation) {
-+    const label=recommendationName(recommendation.kind,zh);
++    const label=recommendationName(recommendation.kind,zh,recommendation.track);
 +    if (courtyardRecommendationButton.textContent!==label) courtyardRecommendationButton.textContent=label;
 +  }
 +  villagePolish.frame({planetId:activePlanet,radius:activeRadius,quality:getQualityProfile().id,home:state?.home,visible,reducedMotion:reduced,time:elapsed,courtyard:courtyard??ownerCourtyard,courtyardName,recommendationLabel});
@@ -1831,7 +1831,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..26ce6e75f49e0ca33bb8ab5f9edba98f
    renderer.domElement.dataset.tutorialStep=tutorial?.step?.kind??'';
    renderer.domElement.dataset.tutorialRoute=JSON.stringify(tutorialRoute.diagnostics);
    renderer.domElement.dataset.villagePolish=JSON.stringify(villagePolish.diagnostics);
-@@ -470,6 +598,16 @@ function prepareSurface(planet:PlanetView){
+@@ -470,6 +598,25 @@ function prepareSurface(planet:PlanetView){
  }
  configureGround();
  const player = courier('clay');scene.add(player.root);
@@ -1839,7 +1839,16 @@ index 0639a7b2e636be2963ca2599618308f12632025a..26ce6e75f49e0ca33bb8ab5f9edba98f
 +const watering = new VisitorWatering(scene, interaction, () => { mouseLook?.release(); clearInput(); },
 +  scope => courtyardStampCard.watered(scope));
 +const courtyardRadio = new VisitorCourtyardRadio(interaction, music, trackSelect =>
-+  !!courtyardRadioScope() && canUseCourtyardRadio(trackSelect));
++  !!courtyardRadioScope() && canUseCourtyardRadio(trackSelect), async () => {
++    const scope = courtyardRadioScope();
++    if (!scope?.guest) return;
++    const current = await request<Universe>('universe');
++    const planet = current.currentPlanet;
++    if (scope.key === courtyardRadioScope()?.key && !planet.mine && planet.id === activePlanet &&
++      current.player.planetId === planet.id && current.player.flight.mode === 'ground' &&
++      current.player.location?.kind === 'exterior' && current.player.location.visitEpoch === state.location?.visitEpoch)
++      return planet.courtyardRecommendation;
++  });
 +
 +const releaseVisitorView = () => { mouseLook?.release(); clearInput(); };
 +const bouquet = new VisitorFlowerBouquet(interaction, player.root, releaseVisitorView, () => leafHands.clear());
@@ -1848,7 +1857,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..26ce6e75f49e0ca33bb8ab5f9edba98f
  // The same head/coat/shoulder/satchel/parcel set as the independent upper-body
  // framing contract. Bounds follow the actual current animation, including yaw.
  const cameraUpperMeshes:T.Mesh[]=[];
-@@ -538,14 +676,23 @@ function resize() { if(photoMode?.capturing)return;qualityApplyPending=false;ren
+@@ -538,14 +685,23 @@ function resize() { if(photoMode?.capturing)return;qualityApplyPending=false;ren
  window.addEventListener('resize',resize);resize();
  function clearInput() { keys.clear();joy.set(0,0);$('stick').style.transform='';target=null;pointerStart=null;mouseLook?.release(); }
  window.addEventListener('blur',clearInput);
@@ -1874,7 +1883,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..26ce6e75f49e0ca33bb8ab5f9edba98f
    }
  });
  window.addEventListener('keyup',event=>keys.delete(event.key.toLowerCase()));
-@@ -573,9 +720,9 @@ function probeParkedCamera(start:T.Vector3,end:T.Vector3,radius:number){
+@@ -573,9 +729,9 @@ function probeParkedCamera(start:T.Vector3,end:T.Vector3,radius:number){
  let pointerStart: {x:number;y:number;lastX:number;lastY:number;dragged:boolean} | null=null;
  const lookButton=$<HTMLButtonElement>('mouse-look');let lookMode='ready',lookHint='';
  function paintLookHint(){const hint=lookMode==='locked'?'Mouse to look · Esc for cursor':lookMode==='pending'?'Starting mouse look…':lookMode==='drag'?'Drag to look · click here to retry mouse look':'Click to look · WASD to walk';if(hint!==lookHint){lookHint=hint;setText(lookButton,hint);}}
@@ -1886,7 +1895,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..26ce6e75f49e0ca33bb8ab5f9edba98f
  const mouseLook=createMouseLook({element:renderer.domElement,canLook:()=>canLook()&&!overview,move:turnLook,released:()=>{clearInput();flight?.clear();},changed:mode=>{
    renderer.domElement.dataset.mouseLook=mode;
    lookMode=mode;paintLookHint();
-@@ -584,7 +731,7 @@ lookButton.onclick=()=>{clearInput();mouseLook?.request();lookButton.blur();};
+@@ -584,7 +740,7 @@ lookButton.onclick=()=>{clearInput();mouseLook?.request();lookButton.blur();};
  renderer.domElement.addEventListener('pointerdown',e=> {
    if(!canSceneInput()||e.button!==0)return;
    if(mouseLook.locked())return;
@@ -1895,7 +1904,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..26ce6e75f49e0ca33bb8ab5f9edba98f
    pointerStart={x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY,dragged:false};renderer.domElement.setPointerCapture(e.pointerId);
  });
  renderer.domElement.addEventListener('pointermove',e=>{
-@@ -597,7 +744,12 @@ renderer.domElement.addEventListener('pointercancel',()=>pointerStart=null);
+@@ -597,7 +753,12 @@ renderer.domElement.addEventListener('pointercancel',()=>pointerStart=null);
  renderer.domElement.addEventListener('lostpointercapture',()=>pointerStart=null);
  renderer.domElement.addEventListener('pointerup',e=> {
    const released=pointerStart;pointerStart=null;
@@ -1909,7 +1918,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..26ce6e75f49e0ca33bb8ab5f9edba98f
    raycaster.setFromCamera(new T.Vector2(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1),renderCamera());
    const hit=raycaster.intersectObject(world.globe)[0];
    if(hit) {target=logicalNormal(hit.point.normalize());destinationRing.position.copy(surfacePoint(target,.05));destinationRing.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),surfaceNormal(target));}
-@@ -698,15 +850,204 @@ async function interact() {
+@@ -698,15 +859,204 @@ async function interact() {
      player.greet(elapsed);
    }catch(error){failed(error);}finally{busy=false;action.disabled=false;}
  }
@@ -2118,7 +2127,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..26ce6e75f49e0ca33bb8ab5f9edba98f
  },PRESENCE_INTERVAL);
  // A first visit the server could not prepare yet is retried a few times, then left to the player.
  const arrival={failures:0,next:0,stopped:false};
-@@ -721,18 +1062,84 @@ setInterval(async()=>{
+@@ -721,18 +1071,85 @@ setInterval(async()=>{
    if(online || busy || physicsMismatch || stateLoader.pending) return;
    if(!state&&(arrival.stopped||Date.now()<arrival.next))return;
    try {
@@ -2151,6 +2160,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..26ce6e75f49e0ca33bb8ab5f9edba98f
 +  const radioReady = !!radioScope && canUseCourtyardRadio(courtyardRadio.trackControl);
 +  courtyardRadio.setVisit(radioScope?.key ?? null, radioReady, radioScope?.guest);
 +  if (radioScope && garden && groundWorld && standing) {
++    courtyardRadio.setRecommendation(radioScope.guest ? garden.courtyardRecommendation : undefined);
 +    courtyardRadio.frame({world:groundWorld, pose:standing, objects:garden.objects, getModel:id=>colony?.savedObjectModel(id)},radioReady);
 +  }
 +  if (measureCamera) renderer.domElement.dataset.courtyardRadio = JSON.stringify(courtyardRadio.snapshot());
@@ -2207,7 +2217,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..26ce6e75f49e0ca33bb8ab5f9edba98f
    if(qualityApplyPending&&!photoMode?.capturing)resize();
    observeQualityFrame(now-previous,{ready:!!walker&&!worldPending&&!homeInterior?.preparing,foreground:!document.hidden,paused:photoPaused||homeTransition||!!document.querySelector('dialog[open]')||document.body.matches('.workshop-open,.shipyard-open,.history-open,.terrain-workshop-open')});
    const dt=Math.min((now-previous)/1000,.05);previous=now;elapsed+=dt;
-@@ -767,7 +1174,8 @@ function animate(now:number) {
+@@ -767,7 +1184,8 @@ function animate(now:number) {
      if(t>=1){ship.position.copy(departure.base);world.parked.animate(0,false);departure=null;flight.presentation=false;void flight.startTravel();document.body.classList.remove('departing');delete renderer.domElement.dataset.departure;}return;
    }
    if(flight?.active){$('boarding-prompt').hidden=true;flight.frame(dt,now,renderer);readyWelcome();if(now>noticeUntil)$('notice').hidden=true;return;}
@@ -2217,7 +2227,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..26ce6e75f49e0ca33bb8ab5f9edba98f
    const paused=scenePaused||!!document.activeElement?.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"])');
    homeControls?.frame(walker.up.toArray() as Vec3,groundRadius(),!paused);
    let x=joy.x+Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'));
-@@ -779,7 +1187,7 @@ function animate(now:number) {
+@@ -779,7 +1197,7 @@ function animate(now:number) {
    // A rejected isolated pose must not let unrendered motion reach the save
    // timer. Only this synchronous frame's new movement can be rolled back.
    if(groundWorld&&standing){
@@ -2226,7 +2236,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..26ce6e75f49e0ca33bb8ab5f9edba98f
        physicsClock=Math.min(.05,physicsClock+dt);
        while(physicsClock>=FIXED_STEP&&motionPending.length<MAX_PATH_STEPS){
          physicsClock-=FIXED_STEP;const before=standing;
-@@ -798,8 +1206,47 @@ function animate(now:number) {
+@@ -798,8 +1216,47 @@ function animate(now:number) {
    }
    destinationRing.visible=!!target;
    const feet=walker.up.clone().multiplyScalar(standing?.radius??groundPose(walker.up.toArray() as Vec3,groundField()).radius);
@@ -2276,7 +2286,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..26ce6e75f49e0ca33bb8ab5f9edba98f
    const renderUp=surfaceNormal(walker.up);
    const hub=activePlanet==='hub',phone=innerWidth<600;
    const headPoint=feet.clone().addScaledVector(renderUp,1.35);
-@@ -854,6 +1301,7 @@ function animate(now:number) {
+@@ -854,6 +1311,7 @@ function animate(now:number) {
    const frameCollision:CameraFrameCertificate['diagnostics']|null=null,rawEyeClear:boolean|null=null,exceptionsExplicit=false;
    const frameRenderEvidence:CameraRenderFrame|null=null;
    if(overview){
@@ -2284,7 +2294,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..26ce6e75f49e0ca33bb8ab5f9edba98f
      avatarOcclusion.restore();
      const buildFrame=colony?.building?buildCameraFrame(renderUp,walker.north,groundRadius(),camera.fov,innerWidth,innerHeight,$('builder').getBoundingClientRect()):null;
      const pose=buildFrame??cameraPose(walker,phone,true,groundRadius());
-@@ -866,12 +1314,13 @@ function animate(now:number) {
+@@ -866,12 +1324,13 @@ function animate(now:number) {
      const room=indoorRoomView.room;
      renderer.domElement.dataset.cameraRoom=room?.id??'outdoors';
      if(room){
@@ -2299,7 +2309,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..26ce6e75f49e0ca33bb8ab5f9edba98f
        // Retain the baseline hub/craft geometry checks alongside static proxies.
        const shortenAgainst=(root:T.Object3D)=>{
          const offset=pose.position.clone().sub(headPoint),length=offset.length();
-@@ -882,8 +1331,24 @@ function animate(now:number) {
+@@ -882,8 +1341,24 @@ function animate(now:number) {
          raycaster.far=Infinity;
        };
        if(hub)shortenAgainst(world.scenery);shortenAgainst(world.parked.root);
@@ -2325,7 +2335,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..26ce6e75f49e0ca33bb8ab5f9edba98f
        camera.up.copy(renderUp);camera.position.lerp(pose.position,reduced?1:1-Math.exp(-7*dt));camera.quaternion.slerp(poseCamera.quaternion,reduced?1:1-Math.exp(-8*dt));
        // Recheck the interpolated eye as in 4f0d596, preserving its view quaternion.
        camera.position.copy(clipLegacyCameraBoom(headPoint,camera.position,probe));
-@@ -908,11 +1373,15 @@ function animate(now:number) {
+@@ -908,11 +1383,15 @@ function animate(now:number) {
    fitGroundSunShadowDepth(sun);
    if('setSunDirection' in world)world.setSunDirection(sun.position.clone().sub(sun.target.position).normalize().toArray() as Vec3);
    const cutawayFrame=cameraLocalExceptionB&&!overview?committedCutawayFrame:activeTownCutaway&&groundWorld?activeTownCutaway.update({world:groundWorld,camera,feet,up:renderUp,dt,enabled:cameraCutawayB&&!overview,diagnostics:measureCamera}):null;
@@ -2342,7 +2352,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..26ce6e75f49e0ca33bb8ab5f9edba98f
    // Opt-in, atomic evidence from this rendered frame. Reading this snapshot can
    // never move the player, steer the camera, or write a saved position.
    if(measureCamera)renderer.domElement.dataset.cameraFrame=JSON.stringify({
-@@ -921,6 +1390,7 @@ function animate(now:number) {
+@@ -921,6 +1400,7 @@ function animate(now:number) {
      head:headPoint.toArray(),eye:camera.position.toArray(),heading:walker.north.toArray(),pitch:cameraPitch,
      up:camera.up.toArray(),forward:camera.getWorldDirection(new T.Vector3()).toArray(),quaternion:camera.quaternion.toArray(),
      facing:walker.facing.toArray(),smoothedHeading,smoothedPitch,arm:resolvedCameraArm,playerVisible:player.root.visible,avatarOpacity,
@@ -2350,7 +2360,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..26ce6e75f49e0ca33bb8ab5f9edba98f
      cameraStrategy:renderer.domElement.dataset.cameraRoom==='outdoors'?'4f0d596-wall-fix':'indoor-2.5d',cutaway:cutawayFrame,
      collision:frameCollision,renderGeometry:frameRenderEvidence,collisionAccepted:frameCollision?true:null,rawEyeClear,exceptionsExplicit,
      avatarBounds:cameraAvatar?.bounds??null,avatarMeshes:cameraAvatar?.meshes??null,
-@@ -928,6 +1398,8 @@ function animate(now:number) {
+@@ -928,6 +1408,8 @@ function animate(now:number) {
    });
    uiTick+=dt;
    if(uiTick>.1) {
@@ -2359,7 +2369,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..26ce6e75f49e0ca33bb8ab5f9edba98f
      renderer.domElement.dataset.publicCounts=JSON.stringify(world.scenery.userData.publicCounts??null);renderer.domElement.dataset.townStats=JSON.stringify(world.scenery.userData.townStats??null);renderer.domElement.dataset.practical=JSON.stringify(practical.stats());if(renderer.domElement.dataset.renderCpuMs!==undefined)renderer.domElement.dataset.lightLevels=JSON.stringify(practical.group.children.filter((o):o is T.Light=>o instanceof T.Light).map(o=>o.userData.fullIntensity?o.intensity/o.userData.fullIntensity:0));renderer.domElement.dataset.textureFormat=worldMaterials().textureFormat;renderer.domElement.dataset.scanFormats=JSON.stringify(worldMaterials().scanStats().map(s=>s.format));
      safeGround.hidden=state?.flight.mode!=='ground'||state?.location?.kind==='interior';safeGround.disabled=!online||sceneLoadingActive();
      renderer.domElement.dataset.appearanceRequired=String(!!state.appearanceRequired);renderer.domElement.dataset.characterVariant=String(player.root.userData.characterVariant);renderer.domElement.dataset.appearance=JSON.stringify(player.root.userData.appearance);
-@@ -964,7 +1436,25 @@ function animate(now:number) {
+@@ -964,7 +1446,25 @@ function animate(now:number) {
      nearResident=!scenePaused&&standing?.grounded&&!near&&!nearDock&&!homeControls?.canEnter&&!teleportStations?.canUse?residents?.nearest(walker.up.toArray() as Vec3,standing.radius)??null:null;
      renderer.domElement.dataset.nearResident=nearResident?.id??'';
      if(speakingResident){if(scenePaused||nearResident?.id!==speakingResident.id)closeResidentConversation();else renderResidentConversation();}
@@ -2386,7 +2396,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..26ce6e75f49e0ca33bb8ab5f9edba98f
      if(near){delete action.dataset.residentPrompt;setHTML(action, (state.quest==='available'&&near==='mica'?'Collect the parcel':state.quest==='carrying'&&near==='sol'?'Deliver to Sol':`Talk to ${NPCS[near].name}`)+' <kbd>E</kbd>');setText($('nearby'), near==='mica'?'A little sunshine, ready to go.':'Something’s waiting to grow.');}
      else if(nearResident){
        const language=document.documentElement.lang.startsWith('zh')?'zh':'en';
-@@ -976,6 +1466,26 @@ function animate(now:number) {
+@@ -976,6 +1476,26 @@ function animate(now:number) {
          setText($('nearby'),`${language==='zh'?'小镇居民':'Village resident'} · ${nearResident.role[language]} · ${nearResident.place[language]}`,true);
        }
      }
@@ -2413,7 +2423,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..26ce6e75f49e0ca33bb8ab5f9edba98f
      else{delete action.dataset.residentPrompt;setText($('nearby'), '');}
      if(state.quest!=='delivered') {
        const destination=new T.Vector3(...NPCS[state.quest==='available'?'mica':'sol'].position);
-@@ -1030,15 +1540,17 @@ function ensureColony() {
+@@ -1030,15 +1550,17 @@ function ensureColony() {
      confirm:body=>serial(()=>request<Universe>('teleport/station/confirm',body)),
      ghost:addition=>{colony?.previewHome(addition);if(addition){overview=true;setAttribute($('view-mode'),'aria-label','Walking view');setHTML($('view-mode'),'↗ <span>Walking view</span>');}},
      apply:next=>{if(colony?.universe!==next)colony?.accept(next);},notice});
@@ -2433,7 +2443,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..26ce6e75f49e0ca33bb8ab5f9edba98f
    });
    mountOnboarding({findShip:()=>worldGuide.findShip(),read:()=>colony?.universe?{universe:colony.universe,mode:state.flight.mode,building:colony.building,nearDock,online:online&&colony.syncing}:null});
    tutorial=mountTutorial({read:tutorialContext,retryHome:async()=>{const next=await serial(()=>request<PlayerState>('arrival/retry',{}));accept(next);tutorial?.frame(tutorialContext());}});
-@@ -1059,12 +1571,36 @@ photoMode=new PhotoMode({renderer,
+@@ -1059,12 +1581,36 @@ photoMode=new PhotoMode({renderer,
        const bearing=camera.position.clone().normalize();view.position.copy(bearing.multiplyScalar(distance));view.up.copy(walker.north);view.lookAt(target);
      }
      view.updateProjectionMatrix();view.updateMatrixWorld(true);
@@ -3230,7 +3240,7 @@ index fb01ffaebf2bdb880563ee0e1fdbbc7a26ddaae6..f18a5dd6ff659caa6912fa5b4f404896
      root.visible = input.visible !== false;
      details.visible = input.quality === 'beautiful' && diagnostics.detailTriangles > 0;
 diff --git a/src/client/world-guide.ts b/src/client/world-guide.ts
-index f533e71cfc73d2be94e83498c99214dc9d9a3057..b1854bdaeae7517bfc542a57be7b90c6ac9b76ff 100644
+index f533e71cfc73d2be94e83498c99214dc9d9a3057..1bce241c6e33dec6d52706d5488c0bb2330468f2 100644
 --- a/src/client/world-guide.ts
 +++ b/src/client/world-guide.ts
 @@ -6,21 +6,73 @@ import type { GroundWorld } from '../shared/physics/world.ts';
@@ -3476,7 +3486,7 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..b1854bdaeae7517bfc542a57be7b90c6
 +    el('courtyard').hidden=!canGuideToCourtyard;
 +    el('courtyard').textContent=courtyardName[lang];
 +    el('courtyard').setAttribute('aria-pressed',String(selected==='courtyard'));
-+    const recommendedName = recommendation ? recommendationName(recommendation.kind, zh) : '';
++    const recommendedName = recommendation ? recommendationName(recommendation.kind, zh, recommendation.track) : '';
 +    el('recommendation').hidden = !recommendation;
 +    el('recommendation').textContent = (zh ? '房主推荐 · ' : 'From your host · ') + recommendedName;
 +    el('recommendation').setAttribute('aria-pressed',String(selected==='recommendation'));
@@ -3740,7 +3750,7 @@ index f533e71cfc73d2be94e83498c99214dc9d9a3057..b1854bdaeae7517bfc542a57be7b90c6
    }};
  }
 diff --git a/src/server/index.ts b/src/server/index.ts
-index 9321f714cc1187e76b4445145ff9a6722db64e26..2c8040f72606b333b106dd4a392c912444c7ed0d 100644
+index 9321f714cc1187e76b4445145ff9a6722db64e26..dbdb0d9b13ccba099e01a27a0a6d17c81c50db62 100644
 --- a/src/server/index.ts
 +++ b/src/server/index.ts
 @@ -1,10 +1,10 @@
@@ -3811,7 +3821,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..2c8040f72606b333b106dd4a392c9124
  // New homes, station searches and other planets' ground are prepared on a worker thread, so one
  // player's arrival never holds everyone else's movement and presence. The harbour is built now,
  // before the server takes requests.
-@@ -53,25 +89,117 @@ const server = createServer(async (req, res) => {
+@@ -53,25 +89,120 @@ const server = createServer(async (req, res) => {
    try {
      const url = new URL(req.url ?? '/', 'http://localhost');
      if (url.pathname === '/healthz') { send(200, { ok: true, profile:homeSample?'home-sample':store.integratedWorld?'integrated':'legacy-test' }); return; }
@@ -3926,7 +3936,10 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..2c8040f72606b333b106dd4a392c9124
 +            throw error;
 +          });
 +          if(access==='friend'){
-+            const courtyardRecommendation = store.courtyardRecommendation(planet);
++            const current = store.state(id);
++            const courtyardRecommendation = current.planetId === planet.id && current.flight.mode === 'ground' &&
++              current.location?.kind === 'exterior' && current.location.visitEpoch === universe.player.location?.visitEpoch
++              ? store.courtyardRecommendation(planet) : undefined;
 +            send(200,{...universe,currentPlanet:{...planet,courtyardBedPalettes:store.courtyardBedPalettes(planet.id),...(courtyardRecommendation && {courtyardRecommendation})}});return;
 +          }
 +        }
@@ -3934,7 +3947,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..2c8040f72606b333b106dd4a392c9124
        }
        if (url.pathname === '/api/blueprints' && req.method === 'GET') {
          if (!id || !store.has(id)) throw new RequestError(401, 'Reload to reconnect your visit.');
-@@ -95,12 +223,13 @@ const server = createServer(async (req, res) => {
+@@ -95,12 +226,13 @@ const server = createServer(async (req, res) => {
        if (!rate || now - rate.start > 10_000) limits.set(id, { start: now, count: 1 });
        else if (++rate.count > 90) throw new RequestError(429, 'A little too fast. Try again in a moment.');
        const bodyLimit = ['/api/blueprints/save','/api/home/save'].includes(url.pathname) ? BLUEPRINT_BODY_LIMIT : 2048;
@@ -3954,7 +3967,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..2c8040f72606b333b106dd4a392c9124
        auditContext=url.pathname.startsWith('/api/guide/')?{}:body;
        if(!['/api/appearance','/api/arrival/retry'].includes(url.pathname))store.requireAppearance(id);
        if(url.pathname==='/api/guide/ask'){
-@@ -128,7 +257,10 @@ const server = createServer(async (req, res) => {
+@@ -128,7 +260,10 @@ const server = createServer(async (req, res) => {
        else if(url.pathname==='/api/objects/undo')send(200,store.undoObject(id,body));
        else if(url.pathname==='/api/terrain/apply')send(200,store.terrain(id,body));
        else if(url.pathname==='/api/ship/save')send(200,store.saveShip(id,body));
@@ -3966,7 +3979,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..2c8040f72606b333b106dd4a392c9124
        else if (url.pathname === '/api/appearance') send(200,store.appearance(id,body));
        else if (url.pathname === '/api/character') send(200, store.character(id, body.character));
        else if (url.pathname === '/api/move') {
-@@ -141,6 +273,9 @@ const server = createServer(async (req, res) => {
+@@ -141,6 +276,9 @@ const server = createServer(async (req, res) => {
        else if(url.pathname==='/api/trip/change')send(200,store.changeTrip(id,body));
        else if(url.pathname==='/api/trip/finish'){const u=await store.finishTrip(id,body);presence.leave(id);send(200,u);}
        else if(url.pathname==='/api/planets/rename')send(200,store.renamePlanet(id,body));
@@ -3976,7 +3989,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..2c8040f72606b333b106dd4a392c9124
        else if (url.pathname === '/api/flight/takeoff') {const result=store.takeoff(id,body);presence.leave(id);send(200,result);}
        else if (url.pathname === '/api/flight/checkpoint') send(200,store.flight(id,body));
        else if (url.pathname === '/api/flight/land') {await store.prepareLanding(id,body);const result=store.land(id,body);presence.leave(id);send(200,result);}
-@@ -168,7 +303,7 @@ const server = createServer(async (req, res) => {
+@@ -168,7 +306,7 @@ const server = createServer(async (req, res) => {
        type = 'text/html; charset=utf-8';
      } else {
        const path = resolve(root, '.' + decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname));
@@ -3986,7 +3999,7 @@ index 9321f714cc1187e76b4445145ff9a6722db64e26..2c8040f72606b333b106dd4a392c9124
        type = ({ '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg':'image/jpeg', '.jpeg':'image/jpeg','.webp':'image/webp','.ktx2':'image/ktx2','.wasm':'application/wasm','.json':'application/json','.hdr':'image/vnd.radiance' } as Record<string, string>)[extname(path)] ?? 'application/octet-stream';
      }
 diff --git a/src/server/store.ts b/src/server/store.ts
-index 78de6a6d453b52aed7cc7567eac6ad492a624c92..f8b7c2e40ce715b1b6f9556197d25f9c5d89cdf8 100644
+index 78de6a6d453b52aed7cc7567eac6ad492a624c92..4c189cb5f86277ce01aa8d9c11ecdbed4babbc9b 100644
 --- a/src/server/store.ts
 +++ b/src/server/store.ts
 @@ -1,3 +1,8 @@
@@ -4027,23 +4040,25 @@ index 78de6a6d453b52aed7cc7567eac6ad492a624c92..f8b7c2e40ce715b1b6f9556197d25f9c
    const state = (id: string): PlayerState => {
      row(id);const flight=navigation.flight(id);
      const location=homeEnabled?homes.location(id):undefined;
-@@ -284,6 +299,15 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+@@ -284,6 +299,17 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
        return 'ready';
      },
    });
 +  function readRecommendation(planet: PlanetView) {
-+    const objectId = recommendations.current(planet.id);
-+    if (!objectId) return;
++    const sign = recommendations.current(planet.id);
++    if (!sign) return;
++    const objectId = sign.object_id;
 +    const world = ground.world(planet.id);
 +    if (planet.revision !== world.revision) return;
 +    const recommendation = courtyardRecommendation(planet, world, objectId);
 +    if (!recommendation) recommendations.discard(planet.id, objectId);
-+    return recommendation ?? undefined;
++    return recommendation ? { ...recommendation, ...(sign.version && { version: sign.version }),
++      ...(recommendation.kind === 'radio' && sign.track && { track: sign.track }) } : undefined;
 +  }
    const universe = (id: string) => {
      // A home from before teleport stations gets its one placement attempt while its owner stands there.
      const owned=homeEnabled?planets.owned(id):null;
-@@ -291,7 +315,10 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+@@ -291,7 +317,10 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
        if(heavy)void prepareStation(heavy,owned).catch(error=>console.error('Station preparation deferred:',error instanceof Error?error.message:error));
        else teleport.ensureHomeStation(owned);
      }
@@ -4055,7 +4070,7 @@ index 78de6a6d453b52aed7cc7567eac6ad492a624c92..f8b7c2e40ce715b1b6f9556197d25f9c
    };
    return {
      db, state, universe, migrationBackup, homeSample, integratedWorld,
-@@ -328,14 +355,18 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+@@ -328,14 +357,18 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
      flight(id:string,body:Record<string,unknown>,now=Date.now()){homes.exterior(id,body.visitEpoch);const clean={...body};delete clean.visitEpoch;navigation.checkpoint(id,clean,now);return state(id);},
      land(id:string,body:Record<string,unknown>,now=Date.now()){homes.exterior(id,body.visitEpoch);const clean={...body};delete clean.visitEpoch;navigation.land(id,clean,now);homes.movedExterior(id);return universe(id);},
      has: (id: string) => Boolean(db.prepare('SELECT id FROM players WHERE id=?').get(id)),
@@ -4076,7 +4091,7 @@ index 78de6a6d453b52aed7cc7567eac6ad492a624c92..f8b7c2e40ce715b1b6f9556197d25f9c
        }catch(error){if(db.isTransaction)db.exec('ROLLBACK');throw error;}
        return state(id);
      },
-@@ -360,8 +391,11 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+@@ -360,8 +393,11 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
      /** The same arrival as `create`, with the home layout and its station search run on the worker so other
       * players are answered meanwhile. Every write still happens here, after re-checking what was read: the
       * home, its owner and the new player's place at the door in one transaction, then the station. */
@@ -4090,7 +4105,7 @@ index 78de6a6d453b52aed7cc7567eac6ad492a624c92..f8b7c2e40ce715b1b6f9556197d25f9c
        const planetId=planets.freshHomePlanet(reservedHomes);reservedHomes.add(planetId);
        try{
          const inputs=homes.generationInputs(planetId,id);
-@@ -374,12 +408,12 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+@@ -374,12 +410,12 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
            const door=homes.door(planetId);
            if(!door)throw new RequestError(409,'The sample home could not be prepared.');
            db.prepare('UPDATE players SET planet_id=?,position=? WHERE id=?').run(planetId,JSON.stringify(door.position),id);
@@ -4105,26 +4120,32 @@ index 78de6a6d453b52aed7cc7567eac6ad492a624c92..f8b7c2e40ce715b1b6f9556197d25f9c
              throw new RequestError(503,BUSY);
            }
            throw error;
-@@ -447,6 +481,46 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
+@@ -447,6 +483,52 @@ export function openStore(path: string, options: { homeSample?: boolean; integra
        homes.movedExterior(id);return universe(id);
      },
      terrain(id:string,body:Record<string,unknown>){row(id);homes.requireOutside(id);planets.terrain(id,body);return universe(id);},
 +    hasCourtyardRecommendation:(planetId:string)=>!!recommendations.current(planetId),
 +    courtyardRecommendation:readRecommendation,
 +    setCourtyardRecommendation(id:string, body:Record<string,unknown>) {
-+      const { planetId, objectId, expectedObjectId, expectedRevision } = body;
++      const { planetId, objectId, expectedObjectId, expectedRevision, expectedVersion, track } = body;
 +      if (typeof planetId !== 'string' || planets.owned(id) !== planetId)
 +        throw new RequestError(403,'Only the planet owner can change the courtyard recommendation.');
-+      if (Object.keys(body).some(key=>!['planetId','objectId','expectedObjectId','expectedRevision','visitEpoch'].includes(key)) ||
-+          !(objectId === null || typeof objectId === 'string') || !(expectedObjectId === null || typeof expectedObjectId === 'string') ||
++      if (Object.keys(body).some(key=>!['planetId','objectId','expectedObjectId','expectedRevision','visitEpoch','expectedVersion','track'].includes(key)) ||
++          (('track' in body) !== ('expectedVersion' in body)) ||
++          !(expectedVersion === undefined || expectedVersion === null || typeof expectedVersion === 'string') ||
++          !(track === undefined || track === null || track === 'garden-steps' || track === 'evening-bells') ||
++          !(objectId === null || (typeof objectId === 'string' && objectId.length > 0)) || !(expectedObjectId === null || typeof expectedObjectId === 'string') ||
 +          !Number.isSafeInteger(body.expectedRevision)) throw new RequestError(400,'Choose a saved courtyard destination.');
 +      homes.exterior(id,body.visitEpoch);
 +      if (row(id).planet_id !== planetId || navigation.flight(id).mode !== 'ground')
 +        throw new RequestError(409,'Land on your home planet first.');
 +      const planet = planets.view(id,planetId);
-+      if (objectId && !courtyardRecommendation(planet,ground.world(planetId),objectId))
++      const destination = objectId && courtyardRecommendation(planet,ground.world(planetId),objectId);
++      if (objectId && !destination)
 +        throw new RequestError(409,'No safe route to this destination. Choose another courtyard item.');
-+      recommendations.save(planetId,Number(expectedRevision),expectedObjectId,objectId);
++      if (track && (!destination || destination.kind !== 'radio'))
++        throw new RequestError(400,'Choose a radio before adding a song.');
++      recommendations.save(planetId,Number(expectedRevision),expectedObjectId,objectId,expectedVersion,track ?? null);
 +      return universe(id);
 +    },
 +    courtyardBedPalettes:(planetId:string)=>bedPalettes.list(planetId),
