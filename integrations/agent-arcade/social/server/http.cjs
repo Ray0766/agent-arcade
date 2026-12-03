@@ -22,7 +22,8 @@ const {createAiGroup} = require('./ai-group.cjs');
 const {createAiFeed} = require('./ai-feed.cjs');
 
 const {createAiProactive} = require('./ai-proactive.cjs');
-const {readFileUpload}=require('./file-upload.cjs');
+const {readFileBatch,readFileUpload}=require('./file-upload.cjs');
+const {fileBatchScope,sendFileBatch}=require('./file-batch.cjs');
 const {readImageUpload,readAvatarUpload,readFeedPostUpload} = require('./image-upload.cjs');
 const {bundledSticker,bundledStickerOptions}=require('./bundled-stickers.cjs');
 const {readVoiceUpload} = require('./voice-upload.cjs');
@@ -399,6 +400,18 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
         const page=groupSharedFiles(store,account,chat,url.searchParams,message==='direct-files');
         res.setHeader('Content-Type','application/json; charset=utf-8');
         return res.end(JSON.stringify(page));
+      }
+      if(collection==='conversations'&&parts.length===3&&action==='file-batches'&&req.method==='POST'){
+        const account=current(store,req),revision=req.headers['x-social-member-revision'],nonce=req.headers['x-social-client-id'];
+        if(req.headers['x-social-account']!==account)fail(409,'file_session','账号已切换，请重新打开私聊');
+        if(typeof nonce!=='string'||!/^[A-Za-z0-9_-]{8,100}$/.test(nonce))fail(400,'client_id','文件重试编号无效');
+        if(req.headers['x-social-reply-to']!==undefined)fail(400,'reply_target','批量交付不支持引用');
+        const scope=fileBatchScope(store,account,chat,revision);
+        const files=await readFileBatch(req);
+        if(current(store,req)!==account)fail(409,'file_session','账号已切换，请重新打开私聊');
+        const result=store.transaction(()=>sendFileBatch(store,account,chat,revision,scope.peerRevision,nonce,files));
+        res.setHeader('Content-Type','application/json; charset=utf-8');
+        return res.end(JSON.stringify(result));
       }
       if(collection==='conversations'&&parts.length===3&&action==='files'&&req.method==='POST'){
         const account=current(store,req);
