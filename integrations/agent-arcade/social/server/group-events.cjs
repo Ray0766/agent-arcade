@@ -3,12 +3,18 @@
 const {fail,groupEventPrefix}=require('./store.cjs');
 const {createHash}=require('node:crypto');
 
-function checkWriter(store,account,chatId,body){
-  if(body.expectedAccount!==account)fail(409,'event_session','账号已切换，请重新打开群聊');
+function requireEventMember(store,account,chatId,expectedAccount,revision){
+  if(expectedAccount!==account)fail(409,'event_session','账号已切换，请重新打开群聊');
   const chat=store.group(account,chatId);
-  if(body.membershipRevision!==chat.membershipRevision)fail(409,'event_session','成员身份已变化，请重新打开群聊');
+  if(revision!==chat.membershipRevision)fail(409,'event_session','成员身份已变化，请重新打开群聊');
   if(store.user(account).kind!=='human')fail(403,'event_human_only','请用真人群成员账号操作');
+  return chat;
+}
+
+function checkWriter(store,account,chatId,body){
+  const chat=requireEventMember(store,account,chatId,body.expectedAccount,body.membershipRevision);
   if(typeof body.clientId!=='string'||!/^[A-Za-z0-9_-]{8,100}$/u.test(body.clientId))fail(400,'client_id','重试编号无效');
+  return chat;
 }
 
 function singleLine(input,limit){
@@ -52,8 +58,39 @@ function createEvent(store,account,chatId,body){
   return {message:{...message,event}};
 }
 
+const visibleRegistrations=`SELECT m.id,e.chat AS chatId,c.title AS groupName,m.body,
+      coalesce(edit.starts_at,e.starts_at) AS startsAt,coalesce(edit.time_zone,e.time_zone) AS timeZone,
+      coalesce(edit.location,e.location) AS location,cancellation.cancelled_at AS cancelledAt,
+      cancellation.message IS NOT NULL AS cancelled
+    FROM group_event_attendees a
+    JOIN members viewer ON viewer.chat=a.chat AND viewer.account=a.account
+    JOIN group_message_events e ON e.message=a.message AND e.chat=a.chat
+    JOIN messages m ON m.id=e.message AND m.chat=e.chat
+    JOIN chats c ON c.id=e.chat AND c.type='group'
+    LEFT JOIN group_event_edits edit ON edit.message=e.message
+    LEFT JOIN group_event_cancellations cancellation ON cancellation.message=e.message
+    WHERE a.account=? AND m.id>viewer.since AND m.removed=0`;
+
+function currentAttendanceReview(store,account,chat,message,event){
+  const {title,startsAt,location}=event;
+  const target={id:message,chatId:chat.id,groupName:chat.title,title,startsAt,timeZone:event.timeZone??null,location};
+  const rows=store.all(`SELECT id,chatId,groupName,body,startsAt,timeZone,location FROM (${visibleRegistrations})
+    WHERE cancelled=0 AND startsAt=? AND id<>? ORDER BY id`,account,startsAt,message);
+  const conflicts=rows.map(({body,...row})=>({...row,title:body.slice(groupEventPrefix.length)}));
+  const review=createHash('sha256').update(JSON.stringify([account,chat.membershipRevision,target,event.editRevision,conflicts])).digest('hex');
+  return {target,conflicts,review};
+}
+
+function attendanceReview(store,account,chatId,message,params){
+  const chat=requireEventMember(store,account,chatId,params.get('account'),params.get('membershipRevision'));
+  const event=store.eventSummaries(account,chatId,[message])[message];
+  if(!event)fail(404,'unknown_event','这项群活动已不可查看');
+  requireOpen(event);
+  return currentAttendanceReview(store,account,chat,message,event);
+}
+
 function setAttendance(store,account,chatId,message,body){
-  checkWriter(store,account,chatId,body);
+  const chat=checkWriter(store,account,chatId,body);
   if(typeof body.attending!=='boolean')fail(400,'event_invalid','请选择参加或取消报名');
   const event=store.eventSummaries(account,chatId,[message])[message];
   if(!event)fail(404,'unknown_event','这项群活动已不可查看');
@@ -64,6 +101,11 @@ function setAttendance(store,account,chatId,message,body){
     return {event};
   }
   requireOpen(event);
+  if(body.attending&&!event.myAttending){
+    const {conflicts,review}=currentAttendanceReview(store,account,chat,message,event);
+    if((conflicts.length||body.attendanceReview!==undefined)&&body.attendanceReview!==review)
+      fail(409,'event_attendance_conflict','请核对同一时刻的活动，再决定是否参加');
+  }
   store.run('INSERT INTO group_event_attendance_receipts(account,nonce,message,attending) VALUES(?,?,?,?)',
     account,body.clientId,message,requested);
   if(event.myAttending===body.attending)return {event};
@@ -230,18 +272,7 @@ function myUpcomingEvents(store,account,params){
   registerEventDayReader(store.db);
   const now=new Date().toISOString();
   const rows=store.all(`WITH upcoming AS (
-    SELECT m.id,e.chat AS chatId,c.title AS groupName,m.body,
-      coalesce(edit.starts_at,e.starts_at) AS startsAt,coalesce(edit.time_zone,e.time_zone) AS timeZone,
-      coalesce(edit.location,e.location) AS location,cancellation.cancelled_at AS cancelledAt,
-      cancellation.message IS NOT NULL AS cancelled
-    FROM group_event_attendees a
-    JOIN members viewer ON viewer.chat=a.chat AND viewer.account=a.account
-    JOIN group_message_events e ON e.message=a.message AND e.chat=a.chat
-    JOIN messages m ON m.id=e.message AND m.chat=e.chat
-    JOIN chats c ON c.id=e.chat AND c.type='group'
-    LEFT JOIN group_event_edits edit ON edit.message=e.message
-    LEFT JOIN group_event_cancellations cancellation ON cancellation.message=e.message
-    WHERE a.account=? AND m.id>viewer.since AND m.removed=0
+    ${visibleRegistrations}
   )
   SELECT *,cancelled=0 AND startsAt<=? AS startedToday FROM upcoming
   WHERE (cancelled=1 OR startsAt>? OR same_group_event_day(startsAt,?,timeZone))
@@ -254,4 +285,4 @@ function myUpcomingEvents(store,account,params){
   return {events,next:rows.length>limit?{afterStartsAt:last.startsAt,afterId:last.id,afterCancelled:Number(Boolean(last.cancelledAt))}:null};
 }
 
-module.exports={changeReminders,createEvent,setAttendance,editEvent,setArrival,cancelEvent,myUpcomingEvents};
+module.exports={attendanceReview,changeReminders,createEvent,setAttendance,editEvent,setArrival,cancelEvent,myUpcomingEvents};
