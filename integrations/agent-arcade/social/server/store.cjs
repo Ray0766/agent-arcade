@@ -767,20 +767,24 @@ class SocialStore {
       UNION ALL
       SELECT m.id,0 AS mentioned,1 AS replied,0 AS reacted
       FROM members viewer
-      JOIN chats c ON c.id=viewer.chat AND c.type='group'
+      JOIN chats c ON c.id=viewer.chat
       JOIN messages original ON original.chat=c.id AND original.id>viewer.since AND original.sender=viewer.account
       JOIN message_replies link ON link.original=original.id
       JOIN messages m ON m.id=link.message AND m.chat=c.id
       JOIN users author ON author.number=m.sender AND author.kind='human'
       WHERE $mode IN ('all','replies') AND viewer.account=$account AND m.id<$before AND ($target IS NULL OR m.id=$target)
         AND m.id>viewer.since AND m.removed=0 AND original.removed=0 AND m.sender<>$account
+        AND (c.type='group' OR (c.type='direct'
+          AND ((c.first_user=$account AND c.second_user=m.sender)
+            OR (c.second_user=$account AND c.first_user=m.sender))
+          AND EXISTS(SELECT 1 FROM users me WHERE me.number=$account AND me.kind='human')))
       UNION ALL
       SELECT DISTINCT id,0,0,1 FROM reaction_people
     ), recent AS (
       SELECT id,max(mentioned) AS mentioned,max(replied) AS replied,max(reacted) AS reacted
       FROM candidates GROUP BY id ORDER BY id DESC LIMIT $limit
     )
-    SELECT m.id,m.chat AS chatId,c.title AS groupTitle,m.body AS text,
+    SELECT m.id,m.chat AS chatId,c.type AS chatType,c.title AS groupTitle,m.body AS text,
       CASE WHEN recent.reacted=0 THEN m.created END AS createdAt,
       u.name AS sender,u.number AS senderNumber,recent.mentioned,recent.replied,
       CASE WHEN recent.reacted=1 THEN (SELECT json_group_array(json_object('number',number,'name',name,'emoji',emoji)
