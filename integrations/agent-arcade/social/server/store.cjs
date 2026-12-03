@@ -69,6 +69,10 @@ class SocialStore {
     this.db = new DatabaseSync(filename);
     const oldVoiceTable=this.one("SELECT 1 FROM sqlite_schema WHERE name='message_voices' AND type='table'");
     this.db.exec(fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));
+    const hasFeedQuestion=()=>this.one("SELECT 1 FROM pragma_table_info('messages') WHERE name='feed_question_post'");
+    if(!hasFeedQuestion())this.transaction(()=>{
+      if(!hasFeedQuestion())this.db.exec('ALTER TABLE messages ADD COLUMN feed_question_post INTEGER REFERENCES friend_posts(id) ON DELETE SET NULL');
+    });
     if(this.one('PRAGMA user_version').user_version===0)this.transaction(()=>{
       if(oldVoiceTable)this.db.exec(`
         ALTER TABLE message_voices RENAME TO message_voices_v0;
@@ -372,6 +376,36 @@ class SocialStore {
   readFriendPostRow(viewer,id) {
     return isPostId(id)&&this.one(`${feedAuthors} SELECT ${feedPostProjection} ${feedAuthorPosts}
       WHERE p.id=$id AND ${feedPostVisible}`,{$viewer:viewer,$includeOthers:1,$id:id});
+  }
+  privateFeedQuestion(account,postId,expectedAccount){
+    if(expectedAccount!==account)fail(409,'feed_session','账号已切换，请重新打开动态');
+    const post=this.visibleFriendPost(account,postId);
+    const author=post?.author;
+    const direct=author?.kind==='human'&&author.number!==account&&this.user(account).kind==='human'&&
+      this.direct(account,author.number);
+    if(!direct)fail(404,'unknown_post','这条动态无法在好友私聊中查看');
+    const chat=this.writableChat(account,direct.id);
+    return {account,postId:post.id,chatId:chat.id,author:this.user(author.number),membershipRevision:chat.membershipRevision};
+  }
+  sendFeedQuestion(account,chatId,body){
+    if(!Number.isSafeInteger(body.postId)||body.postId<1)fail(400,'feed_request','请选择原动态');
+    const preview=this.privateFeedQuestion(account,body.postId,body.expectedAccount);
+    if(preview.chatId!==chatId||preview.membershipRevision!==body.membershipRevision)
+      fail(409,'feed_session','好友关系已变化，请重新打开动态');
+    return this.send(account,chatId,{text:body.text,clientId:body.clientId},undefined,body.postId);
+  }
+  readFeedQuestion(account,chatId,messageId,expectedAccount){
+    if(expectedAccount!==account)fail(409,'feed_session','账号已切换，请重新打开私聊');
+    const chat=this.access(account,chatId);
+    const row=chat.type==='direct'&&!chat.friendRemoved&&this.one(`SELECT feed_question_post AS post,sender
+      FROM messages WHERE chat=? AND id=? AND id>? AND removed=0 AND feed_question_post IS NOT NULL`,
+      chatId,messageId,chat.since);
+    if(!row)fail(404,'unknown_post','这条动态已无法查看');
+    const author=chat.first_user===row.sender?chat.second_user:chat.first_user;
+    const post=this.readFriendPost(account,row.post);
+    if(post.author.number!==author||this.direct(row.sender,author)?.id!==chatId)
+      fail(404,'unknown_post','这条动态已无法查看');
+    return {account,post};
   }
   readFriendPost(viewer,id) {
     const row=this.readFriendPostRow(viewer,id);
@@ -679,6 +713,7 @@ class SocialStore {
     const webResults=!r.removed&&r.nonce.startsWith('ai-reply-')&&
       this.one('SELECT sources FROM message_web_results WHERE message=?',r.id)?.sources;
     return {id:r.id, conversationId:r.chat, sender:this.messagePerson(r.sender), clientId:r.nonce,
+      ...(!r.removed&&r.feed_question_post!=null&&{feedQuestion:true}),
       ...(webResults&&{webResults:JSON.parse(webResults)}),
       text:r.removed ? '[已移除]' : image?(drawing!==null?'[AI 绘图]':label?'[表情图]':'[图片]'):voice?'[语音]':file?'[文件] '+file.name:r.body,
       createdAt:r.created, removed:Boolean(r.removed),
@@ -1111,7 +1146,7 @@ class SocialStore {
       {id:row.id,name:row.name,text:row.text}]));
     return messages.map(message=>quotes.has(message.id)?{...message,quote:quotes.get(message.id)}:message);
   }
-  send(a,id,body,onInsert) {
+  send(a,id,body,onInsert,feedQuestionPost=null) {
     const chat = this.writableChat(a,id);
     if (typeof body.clientId !== 'string' || !/^[a-zA-Z0-9_-]{8,100}$/.test(body.clientId)) fail(400,'client_id','消息重试编号无效');
     // Only a trusted AI sender may add a brief delivery note to the original reply.
@@ -1124,7 +1159,7 @@ class SocialStore {
     if (old) {
       const oldMention=this.one('SELECT account FROM message_mentions WHERE message=?',old.id)?.account??null;
       const previous=this.one('SELECT original FROM message_replies WHERE message=?',old.id)?.original??null;
-      if (old.id <= chat.since || old.body !== text || oldMention!==mentionAccount || previous!==original) fail(409,'message_conflict','此编号已被使用');
+      if (old.id <= chat.since || old.body !== text || old.feed_question_post!==feedQuestionPost || oldMention!==mentionAccount || previous!==original) fail(409,'message_conflict','此编号已被使用');
       return this.message(old);
     }
     if(original!==null&&!this.one('SELECT 1 FROM messages WHERE id=? AND chat=? AND id>? AND removed=0',original,id,chat.since))
@@ -1132,7 +1167,8 @@ class SocialStore {
     if(mentionAccount&&(chat.type!=='group'||this.user(a).kind!=='human'||
        !this.one('SELECT 1 FROM members WHERE chat=? AND account=?',id,mentionAccount)))
       fail(403,'mention_unavailable','点名对象需要是当前群成员');
-    const row = this.run('INSERT INTO messages(chat,sender,nonce,body,created) VALUES(?,?,?,?,?)',id,a,body.clientId,text,now());
+    const row = this.run('INSERT INTO messages(chat,sender,nonce,body,created,feed_question_post) VALUES(?,?,?,?,?,?)',
+      id,a,body.clientId,text,now(),feedQuestionPost);
     if(original!==null)this.run('INSERT INTO message_replies(message,original) VALUES(?,?)',row.lastInsertRowid,original);
     if(mentionAccount)this.run('INSERT INTO message_mentions VALUES(?,?)',row.lastInsertRowid,mentionAccount);
     const message=this.message(this.one('SELECT * FROM messages WHERE id=?',row.lastInsertRowid));

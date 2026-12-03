@@ -205,6 +205,7 @@ CREATE VIEW IF NOT EXISTS active_feed_friendships AS
 CREATE TABLE IF NOT EXISTS messages (
   id INTEGER PRIMARY KEY AUTOINCREMENT, chat TEXT NOT NULL REFERENCES chats,
   sender TEXT NOT NULL REFERENCES users, nonce TEXT NOT NULL, body TEXT NOT NULL,
+  feed_question_post INTEGER REFERENCES friend_posts(id) ON DELETE SET NULL,
   created TEXT NOT NULL, removed INTEGER NOT NULL DEFAULT 0, UNIQUE(chat,sender,nonce)
 );
 CREATE INDEX IF NOT EXISTS chat_history ON messages(chat,id);
