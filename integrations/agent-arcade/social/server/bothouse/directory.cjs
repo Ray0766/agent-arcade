@@ -166,6 +166,23 @@ function bothouseDirectory(store, request) {
         store.one('SELECT removed FROM messages WHERE id=?',turn.messageId)?.removed===0;
     } catch (error) {if(error.status===404)return false;throw error;}
   }
+  // Resolve the saved quote at dispatch, including a manual retry after an offline send.
+  // The original question remains a separate, unchanged message in Friends.
+  function textForRole(turn) {
+    if(!turn.direct)return turn.text;
+    const floor=Math.max(store.access(turn.account,turn.chat).since,store.access(turn.number,turn.chat).since);
+    const row=store.one(`SELECT source.* FROM message_replies r
+      JOIN messages question ON question.id=r.message
+      JOIN messages source ON source.id=r.original AND source.chat=question.chat
+      WHERE question.id=? AND question.chat=? AND question.sender=? AND question.removed=0
+        AND question.id>? AND source.id>? AND source.removed=0 AND source.sender IN (?,?)`,
+      turn.messageId,turn.chat,turn.account,floor,floor,turn.account,turn.number);
+    if(!row||!row.body.trim())return turn.text;
+    const source=store.message(row);
+    if(source.attachment||source.task||source.imageQuestion||source.callRecord||source.selfCard||
+      source.forwardRecord||source.groupInvitation||source.planetInvite||source.feedQuestion||source.webResults?.length)return turn.text;
+    return turn.text+'\n\n引用的原消息：'+JSON.stringify(row.body);
+  }
   async function finishSearch(turn,web,intent){
     const controller=new AbortController();
     const allowed=()=>current(turn)&&store.webSearchSetting(turn.chat).revision===turn.searchRevision;
@@ -200,7 +217,9 @@ function bothouseDirectory(store, request) {
       const intent=turn.receiptIntent??web.inspect({conversationId:turn.chat,id:turn.messageId},turn.text,store.user(turn.number));
       if(intent)return finishSearch(turn,web,intent);
     }
-    const data=await request({...turn,number:nativeNumber(turn.number),action:'chat'});
+    if(turn.direct&&store.one('SELECT 1 FROM message_replies WHERE message=?',turn.messageId)&&
+        (!(await resolveMember(turn.account,turn.number))?.configured||!current(turn)))return {bothouseStatus:'cancelled'};
+    const data=await request({...turn,text:textForRole(turn),number:nativeNumber(turn.number),action:'chat'});
     if (!data?.text) return {bothouseStatus:'unavailable'};
     // Re-read live visibility after the turn; a removed/replaced role cannot answer for its successor.
     const role=await resolveMember(turn.account,turn.number);
@@ -218,7 +237,7 @@ function bothouseDirectory(store, request) {
   function runTextTask(turn,signal) {
     return request(taskRequest(turn),{signal});
   }
-  const privateReplies=privateReplyReceiver(store,{request,current,resolveMember,nativeNumber});
+  const privateReplies=privateReplyReceiver(store,{request,current,resolveMember,textForRole,nativeNumber});
   return {privateReplies,list,resolveMember,start,group,portrait,stage,finish,runTextTask,textTaskCapability,isRole:number=>typeof number==='string' && targetNumber.test(number.toLowerCase())};
 }
 module.exports = {localInstance,bothouseDirectory,instanceSettings};
