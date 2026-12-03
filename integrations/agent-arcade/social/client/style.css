@@ -494,6 +494,9 @@ button.message-quote { display:block; width:100%; font:inherit; color:inherit; b
 .group-event-facts dd {margin:0}
 .group-event-facts time {display:block;font-size:1.12rem;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
 .group-event-zone {display:block;font-size:.75rem;color:var(--muted)}
+.event-time-display {display:grid;gap:.38rem;min-width:0;overflow-wrap:anywhere}
+.event-time-row {display:grid;gap:.08rem}
+.event-time-display time {font-size:1rem;line-height:1.4;font-weight:600;white-space:normal;font-variant-numeric:tabular-nums}
 .group-event-participants,.group-event-card .feedback {margin:0}
 .group-event-participants {display:grid;gap:3px}
 .group-event-card .feedback:empty {display:none}
