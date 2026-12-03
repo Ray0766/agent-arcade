@@ -42,6 +42,8 @@ export class PairedPublicFlightControls {
   private pick = false;
   private pending = false;
 
+  get peerPicker() { return this.chooser; }
+
   constructor(host: HTMLElement, private readonly transport: {
     send: (action: PairedFlightDockAction) => Promise<void>;
     board: (roundId: string) => boolean;

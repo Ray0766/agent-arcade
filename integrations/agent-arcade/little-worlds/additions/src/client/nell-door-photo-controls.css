@@ -1,0 +1,20 @@
+#nell-door-photo-controls:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .35rem;
+  padding: .45rem;
+  border: 1px solid var(--ui-dialog-border);
+  border-radius: .5rem;
+  background: var(--ui-panel);
+  color: var(--ink);
+  pointer-events: auto;
+}
+#nell-door-photo-controls button {
+  padding: .45rem .7rem;
+  border: 1px solid var(--ui-dialog-border);
+  border-radius: .35rem;
+  background: var(--ui-button);
+  color: inherit;
+  cursor: pointer;
+}

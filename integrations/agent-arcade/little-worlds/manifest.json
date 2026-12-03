@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "fef2e44a9b6da1a3482c1265b8b9dd8114cebbd1",
-  "worldTree": "6aa91ac53c63e33c2829e3591a0cb8ced1a2fbd7",
-  "patchSHA256": "e6504c0bc3bf188ba0cfc08cdfb42f22c6995953548a793672f47c5fca7d689b",
+  "worldRevision": "7e0e9cb0fc43fd4a8091edf208d462e6bec1c7fd",
+  "worldTree": "93878c15ad72f55993d93c8650c79e7b9543bca4",
+  "patchSHA256": "1c06279b8415a93e44f4c15adc72a77af5f912a35be2a23c9eaf7a2cd922c0ad",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -547,8 +547,8 @@
     {
       "action": "M",
       "path": "src/client/character-sample.ts",
-      "blob": "46cd03938acab1f7db055c50fa08023e26a4a447",
-      "sha256": "04435061f654775d61d90481a45055c9a57b17afe96c9016acaa28951232bb1e"
+      "blob": "0b983f180e11e9f87dffaac6d85aceb82dc40346",
+      "sha256": "c6e72099d6df4fa18347b76a5a6bfb3f6d75f79eb0132f9db929b7bbea69365c"
     },
     {
       "action": "M",
@@ -637,8 +637,8 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "f7be2ac02128e416eb440ea6b1a831c91917765c",
-      "sha256": "f606425b460e22fc39d72fb96b363e340fc8b4bdb0eae82ce1fc337a5904b5a1"
+      "blob": "4d6d4ae85a0328531ceb8c814109a9ebebb7cc1e",
+      "sha256": "de95bcb572cb95462bb78c3acec845d84032972d36e7b1d92dfc8e5b9903c2b8"
     },
     {
       "action": "M",
@@ -651,6 +651,24 @@
       "path": "src/client/nature-art.ts",
       "blob": "8aa416594f66a3d8764793983162463db52ba6f3",
       "sha256": "d14121ff855126c7ab951e8e716e01069560a0c677edfabe2e54855d648babb4"
+    },
+    {
+      "action": "A",
+      "path": "src/client/nell-door-photo-controls.css",
+      "blob": "86e4cf825eacb5383e7f49fa25cb602aa66039ed",
+      "sha256": "2ba168f24ab116d1d49245bc1c3e1c023c7d3b6815d7fd24a216e85049b80bf6"
+    },
+    {
+      "action": "A",
+      "path": "src/client/nell-door-photo-controls.ts",
+      "blob": "d2a615ead190a1f69bf3503e06f1a76451cea2a5",
+      "sha256": "31110b0ee056155f10de18dd4c90e18656eedd5c69168ff01e72f7a3ffb4a42b"
+    },
+    {
+      "action": "A",
+      "path": "src/client/nell-door-photo.ts",
+      "blob": "b07ca27f7441eb8a7f1ca2c52c034be722abc6c0",
+      "sha256": "c39a61b27c0f3b1de8030d272a2cbbe918b38206fb853e9e2abd1c1d55272994"
     },
     {
       "action": "A",
@@ -721,8 +739,8 @@
     {
       "action": "A",
       "path": "src/client/paired-public-flight.ts",
-      "blob": "b40e10b02fe269eb5ca7175682112fbf6603381b",
-      "sha256": "b4c1563c36bf45d89e080c2f7a14caa5c027abd2dcbb8380a2a3e80a2ab25867"
+      "blob": "3f3438d3ed621a96b5e3c9adb50f5e2be6cb59e8",
+      "sha256": "de1e2d2dac7a28b774c8a9e68fb276b939b4227cebcb54eabc1126a08b558ce8"
     },
     {
       "action": "A",
@@ -739,14 +757,14 @@
     {
       "action": "M",
       "path": "src/client/photo-mode.css",
-      "blob": "2e44da8cc037900e2f2cfbad0c57a04420d83cb8",
-      "sha256": "2dd982be2cbda4ce7ec522d3eb002ef71def69a0475ae5d1cc65bc61e48412b5"
+      "blob": "8316b0741c077c98dc63cf3a3d78a7d6fd49b933",
+      "sha256": "99a558f98a7327639448f6fb656697c790d2a7e445f33bae718854e43c070bcc"
     },
     {
       "action": "M",
       "path": "src/client/photo-mode.ts",
-      "blob": "b827ccc218a09106f5a68c9da855fa10b73cc7eb",
-      "sha256": "c1ede7c5fe6c639d06bd755e1a042187d68a7e0ddd4fdd0717b3ffba99ebe63c"
+      "blob": "42592e74f6cc252a34f7db4b547602dcbc36fb95",
+      "sha256": "97e9cb27f65030ca3f607d536c67382fe617f7877e90b1b208e4d4a90b769d37"
     },
     {
       "action": "M",
@@ -877,8 +895,8 @@
     {
       "action": "M",
       "path": "src/client/town-residents.ts",
-      "blob": "26ed8beee6a151cc6fdbeac139dc485267ff5b65",
-      "sha256": "332fa5b1f1cf41c59e5c17e9ad021322828d4fe29cf7cfb27fa9ee5abb201032"
+      "blob": "3e23c77b5f9b51ac1f3736b6eb710b171a1ea514",
+      "sha256": "09e1c06dd2df2e59a08c9c3bdb11288ce007a76540371eaa4e43d9615764be28"
     },
     {
       "action": "A",
@@ -967,8 +985,8 @@
     {
       "action": "A",
       "path": "src/server/nell-door-display.ts",
-      "blob": "060a08739e3bfa865dbafdd356ba247e2193fd5d",
-      "sha256": "f6ed9ea302b5e25852fefd752ba95de35a8673af09a4bc39ab438d53fa0221e9"
+      "blob": "4eeae0cc86d28e1988da239f45b5076d015746f6",
+      "sha256": "0de39922d667a9bcc423343ea2a9dde6bcc866e0ff8377a547612fd36b3ba684"
     },
     {
       "action": "A",
@@ -979,20 +997,20 @@
     {
       "action": "A",
       "path": "src/server/paired-nell.ts",
-      "blob": "5244120a076548b78241113bcf2d47907dcb9b6f",
-      "sha256": "835b19cb6a8586f15099d46421b6db504adc1a472068595078565c16d4cf824d"
+      "blob": "9e5ca0f8b4dc4ee478e0c95dfacaba2ae2dc1cd8",
+      "sha256": "916c8aee2b953f9fcf7104c1db55f78b21cd6906369bf71f5ca60f9a43b2ceec"
     },
     {
       "action": "A",
       "path": "src/server/paired-public-flight.ts",
-      "blob": "708514d2f030f95d18caa9cca8ea6f4acb56de6a",
-      "sha256": "bd4ea9c48bb138076fed142c0395a44928253eac8aebc4cf923c457fae78494b"
+      "blob": "a951c3d0c1c769635b0f86e4401df0ada39d0b32",
+      "sha256": "7a0899bd54bb31c4e6e9ca290f1bb0661ab91792d6f3465dd7b97eba86b1f80f"
     },
     {
       "action": "A",
       "path": "src/server/paired-quay-repair.ts",
-      "blob": "48a166c0a3edb45c6f3b85ac61312f04066dabac",
-      "sha256": "34391df7f2043fa2a1f850d1737e3ada6fdb450b17934033190b4025416a250e"
+      "blob": "66c9028ef140eb95dc9b684934701381f8316a0b",
+      "sha256": "c2443787f0b80937693a13cce1e1bcab9029b0495963ec16cf2c7c17bcbcd6e2"
     },
     {
       "action": "A",
@@ -1075,8 +1093,8 @@
     {
       "action": "A",
       "path": "src/shared/paired-public-flight.ts",
-      "blob": "55feac2c277881aa529f2846875043b383e9b67b",
-      "sha256": "2cc46849f183d2e6fe678d77e6162bfcb45a2aa14b5ea97daadbc1956d6f7e33"
+      "blob": "d8281fc6663cf53aa2a6a8141c65ecdc8fcb4941",
+      "sha256": "14edfd8b58201478fdda941fd15689e1a8652ebbe4da0882956ded9a49f77573"
     },
     {
       "action": "A",

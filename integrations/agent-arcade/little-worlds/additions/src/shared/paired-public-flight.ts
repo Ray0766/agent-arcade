@@ -12,10 +12,17 @@ export interface PublicFlightRound {
   ship: PublicFlightShip | null;
   meetingPeerId?: string;
 }
-export interface PublicFlightView { nellDisplay?: import('./paired-nell.ts').NellDoorDisplay; nell?: import('./paired-nell.ts').PairedNellView; repair?: import('./paired-quay-repair.ts').PairedQuayView; peers: PublicFlightPeer[]; round: PublicFlightRound | null }
+export interface NellPhotoView {
+  id:string;
+  phase:'available'|'incoming'|'outgoing'|'accepted';
+  peerId:string;
+}
+export type NellPhotoCommand = {action:'nellPhoto';id:string;move:'invite'|'accept'|'decline'|'close'|'confirm'};
+export interface PublicFlightView { nellPhoto?:NellPhotoView; nellDisplay?: import('./paired-nell.ts').NellDoorDisplay; nell?: import('./paired-nell.ts').PairedNellView; repair?: import('./paired-quay-repair.ts').PairedQuayView; peers: PublicFlightPeer[]; round: PublicFlightRound | null }
 export type PublicFlightCommand =
   | { action: 'invite'; peerId: string; requestId: string }
   | import('./paired-quay-repair.ts').PairedQuayCommand
+  | NellPhotoCommand
   | import('./paired-next-stop.ts').PairedNextStopCommand
   | import('./paired-nell.ts').PairedNellCommand
   | { action: 'accept' | 'decline' | 'cancel' | 'meet'; id: string };
