@@ -3,13 +3,13 @@ import type { GroundPresence } from './presence.ts';
 import { setText } from './i18n.ts';
 import './courtyard-radio-duet.css';
 
-export interface RadioDuetChoice { radioId: string; track: CourtyardRadioTrack }
+export interface RadioDuetChoice { radioId: string; track: CourtyardRadioTrack; owner?: boolean }
 
 type Action = () => boolean | void;
 
 /** View of the already-authorized activity; the source owns networking and scope. */
 export type RadioDuetView =
-  | { kind: 'offer'; invite: Action }
+  | { kind: 'offer'; owner?: boolean; invite: Action }
   | { kind: 'outgoing'; name: string; track: CourtyardRadioTrack; cancel: Action }
   | { kind: 'incoming'; name: string; track: CourtyardRadioTrack; accept: Action; decline: Action }
   | { kind: 'shared'; id: string; segment: SharedRadioSegment; leave: Action }
@@ -59,11 +59,14 @@ export class CourtyardRadioDuetControls {
         this.frame({ kind: 'shared', id: session.id, leave: action('leave'),
           segment: { id: session.id, track: session.track, startsAt: session.startsAt, endsAt: session.expiresAt } });
       } else {
-        this.lastKind = session.host ? 'incoming' : 'outgoing';
-        this.frame(session.host
-          ? { kind: 'incoming', name: document.documentElement.lang.startsWith('zh') ? '访客' : 'Your visitor',
+        const incoming = session.host !== !!session.invitedByOwner;
+        const zh = document.documentElement.lang.startsWith('zh');
+        const peerName = session.host ? (zh ? '访客' : 'your visitor') : (zh ? '房主' : 'the host');
+        this.lastKind = incoming ? 'incoming' : 'outgoing';
+        this.frame(incoming
+          ? { kind: 'incoming', name: peerName,
             track: session.track, accept: action('accept'), decline: action('decline') }
-          : { kind: 'outgoing', name: document.documentElement.lang.startsWith('zh') ? '房主' : 'the host',
+          : { kind: 'outgoing', name: peerName,
             track: session.track, cancel: action('leave') });
       }
       return;
@@ -72,7 +75,8 @@ export class CourtyardRadioDuetControls {
     this.lastKind = null;
     const peerId = choice && this.presence.radioInvitePeer();
     this.frame(this.ended && choice ? { kind: 'ended', dismiss: () => { this.ended = false; } } : peerId && choice
-      ? { kind: 'offer', invite: () => this.presence.queueRadioCommand({ action: 'invite', peerId, ...choice }) }
+      ? { kind: 'offer', owner: choice.owner, invite: () => this.presence.queueRadioCommand({
+        action: 'invite', peerId, radioId: choice.radioId, track: choice.track }) }
       : null);
   }
 
@@ -101,7 +105,8 @@ export class CourtyardRadioDuetControls {
     let button: string, second = '', title = '', detail = '';
     switch (view.kind) {
       case 'offer':
-        button = label('Invite to listen', '邀请同听'); action = view.invite;
+        button = view.owner ? label('Invite your visitor to listen', '邀请来客同听') : label('Invite to listen', '邀请同听');
+        action = view.invite;
         break;
       case 'outgoing':
         title = label('Shared listening', '收音机同听');

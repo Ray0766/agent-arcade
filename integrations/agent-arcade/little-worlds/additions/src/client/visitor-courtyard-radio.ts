@@ -123,9 +123,9 @@ export class VisitorCourtyardRadio {
   }
 
   shareChoice(): RadioDuetChoice | null {
-    if (!this.scope || !this.nearby || !this.canInteract() || this.phrase.active || this.duetBusy) return null;
-    if (this.active?.object.id !== this.nearby.object.id) return null;
-    return { radioId: this.nearby.object.id, track: this.track(this.active) };
+    if (!this.scope || !this.nearby || !this.canInteract(this.trackSelect) || this.phrase.active || this.duetBusy) return null;
+    if (this.guestActivities && this.active?.object.id !== this.nearby.object.id) return null;
+    return { radioId: this.nearby.object.id, track: this.track(this.nearby), owner: !this.guestActivities };
   }
 
   setDuetBusy(busy: boolean) {
