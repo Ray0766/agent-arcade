@@ -1354,6 +1354,9 @@ const remarkControl=button('好友备注',()=>{
   });
 });
 remarkControl.hidden=true;chatSettings.append(remarkControl);
+const scheduledTextButton=button('定时发送',openScheduledTexts);
+scheduledTextButton.id='schedule-text';scheduledTextButton.hidden=true;
+$('#composer-media').append(scheduledTextButton);
 function showChatHeader() {
   showReplyTarget();
   renderReconnectAction();
@@ -1371,6 +1374,7 @@ function showChatHeader() {
   }
   const peer=meta.members.find(person=>person.number!==user.number);
   const canRemark=meta.type==='direct'&&peer?.kind==='human'&&!meta.friendRemoved;
+  scheduledTextButton.hidden=!canRemark||user.kind!=='human';
   const privateRemark=canRemark&&friends.find(person=>person.number===peer.number)?.remark;
   remarkControl.hidden=!canRemark;
   $('#chat-title').textContent=privateRemark||meta.title;
@@ -2288,7 +2292,7 @@ window.addEventListener('online',()=>void sync());
 messageBox.addEventListener('input',()=>{
   if(!chat||!conversation||refreshLocalDraft(chat))return;
   const saved=drafts.get(chat),target=editedMention(saved?.text||'',messageBox.value,saved?.target);
-  updateChatDraft(chat,{floor:historyFloor,text:messageBox.value,target});
+  updateChatDraft(chat,{floor:historyFloor,text:messageBox.value,target,scheduledAttempt:undefined});
   dismissedMention=undefined;
   if(target?.number!==saved?.target?.number)showChatHeader();
   else drawMentionSuggestions();
@@ -2431,6 +2435,104 @@ composer.addEventListener('submit',async event=>{
     if(generation===epoch) {sending.delete(id);if(chat===id)showChatHeader();}
   }
 });
+function openScheduledTexts(){
+  const id=chat,account=user?.number,revision=membershipRevision,visit=chatVisit,epoch=generation;
+  const peer=conversation?.members.find(person=>person.number!==account);
+  if(user?.kind!=='human'||conversation?.type!=='direct'||conversation.friendRemoved||peer?.kind!=='human')return;
+  refreshLocalDraft(id);
+  const path=thread(id)+'/scheduled-texts',timeZone=deviceTimeZone();
+  const recipient=peer.displayName+'（'+peer.number+'）';
+  const statusNames={pending:'待发送',sent:'已发送',cancelled:'已取消',missed:'已错过发送时间',unavailable:'好友关系已变化，未发送'};
+  const localTime=plan=>plan.wall.replace('T',' ')+' · '+plan.timeZone;
+  const here=()=>user?.number===account&&chat===id&&chatVisit===visit&&generation===epoch&&
+    revision===membershipRevision&&!conversation?.friendRemoved;
+  let scope;
+  const active=()=>here()&&dialog.open&&scope===dialogGeneration;
+  const dismiss=()=>{closeDialog();if(here())messageBox.focus();};
+  const plain=()=>{
+    const draft=drafts.get(id);
+    return !sending.has(id)&&!draft?.replyTo&&!draft?.target&&!draft?.attempt&&!draft?.deviceDraft;
+  };
+  function review(raw,wall){
+    const text=raw.trim();
+    const saved=drafts.get(id)?.scheduledAttempt;
+    const clientId=saved?.wall===wall&&saved.timeZone===timeZone?saved.clientId:clientNonce();
+    const request={action:'schedule',expectedAccount:account,membershipRevision:revision,recipient:peer.number,
+      clientId,text,wall,timeZone};
+    const body=el('p',text,'post-text');
+    body.style.whiteSpace='pre-wrap';body.style.overflowWrap='anywhere';
+    const confirm=button('确认定时发送',async()=>{
+      if(!active()||confirm.disabled)return;
+      refreshLocalDraft(id);
+      if(!plain()||messageBox.value!==raw){
+        $('#dialog-error').textContent='草稿已变化，请返回重新核对。';return;
+      }
+      confirm.disabled=true;
+      updateChatDraft(id,{scheduledAttempt:{clientId,wall,timeZone}});
+      try{
+        const {plan}=await api(path,request,{expectedAccount:account});
+        if(!here())return;
+        refreshLocalDraft(id);
+        const draft=drafts.get(id);
+        if(draft?.scheduledAttempt?.clientId===clientId&&draft.text===raw&&messageBox.value===raw&&plain()){
+          updateChatDraft(id,{text:undefined,scheduledAttempt:undefined});
+          messageBox.value='';showChatHeader();
+        }
+        if(active()&&scope===reviewScope)edit('',plan.state==='pending'?'计划已保存。':statusNames[plan.state]);
+      }catch(error){
+        if(active()&&scope===reviewScope){$('#dialog-error').textContent=textError(error);confirm.disabled=false;}
+      }
+    },'primary');
+    scope=openDialog('核对定时发送',[el('p','收件人：'+recipient),el('p',localTime(request)),body,
+      confirm,button('修改时间',()=>edit(wall)),button('取消',dismiss)],id);
+    const reviewScope=scope;
+  }
+  function edit(wall='',notice=''){
+    const time=el('input');time.type='datetime-local';time.value=wall;
+    const label=el('label','当地发送时间（'+timeZone+'）');label.append(time);
+    const next=button('核对定时发送',()=>{
+      if(!active())return;
+      refreshLocalDraft(id);
+      if(!plain()||!messageBox.value.trim()){$('#dialog-error').textContent='请先在原聊天输入一条普通文字。';return;}
+      if(!time.value||!time.validity.valid||new Date(time.value).getTime()<=Date.now()){
+        $('#dialog-error').textContent='请选择未来的当地日期和时间。';time.focus();return;
+      }
+      review(messageBox.value,time.value);
+    });
+    const plans=el('section'),status=el('p',notice);status.setAttribute('role','status');
+    const nodes=[el('p','收件人：'+recipient)];
+    if(plain()&&messageBox.value.trim())nodes.push(label,next);
+    else nodes.push(el('p','在原聊天写一条普通文字，即可选择发送时间。'));
+    nodes.push(status,el('h3','我的发送计划'),plans,button('返回聊天',dismiss));
+    scope=openDialog('定时发送',nodes,id);
+    const listScope=scope;
+    const listActive=()=>active()&&scope===listScope;
+    async function load(){
+      try{
+        const result=await api(path+'?account='+encodeURIComponent(account),undefined,{expectedAccount:account});
+        if(!listActive())return;
+        plans.replaceChildren();
+        const pending=result.plans.filter(plan=>plan.state==='pending');
+        if(!pending.length)plans.append(el('p','暂无待发送计划。'));
+        for(const plan of pending){
+          const row=el('section'),summary=el('p',plan.text);
+          summary.style.whiteSpace='pre-wrap';summary.style.overflowWrap='anywhere';
+          const cancel=button('取消计划',async()=>{
+            if(!listActive()||cancel.disabled)return;
+            cancel.disabled=true;
+            try{
+              const response=await api(path,{action:'cancel',id:plan.id,expectedAccount:account},{expectedAccount:account});
+              if(listActive()){status.textContent=statusNames[response.plan.state];await load();}
+            }catch(error){if(listActive()){$('#dialog-error').textContent=textError(error);cancel.disabled=false;}}
+          });
+          row.append(el('strong',localTime(plan)),summary,cancel);plans.append(row);
+        }
+      }catch(error){if(listActive()){$('#dialog-error').textContent=textError(error);plans.replaceChildren(button('重新读取计划',load));}}
+    }
+    void load();
+  }
+  edit(drafts.get(id)?.scheduledAttempt?.wall||'');
+}
 const wideMembers=matchMedia('(min-width: 1024px)');
 function closeDialog() {
   const returnToMembers=dialog.open&&dialog.dataset.memberPanel!==undefined&&dialog.contains(document.activeElement);
