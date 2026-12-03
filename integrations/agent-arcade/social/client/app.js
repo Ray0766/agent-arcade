@@ -2094,7 +2094,7 @@ function showMessageActions(id,control){
   $('#copy-message').hidden=!!row.attachment;
   const bookmark=$('#save-message-bookmark');
   if(bookmark){
-    bookmark.hidden=!canBookmarkMessage(row);
+    bookmark.hidden=!(canBookmarkMessage(row)||privateRoleVoice(row));
     bookmark.disabled=false;
     bookmark.textContent='加入收藏';
   }
@@ -2140,6 +2140,10 @@ $('#copy-message').addEventListener('click',async()=>{
   try{await navigator.clipboard.writeText(row.text);messageActions.hidePopover();}
   catch{$('#message-action-status').textContent='可选中消息文字手动复制。';}
 });
+function privateRoleVoice(row){
+  return row?.attachment?.type==='voice'&&!row.removed&&row.sender.kind==='ai'&&
+    /^bh_[a-f0-9]{21}$/.test(row.sender.number)&&conversation?.type==='direct'&&row.conversationId===chat;
+}
 function canBookmarkMessage(row){
   if(!row||row.removed)return false;
   const type=row.attachment?.type;
@@ -2148,7 +2152,7 @@ function canBookmarkMessage(row){
 }
 $('#save-message-bookmark')?.addEventListener('click',async event=>{
   const row=resolveMessageAction(),control=event.currentTarget;
-  if(!canBookmarkMessage(row)||control.disabled)return;
+  if(!(canBookmarkMessage(row)||privateRoleVoice(row))||control.disabled)return;
   const account=user.number,epoch=generation,visit=chatVisit,action=messageAction;
   const current=()=>generation===epoch&&chatVisit===visit&&messageAction===action&&user?.number===account;
   control.disabled=true;
@@ -2634,6 +2638,31 @@ function showMessageBookmarks() {
   }
   const scope=openDialog('收藏夹',[form,sourceLabel,filters,status,list,more]);
   const current=()=>dialog.open&&dialogGeneration===scope&&generation===epoch&&user?.number===account;
+  let checkingVoices=false;
+  async function refreshRoleVoiceAccess(){
+    if(!current()){clearInterval(accessTimer);window.removeEventListener('focus',refreshRoleVoiceAccess);return;}
+    if(document.hidden||checkingVoices||!list.querySelector('[data-role-voice-bookmark]'))return;
+    checkingVoices=true;
+    try{
+      const allowed=await api('/message-bookmarks/role-voices?'+new URLSearchParams({account}),undefined,{expectedAccount:account});
+      hideRevokedVoices(new Set(allowed.ids));
+    }catch{
+      hideRevokedVoices(new Set());
+    }finally{checkingVoices=false;}
+  }
+  function hideRevokedVoices(allowed){
+    if(!current())return;
+    for(const item of list.querySelectorAll('[data-role-voice-bookmark]')){
+      if(allowed.has(Number(item.dataset.roleVoiceBookmark)))continue;
+      const source=item.dataset.roleVoiceChat;
+      item.remove();
+      if(!Array.from(list.children).some(other=>other.dataset.roleVoiceChat===source))
+        Array.from(sourcePicker.options).find(option=>option.value===source)?.remove();
+      if(!list.childElementCount)status.textContent='暂无可查看的收藏。';
+    }
+  }
+  const accessTimer=setInterval(refreshRoleVoiceAccess,3000);
+  window.addEventListener('focus',refreshRoleVoiceAccess);
   const removed=new Set();
   void api('/message-bookmarks/sources?'+new URLSearchParams({account}),undefined,options).then(({sources})=>{
     if(!current())return;
@@ -2656,6 +2685,10 @@ function showMessageBookmarks() {
   input.addEventListener('input',()=>{if(query&&!input.value.trim())search();});
   function entry(row){
     const item=el('li');
+    if(row.roleVoice){
+      item.dataset.roleVoiceBookmark=row.bookmarkId;
+      item.dataset.roleVoiceChat=row.conversationId;
+    }
     item.dataset.bookmarkId=row.bookmarkId;
     item.append(el('p',[row.chatTitle,row.sender,time(row.createdAt,reportDate)].filter(Boolean).join(' · '),'minor'));
     const kind=row.attachment?.type;
@@ -2683,7 +2716,7 @@ function showMessageBookmarks() {
     const jump=button('查看原消息',()=>void perform(async()=>{
       const checked=await api('/message-bookmarks?'+new URLSearchParams({account,id:row.bookmarkId}),undefined,options);
       if(!current())return;
-      if(!checked.bookmarks.some(b=>b.id===row.id&&b.conversationId===row.conversationId))throw Error('bookmark_source');
+      if(!checked.bookmarks.some(b=>b.id===row.id&&b.conversationId===row.conversationId)){item.remove();return;}
       closeDialog();
       const opening=goChat(row.conversationId,false,account),visit=chatVisit;
       await opening;

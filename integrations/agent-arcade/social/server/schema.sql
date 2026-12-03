@@ -223,6 +223,27 @@ CREATE TABLE IF NOT EXISTS message_bookmarks (
   UNIQUE(account,message)
 );
 CREATE INDEX IF NOT EXISTS message_bookmarks_page ON message_bookmarks(account,id);
+CREATE TABLE IF NOT EXISTS role_voice_bookmark_scopes (
+  bookmark INTEGER PRIMARY KEY REFERENCES message_bookmarks(id) ON DELETE CASCADE,
+  scope TEXT NOT NULL
+);
+-- Only the two participants of the original private chat can form this reference.
+CREATE VIEW IF NOT EXISTS received_private_role_voices AS
+  SELECT m.id AS message,m.chat,m.sender AS role,h.number AS account,
+    json_array(viewer.revision,actor.revision,link.revision) AS scope,
+    EXISTS (SELECT 1 FROM bothouse_private_replies receipt JOIN messages q ON q.id=receipt.message
+      WHERE q.id=CAST(substr(m.nonce,10) AS INTEGER) AND q.chat=m.chat AND q.sender=h.number AND q.id<m.id
+        AND (m.nonce GLOB 'bh-media-'||q.id||'-[0-9]*' OR m.nonce GLOB 'bh-reply-'||q.id||'-[0-9a-f]*')) AS received
+    FROM messages m JOIN message_voices v ON v.message=m.id
+    JOIN users r ON r.number=m.sender AND r.kind='ai' AND r.number GLOB 'bh_*'
+    JOIN chats c ON c.id=m.chat AND c.type='direct' AND r.number IN (c.first_user,c.second_user)
+    JOIN users h ON h.kind='human' AND h.number=CASE WHEN c.first_user=r.number THEN c.second_user ELSE c.first_user END
+    JOIN members mem ON mem.chat=m.chat AND mem.account=h.number AND m.id>mem.since
+    JOIN members seat ON seat.chat=m.chat AND seat.account=r.number AND m.id>seat.since
+    LEFT JOIN conversation_membership_revisions viewer ON viewer.chat=m.chat AND viewer.account=h.number
+    LEFT JOIN conversation_membership_revisions actor ON actor.chat=m.chat AND actor.account=r.number
+    LEFT JOIN bothouse_links link ON link.account=h.number
+    WHERE m.removed=0;
 CREATE TABLE IF NOT EXISTS message_bookmark_notes (
   bookmark INTEGER PRIMARY KEY REFERENCES message_bookmarks(id) ON DELETE CASCADE,
   body TEXT NOT NULL
