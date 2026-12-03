@@ -1,4 +1,5 @@
 """Local Bothouse transport. Never serialize configuration, credentials or provider settings."""
+from contextlib import ExitStack
 import base64
 import hashlib
 import http.client
@@ -111,7 +112,7 @@ MEDIA_MODE = "private_turn_media_v1"
 MEDIA_ENCODED_LIMIT = 4 * ((4 * 1024 * 1024 + 2) // 3)
 
 
-def private_replies(ws, ref, session, deadline, emit, message_id=None, negotiated=False, media=False):
+def private_replies(ws, ref, session, deadline, emit, message_id=None, negotiated=False, media=False, legacy_media=False):
     # Stock Bridge sends independent frames, including TTS after the text.
     # Neither reply nor typing_stop acknowledges the last frame of a turn.
     legacy_count = 0
@@ -125,7 +126,7 @@ def private_replies(ws, ref, session, deadline, emit, message_id=None, negotiate
     remaining_events = 512
     encoded_remaining = 3 * MEDIA_ENCODED_LIMIT
     heartbeat = time.monotonic() + 25
-    while time.monotonic() < deadline and (not negotiated or remaining_events > 0):
+    while time.monotonic() < deadline and remaining_events > 0 and (negotiated or legacy_count < 32):
         try:
             now = time.monotonic()
             if drain is None and message_id is not None and now >= heartbeat:
@@ -139,15 +140,14 @@ def private_replies(ws, ref, session, deadline, emit, message_id=None, negotiate
                 drain -= 1
                 timeout = 0
             row = json.loads(ws.recv(timeout=timeout))
-            if negotiated:
-                remaining_events -= 1
+            remaining_events -= 1
         except TimeoutError:
             if message_id is not None and drain is None:
                 continue
             break
         if not isinstance(row, dict):
             continue
-        if media and row.get("type") in ("audio", "image"):
+        if (media or legacy_media) and row.get("type") in ("audio", "image"):
             data = row.get("data")
             if isinstance(data, str):
                 encoded_remaining -= len(data)
@@ -205,6 +205,13 @@ def private_replies(ws, ref, session, deadline, emit, message_id=None, negotiate
             if not isinstance(text, str) or not text.strip() or len(text) > 4000:
                 continue
             frame = {"text": text}
+        elif legacy_media and kind in ("image", "audio"):
+            data = row.get("data")
+            mime = row.get("mime_type" if kind == "image" else "format")
+            allowed = ("image/png", "image/jpeg") if kind == "image" else ("wav", "audio/wav")
+            if mime not in allowed or not isinstance(data, str) or not 0 < len(data) <= MEDIA_ENCODED_LIMIT:
+                continue
+            frame = {"kind": kind, "mime": mime, "data": data}
         else:
             continue
         if legacy_count < 32:
@@ -283,7 +290,6 @@ def run(file, request):
     target = roles[0]["id"]
     if request.get("project") is not None and target != request["project"]:
         raise ValueError("changed task recipient")
-    platform = "arcade-" + secrets.token_hex(10)
     tracked = request["action"] == "chat" and request.get("direct") is True and request.get("tracked") is True
     offer = tracked and not request["text"].lstrip().startswith("/")
     offer_media = offer and request.get("offerMedia") is True
@@ -297,20 +303,36 @@ def run(file, request):
     if not route.startswith("/") or "?" in route or "#" in route:
         raise ValueError("invalid bridge path")
     url = "ws://127.0.0.1:" + str(bridge.get("port") or 9810) + route
-    with connect(url, additional_headers={"Authorization": "Bearer " + bridge["token"]},
-                 open_timeout=3, close_timeout=1, max_size=1024 * 1024, proxy=None) as ws:
-        ws.send(json.dumps({"type": "register", "platform": platform, "capabilities": capabilities,
-                            "metadata": {"control_plane": ["capabilities_snapshot_v1"]}}))
-        ack = json.loads(ws.recv(timeout=3))
+    def register(stack, offered, max_size):
+        socket = stack.enter_context(connect(url, additional_headers={"Authorization": "Bearer " + bridge["token"]},
+                                             open_timeout=3, close_timeout=1, max_queue=2, max_size=max_size, proxy=None))
+        socket.send(json.dumps({"type": "register", "platform": "arcade-" + secrets.token_hex(10),
+                                "capabilities": offered, "metadata": {"control_plane": ["capabilities_snapshot_v1"]}}))
+        ack = json.loads(socket.recv(timeout=3))
         if ack.get("type") != "register_ack" or ack.get("ok") is not True:
             raise ValueError("registration failed")
+        snapshot = json.loads(socket.recv(timeout=3))
+        if snapshot.get("type") != "capabilities_snapshot" or snapshot.get("v") != 1:
+            raise ValueError("unknown bridge")
+        return socket, ack, snapshot
+
+    with ExitStack() as connections:
+        ws, ack, snapshot = register(connections, capabilities, 1024 * 1024)
         accepted = ack.get("accepted_capabilities", [])
         negotiated = offer and isinstance(accepted, list) and "private_text_turn_v1" in accepted
         media = negotiated and offer_media and MEDIA_MODE in accepted
-        snapshot = json.loads(ws.recv(timeout=3))
-        if snapshot.get("type") != "capabilities_snapshot" or snapshot.get("v") != 1:
-            raise ValueError("unknown bridge")
         projects = {p["project"] for p in snapshot["projects"]}
+        # Stock Bridge acknowledges registration without a negotiated capability list.
+        # Register the original media reader before sending anything on either socket.
+        legacy_media = offer_media and "accepted_capabilities" not in ack and target in projects
+        if legacy_media:
+            connections.close()
+            ws, legacy_ack, legacy_snapshot = register(connections, ["text", "image", "audio"], MEDIA_ENCODED_LIMIT + 65536)
+            projects = {p["project"] for p in legacy_snapshot["projects"]}
+            if ("accepted_capabilities" in legacy_ack or snapshot.get("host") != legacy_snapshot.get("host")
+                    or instance_id(cfg, file) != instance or target not in projects
+                    or upstream_identity(get(access_route), actor, link, instance, target) != upstream_user):
+                return {"error": "unavailable"}
         for role in roles:
             role["configured"] = role["configured"] and role["id"] in projects
         if listing:
@@ -331,7 +353,7 @@ def run(file, request):
                     return {}
                 deadline = time.monotonic() + remaining
                 receipt = dict(msg_id=str(request["messageId"]), session_key=session, reply_ctx=ref)
-                print(json.dumps(dict(receipt, receipt="bound", negotiated=negotiated, media=media)), flush=True)
+                print(json.dumps(dict(receipt, receipt="bound", negotiated=negotiated, media=media, legacyMedia=legacy_media)), flush=True)
             media_options = {}
             if media:
                 ws.protocol.max_size = MEDIA_ENCODED_LIMIT + 65536
@@ -344,7 +366,7 @@ def run(file, request):
             if tracked:
                 private_replies(ws, ref, session, deadline,
                                 lambda frame: print(json.dumps(dict(receipt, receipt="reply", **frame)), flush=True),
-                                str(request["messageId"]), negotiated, media)
+                                str(request["messageId"]), negotiated, media, legacy_media)
                 return {}
             heartbeat = time.monotonic() + 30
             while deadline is None or time.monotonic() < deadline:

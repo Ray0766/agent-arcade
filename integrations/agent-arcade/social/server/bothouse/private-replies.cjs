@@ -3,7 +3,7 @@
 const {randomBytes,createHash}=require('node:crypto');
 const {spawn}=require('node:child_process');
 const {createInterface}=require('node:readline');
-const {turnMedia}=require('./private-media.cjs');
+const {turnMedia,mediaAttachment}=require('./private-media.cjs');
 
 const lifetimeMs=5*60*1000;
 const owned=new Set();
@@ -36,7 +36,7 @@ async function readPrivateFrames(python,args,data,{signal,onFrame}){
 
 // A pending receipt belongs to a saved ordinary message. Nothing here submits a work order
 // or replays an upstream send. A lost connection can only complete with a real frame.
-function privateReplyReceiver(store,{request,current,resolveMember,nativeNumber,mediaAttachment}){
+function privateReplyReceiver(store,{request,current,resolveMember,nativeNumber}){
   const active=new Map();
   const mediaSlots=new Map();
   function interruptMedia(id){
@@ -73,7 +73,7 @@ function privateReplyReceiver(store,{request,current,resolveMember,nativeNumber,
     const timer=setTimeout(()=>controller.abort(),Math.max(0,turn.expires-Date.now()));
     timer.unref();
     const seen=new Set();
-    let binding,negotiated=false,mediaEnabled=false,sealed;
+    let binding,negotiated=false,legacyMedia=false,mediaEnabled=false,sealed;
     const offerMedia=mediaSlots.size<8;
     function audit(){
       store.run('INSERT OR IGNORE INTO bothouse_private_protocol_errors(message) VALUES(?)',id);
@@ -133,7 +133,8 @@ function privateReplyReceiver(store,{request,current,resolveMember,nativeNumber,
         if(binding)return binding===row.session_key&&negotiated===(row.negotiated===true)&&mediaEnabled===(row.media===true);
         negotiated=row.negotiated===true;
         mediaEnabled=negotiated&&offerMedia&&row.media===true;
-        if(!mediaEnabled)mediaSlots.delete(id);
+        legacyMedia=!negotiated&&offerMedia&&row.legacyMedia===true;
+        if(!mediaEnabled&&!legacyMedia)mediaSlots.delete(id);
         if(!binding)store.run('UPDATE bothouse_private_replies SET session_key=? WHERE message=? AND reply_ctx=?',
           row.session_key,id,turn.receiptRef);
         binding=row.session_key;
@@ -154,7 +155,7 @@ function privateReplyReceiver(store,{request,current,resolveMember,nativeNumber,
         if(!listening)controller.abort();
         return listening;
       }
-      const media=row.kind && mediaAttachment?.(row);
+      const media=legacyMedia && row.kind && mediaAttachment(row);
       if(!media && (row.kind || typeof row.text!=='string'||!row.text.trim()||Array.from(row.text).length>4000))return true;
       const key=createHash('sha256').update(media?row.kind+'\0'+media.digest:'text\0'+row.text).digest('hex');
       if(seen.has(key))return true;

@@ -69,4 +69,4 @@ function turnMedia(store,turn,audit){
   }
   return {receive,pending,matches};
 }
-module.exports={turnMedia};
+module.exports={turnMedia,mediaAttachment};
