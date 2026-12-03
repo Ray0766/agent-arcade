@@ -55,6 +55,8 @@ class PrivateRepliesTest(unittest.TestCase):
                 last = outbound[-1]
                 if not getattr(self, "ack", False):
                     self.ack = True
+                    if mid == 41:
+                        return json.dumps(dict(type="register_ack", ok=True))
                     return json.dumps(dict(type="register_ack", ok=True,
                                            accepted_capabilities={42:["private_text_turn_v1"],
                                                43:["private_text_turn_v1",instance.MEDIA_MODE],
@@ -93,6 +95,7 @@ class PrivateRepliesTest(unittest.TestCase):
                 self.assertEqual(bound["negotiated"],mid in (42,43))
                 self.assertEqual(reply.get("part"),1 if mid in (42,43) else None)
                 self.assertEqual(bound["media"],mid==43)
+                self.assertEqual(bound["legacyMedia"],mid==41)
                 self.assertEqual(sent.get("media"),dict(mode=instance.MEDIA_MODE,kinds=["audio","image"],
                                                        expires_at_ms=request["expires"]) if mid==43 else None)
                 self.assertEqual(sent["reply_ctx"],request["receiptRef"])
@@ -102,9 +105,10 @@ class PrivateRepliesTest(unittest.TestCase):
                 self.assertEqual(reply["text"],"合成回答")
                 self.assertEqual(clock[0]-start,37)
             platforms = [r["platform"] for r in outbound if r["type"]=="register"]
-            self.assertEqual(len(set(platforms)),4)
+            self.assertEqual(len(set(platforms)),5)
             offers=[r["capabilities"] for r in outbound if r["type"]=="register"]
-            self.assertTrue(all(o==["text","private_text_turn_v1",instance.MEDIA_MODE] for o in offers))
+            self.assertEqual(offers.count(["text","private_text_turn_v1",instance.MEDIA_MODE]),4)
+            self.assertEqual(offers[1],["text","image","audio"])
             self.assertEqual(instance.run(descriptor, request), {})
             self.assertEqual(sum(row["type"] == "message" for row in outbound), 4)
 
