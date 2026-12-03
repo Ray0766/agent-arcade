@@ -623,6 +623,18 @@ CREATE TABLE IF NOT EXISTS group_event_cancellations (
   account TEXT NOT NULL REFERENCES users(number), nonce TEXT NOT NULL, cancelled_at TEXT NOT NULL,
   UNIQUE(account,nonce)
 );
+CREATE TABLE IF NOT EXISTS group_event_seat_watches (
+  message INTEGER NOT NULL,chat TEXT NOT NULL,account TEXT NOT NULL,
+  PRIMARY KEY(account,message),
+  FOREIGN KEY(message,chat) REFERENCES group_message_events(message,chat) ON DELETE CASCADE,
+  FOREIGN KEY(chat,account) REFERENCES members(chat,account) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS group_event_seat_watch_receipts (
+  account TEXT NOT NULL,nonce TEXT NOT NULL,message INTEGER NOT NULL,chat TEXT NOT NULL,
+  watching INTEGER NOT NULL CHECK(watching IN (0,1)),PRIMARY KEY(account,nonce),
+  FOREIGN KEY(message,chat) REFERENCES group_message_events(message,chat) ON DELETE CASCADE,
+  FOREIGN KEY(chat,account) REFERENCES members(chat,account) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS group_event_limits (
   message INTEGER PRIMARY KEY REFERENCES group_message_events(message) ON DELETE CASCADE,
   capacity INTEGER NOT NULL CHECK(typeof(capacity)='integer' AND capacity BETWEEN 1 AND 9007199254740991)

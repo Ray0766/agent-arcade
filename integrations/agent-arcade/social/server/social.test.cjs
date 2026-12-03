@@ -29,7 +29,9 @@ function client(base) {
   };
 }
 
-test('the last event seat belongs to one registration until its owner cancels',async t=>{
+test('a full event offers private vacancy reminders and only explicit registration takes a seat',async t=>{
+  let now=Date.parse('2026-12-31T23:30:00.000Z');
+  t.mock.method(Date,'now',()=>now);
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'arcade-event-seats-'));
   const store=new SocialStore(path.join(dir,'social.sqlite'));
   const server=createServer(store).listen(0,'127.0.0.1');
@@ -66,8 +68,46 @@ test('the last event seat belongs to one registration until its owner cancels',a
   assert.equal((await join(loser,true,nonce[loser],409)).error.code,'event_full');
   assert.equal((await join(winner,true,nonce[winner])).event.total,1);
   assert.equal((await join(winner,false,'release-seat')).event.total,0);
+  const watch=(i,watching,clientId,status=200)=>calls[i](chatPath+'/messages/'+message.id+'/seat-watch',{
+    expectedAccount:people[i],membershipRevision:store.group(people[i],id).membershipRevision,watching,clientId},status);
+  const inbox=i=>calls[i]('/group-event-seat-reminders?account='+people[i]);
+  await watch(loser,true,'seat-already-free',409);
+  await join(winner,true,'rebook-only-seat');
+  await watch(loser,true,'watch-first-time');
+  await watch(loser,false,'cancel-first-watch');
+  assert.equal((await watch(loser,true,'watch-first-time')).event.mySeatWatch,undefined);
+  await watch(loser,true,'watch-second-time');
+  assert.deepEqual((await inbox(loser)).items,[]);
+  assert.equal(store.eventSummaries(people[winner],id,[message.id])[message.id].mySeatWatch,undefined);
+  await join(winner,false,'release-for-watcher');
+  for(const result of await Promise.all([inbox(loser),inbox(loser)])){
+    assert.deepEqual(result.items,[{chatId:id,messageId:message.id,groupName:'北门搭车',title:'北门搭车',
+      startsAt:fields.startsAt,capacity:1,available:1}]);
+  }
+  assert.deepEqual((await inbox(winner)).items,[]);
+  await calls[winner]('/group-event-seat-reminders?account='+people[loser],undefined,409);
+  assert.equal(store.eventSummaries(people[0],id,[message.id])[message.id].total,0);
+  await join(winner,true,'refill-before-open');
+  assert.deepEqual((await inbox(loser)).items,[]);
+  await join(winner,false,'vacate-again-now');
   const next=await join(loser,true,'manually-join-again');
   assert.equal(next.event.total,1);assert.equal(next.event.participants[0].number,people[loser]);
+  assert.equal(next.event.mySeatWatch,undefined);
+  await watch(winner,true,'watch-new-account');
+  await join(loser,false,'release-before-leaving');
+  assert.equal((await inbox(winner)).items.length,1);
+  const earlier=now;
+  now=Date.parse(fields.startsAt);
+  assert.deepEqual((await inbox(winner)).items,[]);
+  now=earlier;
+  await calls[winner]('/groups/'+id+'/leave',{});
+  await host('/groups/'+id+'/members',{memberNumbers:[people[winner]]});
+  assert.deepEqual((await inbox(winner)).items,[]);
+  await join(loser,true,'join-before-cancel');
+  await watch(0,true,'watch-before-cancel');
+  await join(loser,false,'vacate-before-cancel');
+  await host(chatPath+'/messages/'+message.id+'/cancel-event',{...fields,clientId:'cancel-whole-event',expectedRevision:0});
+  assert.deepEqual((await inbox(0)).items,[]);
 });
 
 test('authorized AI direct messages are isolated, durable and idempotent across two accounts',async t=>{
