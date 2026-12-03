@@ -1212,6 +1212,29 @@ const imageUrl = row => './api/v1'+thread(row.conversationId)+'/messages/'+row.i
 const directAiPeer = meta => meta?.type==='direct'
   ? meta.members.find(person=>person.number!==user?.number&&person.kind==='ai')
   : undefined;
+// The server's read-only view checks the current photo, role provider and consent.
+function showQuotedPhotoAction(holder,row){
+  const account=user?.number,id=chat,visit=chatVisit;
+  const eligible=row&&row.conversationId===id&&row.sender.number===account&&
+    !conversation.sharedRole&&conversation.cloudChat?.enabled;
+  const key=eligible?JSON.stringify([account,id,visit,row.id,conversation.cloudChat.revision]):'';
+  if(holder.dataset.visionKey===key)return;
+  holder.dataset.visionKey=key;
+  holder.querySelector('[data-ask-quoted-photo]')?.remove();
+  if(!eligible)return;
+  const current=()=>holder.dataset.visionKey===key&&chat===id&&chatVisit===visit&&
+    user?.number===account&&drafts.get(id)?.replyTo===row.id&&!removedMessages.has(row.id);
+  const peer=directAiPeer(conversation).number;
+  void api(thread(id)+'/messages/'+row.id+'/vision',undefined,{expectedAccount:account}).then(view=>{
+    if(!current()||holder.querySelector('[data-ask-quoted-photo]')||!view.owner||view.group||
+       !view.roles.some(role=>role.number===peer&&role.canAsk))return;
+    const action=button('问这张图',()=>{
+      if(current())void askAboutPhoto(row,{current,text:messageBox.value});
+    });
+    action.dataset.askQuotedPhoto=String(row.id);
+    holder.insertBefore(action,$('#cancel-reply'));
+  }).catch(()=>{});
+}
 function showReplyTarget() {
   const holder=$('#reply-target');
   if(!holder)return;
@@ -1220,6 +1243,9 @@ function showReplyTarget() {
   const row=id&&visibleHistory().find(row=>row.id===id);
   holder.querySelector('span').textContent=!id?'':removedMessages.has(id)?'原消息已移除':
     row?'回复 '+row.sender.displayName+' · '+[...row.text].slice(0,80).join(''):'已选原消息，发送时附上引用';
+  const rolePhoto=!row?.removed&&!removedMessages.has(id)&&row?.attachment?.type==='image'&&!row.attachment.sticker&&!row.attachment.drawing&&directAiPeer(conversation);
+  if(rolePhoto)holder.querySelector('span').textContent+=' · 回复只发送文字';
+  showQuotedPhotoAction(holder,rolePhoto&&row);
 }
 const visitFriendPlanet=$('#visit-friend-planet');
 visitFriendPlanet?.addEventListener('click',async()=>{
@@ -2553,6 +2579,7 @@ composer.addEventListener('submit',async event=>{
 });
 const wideMembers=matchMedia('(min-width: 1024px)');
 function closeDialog() {
+  const restorePhotoFocus=dialogMessage?.restoreFocus;
   const returnToMembers=dialog.open&&dialog.dataset.memberPanel!==undefined&&dialog.contains(document.activeElement);
   delete dialog.dataset.memberPanel;
   ++dialogGeneration;dialogGroup=dialogMessage=undefined;
@@ -2560,6 +2587,7 @@ function closeDialog() {
   if(dialog.open)dialog.close();
   $('#dialog-body').replaceChildren();
   if(returnToMembers&&!$('#members').hidden)$('#members').focus({preventScroll:true});
+  if(restorePhotoFocus)requestAnimationFrame(restorePhotoFocus);
 }
 $('#dialog-close').addEventListener('click',closeDialog);
 dialog.addEventListener('cancel',event=>{
@@ -3442,7 +3470,7 @@ document.addEventListener('drop',event=>{
   else feedback.textContent='当前会话只支持 PNG 或 JPEG 图片。';
 });
 
-async function askAboutPhoto(message){
+async function askAboutPhoto(message,sourceDraft){
   const id=chat,account=user.number,route=thread(id)+'/messages/'+message.id;
   const preview=el('img',null,'attachment-preview');
   preview.alt='本次所选图片';
@@ -3451,6 +3479,7 @@ async function askAboutPhoto(message){
   label.append(select);
   const promptLabel=el('label','想问什么？'), question=el('textarea');
   question.required=true;question.maxLength=500;question.rows=2;
+  if(sourceDraft)question.value=sourceDraft.text;
   promptLabel.append(question);
   const hint=el('p',null,'minor');
   const submit=el('button','发送图片和问题给 AI','primary');
@@ -3459,7 +3488,10 @@ async function askAboutPhoto(message){
   form.append(label,hint,promptLabel,submit,share);
   const scope=openDialog('问 AI 看这张图片',[preview,form],id);
   dialogMessage={chatId:id,messageId:message.id};
-  const current=()=>dialogGeneration===scope&&chat===id&&user?.number===account;
+  if(sourceDraft)dialogMessage.restoreFocus=()=>{
+    if(!dialog.open&&sourceDraft.current())messageBox.focus({preventScroll:true});
+  };
+  const current=()=>dialogGeneration===scope&&chat===id&&user?.number===account&&(!sourceDraft||sourceDraft.current());
   let view, attempt, locked=true;
   const selected=()=>view?.roles.find(role=>role.number===select.value);
   function render(){
@@ -3510,6 +3542,11 @@ async function askAboutPhoto(message){
     event.preventDefault();
     const role=selected(), text=question.value.trim();
     if(locked||!current()||!role?.canAsk||!text)return;
+    if(text.length>question.maxLength){
+      $('#dialog-error').textContent='看图问题最多 500 个字符。请缩短后再发送。';
+      question.focus();
+      return;
+    }
     if(attempt?.text!==text||attempt.number!==role.number||attempt.revision!==role.revision)
       attempt={clientId:clientNonce(),expectedAccount:account,number:role.number,provider:role.provider,revision:role.revision,text};
     locked=true;render();
@@ -3520,6 +3557,11 @@ async function askAboutPhoto(message){
       if(!current())return;
       merge([response.message,...(response.reply?[response.reply]:[])],'end');
       if(response.visionError){$('#dialog-error').textContent=response.visionError;return;}
+      if(sourceDraft&&messageBox.value===sourceDraft.text&&text===sourceDraft.text.trim()){
+        updateChatDraft(id,{text:undefined,replyTo:undefined,attempt:undefined});
+        messageBox.value='';
+        showReplyTarget();
+      }
       closeDialog();
       void sync();
     }catch(error){
@@ -3531,7 +3573,7 @@ async function askAboutPhoto(message){
   select.addEventListener('change',render);
   render();
   try{
-    const updated=await api(route+'/vision');
+    const updated=await api(route+'/vision',undefined,{expectedAccount:account});
     if(current())useView(updated);
   }catch(error){
     if(current())$('#dialog-error').textContent=textError(error);
