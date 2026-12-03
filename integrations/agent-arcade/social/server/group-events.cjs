@@ -94,8 +94,49 @@ function editEvent(store,account,chatId,message,body){
     VALUES(?,?,?,?,?,?,?) ON CONFLICT(message) DO UPDATE SET revision=excluded.revision,starts_at=excluded.starts_at,
     time_zone=excluded.time_zone,location=excluded.location,time_changed=excluded.time_changed,location_changed=excluded.location_changed`,
     message,expectedRevision+1,startsAt,timeZone,location,Number(timeChanged),Number(locationChanged));
+  store.run(`INSERT OR REPLACE INTO group_event_change_reminders(account,message,revision)
+    SELECT a.account,a.message,? FROM group_event_attendees a
+    JOIN members viewer ON viewer.chat=a.chat AND viewer.account=a.account
+    WHERE a.message=? AND a.chat=? AND a.account<>? AND a.message>viewer.since`,
+    expectedRevision+1,message,chatId,account);
   store.run('UPDATE group_message_events SET version=version+1 WHERE message=?',message);
   return {event:store.eventSummaries(account,chatId,[message])[message]};
+}
+
+function changeReminders(store,account,params){
+  if(params.get('account')!==account)fail(409,'event_session','账号已切换，请重新打开提醒');
+  const chatId=params.get('chatId'),messageId=params.get('messageId'),before=params.get('before');
+  const target=chatId!==null||messageId!==null;
+  const positive=value=>/^[1-9][0-9]*$/u.test(value)&&Number.isSafeInteger(Number(value));
+  if(target&&(!chatId||!positive(messageId)||before!==null)||before!==null&&!positive(before))
+    fail(400,'cursor','活动提醒位置无效');
+  let filter='',values=[];
+  if(target){
+    filter='AND a.chat=? AND m.id=?';
+    values=[chatId,Number(messageId)];
+  }else if(before!==null){
+    filter='AND r.id<?';
+    values=[Number(before)];
+  }
+  const rows=store.all(`SELECT r.id,a.chat AS chatId,m.id AS messageId,c.title AS groupName,m.body,
+      e.revision,e.starts_at AS startsAt,e.time_zone AS timeZone,e.location,
+      e.time_changed AS timeChanged,e.location_changed AS locationChanged
+    FROM group_event_change_reminders r
+    JOIN group_event_attendees a ON a.account=r.account AND a.message=r.message
+    JOIN members viewer ON viewer.account=a.account AND viewer.chat=a.chat
+    JOIN chats c ON c.id=a.chat AND c.type='group'
+    JOIN messages m ON m.id=a.message AND m.chat=a.chat AND m.removed=0 AND m.id>viewer.since
+    JOIN group_event_edits e ON e.message=m.id AND e.revision=r.revision
+    WHERE r.account=? AND NOT EXISTS (SELECT 1 FROM group_event_cancellations x WHERE x.message=m.id)
+    ${filter} ORDER BY r.id DESC LIMIT 21`,account,...values);
+  const items=rows.slice(0,20).map(({body,timeChanged,locationChanged,...row})=>({
+    ...row,title:body.slice(groupEventPrefix.length),timeChanged:Boolean(timeChanged),locationChanged:Boolean(locationChanged)
+  }));
+  if(target){
+    if(!items.length)fail(404,'unknown_event','当前无法查看这条活动提醒');
+    return {item:items[0]};
+  }
+  return {items,next:rows.length>20?items.at(-1).id:null};
 }
 
 function setArrival(store,account,chatId,message,body){
@@ -195,4 +236,4 @@ function myUpcomingEvents(store,account,params){
   return {events,next:rows.length>limit?{afterStartsAt:last.startsAt,afterId:last.id,afterCancelled:Number(Boolean(last.cancelledAt))}:null};
 }
 
-module.exports={createEvent,setAttendance,editEvent,setArrival,cancelEvent,myUpcomingEvents};
+module.exports={changeReminders,createEvent,setAttendance,editEvent,setArrival,cancelEvent,myUpcomingEvents};

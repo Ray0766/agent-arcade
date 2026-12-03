@@ -291,3 +291,78 @@ test('event arrivals are self-reported and bound to a single registration',async
   assert.equal(await view(peer),undefined);
   await request(peer,change,{...yes,...write(peer,'rejoin-arrival')},404);
 });
+
+test('meeting changes reach the other current registrants and resolve only to a visible card',async t=>{
+  const {store,group,owner,peer,third,api,request,write}=await pollGroup(t);
+  const original={startsAt:'2026-12-05T23:00:00.000Z',timeZone:'Australia/Sydney',location:'东桥'};
+  const {message}=await request(owner,'/events',{...write(owner,'create-meeting'),...original,title:'周末散步'});
+  const route='/messages/'+message.id;
+  const list=account=>'/group-event-change-reminders?account='+account;
+  const target=account=>list(account)+'&chatId='+group+'&messageId='+message.id;
+  const attend=(who,value,nonce)=>request(who,route+'/attendance',{...write(who,nonce),attending:value});
+  const change=(revision,nonce,fields)=>({...write(owner,nonce),...original,...fields,expectedRevision:revision});
+  const edit=body=>request(owner,route+'/edit-event',body);
+  await attend(peer,true,'zhou-joins');
+  await attend(owner,true,'owner-joins');
+  await edit(change(0,'no-change',{}));
+  assert.deepEqual(await api(peer,list(peer)),{items:[],next:null});
+  const moved=change(0,'move-to-north',{location:'北门蓝色长椅'});
+  await edit(moved);
+  const first=(await api(peer,target(peer))).item;
+  assert.equal(first.messageId,message.id);
+  assert.equal(first.location,'北门蓝色长椅');
+  assert.equal(first.locationChanged,true);
+  assert.equal(first.timeChanged,false);
+  await edit(moved);
+  assert.deepEqual((await api(peer,list(peer))).items,[first]);
+  assert.deepEqual((await api(owner,list(owner))).items,[]);
+  await api(third,target(third),undefined,404);
+  await api(third,list(peer),undefined,409);
+  await attend(third,true,'chen-joins');
+  await api(third,target(third),undefined,404);
+  const later={location:moved.location,startsAt:'2026-12-06T00:00:00.000Z'};
+  await edit(change(1,'later-start',later));
+  const latest=(await api(peer,target(peer))).item;
+  assert(latest.id>first.id);
+  assert.equal(latest.revision,2);
+  assert.equal(latest.timeChanged,true);
+  assert.equal(latest.locationChanged,false);
+  assert.deepEqual((await api(peer,list(peer))).items,[latest]);
+  assert.equal((await api(third,target(third))).item.startsAt,later.startsAt);
+  await attend(peer,false,'zhou-cancels');
+  await attend(peer,true,'zhou-returns');
+  await api(peer,target(peer),undefined,404);
+  await edit(change(2,'change-again',{...later,location:'北门'}));
+  store.remove(owner,group,peer,false);
+  store.addMembers(owner,group,[peer]);
+  await api(peer,target(peer),undefined,404);
+  assert.deepEqual((await api(peer,list(peer))).items,[]);
+  assert.equal(store.one('SELECT count(*) AS n FROM messages WHERE chat=?',group).n,1);
+  await request(owner,route+'/cancel-event',{...write(owner,'cancel-event'),expectedRevision:3});
+  await api(third,target(third),undefined,404);
+});
+
+test('reminder pagination follows edits and excludes removed cards before the page limit',async t=>{
+  const {store,group,owner,peer,api,request,write}=await pollGroup(t);
+  const meeting={startsAt:'2026-12-05T23:00:00.000Z',timeZone:'Australia/Sydney',location:'东桥'};
+  const ids=[];
+  for(let i=0;i<22;i++){
+    const {message}=await request(owner,'/events',{...write(owner,'page-event-'+i),...meeting,title:'河边集合 '+i});
+    const path='/messages/'+message.id;
+    await request(peer,path+'/attendance',{...write(peer,'page-attend-'+i),attending:true});
+    await request(owner,path+'/edit-event',{...write(owner,'page-edit-'+i),...meeting,location:'北门',expectedRevision:0});
+    ids.push(message.id);
+  }
+  const removed=ids.pop();
+  store.run('UPDATE messages SET removed=1 WHERE id=?',removed);
+  const list='/group-event-change-reminders?account='+peer;
+  const first=await api(peer,list);
+  const second=await api(peer,list+'&before='+first.next);
+  assert.equal(first.items.length,20);
+  assert.equal(second.next,null);
+  assert.deepEqual([...first.items,...second.items].map(item=>item.messageId),ids.reverse());
+  await api(peer,list+'&chatId='+group+'&messageId='+removed,undefined,404);
+  store.run('UPDATE members SET since=? WHERE account=? AND chat=?',removed,peer,group);
+  assert.deepEqual((await api(peer,list)).items,[]);
+  await api(peer,list+'&chatId='+group+'&messageId='+ids[0],undefined,404);
+});
