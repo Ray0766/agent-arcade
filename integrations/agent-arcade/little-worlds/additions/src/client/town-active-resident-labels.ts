@@ -168,7 +168,8 @@ export class TownActiveResidentLabels {
     const shown = new Set<string>();
     if (heads.length) {
       const avoid: Rect[] = heads.map(head => head.face);
-      for (const item of document.querySelectorAll<HTMLElement>(hudSelector)) {
+      for (const item of document.querySelectorAll<HTMLElement>(matchMedia('(max-width: 720px) and (max-height: 440px)').matches
+        ? hudSelector + ', #conversation[data-sol-delivery]:not([hidden])' : hudSelector)) {
         const box = item.getBoundingClientRect();
         if (box.width && box.height) avoid.push({ left: box.left - 3, right: box.right + 3, top: box.top - 3, bottom: box.bottom + 3 });
       }
