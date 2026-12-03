@@ -65,11 +65,13 @@ export function createCourtyardPotteryControls(anchor: HTMLElement, save: (body:
   let current: Universe | null = null, writable = false, signature = '', choices: Choice[] = [];
   let scope = '', generation = 0, study:CourtyardStudyPottery|null = null;
   let trial:StudyPreview|null = null, disposeModel:(()=>void)|undefined;
+  let shelfPreview: Choice | undefined;
   let reading = false, saving = false, problem:'changed'|'unavailable'|null = null;
   const site = () => current ? `${current.currentPlanet.id}/${current.player.location?.visitEpoch ?? 0}` : '';
 
   function clearTrial() {
     trial = null;
+    shelfPreview = undefined;
     disposeModel?.();
     disposeModel = undefined;
     preview.hidden = true;
@@ -102,16 +104,20 @@ export function createCourtyardPotteryControls(anchor: HTMLElement, save: (body:
     if (scope) void loadStudy();
   }
 
-  function openTrial() {
-    if (!current || !writable || !study || saving || trial || !details.open) return;
-    trial = { work:study, revision:current.currentPlanet.revision, previous:current.currentPlanet.courtyardPottery ?? null };
-    problem = null;
+  function showModel(pottery: HomePottery) {
     const nextCanvas = document.createElement('canvas');
     nextCanvas.setAttribute('role','img');
     canvas.replaceWith(nextCanvas);
     canvas = nextCanvas;
     preview.hidden = false;
-    disposeModel = mountPottery(canvas,study.pottery);
+    disposeModel = mountPottery(canvas,pottery);
+  }
+
+  function openTrial() {
+    if (!current || !writable || !study || saving || trial || !details.open) return;
+    trial = { work:study, revision:current.currentPlanet.revision, previous:current.currentPlanet.courtyardPottery ?? null };
+    problem = null;
+    showModel(study.pottery);
     paint();
     cancel.focus({preventScroll:true});
   }
@@ -151,7 +157,20 @@ export function createCourtyardPotteryControls(anchor: HTMLElement, save: (body:
     }
     const displayed = current?.currentPlanet.courtyardPottery;
     const choosingStudy = list.value===studyOption;
-    const picked = choosingStudy ? study?.pottery : choices.find(item => item.id === list.value)?.pottery;
+    const shelf = choosingStudy ? undefined : choices.find(item => item.id === list.value);
+    const picked = choosingStudy ? study?.pottery : shelf?.pottery;
+    if (!trial && current && details.open && shelf) {
+      if (shelfPreview?.id !== shelf.id || !sameHomePottery(shelfPreview.pottery, shelf.pottery)) {
+        clearTrial();
+        shelfPreview = shelf;
+        showModel(shelf.pottery);
+      }
+      setText(caption, describe(shelf.pottery), true);
+      canvas.setAttribute('aria-label', caption.textContent ?? '');
+    } else if (shelfPreview) {
+      clearTrial();
+    }
+    previewActions.hidden = !trial;
     list.disabled = !writable || saving || (!choices.length && !study);
     publish.disabled = !writable || saving || !!trial || !picked || (!choosingStudy && !!(displayed && sameHomePottery(displayed, picked)));
     clear.disabled = !writable || saving || !!trial || !displayed;
@@ -167,7 +186,7 @@ export function createCourtyardPotteryControls(anchor: HTMLElement, save: (body:
     if (problem==='changed') setText(status,text('藏品或展位有变化，请重新选择并预览。','The saved work or exhibit changed. Choose it and preview again.'),true);
     else if (problem==='unavailable') setText(status,text('暂时读不到合捏陶罐，重新打开可再试。','The shared pottery could not load. Reopen the panel to try again.'),true);
     else if (reading && !choices.length && !study) setText(status,text('正在查看已留作品…','Checking your saved pottery…'),true);
-    else setText(status, !choices.length && !study && !displayed ? 'Save a pottery piece on a greenery shelf first.'
+    else setText(status, !choices.length && !study && !displayed ? 'In Arrange room, select a bookcase and change its style to Greenery. Shape a pot, confirm the display, then save the layout.'
       : displayed ? 'One saved pottery piece is on display.' : 'No pottery on display.');
     if (trial) {
       setText(caption,`${studyLabel()} · ${describe(trial.work.pottery)}`,true);
