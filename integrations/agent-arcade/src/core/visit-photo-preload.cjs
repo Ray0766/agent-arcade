@@ -21,6 +21,20 @@ if(process.isMainFrame&&location.href===target){
     if(event.isTrusted && event.button===0 && button?.getClientRects().length &&
         document.visibilityState==='visible' && location.href===target){
       ++sequence;
+      const root=button.closest('#photo-mode');
+      if(process.argv.includes('--arcade-greenhouse-shutter') &&
+          ['温室门前合影','Greenhouse doorway photo'].includes(root?.getAttribute('aria-label'))){
+        // This click requests a private native exposure. The page supplies no pixels.
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        const status=root.querySelector('#photo-status');
+        if(status)status.textContent='正在准备本次温室合影…';
+        void ipcRenderer.invoke('arcade:captureGreenhousePhoto').then(result=>{
+          if(status)status.textContent=result?.ok?'温室合影已保存':result?.reason==='cancelled'?'已取消保存':
+            result?.reason==='expired'?'此次合影许可已结束':'桌面应用未能保存照片';
+        },()=>{if(status)status.textContent='桌面应用未能保存照片';});
+        return;
+      }
       click=event;
     }
   },true);
