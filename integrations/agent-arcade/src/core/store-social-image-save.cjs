@@ -23,13 +23,15 @@ async function boundedBytes(response,max) {
   return Buffer.concat(chunks,length);
 }
 
-async function saveBytes(file,bytes,current) {
+async function saveBytes(file,bytes,current,authorize) {
   const staging=path.join(path.dirname(file),'.arcade-image-'+randomUUID()+'.tmp');
   const handle=await fs.open(staging,'wx',0o600);
   try {
     try {await handle.writeFile(bytes);}
     finally {await handle.close();}
-    if(current())await fs.rename(staging,file);
+    if((authorize && !await authorize()) || !current())return false;
+    await fs.rename(staging,file);
+    return true;
   } finally {
     await fs.rm(staging,{force:true});
   }
@@ -77,4 +79,4 @@ function createSocialImageSaver(window,dialog) {
   };
 }
 
-module.exports={createSocialImageSaver};
+module.exports={createSocialImageSaver,saveBytes};

@@ -315,8 +315,11 @@ function mountBothouse({window,WebContentsView,session,dialog,profile,language,i
         destination.searchParams.set('appLang', language() === 'zh' ? 'zh' : 'en');
       }
       const photoBinding=target.planet&&visitPhotos?.claim(value.friend);
+      const photoPage=world&&(!value.friend||photoBinding);
       const view=new WebContentsView({webPreferences:{session:isolated,nodeIntegration:false,contextIsolation:true,sandbox:true,devTools:false,
-        ...(photoBinding&&{preload:path.join(__dirname,'visit-photo-preload.cjs'),additionalArguments:['--arcade-photo-page='+destination.href]}),
+        ...(photoPage&&{preload:path.join(__dirname,'visit-photo-preload.cjs'),additionalArguments:[
+          '--arcade-photo-page='+destination.href,...(photoBinding?['--arcade-photo-return']:[]),
+        ]}),
         webSecurity:true,webviewTag:false,navigateOnDragDrop:false}});
       guest={view};top=value.headerBottom;
       if(world){
@@ -381,14 +384,26 @@ function mountBothouse({window,WebContentsView,session,dialog,profile,language,i
       try { await wc.loadURL(destination.href); } finally { clearTimeout(deadline); }
       if(!current())fail('cancelled');
       if(photoBinding){
-        const {account,number}=value.friend;
         installVisitResidentChat({wc,page:destination.href,current:()=>current()&&photoBinding.current(),
           friend:value.friend,planet:target.planet,origin,socialOrigin,world:isolated,friends:session.fromPartition('persist:arcade-social'),
           onOpen:residentTarget=>window.webContents.send('arcade:storeBothouseReturn',{residentTarget,visitId:value.friend.visitId})});
+      }
+      if(photoPage){
+        const {account}=target;
+        const number=value.friend?.number;
         guest.photoReceipt=installVisitPhoto({wc,binding:photoBinding,page:destination.href,planet:target.planet,current,
+          chooseFile:()=>dialog.showSaveDialog(window,{title:tr('保存星球照片','Save world photo'),
+            defaultPath:tr('星球照片.png','World photo.png'),filters:[{name:tr('PNG 图片','PNG image'),extensions:['png']}]}),
           async authorize(){
             const options={credentials:'include',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(7000)};
             const friends=session.fromPartition('persist:arcade-social');
+            if(!number){
+              const [identity,home]=await Promise.all([
+                worldTarget(origin,socialOrigin,friends),isolated.fetch(origin+'/api/app-residents',options),
+              ]);
+              if(home.status>=500)throw Error('offline');
+              return identity.account===account&&home.ok&&(await home.json()).owned===true;
+            }
             const [dest,access]=await Promise.all([
               friends.fetch(socialOrigin+'/api/v1/friend-planet?number='+number,{...options,headers:{'X-Social-Account':account}}),
               isolated.fetch(origin+'/api/planets/'+target.planet+'/residents',options),
