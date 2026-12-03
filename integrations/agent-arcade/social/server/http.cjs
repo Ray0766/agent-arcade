@@ -673,6 +673,23 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
             (req.headers['x-social-account'] !== undefined || body.includeMedia===true) &&
             req.headers['x-social-account'] !== account)
           fail(409,'report_session','账号已切换，请重新打开会话再举报');
+        if(req.method==='POST'&&collection==='conversations'&&action==='messages'&&asset==='resubmit-private-reply'&&parts.length===5){
+          if(req.headers['x-social-account']!==account||body.expectedAccount!==account)
+            fail(409,'account_changed','请回到当前账号');
+          if(!/^[1-9]\d*$/u.test(message)||typeof body.clientId!=='string'||
+            Object.keys(body).some(k=>k!=='expectedAccount'&&k!=='clientId'))fail(400,'invalid_dispatch','请从原消息补送');
+          const access=store.access(account,chat);
+          const row=store.one('SELECT * FROM messages WHERE id=? AND chat=? AND sender=? AND nonce=? AND id>? AND removed=0',
+            message,chat,account,body.clientId,access.since);
+          if(!row||access.type!=='direct')fail(404,'unknown_message','未找到这条已保存的发言');
+          const turn=bothouse?.stage(account,store.message(row));
+          if(!turn?.direct)fail(404,'unknown_role','未找到原角色');
+          await bothouse.privateReplies.resubmit(turn,()=>current(store,req)===account);
+          if(current(store,req)!==account)fail(409,'account_changed','请回到当前账号');
+          res.setHeader('Content-Type','application/json; charset=utf-8');
+          res.setHeader('Cache-Control','no-store');
+          return res.end(JSON.stringify({message:store.message(row)}));
+        }
         const build = req.method === 'POST' && key === 'feedback' ?
           buildOf(await fs.readFile(path.join(client,'app.js'))) : undefined;
         const claudeUi=req.headers['x-social-claude-ui']==='1';

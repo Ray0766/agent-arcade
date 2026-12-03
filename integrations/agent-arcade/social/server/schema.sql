@@ -573,3 +573,11 @@ CREATE TABLE IF NOT EXISTS bothouse_private_replies (
   reply_ctx TEXT NOT NULL, session_key TEXT, observation TEXT
 );
 CREATE INDEX IF NOT EXISTS bothouse_private_waiting ON bothouse_private_replies(owner_pid) WHERE state='waiting';
+
+-- No historical receipt implies proof of non-delivery.
+CREATE TABLE IF NOT EXISTS bothouse_private_dispatch (
+  message INTEGER PRIMARY KEY REFERENCES bothouse_private_replies(message) ON DELETE CASCADE,
+  role TEXT NOT NULL,
+  scope TEXT NOT NULL,
+  phase TEXT NOT NULL CHECK (phase IN ('unsent','dispatched','manual'))
+);

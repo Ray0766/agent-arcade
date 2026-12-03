@@ -483,7 +483,17 @@ class SocialStore {
       this.one('SELECT sources FROM message_web_results WHERE message=?',r.id)?.sources;
     const privateReply=!r.removed && this.one(`SELECT CASE WHEN state='waiting' AND expires<=?
       THEN CASE WHEN observation='received' THEN 'receivedExpired' ELSE 'expired' END
-      ELSE COALESCE(observation,state) END AS state FROM bothouse_private_replies WHERE message=?`,Date.now(),r.id);
+      ELSE COALESCE(observation,state) END AS state, d.phase,p.session_key
+      FROM bothouse_private_replies p LEFT JOIN bothouse_private_dispatch d ON d.message=p.message
+      WHERE p.message=?`,Date.now(),r.id);
+    if(privateReply){
+      const {phase,session_key}=privateReply;
+      delete privateReply.phase;
+      delete privateReply.session_key;
+      if(phase==='unsent'&&['offline','interrupted'].includes(privateReply.state))privateReply.canResubmit=true;
+      if(phase&&phase!=='unsent'&&!session_key&&['offline','interrupted','expired'].includes(privateReply.state))
+        privateReply.delivery='unconfirmed';
+    }
     return {id:r.id,...(privateReply&&{privateReply}), conversationId:r.chat, sender:this.messagePerson(r.sender), clientId:r.nonce,
       ...(webResults&&{webResults:JSON.parse(webResults)}),
       text:r.removed ? '[已移除]' : image?(drawing!==null?'[AI 绘图]':label?'[表情图]':'[图片]'):voice?'[语音]':file?'[文件] '+file.name:r.body,
