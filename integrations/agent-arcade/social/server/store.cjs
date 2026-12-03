@@ -75,6 +75,13 @@ class SocialStore {
     this.db = new DatabaseSync(filename);
     const oldVoiceTable=this.one("SELECT 1 FROM sqlite_schema WHERE name='message_voices' AND type='table'");
     this.db.exec(fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));
+    const legacyClaims=()=>this.one("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='group_preparation_claims'");
+    if(legacyClaims())this.transaction(()=>{
+      if(!legacyClaims())return;
+      this.db.exec(`INSERT INTO group_preparation_items(position,message,chat,account,item,ready)
+        SELECT position,message,chat,account,item,ready FROM group_preparation_claims;
+        DROP TABLE group_preparation_claims;`);
+    });
     if(this.one('PRAGMA user_version').user_version===0)this.transaction(()=>{
       if(oldVoiceTable)this.db.exec(`
         ALTER TABLE message_voices RENAME TO message_voices_v0;
@@ -938,25 +945,29 @@ class SocialStore {
     const cards={};
     if(!ids.length)return cards;
     const rows=this.all(`SELECT p.message,p.title,p.version,source.id AS sourceMessageId,
-      claim.account AS number,coalesce(n.nickname,u.name) AS displayName,claim.item,claim.ready
+      claim.position AS claimId,claim.account AS number,coalesce(n.nickname,u.name) AS displayName,claim.item,claim.ready
       ${visiblePreparations}
-      LEFT JOIN group_preparation_claims claim ON claim.message=p.message
+      LEFT JOIN group_preparation_items claim ON claim.message=p.message
       LEFT JOIN users u ON u.number=claim.account
       LEFT JOIN group_member_nicknames n ON n.chat=p.chat AND n.account=claim.account
       WHERE m.chat=? AND m.id IN (${ids.map(()=>'?').join(',')})
       ORDER BY m.id,claim.position`,account,chat,...ids);
-    for(const {message,title,version,sourceMessageId,number,displayName,item,ready} of rows){
+    for(const {message,title,version,sourceMessageId,claimId,number,displayName,item,ready} of rows){
       const card=cards[message]??={title,sourceMessageId,version,entries:[]};
-      if(number)card.entries.push({number,displayName,item,ready:Boolean(ready)});
+      if(number)card.entries.push({claimId,number,displayName,item,ready:Boolean(ready)});
     }
     return cards;
   }
-  pendingPreparations(account,before,limit){
+  pendingPreparations(account,before,limit,byItem=false){
+    const cursor=byItem?'claim.position':'claim.message';
     return this.all(`SELECT p.message AS id,p.chat AS conversationId,claim.item,p.title,c.title AS groupName
+      ${byItem?',claim.position AS claimId':''}
       ${visiblePreparations}
-      JOIN group_preparation_claims claim ON claim.account=viewer.account AND claim.message=p.message
-      WHERE claim.ready=0 AND claim.message<coalesce(?,9223372036854775807)
-      ORDER BY claim.message DESC LIMIT ?`,account,before,limit);
+      JOIN group_preparation_items claim ON claim.account=viewer.account AND claim.message=p.message
+      WHERE claim.ready=0 AND ${cursor}<coalesce(?,9223372036854775807)
+      ${byItem?'':`AND claim.position=(SELECT min(first.position) FROM group_preparation_items first
+        WHERE first.message=p.message AND first.account=viewer.account AND first.ready=0)`}
+      ORDER BY ${cursor} DESC LIMIT ?`,account,before,limit);
   }
   withGroupCards(account,chat,messages){
     // The text prefix alone never makes ordinary text an interactive card.

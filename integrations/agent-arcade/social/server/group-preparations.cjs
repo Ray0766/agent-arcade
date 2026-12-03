@@ -44,30 +44,36 @@ function readPreparation(store,account,chat,id,params){
 // The HTTP dispatcher commits the receipt and resulting claim in one transaction.
 function setClaim(store,account,chat,id,body){
   checkWriter(store,account,chat,body);
-  const {expectedVersion,ready,clientId}=body;
+  const {expectedVersion,ready,clientId,claimId}=body;
   if(typeof ready!=='boolean'||!Number.isSafeInteger(expectedVersion)||expectedVersion<0||
-     (body.item===null&&ready)||Object.keys(body).some(key=>
-       !['expectedAccount','membershipRevision','clientId','expectedVersion','item','ready'].includes(key)))
+     (claimId!==undefined&&claimId!==null&&(!Number.isSafeInteger(claimId)||claimId<1))||
+     (body.item===null&&(ready||claimId===null))||Object.keys(body).some(key=>
+       !['expectedAccount','membershipRevision','clientId','expectedVersion','claimId','item','ready'].includes(key)))
     fail(400,'preparation_invalid','请核对自己的认领物品和准备状态');
   const item=body.item===null?null:line(body.item,'物品');
   const preparation=card(store,account,chat,id);
-  const digest=createHash('sha256').update(JSON.stringify([id,expectedVersion,item,ready])).digest('hex');
+  const intent=[id,expectedVersion,item,ready];
+  if(claimId!==undefined)intent.push(claimId);
+  const digest=createHash('sha256').update(JSON.stringify(intent)).digest('hex');
   const receipt=store.one('SELECT digest FROM group_preparation_receipts WHERE account=? AND nonce=?',account,clientId);
   if(receipt){
     if(receipt.digest!==digest)fail(409,'message_conflict','此编号已用于另一次认领操作');
     return {preparation};
   }
   if(preparation.version!==expectedVersion)fail(409,'preparation_changed','接龙已变化，请重新核对');
+  const own=preparation.entries.filter(entry=>entry.number===account);
+  if(claimId===undefined&&own.length>1)fail(409,'preparation_choose_item','请逐件选择需要修改的物品');
+  const current=claimId===undefined?own[0]:own.find(entry=>entry.claimId===claimId);
+  if(claimId!=null&&!current)fail(404,'unknown_claim','这件物品已不属于你的当前认领');
   store.run('INSERT INTO group_preparation_receipts(account,nonce,message,digest) VALUES(?,?,?,?)',
     account,clientId,id,digest);
   if(item===null){
-    // Deletion, including membership removal, advances the version via the same trigger.
-    store.run('DELETE FROM group_preparation_claims WHERE message=? AND account=?',id,account);
-  }else{
-    const change=store.run(`INSERT INTO group_preparation_claims(message,chat,account,item,ready) VALUES(?,?,?,?,?)
-      ON CONFLICT(message,account) DO UPDATE SET item=excluded.item,ready=excluded.ready
-      WHERE item<>excluded.item OR ready<>excluded.ready`,id,chat,account,item,Number(ready));
-    if(change.changes)store.run('UPDATE group_preparations SET version=version+1 WHERE message=?',id);
+    // Deletion, including membership removal, advances the version via the trigger.
+    if(current)store.run('DELETE FROM group_preparation_items WHERE position=?',current.claimId);
+  }else if(!current||current.item!==item||current.ready!==ready){
+    if(current)store.run('UPDATE group_preparation_items SET item=?,ready=? WHERE position=?',item,Number(ready),current.claimId);
+    else store.run('INSERT INTO group_preparation_items(message,chat,account,item,ready) VALUES(?,?,?,?,?)',id,chat,account,item,Number(ready));
+    store.run('UPDATE group_preparations SET version=version+1 WHERE message=?',id);
   }
   return {preparation:card(store,account,chat,id)};
 }

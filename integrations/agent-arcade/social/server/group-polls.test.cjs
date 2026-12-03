@@ -167,17 +167,21 @@ test('preparation claims follow the original group text, each member and the cur
   const claim=(account,nonce,expectedVersion,item,ready=false)=>({...write(account,nonce),expectedVersion,item,ready});
   const thermos=claim(peer,'claim-thermos',0,'保温壶');
   const {preparation:joined}=await request(peer,route,thermos);
-  assert.deepEqual(joined.entries,[{number:peer,displayName:'周宁',item:'保温壶',ready:false}]);
+  const thermosId=joined.entries[0].claimId;
+  assert(Number.isSafeInteger(thermosId));
+  assert.deepEqual(joined.entries,[{claimId:thermosId,number:peer,displayName:'周宁',item:'保温壶',ready:false}]);
   await request(third,route,thermos,409);
   await request(third,route,claim(third,'claim-paper-cups',0,'纸杯'),409);
-  await request(third,route,claim(third,'claim-paper-cups',1,'纸杯'));
+  const cups=await request(third,route,claim(third,'claim-paper-cups',1,'纸杯'));
+  const cupsId=cups.preparation.entries.find(entry=>entry.number===third).claimId;
+  assert.notEqual(cupsId,thermosId);
   await request(peer,route,claim(peer,'thermos-ready',2,'保温壶',true));
   await request(third,route,claim(third,'cups-quantity',3,'三个纸杯'));
   const current=await view(owner);
   assert.equal(current.version,4);
   assert.deepEqual(current.entries,[
-    {number:peer,displayName:'周宁',item:'保温壶',ready:true},
-    {number:third,displayName:'陈屿',item:'三个纸杯',ready:false}
+    {claimId:thermosId,number:peer,displayName:'周宁',item:'保温壶',ready:true},
+    {claimId:cupsId,number:third,displayName:'陈屿',item:'三个纸杯',ready:false}
   ]);
   assert.deepEqual((await request(peer,route,thermos)).preparation,current);
   await request(peer,route,{...thermos,ready:true},409);
@@ -278,4 +282,56 @@ test('pending preparations page only includes the signed-in member’s visible u
   assert.deepEqual((await pending(peer)).preparations,[]);
   store.recallMessage(owner,group,first,{expectedAccount:owner,revision:store.access(owner,group).membershipRevision});
   assert.deepEqual((await pending(third)).preparations,[]);
+});
+
+test('individual preparation items retain their identity across updates, retries and pending pages',async t=>{
+  const {store,owner,peer,third,group,request,api,write}=await pollGroup(t,'周日河边小队');
+  const source=store.send(owner,group,{clientId:'multi-source',text:'周日河边集合，请带上水和杯子。'});
+  const {message}=await request(owner,'/preparations',{...write(owner,'multi-card'),title:'散步物品',sourceMessageId:source.id});
+  const route='/messages/'+message.id+'/preparation';
+  const read=async who=>(await request(who,route+'?account='+who)).preparation;
+  const claim=(who,nonce,version,claimId,item,ready=false)=>({...write(who,nonce),expectedVersion:version,claimId,item,ready});
+  const pending=(account,cursor='')=>api(account,'/message-pending/preparations?v=2&account='+account+(cursor?'&before='+cursor:''));
+  const add=claim(peer,'add-thermos',0,null,'保温壶',true);
+  const [first,retry]=await Promise.all([request(peer,route,add),request(peer,route,add)]);
+  assert.deepEqual(first,retry);
+  const thermos=first.preparation.entries[0].claimId;
+  const second=await request(peer,route,claim(peer,'add-paper-cups',1,null,'纸杯'));
+  const cups=second.preparation.entries[1].claimId;
+  assert(cups>thermos);
+  assert.deepEqual((await read(third)).entries.map(e=>[e.number,e.item,e.ready]),[[peer,'保温壶',true],[peer,'纸杯',false]]);
+  const page=await pending(peer);
+  assert.deepEqual(page.preparations,[{id:message.id,claimId:cups,conversationId:group,item:'纸杯',title:'散步物品',groupName:'周日河边小队'}]);
+  assert.deepEqual((await pending(third)).preparations,[]);
+  await request(third,route,claim(third,'change-peer-item',2,cups,'雨具'),404);
+  await request(peer,route,{...write(peer,'legacy-ambiguous'),expectedVersion:2,item:null,ready:false},409);
+  await request(peer,route,claim(peer,'add-paper-cups',1,thermos,'纸杯'),409);
+  await request(peer,route,claim(peer,'ready-paper-cups',2,cups,'三个纸杯',true));
+  assert.deepEqual((await pending(peer)).preparations,[]);
+  assert.deepEqual((await read(owner)).entries.map(e=>[e.claimId,e.item,e.ready]),[[thermos,'保温壶',true],[cups,'三个纸杯',true]]);
+  const race=await Promise.all([request(peer,route,claim(peer,'release-thermos',3,thermos,null),[200,409]),
+    request(peer,route,claim(peer,'reopen-cups',3,cups,'三个纸杯'),[200,409])]);
+  assert.equal(race.filter(r=>r.preparation).length,1);
+  let state=await read(peer);
+  if(state.entries.some(e=>e.claimId===thermos))state=(await request(peer,route,claim(peer,'release-again',state.version,thermos,null))).preparation;
+  await request(peer,route,claim(peer,'stale-thermos-id',state.version,thermos,'新物品'),404);
+  let version=state.version;
+  const ids=[];
+  for(let i=0;i<22;i++){
+    const made=await request(peer,route,claim(peer,'more-items-'+i,version,null,'路线物品 '+i));
+    ids.unshift(made.preparation.entries.at(-1).claimId);
+    version=made.preparation.version;
+  }
+  const one=await pending(peer),two=await pending(peer,one.nextBefore);
+  assert.equal(one.preparations.length,20);
+  assert.equal(two.nextBefore,null);
+  const actual=[...one.preparations,...two.preparations].map(e=>e.claimId);
+  assert.deepEqual(actual.slice(0,22),ids);
+  assert.equal(new Set(actual).size,actual.length);
+  const old=await api(peer,'/message-pending/preparations?account='+peer);
+  assert.equal(old.preparations.length,1);
+  store.remove(owner,group,peer,false);
+  store.addMembers(owner,group,[peer]);
+  assert.deepEqual((await pending(peer)).preparations,[]);
+  await request(peer,route+'?account='+peer,undefined,404);
 });
