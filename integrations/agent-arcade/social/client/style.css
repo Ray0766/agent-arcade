@@ -154,7 +154,7 @@ dialog:has(.ai-role-library) #dialog-body > button {
 .ai-markdown pre code{padding:0}.ai-markdown hr{border:0;border-top:1px solid var(--line)}
 .voice-bubble{max-width:100%;min-height:44px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .voice-settings,.voice-settings label{display:grid;gap:8px}
-.voice-settings select{width:100%;min-height:44px;padding:0 .6rem;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:10px;font:inherit}
+.voice-settings select,.group-preparation-form select{width:100%;min-height:44px;padding:0 .6rem;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:10px;font:inherit}
 .image-bubble{display:block;min-height:44px;max-width:100%;padding:0;overflow:hidden;border-color:var(--line);background:var(--paper)}
 .image-bubble img{display:block;max-width:min(100%,360px);max-height:300px;width:auto;height:auto;object-fit:contain}
 .sticker-bubble img{max-width:min(100%,152px);max-height:152px}
