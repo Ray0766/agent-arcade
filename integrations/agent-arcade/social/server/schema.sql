@@ -631,6 +631,13 @@ CREATE TABLE IF NOT EXISTS group_event_attendees (
 );
 CREATE INDEX IF NOT EXISTS group_event_attendees_by_member ON group_event_attendees(chat,account);
 CREATE INDEX IF NOT EXISTS group_event_attendees_by_account ON group_event_attendees(account,message);
+CREATE TABLE IF NOT EXISTS group_event_change_reminders (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  account TEXT NOT NULL, message INTEGER NOT NULL, revision INTEGER NOT NULL,
+  UNIQUE(account,message),
+  FOREIGN KEY(message,account) REFERENCES group_event_attendees(message,account) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS group_event_change_reminders_by_recipient ON group_event_change_reminders(account,id);
 CREATE TABLE IF NOT EXISTS group_event_checkins (
   message INTEGER NOT NULL, account TEXT NOT NULL,
   registration TEXT NOT NULL DEFAULT (lower(hex(randomblob(16)))),
