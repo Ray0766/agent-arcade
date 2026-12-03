@@ -1412,6 +1412,7 @@ function showChatHeader() {
   const cloudAction=$('#ai-cloud'),cloudHolder=paused||awaitingAiConsent?$('#chat-consent-action'):chatSettings;
   if(cloudAction.parentElement!==cloudHolder)cloudHolder.prepend(cloudAction);
   $('#group-shared-files').hidden=meta.type!=='group';
+  $('#direct-shared-files').hidden=!canOpenDirectFiles(meta);
   const hasSettings=!!chatSettings.querySelector('button:not([hidden])');
   $('#chat-settings-toggle').hidden=!hasSettings;
   if(!hasSettings)chatSettings.hidePopover();
@@ -2754,6 +2755,85 @@ function showGroupFiles(resume){
   void load();
 }
 $('#group-shared-files').addEventListener('click',()=>showGroupFiles());
+function canOpenDirectFiles(meta){
+  return user?.kind==='human'&&meta?.type==='direct'&&!meta.friendRemoved&&
+    meta.members.length===2&&meta.members.every(member=>member.kind==='human');
+}
+function showSharedFiles(direct=false){
+  const title=direct?'共享文件':'群文件';
+  if(!user||!chat||(direct?!canOpenDirectFiles(conversation):conversation?.type!=='group')||!membershipRevision)return;
+  const id=chat,account=user.number,epoch=generation,visit=chatVisit,revision=membershipRevision;
+  const form=el('form',null,'history-search-form');
+  const label=el('label','文件名'),input=el('input');
+  input.type='search';
+  input.maxLength=100;
+  label.append(input);
+  const search=el('button','查找','primary');
+  search.type='submit';
+  form.append(label,search);
+  const list=el('div',null,direct?'direct-shared-files':undefined),status=el('p',null,'minor');
+  status.setAttribute('role','status');
+  const more=button('加载更多',()=>void load());
+  const scope=openDialog(title,[form,list,status,more],id);
+  const current=()=>dialog.open&&dialogGeneration===scope&&generation===epoch&&chatVisit===visit&&
+    chat===id&&user?.number===account&&membershipRevision===revision;
+  let query='',before=null,version=0;
+  form.addEventListener('submit',event=>{
+    event.preventDefault();
+    if(!current())return;
+    query=input.value.trim();
+    before=null;
+    list.replaceChildren();
+    void load();
+  });
+  async function load(){
+    if(!current())return;
+    const serial=++version,active=()=>current()&&serial===version;
+    more.hidden=true;
+    status.textContent='正在读取'+title+'…';
+    try{
+      const params=new URLSearchParams({...query&&{q:query},...before&&{before}});
+      const page=await api(thread(id)+'/shared-media/'+(direct?'direct-files':'files')+'?'+params,undefined,{expectedAccount:account});
+      if(!active())return;
+      if(page.membershipRevision!==revision)throw Error('membership_changed');
+      for(const row of page.items){
+        if(removedMessages.has(row.id))continue;
+        const item=el('div',null,'request group-shared-file');
+        const {name,bytes}=row.attachment;
+        const save=el('a','保存文件');
+        save.download=name;
+        save.href='./api/v1'+thread(id)+'/messages/'+row.id+'/file/download?'+new URLSearchParams({account});
+        item.append(el('strong',name,'chat-file-name'));
+        if(direct){
+          const extension=/[.]([a-z0-9]{1,12})$/iu.exec(name)?.[1];
+          const open=button('查看原消息',async()=>{
+            if(!current()||removedMessages.has(row.id))return;
+            try{
+              const info=await api(thread(id),undefined,{expectedAccount:account});
+              if(!current()||!canOpenDirectFiles(info.conversation))return;
+              closeDialog();
+              await locateQuotedMessage(row.id);
+            }catch(error){if(current())status.textContent=textError(error);}
+          },'outline');
+          item.append(el('p',(extension?.toUpperCase()||'文件')+' · '+fileSize(bytes),'minor'),
+            el('p',row.sender.displayName,'minor'),open);
+        }else item.append(el('p',row.sender.displayName+' · '+time(row.createdAt)+' · '+fileSize(bytes),'minor'),save);
+        list.append(item);
+      }
+      before=page.nextBefore;
+      more.hidden=before===null;
+      status.textContent=list.childElementCount?'':query?'没有匹配的文件。':'暂无可查看的'+title+'。';
+    }catch(error){
+      if(!active())return;
+      if([403,404,409].includes(error.status)||error.message==='membership_changed'){
+        list.replaceChildren();
+        status.textContent=(direct?'私聊':'群会话')+'权限已变化，请重新打开会话。';
+      }else status.textContent=textError(error);
+    }
+  }
+  void load();
+}
+$('#direct-shared-files').addEventListener('click',()=>showSharedFiles(true));
 const historySearchButton=$('#history-search');
 // A cached page can load this script before it has the search control.
 if(historySearchButton)historySearchButton.hidden=false;
