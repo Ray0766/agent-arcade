@@ -573,3 +573,12 @@ CREATE TABLE IF NOT EXISTS bothouse_private_replies (
   reply_ctx TEXT NOT NULL, session_key TEXT, observation TEXT
 );
 CREATE INDEX IF NOT EXISTS bothouse_private_waiting ON bothouse_private_replies(owner_pid) WHERE state='waiting';
+
+CREATE TABLE IF NOT EXISTS bothouse_private_parts (
+  message INTEGER NOT NULL REFERENCES bothouse_private_replies(message) ON DELETE CASCADE,
+  part INTEGER NOT NULL CHECK(part BETWEEN 1 AND 32), digest TEXT NOT NULL,
+  PRIMARY KEY(message,part)
+);
+CREATE TABLE IF NOT EXISTS bothouse_private_protocol_errors (
+  message INTEGER PRIMARY KEY REFERENCES bothouse_private_replies(message) ON DELETE CASCADE
+);

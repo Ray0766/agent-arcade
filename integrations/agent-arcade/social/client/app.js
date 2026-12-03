@@ -1956,6 +1956,8 @@ function renderHistory(scroll) {
       '本条没有收到 AI 回复。消息已发到群里。':paused?'AI 未能回复。':'AI 未能回复。你可以再发一条。','meta'));
     if(!message.removed&&message.privateReply){
       const label={waiting:'消息已保存，正在等角色回信…',offline:'消息已保存，本次未收到角色回信。',
+        queued:'已排队，正在等角色回信…',answered:'已回复',no_text:'本轮已结束，没有文字回复。',
+        failed:'本次回答失败。',cancelled:'本次回答已取消。',merged:'已合并处理。',unconfirmed:'回答状态未确认。',
         received:'收到角色消息',replied:'收到角色消息',expired:'本次接收时间已到。',
         receivedExpired:'收到角色消息，本次接收时间已到。',receivedInterrupted:'收到角色消息，本次接收已中断。',
         interrupted:'消息已保存，本次回信已中断。'}[message.privateReply.state];
@@ -2163,7 +2165,7 @@ function mergeHistoryRows(previous,rows,append){
   let changed=false;
   for(const row of rows) {
     const previous=known.get(row.id);
-    if(!previous?append:(previous.privateReply?.state==='waiting'&&['received','replied','expired','receivedExpired','receivedInterrupted','offline','interrupted'].includes(row.privateReply?.state)||
+    if(!previous?append:(['waiting','queued'].includes(previous.privateReply?.state)&&previous.privateReply?.state!==row.privateReply?.state&&['queued','answered','no_text','failed','cancelled','merged','unconfirmed','received','replied','expired','receivedExpired','receivedInterrupted','offline','interrupted'].includes(row.privateReply?.state)||
       previous.privateReply?.state==='received'&&['receivedExpired','receivedInterrupted'].includes(row.privateReply?.state))||
       previous.aiReply==='pending'&&['answered','failed'].includes(row.aiReply)){
       known.set(row.id,previous?{...row,reactions:previous.reactions}:row);
@@ -2214,7 +2216,7 @@ let roleReceiptVisit,roleReceiptCursor=0;
 async function refreshWaitingRoleReceipt(){
   if(roleReceiptVisit===chatVisit||!conversation?.sharedRole)return;
   const waiting=[...new Set([...messages,...(historyContext?.messages??[])].filter(row=>
-    !row.removed&&['waiting','received'].includes(row.privateReply?.state)&&row.sender.number===user.number).map(row=>row.clientId))];
+    !row.removed&&['waiting','queued','received'].includes(row.privateReply?.state)&&row.sender.number===user.number).map(row=>row.clientId))];
   if(!waiting.length)return;
   const visit=roleReceiptVisit=chatVisit;
   try{await readRoleReceipt(waiting[roleReceiptCursor++%waiting.length]);}

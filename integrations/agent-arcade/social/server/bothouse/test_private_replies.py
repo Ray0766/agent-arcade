@@ -53,14 +53,15 @@ class PrivateRepliesTest(unittest.TestCase):
                 last = outbound[-1]
                 if not getattr(self, "ack", False):
                     self.ack = True
-                    return '{"type":"register_ack","ok":true}'
+                    return json.dumps(dict(type="register_ack", ok=True,
+                                           accepted_capabilities=["private_text_turn_v1"] if mid==42 else []))
                 if not getattr(self, "snapshot", False):
                     self.snapshot = True
                     return '{"type":"capabilities_snapshot","v":1,"projects":[{"project":"books"}]}'
                 if not getattr(self, "answered", False):
                     self.answered = True
                     return json.dumps(dict(type="reply", reply_ctx=last["reply_ctx"],
-                                           session_key=last["session_key"], content="合成回答"))
+                                           session_key=last["session_key"], msg_id=last["msg_id"], format="text", part=1, content="合成回答"))
                 clock[0] += timeout
                 raise TimeoutError()
         fake = types.ModuleType("websockets.sync.client")
@@ -71,24 +72,83 @@ class PrivateRepliesTest(unittest.TestCase):
             return {"roles":[{"name":"books"}]} if route.endswith("/roles") else {"roles":{"reader":{"user_ids":["arcade:sam"]}}}
         with tempfile.TemporaryDirectory() as folder, patch.dict(sys.modules, modules), patch.object(
                 instance, "read_json", directory), patch.object(instance, "instance_id", return_value="fixture"), patch.object(
-                instance.time, "monotonic", lambda:clock[0]):
+                instance.time, "monotonic", lambda:clock[0]), patch.object(instance.time, "time", lambda:1000+clock[0]):
             descriptor = Path(folder)/"connection.toml"
             descriptor.write_text('[management]\nenabled=true\ntoken="local"\n[bridge]\nenabled=true\ntoken="local"\n[friends]\ntext_projects=["books"]\n')
             for mid in (41, 42):
                 out = io.StringIO()
+                start = clock[0]
                 request = dict(account="sam",action="chat",direct=True,tracked=True,stream=True,
-                               text="hi",scope=["same chat",1,1],messageId=mid,receiptRef=f"{mid:032x}")
+                               text="hi",scope=["same chat",1,1],messageId=mid,receiptRef=f"{mid:032x}",
+                               expires=int((1000+start+37)*1000))
                 with contextlib.redirect_stdout(out):
                     instance.run(descriptor, request)
                 bound, reply = map(json.loads,out.getvalue().splitlines())
                 sent = next(row for row in outbound if row.get("msg_id")==str(mid))
+                self.assertEqual(sent.get("receipt_mode"),"private_text_turn_v1" if mid==42 else None)
+                self.assertEqual(bound["negotiated"],mid==42)
+                self.assertEqual(reply.get("part"),1 if mid==42 else None)
                 self.assertEqual(sent["reply_ctx"],request["receiptRef"])
                 for key in ["msg_id","session_key","reply_ctx"]:
                     self.assertEqual(bound[key],sent[key])
                     self.assertEqual(reply[key],sent[key])
                 self.assertEqual(reply["text"],"合成回答")
+                self.assertEqual(clock[0]-start,37)
             platforms = [r["platform"] for r in outbound if r["type"]=="register"]
             self.assertEqual(len(set(platforms)),2)
+            self.assertEqual(instance.run(descriptor, request), {})
+            self.assertEqual(sum(row["type"] == "message" for row in outbound), 2)
+
+    def test_full_turn_and_retransmissions_until_end_on_open_socket(self):
+        route = dict(msg_id="12", session_key="chat", reply_ctx="turn")
+        queued = dict(route, type="private_text_turn", event="queued")
+        end = dict(route, type="private_text_turn", event="end", outcome="answered", parts=32)
+        # The matching end lands at the full wire budget: 447 queued + 64
+        # (32 parts, each retransmitted) + 1 end. Controls cost no text slots.
+        rows = [queued] * 447
+        for part in range(1, 33):
+            row = dict(route, type="reply", part=part, format="text", content=str(part))
+            rows.extend([row, row])
+        rows.append(end)
+        accepted = []
+        waits = []
+
+        class Socket:
+            def recv(self, timeout):
+                if rows:
+                    return json.dumps(rows.pop(0))
+                waits.append(timeout)
+                if timeout:
+                    raise AssertionError("waited for the peer to close after end")
+                raise TimeoutError()
+
+        with patch.object(instance.time, "monotonic", return_value=0):
+            instance.private_replies(Socket(), "turn", "chat", 300, accepted.append, "12", True)
+        self.assertEqual([f["event"] for f in accepted], ["queued"] + ["part"]*32 + ["end"])
+        self.assertEqual(waits, [])
+        rows.extend([end, end, dict(end, outcome="failed")])
+        accepted.clear()
+        with patch.object(instance.time, "monotonic", return_value=0):
+            instance.private_replies(Socket(), "turn", "chat", 300, accepted.append, "12", True)
+        self.assertEqual([f["outcome"] for f in accepted], ["answered", "answered", "failed"])
+        self.assertEqual(waits, [0])
+
+    def test_unsealed_control_flood_releases_with_no_terminal_frame(self):
+        queued = json.dumps(dict(type="private_text_turn", event="queued", msg_id="12",
+                                 session_key="chat", reply_ctx="turn"))
+        accepted = []
+        class Socket:
+            calls = 0
+            def recv(self, timeout):
+                self.calls += 1
+                if self.calls > 512:
+                    raise AssertionError("wire budget exceeded")
+                return queued
+        ws = Socket()
+        with patch.object(instance.time, "monotonic", return_value=0):
+            instance.private_replies(ws, "turn", "chat", 300, accepted.append, "12", True)
+        self.assertEqual(ws.calls, 512)
+        self.assertEqual([f["event"] for f in accepted], ["queued"])
 
 
 if __name__ == "__main__":
