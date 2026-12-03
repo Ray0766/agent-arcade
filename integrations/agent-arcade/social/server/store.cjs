@@ -521,9 +521,17 @@ class SocialStore {
       fail(403,kind+'_human_only','附件仅供真人在好友私聊或群聊中发送');
     return chat;
   }
-  sendImage(a,id,clientId,image,caption='') {
+  requireReplyTarget(chat,original) {
+    if(!this.one('SELECT 1 FROM messages WHERE id=? AND chat=? AND id>? AND removed=0',original,chat.id,chat.since))
+      fail(409,'reply_unavailable','原消息已移除或不可查看。可取消引用后发送。');
+  }
+  sendImage(a,id,clientId,image,caption='',replyTo=null) {
     const chat=caption?this.humanAttachmentAccess(a,id,'image'):this.imageUploadAccess(a,id);
-    return this.writeImage(a,chat,clientId,image,null,null,null,caption);
+    if(replyTo!==null){
+      if(chat.type!=='group'||!Number.isSafeInteger(replyTo)||replyTo<1)fail(400,'reply_target','请选择当前群的一条原消息');
+      this.requireReplyTarget(chat,replyTo);
+    }
+    return this.writeImage(a,chat,clientId,image,null,null,null,caption,replyTo);
   }
   sendChatPhotoBatch(account,id,{clientId,revision,photos}){
     const chat=this.humanAttachmentAccess(account,id,'image');
@@ -610,18 +618,19 @@ class SocialStore {
     }
     return this.writeImage(a,chat,clientId,image,null,null,{title:image.title,original:image.original});
   }
-  writeImage(a,chat,clientId,image,label,sourceCode=null,drawing=null,caption='') {
+  writeImage(a,chat,clientId,image,label,sourceCode=null,drawing=null,caption='',replyTo=null) {
     const id=chat.id;
     const old=this.one('SELECT * FROM messages WHERE chat=? AND sender=? AND nonce=?',id,a,clientId);
     if(old) {
-      const saved=this.one(`SELECT i.mime,i.digest,c.caption,s.label,p.source_code,d.title,d.original FROM message_images i
+      const saved=this.one(`SELECT i.mime,i.digest,c.caption,s.label,p.source_code,d.title,d.original,r.original AS reply_to FROM message_images i
+        LEFT JOIN message_replies r ON r.message=i.message
         LEFT JOIN message_image_captions c ON c.message=i.message
         LEFT JOIN message_stickers s ON s.message=i.message LEFT JOIN message_sticker_sources p ON p.message=i.message
         LEFT JOIN message_drawings d ON d.message=i.message
         WHERE i.message=?`,old.id);
       if(old.id<=chat.since||!saved||saved.mime!==image.mime||saved.digest!==image.digest||saved.label!==label||saved.source_code!==sourceCode)
         fail(409,'message_conflict','此编号已被使用');
-      if((saved.caption??'')!==caption||saved.title!==(drawing?.title??null)||saved.original!==(drawing?(drawing.original??old.id):null))
+      if(saved.reply_to!==replyTo||(saved.caption??'')!==caption||saved.title!==(drawing?.title??null)||saved.original!==(drawing?(drawing.original??old.id):null))
         fail(409,'message_conflict','此编号已被使用');
       return this.message(old);
     }
@@ -629,6 +638,7 @@ class SocialStore {
     this.run('INSERT INTO message_images VALUES(?,?,?,?,?,?)',row.lastInsertRowid,
       image.mime,image.width,image.height,image.digest,image.bytes);
     if(caption)this.run('INSERT INTO message_image_captions VALUES(?,?)',row.lastInsertRowid,caption);
+    if(replyTo!==null)this.run('INSERT INTO message_replies(message,original) VALUES(?,?)',row.lastInsertRowid,replyTo);
     if(label)this.run('INSERT INTO message_stickers VALUES(?,?)',row.lastInsertRowid,label);
     if(sourceCode)this.run('INSERT INTO message_sticker_sources VALUES(?,?)',row.lastInsertRowid,sourceCode);
     if(drawing)this.run('INSERT INTO message_drawings VALUES(?,?,?)',row.lastInsertRowid,
@@ -942,8 +952,7 @@ class SocialStore {
       if (old.id <= chat.since || old.body !== text || oldMention!==mentionAccount || previous!==original) fail(409,'message_conflict','此编号已被使用');
       return this.message(old);
     }
-    if(original!==null&&!this.one('SELECT 1 FROM messages WHERE id=? AND chat=? AND id>? AND removed=0',original,id,chat.since))
-      fail(409,'reply_unavailable','原消息已移除或不可查看。可取消引用后发送。');
+    if(original!==null)this.requireReplyTarget(chat,original);
     if(mentionAccount&&(chat.type!=='group'||this.user(a).kind!=='human'||
        !this.one('SELECT 1 FROM members WHERE chat=? AND account=?',id,mentionAccount)))
       fail(403,'mention_unavailable','点名对象需要是当前群成员');
