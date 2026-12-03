@@ -3621,10 +3621,20 @@ async function openChatVideo(message){
     });
   };
   dialogMessage={chatId:id,messageId:message.id};
+  player.addEventListener('playing',()=>{
+    if(!current())return;
+    replay.hidden=false;
+    status.textContent='';
+  },{once:true});
   player.addEventListener('loadeddata',()=>{
     if(!current())return;
-    player.hidden=replay.hidden=false;
+    player.hidden=false;
     status.textContent='';
+    player.play().catch(error=>{
+      if(!current())return;
+      if(error.name==='NotAllowedError')status.textContent='请点播放器中的播放按钮。';
+      else if(error.name!=='AbortError')unavailable();
+    });
   },{once:true});
   player.addEventListener('error',unavailable);
   function unavailable(){
