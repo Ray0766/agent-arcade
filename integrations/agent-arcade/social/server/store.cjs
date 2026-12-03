@@ -477,7 +477,9 @@ class SocialStore {
       voice?{type:'voice',mime:'audio/wav',...voice}:file&&{type:'file',...file};
     const webResults=!r.removed&&r.nonce.startsWith('ai-reply-')&&
       this.one('SELECT sources FROM message_web_results WHERE message=?',r.id)?.sources;
-    return {id:r.id, conversationId:r.chat, sender:this.messagePerson(r.sender), clientId:r.nonce,
+    const privateReply=!r.removed && this.one(`SELECT CASE WHEN state='waiting' AND expires<=?
+      THEN 'interrupted' ELSE state END AS state FROM bothouse_private_replies WHERE message=?`,Date.now(),r.id);
+    return {id:r.id,...(privateReply&&{privateReply}), conversationId:r.chat, sender:this.messagePerson(r.sender), clientId:r.nonce,
       ...(webResults&&{webResults:JSON.parse(webResults)}),
       text:r.removed ? '[已移除]' : image?(drawing!==null?'[AI 绘图]':label?'[表情图]':'[图片]'):voice?'[语音]':file?'[文件] '+file.name:r.body,
       createdAt:r.created, removed:Boolean(r.removed),

@@ -189,6 +189,14 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     if (action === 'remove') return store.remove(a,id,number(body.number),false);
   }
   if (root === 'conversations') {
+    if(method==='GET'&&parts.length===3&&action==='private-reply'){
+      if(params.get('account')!==a)fail(409,'account_changed','请回到当前账号');
+      const access=store.access(a,id);
+      const row=store.one(`SELECT m.* FROM messages m JOIN bothouse_private_replies p ON p.message=m.id
+        WHERE m.chat=? AND m.sender=? AND m.nonce=? AND m.id>? AND m.removed=0`,id,a,params.get('clientId'),access.since);
+      if(!row)fail(404,'unknown_message','未找到这条已保存的发言');
+      return {message:store.message(row)};
+    }
     if (parts.length === 2 && method === 'GET') return {conversation:conversationView(store.conversation(a,id))};
     if (parts.length===3&&method==='POST'&&action==='remove-friend')return store.removeFriend(a,id,body);
     if (parts.length===3&&method==='POST'&&action==='friend-remark')return store.saveFriendRemark(a,id,body);
@@ -227,7 +235,12 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
             guard(row.mention?.number);
             return;
           }
-          if(bothouse){bothouseTurn=bothouse.stage(a,row);return;}
+          if(bothouse){bothouseTurn=bothouse.stage(a,row);
+            if(body.privateReplyReceipt===true && bothouseTurn?.direct && !/^\s*\//u.test(row.text)){
+              bothouseTurn.receiptIntent=web?.inspect({conversationId:id,id:row.id},row.text,store.user(bothouseTurn.number));
+              if(!bothouseTurn.receiptIntent)bothouse.privateReplies.stage(bothouseTurn);
+            }
+            return;}
           markPrivateWebLookup(store,id,row.id,row.text);
           abortProactive=proactive.cancelPending(id);
           if(appointments.stage(a,row,body.timeZone))return;
@@ -709,7 +722,8 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
           const {message,directTurn,groupTurn,personalTurn,bothouseTurn}=result;
           aiGroup.cancelStale();
           if(message.task||workOrders.view(message.id))workOrders.wake();
-          const delivered=bothouseTurn?await bothouse.finish(bothouseTurn,web):null;
+          if(bothouseTurn?.receiptRef)bothouse.privateReplies.finish(bothouseTurn);
+          const delivered=bothouseTurn&&!bothouseTurn.receiptRef?await bothouse.finish(bothouseTurn,web):null;
           let reply;
           try {
             reply=personalTurn?await personal.finish(personalTurn):directTurn?await ai.finish(message,directTurn):groupTurn?await aiGroup.finish(groupTurn):appointments.replyFor(message.id);
@@ -733,6 +747,10 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
   });
   server.once('listening',workOrders.start);
   server.once('close',workOrders.stop);
+  if(bothouse?.privateReplies){
+    server.once('listening',bothouse.privateReplies.start);
+    server.once('close',bothouse.privateReplies.close);
+  }
   server.once('listening',residents.start);
   server.once('close',residents.close);
   server.requestTimeout = 15000;

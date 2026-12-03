@@ -107,6 +107,41 @@ def is_bridge_role(row):
     return row.get("source") in (None, "", "bridge")
 
 
+def private_replies(ws, ref, session, deadline, emit, message_id=None):
+    # Stock Bridge sends independent frames, including TTS after the text.
+    # Neither reply nor typing_stop acknowledges the last frame of a turn.
+    count = 0
+    heartbeat = time.monotonic() + 25
+    while count < 32 and time.monotonic() < deadline:
+        try:
+            now = time.monotonic()
+            if message_id is not None and now >= heartbeat:
+                ws.send(json.dumps({"type": "ping", "ts": int(time.time() * 1000)}))
+                heartbeat = now + 25
+            until = min(heartbeat, deadline) if message_id is not None else deadline
+            row = json.loads(ws.recv(timeout=max(0.01, until - now)))
+        except TimeoutError:
+            if message_id is not None:
+                continue
+            break
+        if message_id is not None and "msg_id" in row and row["msg_id"] != message_id:
+            continue
+        if row.get("reply_ctx") != ref or row.get("session_key") != session:
+            continue
+        kind = row.get("type")
+        if kind == "reply":
+            text = row.get("content")
+            if not isinstance(text, str) or not text.strip() or len(text) > 4000:
+                continue
+            frame = {"text": text}
+        else:
+            continue
+        if message_id is not None and count == 0:
+            deadline = min(deadline, time.monotonic() + 60)
+        emit(frame)
+        count += 1
+
+
 def run(file, request):
     with file.open("rb") as stream:
         cfg = tomllib.load(stream)
@@ -179,7 +214,8 @@ def run(file, request):
     if request.get("project") is not None and target != request["project"]:
         raise ValueError("changed task recipient")
     platform = "arcade-" + secrets.token_hex(10)
-    ref = secrets.token_hex(16)
+    tracked = request["action"] == "chat" and request.get("direct") is True and request.get("tracked") is True
+    ref = request["receiptRef"] if tracked else secrets.token_hex(16)
     route = bridge.get("path") or "/bridge/ws"
     if not route.startswith("/") or "?" in route or "#" in route:
         raise ValueError("invalid bridge path")
@@ -209,10 +245,18 @@ def run(file, request):
         # Ordinary chat keeps its short observation deadline.
         deadline = None if task else time.monotonic() + 60
         try:
+            if tracked:
+                receipt = dict(msg_id=str(request["messageId"]), session_key=session, reply_ctx=ref)
+                print(json.dumps(dict(receipt, receipt="bound")), flush=True)
             ws.send(json.dumps(dict(type="message", project=target, msg_id=str(request["messageId"]),
                                     user_id=upstream_user, session_key=session, reply_ctx=ref,
                                     direct=request["direct"], mentioned=not request["direct"],
                                     from_bot=False, content=request["text"])))
+            if tracked:
+                private_replies(ws, ref, session, time.monotonic() + 300,
+                                lambda frame: print(json.dumps(dict(receipt, receipt="reply", **frame)), flush=True),
+                                str(request["messageId"]))
+                return {}
             heartbeat = time.monotonic() + 30
             while deadline is None or time.monotonic() < deadline:
                 if task and time.monotonic() >= heartbeat:

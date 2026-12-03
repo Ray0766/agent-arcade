@@ -7,6 +7,8 @@ const pairing = require('./pairing.cjs');
 const {bindAi} = require('../ai-adapter.cjs');
 const {dimensions,modelPhoto} = require('../../../src/core/static-image.cjs');
 
+const {privateReplyReceiver,readPrivateFrames}=require('./private-replies.cjs');
+
 const portraitLimit = 2 * 1024 * 1024;
 
 function instanceSettings(env) {
@@ -18,11 +20,15 @@ function instanceSettings(env) {
 function localInstance(env = process.env,settings=instanceSettings(env)) {
   const {config,python}=settings;
   let active = 0;
-  async function request(data,{signal} = {}) {
+  async function request(data,{signal,onFrame} = {}) {
     if (active >= 24 || !path.isAbsolute(config) || !existsSync(config)) return {error:'unavailable'};
     const isTask=data.action==='task'||data.action==='text_task';
     active++;
     try {
+      if(data.tracked){
+        const args=['-I','-B','-X','utf8',path.join(__dirname,'instance.py'),config];
+        return await readPrivateFrames(python,args,{...data,stream:true},{signal,onFrame});
+      }
       return await new Promise(resolve => {
         const child = execFile(python, ['-I','-B','-X','utf8',path.join(__dirname,'instance.py'),config],
           {windowsHide:true, signal,
@@ -191,7 +197,7 @@ function bothouseDirectory(store, request) {
     if (!current(turn)) return {};
     if (/^\s*\//u.test(turn.text)) return {bothouseStatus:'chat_text_only'};
     if(web){
-      const intent=web.inspect({conversationId:turn.chat,id:turn.messageId},turn.text,store.user(turn.number));
+      const intent=turn.receiptIntent??web.inspect({conversationId:turn.chat,id:turn.messageId},turn.text,store.user(turn.number));
       if(intent)return finishSearch(turn,web,intent);
     }
     const data=await request({...turn,number:nativeNumber(turn.number),action:'chat'});
@@ -212,6 +218,7 @@ function bothouseDirectory(store, request) {
   function runTextTask(turn,signal) {
     return request(taskRequest(turn),{signal});
   }
-  return {list,resolveMember,start,group,portrait,stage,finish,runTextTask,textTaskCapability,isRole:number=>typeof number==='string' && targetNumber.test(number.toLowerCase())};
+  const privateReplies=privateReplyReceiver(store,{request,current,resolveMember,nativeNumber});
+  return {privateReplies,list,resolveMember,start,group,portrait,stage,finish,runTextTask,textTaskCapability,isRole:number=>typeof number==='string' && targetNumber.test(number.toLowerCase())};
 }
 module.exports = {localInstance,bothouseDirectory,instanceSettings};
