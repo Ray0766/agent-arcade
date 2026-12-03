@@ -237,6 +237,8 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     if (parts.length === 3 && action === 'appointments' && ['GET','POST'].includes(method))
       return method==='GET'?appointments.view(a,id):appointments.save(a,id,body);
     if(parts.length===3&&action==='events'&&method==='POST')return groupEvents.createEvent(store,a,id,body);
+    if(parts.length===5&&action==='messages'&&sub==='attendance-review'&&method==='GET'&&/^[1-9]\d*$/u.test(msg)&&Number.isSafeInteger(Number(msg)))
+      return groupEvents.attendanceReview(store,a,id,Number(msg),params);
     if(parts.length===5&&action==='messages'&&sub==='attendance'&&method==='POST'&&/^[1-9]\d*$/u.test(msg)&&Number.isSafeInteger(Number(msg)))
       return groupEvents.setAttendance(store,a,id,Number(msg),body);
     if(parts.length===5&&action==='messages'&&sub==='arrival'&&method==='POST'&&/^[1-9]\d*$/u.test(msg)&&Number.isSafeInteger(Number(msg)))
