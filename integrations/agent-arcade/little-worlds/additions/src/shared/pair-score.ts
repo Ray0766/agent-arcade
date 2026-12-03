@@ -6,6 +6,10 @@ export type ScoreParts = Record<PairRole,Bar>;
 export interface NoteEdit {part:PairRole; index:0|1|2; note:Note}
 export type Notes = [Note,Note,Note,Note,Note,Note];
 export interface ScoreFinal {workId:string; notes:Notes; guestId:string; ownerId:string}
+export interface ScoreReplay {
+  id:string; notes:Notes; mine:PairRole; step:number; revision:number;
+  last?:{note:Note;correct:boolean};
+}
 
 export function scoreNotes(parts:ScoreParts):Notes|null {
   const notes=[...parts.guest,...parts.owner];

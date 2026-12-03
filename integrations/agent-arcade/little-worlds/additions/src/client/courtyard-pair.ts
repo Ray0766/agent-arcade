@@ -20,8 +20,8 @@ export class CourtyardPairControls{
     host.append(this.panel);
   }
   send(command:PairCommand){this.command=command;this.pending={site:this.site,id:this.view?.id};}
-  inviteScore(peerId:string,radio:{id:string;version:number}){
-    this.send({action:'invite',peerId,radio,sequence:++this.sequence});
+  inviteScore(peerId:string,radio:{id:string;version:number},reunionWork?:string){
+    this.send({action:'invite',peerId,radio,sequence:++this.sequence,...(reunionWork?{reunionWork}:{})});
   }
   invitePottery(peerId:string,sampleVersion:string){
     this.send({action:'invite',peerId,sampleVersion,sequence:++this.sequence});
