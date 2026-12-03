@@ -50,7 +50,12 @@ test('single group photos reply to the selected visible message and replay the s
   await denied(foreign.id,{},409,'reply_unavailable');
   await denied(north.id,{member:null},409,'file_session');
   await denied(north.id,{as:peer},409,'image_session');
-  await denied(foreign.id,{chat:direct.id,member:store.access(account,direct.id).membershipRevision},400,'reply_target');
+  const directScope={chat:direct.id,member:store.access(account,direct.id).membershipRevision,caption:''};
+  const directPhoto=await upload(foreign.id,directScope);
+  assert.equal(directPhoto.status,200);
+  assert.equal(directPhoto.message.quote.id,foreign.id);
+  assert.deepEqual(await upload(foreign.id,directScope),directPhoto);
+  await denied(north.id,directScope,409,'reply_unavailable');
   await denied(north.id,{route:'image-batches'},400,'reply_target');
 
   store.db.exec("CREATE TEMP TRIGGER reply_write_failure BEFORE INSERT ON message_replies BEGIN SELECT RAISE(ABORT,'fixture'); END");
