@@ -1879,6 +1879,13 @@ function renderHistory(scroll) {
       stamp.dateTime=message.createdAt;
       detail.append(el('strong',title),el('span',kind+' · '),stamp);
       record.append(detail);
+      const {source}=message.callRecord;
+      if(source!==undefined){
+        if(source&&!conversation?.friendRemoved&&!removedMessages.has(source.messageId)){
+          const original=button('查看原话 · '+source.text,()=>void openCallSource(message,original),'outline call-history-source');
+          record.append(original);
+        }else record.append(el('small','原消息已不可查看'));
+      }
       if(!mine&&message.callRecord.status==='missed'&&!conversation?.friendRemoved){
         const redial=button('回拨',()=>void calls.redial(message.callRecord.id),'outline call-history-redial');
         redial.setAttribute('aria-label','回拨'+kind);
@@ -2087,6 +2094,33 @@ function positionMessageActions(){
   messageActions.style.left=Math.max(8,Math.min(rect.left,innerWidth-width-8))+'px';
   messageActions.style.top=(rect.bottom+height+10>innerHeight?Math.max(8,rect.top-height-4):rect.bottom+4)+'px';
 }
+function canCallFromMessage(row){
+  return conversation?.type==='direct'&&!conversation.friendRemoved&&user?.kind==='human'&&
+    conversation.members.some(person=>person.number!==user.number&&person.kind==='human')&&
+    row?.conversationId===chat&&row.sender?.kind==='human'&&row.id>historyFloor&&!row.removed&&!removedMessages.has(row.id)&&
+    !row.attachment&&!row.callRecord&&!row.task&&!row.forwardRecord&&!row.selfCard&&!row.planetInvite&&
+    !row.event&&!row.poll&&!row.groupInvitation&&!row.preparationCard&&!row.feedQuestion&&!row.privateReply&&
+    !row.imageQuestion&&!row.webResults?.length&&Boolean(row.text?.trim());
+}
+$('#call-from-message').addEventListener('click',()=>{
+  const row=resolveMessageAction();
+  if(!canCallFromMessage(row))return;
+  const account=user.number,id=chat,visit=chatVisit,epoch=generation;
+  messageActions.hidePopover();
+  const excerpt=el('blockquote',Array.from(row.text.trim()).slice(0,100).join(''));
+  const actions=el('div',null,'actions');
+  for(const [kind,label] of [['audio','语音通话'],['video','视频通话']]){
+    actions.append(button(label,()=>{
+      if(user?.number!==account||generation!==epoch||chat!==id||chatVisit!==visit||routeId()!==id)return;
+      const source=visibleHistory().find(message=>message.id===row.id);
+      closeDialog();
+      if(canCallFromMessage(source))void calls.dialFromMessage(kind,source.id);
+      else $('#send-error').textContent='原消息已不可查看。';
+    },kind==='audio'?'primary':'outline'));
+  }
+  openDialog('就这条消息通话',[excerpt,actions],id);
+  dialogMessage={chatId:id,messageId:row.id};
+});
 function showMessageActions(id,control){
   if(messageActions.matches(':popover-open')&&messageAction?.id===id){messageActions.hidePopover();return;}
   messageAction={id,chat};
@@ -2097,6 +2131,7 @@ function showMessageActions(id,control){
   paintReactionChoices(row);
   const reply=$('#reply-message');
   if(reply)reply.hidden=messageBox.readOnly||sending.has(chat)||!$('#reply-target');
+  $('#call-from-message').hidden=!canCallFromMessage(row);
   $('#copy-message').hidden=!!row.attachment;
   const favorite=$('#save-message-sticker');
   favorite.hidden=row.attachment?.type!=='image';
@@ -2179,6 +2214,10 @@ function mergeHistoryRows(previous,rows,append){
     }
   }
   for(const [id,row] of known) {
+    if(row.callRecord?.source&&removedMessages.has(row.callRecord.source.messageId)){
+      known.set(id,{...row,callRecord:{...row.callRecord,source:null}});
+      changed=true;
+    }
     if(row.quote?.id&&removedMessages.has(row.quote.id)){
       known.set(id,{...row,quote:{unavailable:true}});
       changed=true;
@@ -2638,6 +2677,29 @@ function highlightHistoryHit(element,text,query){
     i=match+query.length;
   }
   element.append(text.slice(i,end).toWellFormed(),end<text.length?'…':'');
+}
+async function openCallSource(record,control){
+  const id=chat,account=user?.number,visit=chatVisit,epoch=generation,serial=++quoteNavigation;
+  const source=record.callRecord.source;
+  if(!account||!source||record.conversationId!==id||conversation?.friendRemoved)return;
+  const current=()=>chat===id&&routeId()===id&&user?.number===account&&chatVisit===visit&&generation===epoch&&serial===quoteNavigation;
+  control.disabled=true;
+  try{
+    const params=new URLSearchParams({account,around:source.messageId});
+    const page=await api(thread(id)+'/history-search?'+params,undefined,{expectedAccount:account});
+    if(!current())return;
+    const target=page.messages.find(row=>row.id===source.messageId);
+    if(page.anchor!==source.messageId||page.historyFloor!==historyFloor||page.membershipRevision!==membershipRevision||
+      !canCallFromMessage(target))throw Error('unknown_message');
+    displayOriginal(page,source.messageId);
+  }catch(error){
+    if(!current())return;
+    if(error.status===403||error.status===404||error.message==='unknown_message'){
+      record.callRecord.source=null;
+      renderHistory('keep');
+      $('#send-error').textContent='原消息已不可查看。';
+    }else $('#send-error').textContent=textError(error);
+  }finally{control.disabled=false;}
 }
 function displayOriginal(page,messageId){
   historyContext={anchor:messageId,messages:mergeHistoryRows(page.messages,[],false),older:page.older};
