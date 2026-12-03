@@ -1,6 +1,6 @@
 let nextMenuId = 0;
 
-export function createFeedReportMenu(openReport,saveBookmark) {
+export function createFeedReportMenu(openReport,saveBookmark,askPrivately) {
   const root = document.createElement('div');
   root.className = 'feed-report-menu';
 
@@ -34,6 +34,15 @@ export function createFeedReportMenu(openReport,saveBookmark) {
     save.tabIndex=-1;
     save.addEventListener('click',()=>{closeAndFocus();saveBookmark();});
     items.unshift(save);
+  }
+  if(askPrivately){
+    const ask=document.createElement('button');
+    ask.type='button';
+    ask.textContent='就这条动态私聊';
+    ask.setAttribute('role','menuitem');
+    ask.tabIndex=-1;
+    ask.addEventListener('click',()=>{closeAndFocus();askPrivately();});
+    items.unshift(ask);
   }
   menu.append(...items);
   root.append(trigger, menu);

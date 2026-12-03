@@ -1310,7 +1310,8 @@ function feedPost(post) {
     kind:'动态',text:post.text||'含 '+(post.images?.length??0)+' 张图片',author:post.author,path:'/friend-feed/'+post.id+'/report',
     available:()=>tab==='feed'&&entry.isConnected,
     ...(post.images?.length&&{guidance:'举报会保存这条动态的正文和你填写的原因。请在原因里注明涉及的图片编号。'}),
-  }),saveBookmark));
+  }),saveBookmark,post.author.kind==='human'&&friends.some(person=>person.kind==='human'&&person.number===post.author.number)?
+    ()=>void startFeedQuestion(post,entry):undefined));
   entry.append(head,body);
   if(post.images?.length){
     if(!feedAuthor)meta.append(button('作者相册',()=>showAuthorAlbum(post.author),'text-button feed-author-album'));
@@ -2828,6 +2829,7 @@ function renderHistory(scroll) {
       results.append(info);
       content.append(meta,results);
     }else content.append(meta,textBubble(message,text));
+    if(message.feedQuestion&&!message.removed)content.append(button('查看所问动态',()=>showQuestionOrigin(message),'outline'));
     if(message.quote&&!message.removed)meta.after(quoteControl(message.quote,locateQuotedMessage));
     if(mine&&!message.removed&&message.personalVoiceOffer)content.append(voiceOfferControls(message));
     if(message.imageQuestion){
@@ -3414,6 +3416,137 @@ function bookmarkText(text) {
   }
   body.append(text.slice(offset));
   return body;
+}
+async function startFeedQuestion(post,entry){
+  const account=user.number,epoch=generation,visit=feedRead;
+  const current=()=>entry.isConnected&&tab==='feed'&&feedRead===visit&&user?.number===account&&generation===epoch;
+  const options={expectedAccount:account};
+  try{
+    const target=await api('/friend-feed/'+post.id+'/private-question?'+new URLSearchParams({account}),undefined,options);
+    if(!current()||target.account!==account||target.postId!==post.id||target.author.number!==post.author.number)return;
+    const opening=goChat(target.chatId,false,account),destinationVisit=chatVisit;
+    await opening;
+    if(chatVisit!==destinationVisit||generation!==epoch||user?.number!==account||tab!=='messages'||chat!==target.chatId||
+       conversation?.type!=='direct'||conversation.friendRemoved||membershipRevision!==target.membershipRevision||
+       !conversation.members.some(member=>member.number===target.author.number&&member.kind==='human'))return;
+    showFeedQuestion(target);
+  }catch(error){
+    if(current())feedStatus.textContent=[403,404].includes(error.status)?'原动态或好友私聊已不可用。':textError(error);
+  }
+}
+
+// The chat stores only a question marker. Visible post content lives in the open dialog.
+function watchQuestionPost(holder,read,current,account,onAvailable=()=>{}){
+  let serial=0,last,reading=false;
+  function clear(text){
+    last=undefined;
+    holder.replaceChildren(el('p',text,'minor'));
+    onAvailable(false);
+  }
+  async function refresh(){
+    if(reading||!current()||document.hidden)return;
+    const request=++serial;
+    reading=true;
+    try{
+      const {post,account:actual}=await read();
+      if(request!==serial||!current()||document.hidden)return;
+      if(actual!==account||!post){clear('原动态暂不可查看。');return;}
+      const key=JSON.stringify([post.id,post.author.displayName,post.text,post.images,post.updatedAt]);
+      if(last!==key){
+        const by=el('strong',post.author.displayName);
+        const date=el('p',time(post.createdAt)+' · 动态 #'+post.id,'minor');
+        holder.replaceChildren(by,date,el('p',post.text,'feed-post__body'));
+        for(const image of post.images??[]){
+          const figure=el('figure',null,'captioned-image'),img=el('img',null,'attachment-preview');
+          img.alt=image.caption||'动态照片 '+image.position;
+          img.src=feedImageUrl(post,image.position)+'?'+new URLSearchParams({account});
+          figure.append(img);
+          if(image.caption)figure.append(el('figcaption',image.caption));
+          holder.append(figure);
+        }
+        last=key;
+      }
+      onAvailable(true);
+    }catch(error){
+      if(request===serial&&current())clear([401,403,404,409].includes(error.status)?
+        '原动态暂不可查看。':'暂时无法读取原动态。');
+    }finally{if(request===serial)reading=false;}
+  }
+  const visibility=()=>{
+    ++serial;reading=false;
+    clear('正在核对原动态…');
+    if(!document.hidden)void refresh();
+  };
+  document.addEventListener('visibilitychange',visibility);
+  const timer=setInterval(refresh,2500);
+  dialogCleanup=()=>{
+    ++serial;
+    clearInterval(timer);
+    document.removeEventListener('visibilitychange',visibility);
+    holder.replaceChildren();
+  };
+  clear('正在读取原动态…');
+  void refresh();
+}
+function showFeedQuestion({account,chatId,author,postId,membershipRevision:revision}){
+  const visit=chatVisit,epoch=generation;
+  const post=el('article',null,'feed-post'),label=el('label','想私下问什么？'),input=el('textarea');
+  input.rows=3;input.maxLength=4000;label.append(input);
+  const actions=el('div',null,'actions'),cancel=button('取消',closeDialog,'outline');
+  let available=false,sending=false,attempt;
+  const update=()=>{send.disabled=sending||!available||!input.value.trim();};
+  const send=button('确认发给'+author.displayName,async()=>{
+    const text=input.value.trim();
+    if(!current()||sending||!available||!text)return;
+    if(!attempt||attempt.text!==text)attempt={expectedAccount:account,membershipRevision:revision,postId,text,clientId:clientNonce()};
+    input.disabled=cancel.disabled=sending=true;update();
+    try{
+      const {message}=await api(thread(chatId)+'/feed-questions',attempt,{expectedAccount:account});
+      if(current()){
+        closeDialog();
+        await locateQuotedMessage(message.id);
+      }
+    }catch(error){
+      if(!current())return;
+      if([403,404,409].includes(error.status)){
+        available=false;
+        dialogCleanup?.();
+        post.textContent='原动态或好友关系已变化，请重新打开。';
+      }
+      $('#dialog-error').textContent=textError(error);
+    }finally{sending=input.disabled=cancel.disabled=false;update();}
+  },'primary');
+  input.addEventListener('input',update);
+  actions.append(cancel,send);update();
+  const scope=openDialog('就这条动态私聊',[
+    el('p','私聊给 '+author.displayName+'（'+author.number+'）','minor'),post,label,actions],chatId);
+  const current=()=>scope===dialogGeneration&&dialog.open&&chat===chatId&&chatVisit===visit&&
+    user?.number===account&&generation===epoch&&tab==='messages';
+  const read=async()=>{
+    const options={expectedAccount:account},query='?'+new URLSearchParams({account});
+    const target=await api('/friend-feed/'+postId+'/private-question'+query,undefined,options);
+    if(target.chatId!==chatId||target.membershipRevision!==revision||target.author.number!==author.number)
+      throw Error('feed_session');
+    return api('/friend-feed/'+postId+query,undefined,options);
+  };
+  watchQuestionPost(post,read,current,account,value=>{available=value;update();});
+  input.focus({preventScroll:true});
+}
+function showQuestionOrigin(message){
+  const account=user.number,id=chat,visit=chatVisit,epoch=generation;
+  const article=el('article',null,'feed-post');
+  const back=button('返回这条问题',()=>{
+    if(current()){
+      closeDialog();
+      void locateQuotedMessage(message.id);
+    }
+  },'outline');
+  const scope=openDialog('所问的动态',[back,article],id);
+  const current=()=>dialog.open&&dialogGeneration===scope&&chatVisit===visit&&generation===epoch&&
+    user?.number===account&&chat===id&&tab==='messages';
+  watchQuestionPost(article,()=>api(thread(id)+'/messages/'+message.id+'/feed-post?'+new URLSearchParams({account}),
+    undefined,{expectedAccount:account}),current,account);
+  back.focus({preventScroll:true});
 }
 function showFeedBookmarks(){
   const account=user.number,epoch=generation;
