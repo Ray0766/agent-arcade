@@ -1224,6 +1224,132 @@ const imageUrl = row => './api/v1'+thread(row.conversationId)+'/messages/'+row.i
 const directAiPeer = meta => meta?.type==='direct'
   ? meta.members.find(person=>person.number!==user?.number&&person.kind==='ai')
   : undefined;
+let deviceDraftView, deviceDraftRead=0;
+const deviceDraftBar=el('div',null,'device-draft-bar');
+const deviceDraftAction=button('换设备续写',()=>void openDeviceDraft(),'outline');
+deviceDraftBar.hidden=true;
+deviceDraftBar.append(deviceDraftAction);
+$('#reply-target').before(deviceDraftBar);
+
+function canUseDeviceDraft(){
+  return Boolean(user&&membershipRevision&&conversation?.type==='direct'&&canAttach(conversation));
+}
+function renderDeviceDraftEntry(){
+  const remote=canUseDeviceDraft()&&deviceDraftView?.visit===chatVisit&&deviceDraftView.data.draft;
+  deviceDraftBar.hidden=!canUseDeviceDraft()||!(remote||drafts.get(chat)?.text?.trim()||drafts.get(chat)?.deviceDraft);
+  deviceDraftAction.textContent=remote&&!drafts.get(chat)?.deviceDraft?'取回续写草稿':'换设备续写';
+  deviceDraftAction.disabled=sending.has(chat);
+}
+async function readDeviceDraft(){
+  if(!canUseDeviceDraft())return;
+  const id=chat,visit=chatVisit,account=user.number,membership=membershipRevision,serial=++deviceDraftRead;
+  const params=new URLSearchParams({account,membershipRevision:membership});
+  const data=await api(thread(id)+'/device-draft?'+params,undefined,{expectedAccount:account});
+  if(serial!==deviceDraftRead||chat!==id||chatVisit!==visit||user?.number!==account||
+     membershipRevision!==membership||!canUseDeviceDraft())return;
+  deviceDraftView={visit,data};
+  refreshLocalDraft(id);
+  const local=drafts.get(id),mark=local?.deviceDraft;
+  if(mark&&data.consumedRevision===mark.revision&&!sending.has(id)){
+    const unchanged=local.text===mark.text&&(local.replyTo??null)===mark.replyTo&&local.replySelection===mark.selection;
+    updateChatDraft(id,unchanged?{text:undefined,replyTo:undefined,replySelection:undefined,attempt:undefined,deviceDraft:undefined}:
+      {deviceDraft:undefined,attempt:undefined});
+    if(unchanged)messageBox.value='';
+    showReplyTarget();
+  }
+  renderDeviceDraftEntry();
+  return data;
+}
+function deviceDraftError(error){
+  if(error.message==='device_draft_changed')return '续写草稿已更新或已处理，请重新打开核对。本机编辑已保留。';
+  if(error.message==='reply_unavailable')return '引用的原消息已不可用，请核对本机正文和引用，再保存续写版。';
+  return textError(error);
+}
+async function openDeviceDraft(){
+  if(!canUseDeviceDraft())return;
+  const id=chat,visit=chatVisit,account=user.number,membership=membershipRevision;
+  const content=el('div',null,'device-draft-review');
+  const note=el('p','正在读取本人的续写草稿。','minor');
+  const scope=openDialog('换设备续写',[content,note]);
+  const current=()=>scope===dialogGeneration&&dialog.open&&visit===chatVisit&&id===chat&&
+    user?.number===account&&membership===membershipRevision&&canUseDeviceDraft();
+  try{
+    const view=await readDeviceDraft();
+    if(!view||!current())return;
+    const local=drafts.get(id),text=local?.text||'',replyTo=local?.replyTo??null,selection=local?.replySelection;
+    const remote=view.draft,quote=remote?.quote;
+    function sameLocal(){
+      refreshLocalDraft(id);
+      const now=drafts.get(id);
+      return (now?.text||'')===text&&(now?.replyTo??null)===replyTo&&now?.replySelection===selection&&!sending.has(id);
+    }
+    function localChanged(){
+      note.textContent='本机草稿也有更新，请关闭后重新核对。';
+    }
+    function preview(label,body,source){
+      content.append(el('strong',label),el('p',body,'body bookmark-text'));
+      if(source)content.append(el('p',source,'minor'));
+    }
+    if(text||replyTo)preview('这台设备',text,replyTo?$('#reply-target span').textContent:'');
+    if(remote)preview('已存的续写草稿',remote.text,quote?.unavailable?'引用原消息已不可用':
+      quote?'引用 #'+quote.id+' · '+quote.name+' · '+quote.text:'');
+    note.textContent='仅本人可取回。发送给好友仍须在输入框点「发送」。';
+    const actions=el('div',null,'actions');
+    content.append(actions);
+    const retryIds=new Map();
+    let busy=false;
+    const perform=async action=>{
+      if(busy||!current())return;
+      if(!sameLocal())return localChanged();
+      busy=true;
+      for(const control of actions.querySelectorAll('button'))control.disabled=true;
+      try{
+        if(action==='load'){
+          const fresh=await readDeviceDraft();
+          if(!fresh||!current())return;
+          if(fresh.revision!==view.revision||!fresh.draft||
+             JSON.stringify(fresh.draft.quote)!==JSON.stringify(quote))throw Error('device_draft_changed');
+          if(!sameLocal())return localChanged();
+          const chosen=quote?.id??null,token=chosen?clientNonce():undefined;
+          updateChatDraft(id,{floor:historyFloor,text:remote.text,replyTo:chosen??undefined,
+            replySelection:token,target:undefined,attempt:undefined,deviceDraft:{revision:view.revision,
+              text:remote.text,replyTo:chosen,selection:token,unavailable:!!quote?.unavailable}});
+          messageBox.value=remote.text;
+        }else{
+          const clientId=retryIds.get(action)??clientNonce();
+          retryIds.set(action,clientId);
+          const body={expectedAccount:account,membershipRevision:membership,expectedRevision:view.revision,clientId,action};
+          if(action==='save')Object.assign(body,{text,replyTo});
+          const result=await api(thread(id)+'/device-draft',body,{expectedAccount:account});
+          if(!current())return;
+          ++deviceDraftRead;
+          deviceDraftView={visit,data:result};
+          if(sameLocal()){
+            if(action==='save'&&result.draft&&result.revision===result.appliedRevision){
+              updateChatDraft(id,{deviceDraft:{revision:result.revision,text,replyTo,selection},attempt:undefined});
+            }else if(action==='clear'){
+              updateChatDraft(id,{deviceDraft:undefined,attempt:undefined});
+            }
+          }
+        }
+        closeDialog();
+        showChatHeader();
+        messageBox.focus({preventScroll:true});
+        $('#send-error').textContent=action==='save'?'续写草稿已保存，可在另一台设备的原私聊取回。':
+          action==='clear'?'已撤下续写草稿，本机正文仍在。':'已取回，可继续编辑。';
+      }catch(error){if(current())note.textContent=deviceDraftError(error);}
+      finally{busy=false;if(current())for(const control of actions.querySelectorAll('button'))control.disabled=false;}
+    };
+    if(remote){
+      const different=(text||replyTo)&&(text!==remote.text||replyTo!==(quote?.id??null));
+      actions.append(button(different?'替换本机草稿并取回':'取回到输入框',()=>void perform('load')));
+    }
+    if(text.trim())actions.append(button(remote?'用本机稿更新续写版':'保存供另一台设备续写',()=>void perform('save')));
+    if(remote)actions.append(button('撤下续写版，保留本机稿',()=>void perform('clear')));
+    actions.append(button('保留本机稿并关闭',closeDialog));
+  }catch(error){if(current())note.textContent=deviceDraftError(error);}
+}
+
 function showReplyTarget() {
   const holder=$('#reply-target');
   if(!holder)return;
@@ -1367,6 +1493,7 @@ const remarkControl=button('好友备注',()=>{
 });
 remarkControl.hidden=true;chatSettings.append(remarkControl);
 function showChatHeader() {
+  renderDeviceDraftEntry();
   showReplyTarget();
   renderReconnectAction();
   const available=!!conversation, meta=conversation;
@@ -1732,6 +1859,7 @@ async function openChat(id,expectedAccount,reload=false) {
       persistChatDrafts();
     }else refreshLocalDraft(id);
     messageBox.value=drafts.get(id)?.text||'';
+    if(canUseDeviceDraft())void readDeviceDraft().catch(()=>{});
     historyAfter=messages.at(-1)?.id??0;
     readThrough.set(id,Math.max(readThrough.get(id)??0,conversation.readThrough??0));
     showChatHeader();
@@ -2690,6 +2818,7 @@ messageBox.addEventListener('input',()=>{
   if(!chat||!conversation||refreshLocalDraft(chat))return;
   const saved=drafts.get(chat),target=editedMention(saved?.text||'',messageBox.value,saved?.target);
   updateChatDraft(chat,{floor:historyFloor,text:messageBox.value,target});
+  renderDeviceDraftEntry();
   dismissedMention=undefined;
   if(target?.number!==saved?.target?.number)showChatHeader();
   else drawMentionSuggestions();
@@ -2782,23 +2911,39 @@ composer.addEventListener('submit',async event=>{
   const mentionAccount=conversation.type==='group'?target?.number:undefined;
   const replyTo=drafts.get(id)?.replyTo;
   const previous=drafts.get(id)?.attempt;
-  const reusing=previous?.text===text&&previous.mentionAccount===mentionAccount&&previous.replyTo===replyTo;
+  const handoff=drafts.get(id)?.deviceDraft;
+  if(handoff&&(handoff.unavailable||(replyTo??null)!==handoff.replyTo)){
+    $('#send-error').textContent='引用已变化，请先在「换设备续写」核对并更新续写版。';
+    return;
+  }
+  const reusing=previous?.text===text&&previous.mentionAccount===mentionAccount&&previous.replyTo===replyTo&&
+    previous.deviceDraftRevision===handoff?.revision;
   const timeZone=reusing?previous.timeZone:!$('#ai-appointments').hidden?deviceTimeZone():undefined;
   const attempt={clientId:reusing?previous.clientId:clientNonce(),text,aiConsentRevision:revision,mentionAccount,timeZone,replyTo};
+  if(handoff)attempt.deviceDraftRevision=handoff.revision;
   updateChatDraft(id,{floor:historyFloor,text:messageBox.value,attempt});
   sending.add(id);
   showChatHeader();
   $('#send-error').textContent='';
   try {
-    const response=await api(thread(id)+'/messages',attempt,
+    const payload=handoff?{expectedAccount:user.number,membershipRevision,deviceDraftRevision:handoff.revision,
+      clientId:attempt.clientId,text,replyTo}:attempt;
+    const response=await api(thread(id)+'/messages',payload,
       {expectedAccount:user.number,timeoutMs:conversation?.type==='group'?65000:30000});
     if(generation!==epoch) return;
     refreshLocalDraft(id);
     const saved=drafts.get(id);
     const unchanged=saved?.replyTo===replyTo&&saved?.target?.number===mentionAccount&&withoutMention(saved?.text||'',saved?.target).trim()===text;
     const sameAttempt=saved?.attempt?.clientId===attempt.clientId;
-    if(sameAttempt)
-      updateChatDraft(id,unchanged?{text:undefined,target:undefined,replyTo:undefined,attempt:undefined}:{attempt:undefined});
+    if(sameAttempt){
+      const change=unchanged?{text:undefined,target:undefined,replyTo:undefined,attempt:undefined}:{attempt:undefined};
+      if(handoff&&saved.deviceDraft?.revision===handoff.revision)change.deviceDraft=undefined;
+      updateChatDraft(id,change);
+    }
+    if(handoff&&chatVisit===visit){
+      deviceDraftView=undefined;
+      void readDeviceDraft().catch(()=>{});
+    }
     if(chatVisit===visit) {
       if(sameAttempt&&unchanged)messageBox.value='';
       showMention();
@@ -2811,7 +2956,10 @@ composer.addEventListener('submit',async event=>{
     void sync();
   } catch(error) {
     if(chatVisit===visit&&generation===epoch) {
-      if(error.message==='reply_unavailable') {
+      if(handoff&&(error.message==='device_draft_changed'||error.message==='reply_unavailable')){
+        $('#send-error').textContent=deviceDraftError(error);
+        void readDeviceDraft().catch(()=>{});
+      }else if(error.message==='reply_unavailable') {
         $('#send-error').textContent='原消息已移除或不可查看。可取消引用后发送。';
       } else if(error.message==='mention_unavailable') {
         $('#send-error').textContent='原点名对象已不在群内。请重新点名或明确取消。';
