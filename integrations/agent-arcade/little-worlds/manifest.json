@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "c3885df0cb7e06fb860c81c0d27f490f330f3b8f",
-  "worldTree": "58e8c12aeaa65d59bcba08ddb548fbe550e4b037",
-  "patchSHA256": "9f8c34fc03c154c96b58b21bc8e5281288832df5a4e6cef0198bc213f3d7b560",
+  "worldRevision": "0d3f92a5376418c0bdc2cd2cd088a2439cd25241",
+  "worldTree": "776d03f5b7f253d1319b975ae3a39481ac28dbc3",
+  "patchSHA256": "4802534b63539b34d2b7c24bacde811b69698ba6639f279c95752def1d72f902",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -583,14 +583,14 @@
     {
       "path": "src/client/courtyard-stamp-card.css",
       "action": "A",
-      "blob": "19ea745d19755f68b53323da157a2d91dbeceb5a",
-      "sha256": "38d5941aa2121adafa4a9e1f1805c521e939bc6012135d185be06a0933a25de2"
+      "blob": "e0add5c746b731b6085d20656b36cb9656bb80fe",
+      "sha256": "c3d753ac7ec75c516c36f8a42f0ec9d0517bcb9467cb2f8288009366f6beb3b0"
     },
     {
       "path": "src/client/courtyard-stamp-card.ts",
       "action": "A",
-      "blob": "ef4109d06985345b5c1f438a0f9e9cf1d24b6a6c",
-      "sha256": "823a30dc707b5690bab2b0ef78b594e7c8bcfea75bee7df68a1b3ecea3659993"
+      "blob": "38385b405fa437d6f8d6b88cb1ee57e6cf252736",
+      "sha256": "4885b128b5b37d6ea2e07c3aa810d8ef0ba6ad0668b0b9a91aad4e211baa0b1a"
     },
     {
       "action": "M",
@@ -655,8 +655,8 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "45aafc08670e32b9cad033e48f5268aae202cc75",
-      "sha256": "befff0254f0b890bc16b36e83858955e19fdfc558bc4400d993f66575a5b3aff"
+      "blob": "724ade8217f97bb58d0a307c6acca8341e1489b5",
+      "sha256": "087e820d5d33ff8963e4e9ce73282046c53b44447313d473664cd5a8c7e83fb3"
     },
     {
       "action": "M",
@@ -731,6 +731,12 @@
       "sha256": "6707a6b53ab4fcdbb0ac29a06161dc9846d9f24780be19415ed2ee6193fce219"
     },
     {
+      "path": "src/client/stamp-pot-route.ts",
+      "action": "A",
+      "blob": "95324be7026f45e7a41df290398a487f304a40da",
+      "sha256": "84183e47bca8b48aac9186d1bdaa15a24a0024885c32743d0215203c5ff3c9fb"
+    },
+    {
       "action": "M",
       "path": "src/client/terrain-model.ts",
       "blob": "fb9b2ec315a9892be7b8651a0ce8905832113fac",
@@ -761,6 +767,12 @@
       "sha256": "086184e07a243be1aa52743b38cca65d273bfb5ca497a21513f9dd70c8fbc961"
     },
     {
+      "path": "src/client/tutorial-route.ts",
+      "action": "M",
+      "blob": "2d0aecd7951869111f8621f74185d2a08a08bf98",
+      "sha256": "86814d2d5972dcd3e8556676f0138c3d0585359fa182b625223a71ea6dc2d693"
+    },
+    {
       "action": "M",
       "path": "src/client/tutorial.css",
       "blob": "8f7601a799ef54756ad05764e0317eb5d87f58a8",
@@ -781,8 +793,8 @@
     {
       "path": "src/client/visitor-watering.ts",
       "action": "A",
-      "blob": "446b6989cc15d3395de6976594b72dca1ee2a1b9",
-      "sha256": "bb0cdb0e1d8af91c50a2dfa3b4b36f271aff41e007061b3b628d5826b21e6303"
+      "blob": "ac779f40725b7d08e251ff791f98272ebc0e7999",
+      "sha256": "232a1f6c748683a738873803f5e3770904500dbaf31ac43af843e843cbbef119"
     },
     {
       "path": "src/client/watering-tool.ts",
@@ -799,8 +811,8 @@
     {
       "action": "M",
       "path": "src/client/world-guide.ts",
-      "blob": "4a4458368917127f65713906670d4c42872db14b",
-      "sha256": "407b85df6fb155aa07f94e95a7da47ca397a1a84cd1382b9c8fcd6fdf61070f6"
+      "blob": "b2ac725c3aba36f383e1191399e1c6a2e8d251f7",
+      "sha256": "b928d5a79065f4a27956dd54fdfa7101dcaeb549e58f21e871d533e083809a27"
     },
     {
       "action": "A",
@@ -943,8 +955,8 @@
     {
       "action": "M",
       "path": "src/shared/tutorial-navigation.ts",
-      "blob": "757834452abb873cef60a7c8a3a2b674b21765cf",
-      "sha256": "d14034e2420a540e3cffe7f95e5045d93e6ad6ad4052bb5a2654b9228836eb64"
+      "blob": "b241e98df0efd23b0396177d2f7f44a0f630356e",
+      "sha256": "0000672b9735dc798f11c4fa3b8fc293186248005b04cb0dca78bb7bae0c924f"
     },
     {
       "action": "M",
