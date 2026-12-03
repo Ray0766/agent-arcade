@@ -1359,9 +1359,13 @@ function paintGroupMessageNotices(meta){
   const notice=$('#group-announcement-banner'),pin=$('#group-pinned-message');
   notice.hidden=!meta?.announcement;
   notice.querySelector('strong + span').textContent=meta?.announcement?.preview??'';
-  const message=meta?.pinnedMessage;
+  const shared=meta?.directPinnedMessage;
+  const message=shared??meta?.pinnedMessage;
+  pin.querySelector('strong').textContent=shared?'双方置顶':'置顶消息';
+  pin.classList.toggle('direct-shared-pin',Boolean(shared));
   pin.hidden=!message||message.id<=historyFloor||removedMessages.has(message.id);
   pin.querySelector('span').textContent=pin.hidden?'':message.preview;
+  pin.querySelector('small').textContent=!pin.hidden&&shared?shared.setBy.displayName+' 设置':'';
   pin.parentElement.hidden=notice.hidden&&pin.hidden;
 }
 function showChatHeader() {
@@ -2096,6 +2100,7 @@ function showMessageActions(id,control){
   favorite.disabled=false;favorite.textContent='收藏为表情';
   $('#message-action-status').textContent='';
   prepareGroupPinnedMessage(row);
+  prepareDirectPinnedMessage(row);
   messageActions.showPopover({source:control});
   positionMessageActions();
   messageActions.querySelector('button:not([hidden])').focus();
@@ -2104,6 +2109,68 @@ function groupMessageContext(){
   if(user?.kind!=='human'||conversation?.type!=='group'||!membershipRevision)return;
   const id=chat,account=user.number,epoch=generation,visit=chatVisit,revision=membershipRevision;
   return {id,account,revision,current:()=>generation===epoch&&chatVisit===visit&&chat===id&&membershipRevision===revision};
+}
+function prepareDirectPinnedMessage(row){
+  const control=$('#set-direct-pinned-message');
+  const eligible=conversation?.type==='direct'&&!conversation.friendRemoved&&
+    conversation.directPinRevision!==undefined&&user?.kind==='human'&&membershipRevision&&
+    row.sender?.kind==='human'&&!row.removed&&!removedMessages.has(row.id)&&row.id>historyFloor&&
+    row.text?.trim()&&!row.feedQuestion&&!row.privateReply&&!row.attachment&&!row.forwardRecord&&!row.callRecord&&
+    !row.selfCard&&!row.planetInvite&&!row.task&&!row.imageQuestion&&!row.aiReply&&!row.webResults?.length&&
+    !row.event&&!row.poll&&!row.preparationCard;
+  control.hidden=!eligible;
+  if(!eligible)return;
+  const id=chat,account=user.number,visit=chatVisit,epoch=generation,revision=membershipRevision;
+  const pinned=conversation.directPinnedMessage,expectedRevision=conversation.directPinRevision;
+  const current=()=>user?.number===account&&generation===epoch&&chat===id&&chatVisit===visit&&
+    membershipRevision===revision&&conversation?.directPinRevision!==undefined&&!conversation.friendRemoved;
+  const clear=pinned?.id===row.id;
+  control.textContent=clear?'解除双方置顶':pinned?'替换双方置顶':'为双方置顶';
+  control.onclick=()=>{
+    if(!current()||resolveMessageAction()?.id!==row.id)return;
+    messageActions.hidePopover();
+    const preview=el('blockquote',row.text,'direct-pin-preview');
+    const back=button('取消',()=>{
+      closeDialog();
+      if(current())historyView.querySelector('[data-message-action="'+row.id+'"]')?.focus();
+    });
+    const note=clear?'解除后，双方私聊顶部都会移除这条提示，原消息仍在。':
+      '双方打开这段私聊都能看到置顶内容和设置人。';
+    const actions=el('div',null,'actions');
+    const confirm=button(clear?'确认解除':pinned?'确认替换':'确认置顶',async()=>{
+      if(!current()||dialogGeneration!==scope||confirm.disabled)return;
+      confirm.disabled=true;
+      try{
+        const result=await api(thread(id)+'/pinned-message',{expectedAccount:account,
+          membershipRevision:revision,expectedRevision,message:clear?null:row.id},{expectedAccount:account});
+        if(!current())return;
+        if(conversation.directPinRevision===expectedRevision){
+          conversation={...conversation,directPinRevision:result.revision,directPinnedMessage:result.pinnedMessage};
+          paintGroupMessageNotices(conversation);
+        }
+        if(dialogGeneration===scope)closeDialog();
+        void sync();
+      }catch(error){
+        if(!current()||dialogGeneration!==scope)return;
+        const stale=error.message==='direct_pin_changed';
+        $('#dialog-error').textContent=stale?'对方或其他窗口已更新置顶。请关闭后重新打开消息操作，核对最新内容。':
+          error.status===404?'原消息已移除或不可查看。':
+          error.status===403||error.message==='direct_pin_session'?'好友或会话身份已变化，请重新打开私聊。':textError(error);
+        confirm.disabled=stale||[400,403,404,409].includes(error.status);
+        void sync();
+      }
+    },'primary');
+    actions.append(back,confirm);
+    const nodes=[el('p',note),preview];
+    if(pinned&&!clear)nodes.push(el('p','将替换：'+pinned.preview,'minor'));
+    const scope=openDialog(control.textContent+'？',[...nodes,actions],id);
+    dialogMessage={chatId:id,messageId:row.id};
+    if(conversation.directPinRevision!==expectedRevision){
+      confirm.disabled=true;
+      $('#dialog-error').textContent='置顶已变化，请关闭后重新打开消息操作。';
+    }
+    back.focus();
+  };
 }
 function prepareGroupPinnedMessage(row){
   const control=$('#set-group-pinned-message'),context=groupMessageContext();
@@ -2311,7 +2378,7 @@ function merge(rows,scroll,removedIds=[],intoContext=false,recalledIds=[]){
     if(row.removed)removedMessages.add(row.id);
     if(row.recalled)recalledMessages.add(row.id);
   }
-  if(removedMessages.has(conversation?.pinnedMessage?.id))paintGroupMessageNotices(conversation);
+  if(removedMessages.has((conversation?.directPinnedMessage??conversation?.pinnedMessage)?.id))paintGroupMessageNotices(conversation);
   if(removedIds.length)showReplyTarget();
   historyFinder?.removeResults();
   if(dialogMessage?.chatId===chat&&removedMessages.has(dialogMessage.messageId))closeDialog();
@@ -2410,6 +2477,8 @@ async function sync() {
             active.webSearch?.revision!==conversation.webSearch?.revision)applyCloudConversation(active);
         }
         else if(active.title!==conversation.title||active.webSearch?.revision!==conversation.webSearch?.revision||
+            active.directPinRevision!==conversation.directPinRevision||
+            active.directPinnedMessage?.id!==conversation.directPinnedMessage?.id||
             active.groupPinRevision!==conversation.groupPinRevision||
             active.pinnedMessage?.revision!==conversation.pinnedMessage?.revision||
             active.announcement?.revision!==conversation.announcement?.revision||
@@ -4657,7 +4726,7 @@ async function showGroupAnnouncement(){
 $('#group-announcement-settings').addEventListener('click',()=>void showGroupAnnouncement());
 $('#group-announcement-banner').addEventListener('click',()=>void showGroupAnnouncement());
 $('#group-pinned-message').addEventListener('click',()=>{
-  const message=conversation?.pinnedMessage;
+  const message=conversation?.directPinnedMessage??conversation?.pinnedMessage;
   if(message&&!removedMessages.has(message.id))void locateQuotedMessage(message.id);
 });
 
