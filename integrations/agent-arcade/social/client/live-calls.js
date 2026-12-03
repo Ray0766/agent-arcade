@@ -17,6 +17,8 @@ export function mountLiveCalls({api,account,goChat,chat,peerAvatar}){
     panel.hidden=false;
     get('call-status').textContent=message;
     get('call-accept').hidden=!incoming;
+    get('call-accept').textContent=incoming&&active?.kind==='video'?'接听视频':'接听';
+    get('call-accept-audio').hidden=!(incoming&&active?.canAnswerAudio);
     get('call-end').textContent=terminal?'关闭':incoming?'拒绝':'挂断';
   }
   function toggleLabel(button,state,pressed,off){
@@ -302,7 +304,8 @@ export function mountLiveCalls({api,account,goChat,chat,peerAvatar}){
         if(pc.connectionState==='connected'){
           clearTimeout(c.deadline);
           c.connected=true;
-          controls(c.displayName+' · '+(c.kind==='video'?'视频':'语音')+'通话');
+          controls(c.outgoing&&c.invitedKind==='video'&&c.kind==='audio'
+            ?c.displayName+' 已用语音接听':c.displayName+' · '+(c.kind==='video'?'视频':'语音')+'通话');
           stage.hidden=c.kind!=='video';
           mediaControls(c);
         }else if(c.connected){
@@ -344,6 +347,13 @@ export function mountLiveCalls({api,account,goChat,chat,peerAvatar}){
     const c=active;
     updateRemoteCamera(c,data.remoteCamera);
     if(!data.accepted)return;
+    if(c.answerAudioOnly&&data.kind!=='audio'){
+      end('未能确认语音接听，通话已结束。');
+      return;
+    }
+    c.accepted=true;
+    c.kind=data.kind;
+    c.invitedKind=data.invitedKind;
     if(!c.deadline&&!c.started){
       controls('正在与 '+c.displayName+' 建立连接…');
       c.deadline=setTimeout(()=>{if(active===c)end('连接超时，请重拨。');},30000);
@@ -384,25 +394,28 @@ export function mountLiveCalls({api,account,goChat,chat,peerAvatar}){
     dialing=true;
     try{
       const request=missedCall?{action:'redial',id:missedCall,chat:chat()}:{action:'dial',kind,chat:chat()};
-      const {call}=await send(request,who);
+      const {call}=await send({...request,audioAnswerCapable:true},who);
       if(rev===revision)apply(call);
     }catch(error){if(rev===revision)reset(error.message==='call_busy'?'已有通话，请稍后重拨。':'无法呼叫，请确认好友关系和网络。');}
     finally{if(revision===rev)dialing=false;}
   }
   for(const kind of ['audio','video'])get('call-'+kind).onclick=()=>void dial(kind);
-  get('call-accept').onclick=async()=>{
+  async function acceptCall(audioOnly){
     const c=active;
-    if(!c||c.accepting)return;
+    if(!c||c.outgoing||c.accepted||c.accepting||(audioOnly&&!c.canAnswerAudio))return;
     c.accepting=true;
+    c.answerAudioOnly=audioOnly;
     controls('正在接听…');
     ++revision;
     try{
       await goChat(c.chat,false,c.account);
       if(active!==c)return;
-      const {call}=await send({action:'accept',id:c.id},c.account);
+      const {call}=await send({action:'accept',id:c.id,...(audioOnly&&{acceptKind:'audio'})},c.account);
       if(active===c)apply(call);
     }catch{if(active===c)end('来电已结束。');}
-  };
+  }
+  get('call-accept').onclick=()=>void acceptCall(false);
+  get('call-accept-audio').onclick=()=>void acceptCall(true);
   get('call-end').onclick=()=>end();
   collapseButton.onclick=()=>{if(active?.connected)setCollapsed(active,true);};
   restoreButton.onclick=()=>{if(active?.collapsed)setCollapsed(active,false);};
