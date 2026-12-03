@@ -5086,6 +5086,8 @@ function groupEventCard(message){
     if(event.canEdit)response.append(button('更正时间或地点',()=>openGroupEventForm(message),'text-button'),
       button('取消整场活动',()=>confirmGroupEventCancel(message),'text-button'));
   }
+  if(groupMessageContext()&&event.canEdit&&!event.venue)
+    response.append(button('再办一场',()=>openGroupEventForm(undefined,{repeat:message}),'text-button'));
   const feedback=el('p',state?.busy?'正在提交…':state?.error??'','feedback');
   feedback.setAttribute('role','status');
   card.append(el('small','群活动','minor'),heading);
@@ -5280,22 +5282,29 @@ function eventInstant(wall,timeZone){
     if(eventWallMinute(instant,timeZone)===wall)return instant.toISOString();
   }
 }
-function openGroupEventForm(message){
+function openGroupEventForm(message,{repeat}={}){
   const context=groupMessageContext();
   const event=message?.event;
   if(!context||(message&&(!event?.canEdit||message.conversationId!==context.id)))return;
+  if(repeat&&(repeat.conversationId!==context.id||!repeat.event?.canEdit||repeat.event.venue))return;
+  const prior=repeat?.event;
   chatSettings.hidePopover();
   const form=el('form',null,'group-event-form');
   const title=field('活动名称','title');
   const starts=field('集合时间','startsAt');
   starts.input.type='datetime-local';
-  const timeZone=event?.timeZone??deviceTimeZone();
+  const timeZone=event?.timeZone??prior?.timeZone??deviceTimeZone();
   starts.node.append(el('small','集合地时区 · '+timeZone,'group-event-zone'));
   const location=field('集合地点','location');
   const seats=field('报名人数上限（选填）','capacity');
   seats.input.type='number';
   seats.input.min='1';seats.input.step='1';seats.input.required=false;
   seats.input.inputMode='numeric';seats.input.placeholder='不限人数';
+  if(prior){
+    title.input.value=prior.title;
+    location.input.value=prior.location;
+    seats.input.value=prior.capacity??'';
+  }
   const originalMinute=event?eventWallMinute(new Date(event.startsAt),timeZone):'';
   if(event){
     title.input.value=event.title;
@@ -5311,7 +5320,7 @@ function openGroupEventForm(message){
   form.append(title.node,starts.node,location.node);
   if(!event)form.append(seats.node);
   form.append(actions);
-  const scope=openDialog(event?'更正时间或地点':'发起群活动',[form],context.id);
+  const scope=openDialog(prior?'再办一场':event?'更正时间或地点':'发起群活动',[form],context.id);
   const current=()=>context.current()&&scope===dialogGeneration;
   const feedback=$('#dialog-error');
   let busy=false,prepared,stale=false;
@@ -5325,7 +5334,7 @@ function openGroupEventForm(message){
   dialogDismiss=()=>{if(!busy)closeDialog();};
   form.addEventListener('input',()=>{feedback.textContent='';});
   paint();
-  (event?starts.input:title.input).focus();
+  (event||prior?starts.input:title.input).focus();
   form.addEventListener('submit',async e=>{
     e.preventDefault();
     if(!current()||busy||stale)return;
