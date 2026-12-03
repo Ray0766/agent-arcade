@@ -258,6 +258,7 @@ function time(value, format=date) {
   return value && !Number.isNaN(Date.parse(value)) ? format.format(new Date(value)) : '';
 }
 function textError(error) {
+  if(error.message==='forward_note')return '转发说明最多 200 字，请调整后重新核对。';
   if(error.message==='file_name')return '文件名含不支持的字符，请重命名后再选择。';
   if(error.message==='file_too_large')return '文件超过 16 MiB，请选择较小的文件。';
   if(error.message==='file_session')return '账号或群成员身份已变化，请重新打开目标会话。';
@@ -1215,6 +1216,7 @@ function pickMention(person,id,scope) {
   closeDialog();
   chooseMention(person);
 }
+const canSendChatVideo=meta=>user?.kind==='human'&&Boolean(membershipRevision)&&canAttach(meta);
 const canAttach = meta => Boolean(meta && !meta.friendRemoved&&(meta.type==='group'||meta.members.every(member=>member.kind==='human')));
 const canSendPhoto=meta=>canAttach(meta)||!meta?.personalAi&&meta?.cloudChat?.enabled===true;
 const imageUrl = row => './api/v1'+thread(row.conversationId)+'/messages/'+row.id+'/image';
@@ -1432,6 +1434,7 @@ function showChatHeader() {
   stickerButton.hidden=!canSendPhoto(meta);
   $('#record-voice').hidden=!canAttach(meta);
   if($('#attach-file'))$('#attach-file').hidden=!canAttach(meta);
+  $('#attach-video').hidden=!canSendChatVideo(meta);
   if($('#chat-screenshot'))$('#chat-screenshot').hidden=!canSendPhoto(meta);
   $('#mention-member').hidden=meta.type!=='group';
   if(mentionSuggestions)messageBox.setAttribute('aria-autocomplete',meta.type==='group'?'list':'none');
@@ -1849,6 +1852,7 @@ function sameRun(a,b){
   return first.toDateString()===last.toDateString()&&last-first>=0&&last-first<300000;
 }
 function renderHistory(scroll) {
+  const focusedVideo=document.activeElement?.dataset?.videoMessage;
   const oldTop=historyView.scrollTop, oldHeight=historyView.scrollHeight;
   const imageButtons=new Map([...historyView.querySelectorAll('[data-image-id]')]
     .map(node=>[Number(node.dataset.imageId),node]));
@@ -1948,6 +1952,19 @@ function renderHistory(scroll) {
       }else content.append(meta,open);
       const sticker=message.attachment.sticker;
       if(sticker?.source)content.append(el('p',sticker.label,'minor'));
+    }else if(message.attachment?.type==='video'&&!message.removed){
+      const attachment=message.attachment;
+      const play=button('',()=>void openChatVideo(message),'chat-video-bubble');
+      play.dataset.videoMessage=message.id;
+      play.append(el('strong','▶ 播放短视频'),el('span',attachment.name,'chat-video-name'),
+        el('small',chatVideoLength(attachment.durationMs)+' · '+fileSize(attachment.bytes),'minor'));
+      if(attachment.forwardNote){
+        const figure=el('figure',null,'captioned-image');
+        const caption=el('figcaption');
+        caption.append(el('strong',message.sender.displayName+'的说明'),el('div',attachment.forwardNote));
+        figure.append(play,caption);
+        content.append(meta,figure);
+      }else content.append(meta,play);
     }else if(message.attachment?.type==='file'&&!message.removed){
       const {name,bytes}=message.attachment;
       const save=el('a','保存文件','save-chat-file');
@@ -2009,6 +2026,7 @@ function renderHistory(scroll) {
       historyView.querySelector('[data-message-action="'+action+'"]'))?.focus({preventScroll:true});
   }
   if(focusedAnchor)historyView.querySelector('[data-history-message="'+focusedAnchor+'"]')?.focus({preventScroll:true});
+  if(focusedVideo)historyView.querySelector('[data-video-message="'+focusedVideo+'"]')?.focus({preventScroll:true});
   if(scroll==='end') historyView.scrollTop=historyView.scrollHeight;
   else if(scroll==='prepend') historyView.scrollTop=oldTop+historyView.scrollHeight-oldHeight;
   else historyView.scrollTop=oldTop;
@@ -2122,6 +2140,8 @@ function showMessageActions(id,control){
   if(reply)reply.hidden=messageBox.readOnly||sending.has(chat)||!$('#reply-target');
   $('#copy-message').hidden=!!row.attachment;
   $('#forward-own-photo').hidden=!membershipRevision||conversation?.friendRemoved||!isOwnPhoto(row,user?.number);
+  $('#forward-own-file').hidden=!membershipRevision||conversation?.friendRemoved||!isOwnFile(row,user?.number);
+  $('#forward-received-video').hidden=!canForwardReceivedVideo(row);
   const select=$('#select-messages');
   if(select)select.hidden=!messageSelectionBar||!canSelectMessage(row);
   const favorite=$('#save-message-sticker');
@@ -2232,10 +2252,32 @@ $('#forward-own-photo').addEventListener('click',()=>{
   messageActions.hidePopover();
   showForwardPicker(row);
 });
-function showForwardPicker(singlePhoto,{onCancel}={}){
+function isOwnFile(row,account){
+  return Boolean(account&&!row?.removed&&row?.sender?.number===account&&row.sender.kind==='human'&&row.attachment?.type==='file');
+}
+function canForwardReceivedVideo(row){
+  return canSendChatVideo(conversation)&&!row?.removed&&row?.attachment?.type==='video'&&
+    row.conversationId===chat&&row.sender.kind==='human'&&row.sender.number!==user.number;
+}
+$('#forward-own-file').addEventListener('click',()=>{
+  const row=resolveMessageAction();
+  if(!isOwnFile(row,user?.number)||conversation?.friendRemoved||!membershipRevision)return;
+  messageActions.hidePopover();
+  showForwardPicker(row);
+});
+$('#forward-received-video').addEventListener('click',()=>{
+  const row=resolveMessageAction();
+  if(!canForwardReceivedVideo(row))return;
+  messageActions.hidePopover();
+  showForwardPicker(row);
+});
+function showForwardPicker(singleMessage,{onCancel}={}){
   const selection=messageSelection,source=chat,sourceRevision=membershipRevision,account=user.number,epoch=generation;
-  const photo=Boolean(singlePhoto);
-  const ids=singlePhoto?[singlePhoto.id]:Array.from(selection?.ids??[]).sort((a,b)=>a-b);
+  const file=singleMessage?.attachment?.type==='file';
+  const video=singleMessage?.attachment?.type==='video';
+  const photo=!file&&!video&&Boolean(singleMessage);
+  const kind=video?'video':file?'file':photo?'photo':undefined;
+  const ids=singleMessage?[singleMessage.id]:Array.from(selection?.ids??[]).sort((a,b)=>a-b);
   if(selection?.unavailable)return;
   if(!ids.length||!sourceRevision)return;
   if(ids.length>20){
@@ -2243,8 +2285,8 @@ function showForwardPicker(singlePhoto,{onCancel}={}){
     return;
   }
   const panel=el('div',null,'forward-panel');
-  const scope=openDialog(photo?'转发照片':'转发消息',[panel],source);
-  const current=()=>dialog.open&&dialogGeneration===scope&&generation===epoch&&chat===source&&
+  const scope=openDialog(video?'转发短视频':file?'转发文件':photo?'转发照片':'转发消息',[panel],source);
+  const current=()=>dialog.open&&dialogGeneration===scope&&generation===epoch&&user?.number===account&&chat===source&&
     membershipRevision===sourceRevision&&messageSelection===selection;
   let confirming=false;
   const cancelPicker=()=>{
@@ -2253,19 +2295,20 @@ function showForwardPicker(singlePhoto,{onCancel}={}){
     if(onCancel&&current()){void onCancel(current);return;}
     closeDialog();
   };
-  if(photo){
-    dialogDismiss=cancelPicker;
-  }
+  let forwardNote='';
+  if(kind)dialogDismiss=cancelPicker;
+  if(video)dialogMessage={chatId:source,messageId:singleMessage.id};
   function choose(selectedTarget){
+    if(video)clearDialogResources();
     const targets=conversations.filter(item=>{
-      if(item.friendRemoved||photo&&item.id===source)return false;
+      if(item.friendRemoved||(photo||video)&&item.id===source)return false;
       const allHuman=item.members.every(member=>member.kind==='human');
-      return item.type==='group'?(!photo||allHuman):item.type==='direct'&&item.members.length===2&&allHuman;
+      return item.type==='group'?(!kind||allHuman):item.type==='direct'&&item.members.length===2&&allHuman;
     });
     const form=el('form',null,'forward-panel');
     const label=el('label','转发到'),select=el('select');
     select.required=true;
-    const placeholder=el('option',photo?'选择真人好友或全真人群聊':'选择好友或群聊');
+    const placeholder=el('option',kind?'选择真人好友或全真人群聊':'选择好友或群聊');
     placeholder.value='';
     select.append(placeholder);
     label.append(select);
@@ -2285,7 +2328,8 @@ function showForwardPicker(singlePhoto,{onCancel}={}){
       event.preventDefault();
       const target=select.value;
       if(!current()||!target)return;
-      const request={expectedAccount:account,sourceRevision,target,ids,...(photo&&{kind:'photo'})};
+      const request={expectedAccount:account,sourceRevision,target,ids,...(kind&&{kind}),
+        ...(video&&forwardNote&&{note:forwardNote})};
       select.disabled=true;
       void perform(async()=>{
         try{
@@ -2296,23 +2340,41 @@ function showForwardPicker(singlePhoto,{onCancel}={}){
     });
     $('#dialog-error').textContent='';
     form.append(label,preview);
-    if(photo)form.append(button('取消',cancelPicker));
+    if(kind)form.append(button('取消',cancelPicker));
     if(targets.length){
       panel.replaceChildren(form);
       select.focus();
-    }else panel.replaceChildren(el('p',photo?'暂无其他可接收照片的真人好友或全真人群聊。':'暂无可转发的真人私聊或群聊。'));
+    }else{
+      panel.replaceChildren(el('p',photo?'暂无其他可接收照片的真人好友或全真人群聊。':'暂无可转发的真人私聊或群聊。'));
+      if(video)panel.append(button('取消',cancelPicker));
+    }
   }
-  function showPreview(request,{recipient,entries,review}){
+  function showPreview(request,{recipient,entries,review,note=''}){
+    if(video)clearDialogResources();
     const heading=el('h3','发给 '+recipient.title);
     heading.tabIndex=-1;
     const audience=el('p',recipient.type==='direct'?'私聊 · '+recipient.members[0].number:
       '群聊 · '+(recipient.members.length+1)+' 位成员','minor');
     const multiplePhotos=photo&&entries.length>1;
-    const list=multiplePhotos?el('ol',null,'forward-photo-list'):
+    const list=file||video?el('div',null,'forward-entries forward-file-preview'):
+      multiplePhotos?el('ol',null,'forward-photo-list'):
       photo?el('figure',null,'forward-photo-preview'):el('ol',null,'forward-entries');
-    const confirmLabel=multiplePhotos?'确认转发 '+entries.length+' 张':photo?'确认转发照片':'确认转发 '+entries.length+' 条';
+    const confirmLabel=video?'确认转发短视频':file?'确认转发文件':multiplePhotos?'确认转发 '+entries.length+' 张':photo?'确认转发照片':'确认转发 '+entries.length+' 条';
+    const noteField=video?el('textarea'):null;
     const confirm=button(confirmLabel,()=>void perform(async()=>{
       if(!current())return;
+      if(video&&!noteField.reportValidity())return;
+      if(noteField&&noteField.value.trim()!==note){
+        const revised=noteField.value.trim();
+        if(Array.from(revised).length>200)throw Error('forward_note');
+        confirming=cancel.disabled=back.disabled=noteField.disabled=true;
+        try{
+          const updated={...request,note:revised};
+          const result=await api(thread(source)+'/forward-preview',updated);
+          if(current())showPreview(updated,result);
+        }finally{confirming=cancel.disabled=back.disabled=noteField.disabled=false;}
+        return;
+      }
       const key='arcade.forward.pending:'+account+':'+review;
       let clientId=pendingForwards.get(key);
       try{clientId??=sessionStorage.getItem(key);}catch{}
@@ -2324,23 +2386,32 @@ function showForwardPicker(singlePhoto,{onCancel}={}){
         try{sessionStorage.removeItem(key);}catch{}
       };
       confirming=cancel.disabled=back.disabled=true;
+      if(noteField)noteField.disabled=true;
       try{
         const {count}=await api(thread(source)+'/forward',{...request,review,clientId});
         clearPending();
         if(!current())return;
         closeDialog();
         exitMessageSelection();
-        $('#send-error').textContent='已向「'+recipient.title+'」转发 '+count+(photo?' 张照片。':' 条消息。');
+        $('#send-error').textContent='已向「'+recipient.title+'」转发 '+count+(video?' 段短视频。':file?' 份文件。':photo?' 张照片。':' 条消息。');
         void sync();
       }catch(error){
         if(error.status>=400&&error.status<500)clearPending();
-        if(photo&&recipient.type==='group'&&current()&&['forward_changed','forward_target','unknown_chat'].includes(error.message)){
+        if(current()&&(file&&error.message==='forward_changed'||
+          video&&[403,404,409].includes(error.status)||
+          kind&&recipient.type==='group'&&['forward_changed','forward_target','unknown_chat'].includes(error.message))){
           choose(request.target);
         }
         throw error;
-      }finally{confirming=cancel.disabled=back.disabled=false;}
+      }finally{
+        confirming=cancel.disabled=back.disabled=false;
+        if(noteField)noteField.disabled=false;
+      }
     },confirm,scope),'primary');
-    const back=button('更换收件方',()=>choose());
+    const back=button('更换收件方',()=>{
+      if(video&&!noteField.reportValidity())return;
+      choose();
+    });
     const cancel=button('取消',cancelPicker);
     if(photo){
       confirm.disabled=true;
@@ -2363,6 +2434,46 @@ function showForwardPicker(singlePhoto,{onCancel}={}){
           if(entry.caption)list.append(el('figcaption',entry.caption));
         }
       }
+    }else if(video){
+      const entry=entries[0];
+      list.append(el('strong',entry.name,'chat-video-name'),
+        el('small',chatVideoLength(entry.durationMs)+' · '+fileSize(entry.bytes),'minor'),
+        el('p','收件方会收到一份独立副本。之后撤回原片，已发出的副本仍可播放。','minor'));
+      const controller=new AbortController(),player=chatVideoPlayer('转发短视频预览');
+      const status=el('p',null,'feedback');
+      status.setAttribute('role','status');
+      player.hidden=true;
+      let release;
+      dialogCleanup=()=>{controller.abort();release?.();};
+      const play=button('播放预览',()=>void perform(async()=>{
+        if(!current()||controller.signal.aborted)return;
+        status.textContent='正在读取短视频…';
+        try{
+          const blob=await readChatVideo(source,entry.id,account,entry.mime,controller.signal);
+          if(!current()||controller.signal.aborted)return;
+          release=useChatVideo(player,blob);
+          stopVoicePlayback();
+          player.hidden=false;
+          play.hidden=true;
+          status.textContent='';
+          player.focus({preventScroll:true});
+          void player.play().catch(()=>{});
+        }catch{
+          if(current()&&!controller.signal.aborted)status.textContent='无法播放原片，可重试。';
+        }
+      },play,scope));
+      player.addEventListener('error',()=>{
+        if(!current()||controller.signal.aborted)return;
+        release?.();
+        release=undefined;
+        player.hidden=true;
+        play.hidden=false;
+        status.textContent='无法播放原片，可重试。';
+      });
+      list.append(play,player,status);
+    }else if(file){
+      const {name,bytes}=entries[0];
+      list.append(el('strong',name,'chat-file-name'),el('small',fileSize(bytes),'minor'));
     }else list.append(...entries.map(entry=>el('li',entry.text)));
     const actions=el('div',null,'actions');
     actions.append(cancel,back,confirm);
@@ -2372,6 +2483,20 @@ function showForwardPicker(singlePhoto,{onCancel}={}){
       members.append(el('summary','查看群成员'),el('p',recipient.members.length?
         recipient.members.map(member=>member.displayName+'（'+member.number+'）').join('、'):'群内只有你'));
       panel.append(members);
+    }
+    if(noteField){
+      forwardNote=note;
+      noteField.rows=2;
+      noteField.value=note;
+      const label=el('label',(user.displayName||account)+'的说明（选填，最多 200 字）');
+      label.append(noteField);
+      noteField.addEventListener('input',()=>{
+        forwardNote=noteField.value.trim();
+        if(video)noteField.setCustomValidity(Array.from(forwardNote).length>200||
+          /[\x00-\x08\x0b-\x1f\x7f]/u.test(forwardNote)?'请使用 200 字以内的普通文字。':'');
+        confirm.textContent=forwardNote===note?confirmLabel:'重新核对说明';
+      });
+      panel.append(label);
     }
     panel.append(list,actions);
     heading.focus({preventScroll:true});
@@ -3387,6 +3512,195 @@ function showOriginalImage(message) {
 }
 function fileSize(bytes){
   return bytes.toLocaleString()+' 字节';
+}
+const chatVideoFormats=new Map([['mp4','video/mp4'],['webm','video/webm']]);
+const chatVideoSupport='MP4（H.264 + AAC-LC）或 WebM（VP8 + Opus）';
+const chatVideoLimit=16*1024*1024;
+function chatVideoLength(milliseconds){
+  return (Math.round(milliseconds/100)/10).toLocaleString()+' 秒';
+}
+function chatVideoPlayer(label){
+  const player=el('video',null,'chat-video-player');
+  player.controls=true;
+  player.playsInline=true;
+  player.preload='auto';
+  player.setAttribute('aria-label',label);
+  return player;
+}
+function useChatVideo(player,blob){
+  const url=URL.createObjectURL(blob);
+  player.src=url;
+  return ()=>{
+    player.pause();
+    player.removeAttribute('src');
+    player.load();
+    URL.revokeObjectURL(url);
+  };
+}
+async function readChatVideo(chatId,messageId,account,mime,signal){
+  const response=await fetch('./api/v1'+thread(chatId)+'/messages/'+messageId+'/video',{
+    headers:{'X-Social-Account':account},cache:'no-store',
+    signal:AbortSignal.any([signal,AbortSignal.timeout(30000)]),
+  });
+  if(!response.ok)throw Error('video_unavailable');
+  const blob=await response.blob();
+  if(!Array.from(chatVideoFormats.values()).includes(blob.type)||mime&&mime!==blob.type)throw Error('video_unavailable');
+  return blob;
+}
+$('#attach-video')?.addEventListener('click',()=>chatVideoDialog());
+function chatVideoDialog(){
+  if(!canSendChatVideo(conversation))return;
+  const id=chat,account=user.number,visit=chatVisit,epoch=generation,revision=membershipRevision;
+  const field=el('label','选择短视频（最长 60 秒，最多 16 MiB）');
+  const formats=el('p','支持 '+chatVideoSupport+'。','minor');
+  const input=el('input');
+  input.type='file';input.accept='.mp4,video/mp4,.webm,video/webm';
+  field.append(input);
+  const preview=el('div',null,'chat-video-preview');
+  const details=el('p',null,'chat-video-name');
+  const status=el('p',null,'feedback');
+  status.setAttribute('role','status');
+  let selection,sending=false,release;
+  const send=button('发送视频',()=>void sendVideo(),'primary');
+  const cancel=button('取消',()=>{if(!sending)closeDialog();},'outline');
+  const controls=el('div',null,'actions');
+  controls.append(cancel,send);
+  send.disabled=true;
+  const scope=openDialog('发送短视频',[field,formats,details,preview,status,controls],id);
+  const current=()=>dialog.open&&scope===dialogGeneration&&visit===chatVisit&&epoch===generation&&
+    user?.number===account&&routeId()===id&&membershipRevision===revision&&canSendChatVideo(conversation);
+  dialogCleanup=()=>release?.();
+  input.addEventListener('change',()=>{
+    if(!current()||sending)return;
+    release?.();
+    release=undefined;
+    selection=undefined;
+    preview.replaceChildren();
+    send.disabled=true;
+    send.textContent='发送视频';
+    details.textContent='';
+    const file=input.files[0];
+    if(!file){status.textContent='';return;}
+    const mime=chatVideoFormats.get(file.name.split('.').at(-1).toLowerCase());
+    if(!mime||!file.name.includes('.')||!file.size||file.size>chatVideoLimit){
+      status.textContent=file.size>chatVideoLimit?'这段视频超过 16 MiB。':'请选择 '+chatVideoSupport+' 短片。';
+      return;
+    }
+    const player=chatVideoPlayer('本地短视频预览');
+    const candidate={file,mime,clientId:clientNonce(),ready:false};
+    selection=candidate;
+    details.textContent=file.name;
+    status.textContent='正在读取本地视频…';
+    const active=()=>current()&&selection===candidate;
+    player.addEventListener('loadeddata',()=>{
+      if(!active())return;
+      if(!(player.duration>0)||!player.videoWidth){
+        status.textContent='无法读取这段视频的画面或时长。';
+        return;
+      }
+      if((Number.isFinite(player.duration)&&player.duration>60)||Math.max(player.videoWidth,player.videoHeight)>4096||
+          player.videoWidth*player.videoHeight>4096*2160){
+        status.textContent='视频须在 60 秒内，最长边不超过 4096 像素。';
+        return;
+      }
+      candidate.ready=true;
+      send.disabled=false;
+      status.textContent=(Number.isFinite(player.duration)?chatVideoLength(player.duration*1000):'已可预览')+' · '+fileSize(file.size);
+    },{once:true});
+    player.addEventListener('error',()=>{
+      if(!active())return;
+      candidate.ready=false;
+      send.disabled=true;
+      status.textContent='这段视频无法预览。请选择 '+chatVideoSupport+' 短片。';
+    });
+    preview.append(player);
+    release=useChatVideo(player,file.slice(0,file.size,mime));
+  });
+  async function sendVideo(){
+    if(!current()||sending||!selection?.ready)return;
+    const {file,mime,clientId}=selection;
+    sending=input.disabled=send.disabled=cancel.disabled=true;
+    status.textContent='正在发送视频…';
+    preview.querySelector('video')?.pause();
+    try{
+      const result=await api(thread(id)+'/videos',file,{expectedAccount:account,
+        fileUpload:{name:file.name,clientId,revision,mime},timeoutMs:60000});
+      if(!current())return;
+      merge([result.message],'end');
+      closeDialog();
+      void sync();
+    }catch(error){
+      if(!current())return;
+      if([400,413,415,422].includes(error.status)){
+        selection.ready=false;
+        status.textContent=error.status===413?'这段视频超过时长、画面尺寸或文件大小上限。':
+          '这段视频未通过格式检查。请选择 '+chatVideoSupport+' 短片。';
+      }else{
+        status.textContent=textError(error);
+        send.textContent='重试发送';
+      }
+    }finally{
+      sending=false;
+      if(current())input.disabled=cancel.disabled=false;
+      if(current())send.disabled=!selection.ready;
+    }
+  }
+}
+async function openChatVideo(message){
+  const id=chat,account=user?.number,visit=chatVisit,epoch=generation,revision=membershipRevision;
+  if(!account||!revision||message.conversationId!==id||removedMessages.has(message.id))return;
+  const findRow=()=>historyView.querySelector('[data-history-message="'+message.id+'"]');
+  const offset=(findRow()?.getBoundingClientRect().top??historyView.getBoundingClientRect().top)-historyView.getBoundingClientRect().top;
+  const sameChat=()=>generation===epoch&&chatVisit===visit&&user?.number===account&&routeId()===id&&membershipRevision===revision;
+  const abort=new AbortController(),player=chatVideoPlayer('聊天短视频播放器');
+  player.hidden=true;
+  const status=el('p','正在读取短视频…','feedback');
+  status.setAttribute('role','status');
+  const replay=button('重播',()=>{
+    if(current()&&!player.hidden){player.currentTime=0;void player.play().catch(()=>{});}
+  },'outline');
+  replay.hidden=true;
+  const scope=openDialog('播放短视频',[el('strong',message.attachment.name,'chat-video-name'),player,status,replay],id);
+  const current=()=>sameChat()&&scope===dialogGeneration&&dialog.open&&!abort.signal.aborted;
+  stopVoicePlayback();
+  let release;
+  dialogCleanup=()=>{
+    abort.abort();
+    release?.();
+    requestAnimationFrame(()=>{
+      if(!sameChat()||dialog.open||removedMessages.has(message.id))return;
+      const row=findRow();
+      if(!row)return;
+      historyView.scrollTop+=row.getBoundingClientRect().top-historyView.getBoundingClientRect().top-offset;
+      row.querySelector('[data-video-message]')?.focus({preventScroll:true});
+    });
+  };
+  dialogMessage={chatId:id,messageId:message.id};
+  player.addEventListener('playing',()=>{
+    if(!current())return;
+    replay.hidden=false;
+    status.textContent='';
+  },{once:true});
+  player.addEventListener('loadeddata',()=>{
+    if(!current())return;
+    player.hidden=false;
+    status.textContent='';
+    player.play().catch(error=>{
+      if(!current())return;
+      if(error.name==='NotAllowedError')status.textContent='请点播放器中的播放按钮。';
+      else if(error.name!=='AbortError')unavailable();
+    });
+  },{once:true});
+  player.addEventListener('error',unavailable);
+  function unavailable(){
+    if(!current())return;
+    player.hidden=replay.hidden=true;
+    status.textContent='这段视频暂时无法播放。';
+  }
+  try{
+    const blob=await readChatVideo(id,message.id,account,message.attachment.mime,abort.signal);
+    if(current())release=useChatVideo(player,blob);
+  }catch{unavailable();}
 }
 $('#attach-file')?.addEventListener('click',()=>fileDialog());
 function fileDialog(droppedFile){

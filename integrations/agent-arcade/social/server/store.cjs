@@ -47,11 +47,23 @@ const savedStickerVisibility=`FROM saved_stickers s JOIN messages m ON m.id=s.me
 function postBodyDigest(value){
   return createHash('sha256').update(value).digest('hex');
 }
+function forwardNote(kind,value){
+  if(kind!=='video'||value===undefined)return '';
+  if(typeof value!=='string')fail(400,'forward_note','请核对转发说明及消息类型');
+  const note=value.replace(/\r\n?/gu,'\n').trim();
+  if(Array.from(note).length>200||/[\x00-\x08\x0b-\x1f\x7f]/u.test(note))
+    fail(400,'forward_note','转发说明最多 200 字');
+  return note;
+}
 class SocialStore {
   constructor(filename) {
     this.db = new DatabaseSync(filename);
     const oldVoiceTable=this.one("SELECT 1 FROM sqlite_schema WHERE name='message_voices' AND type='table'");
     this.db.exec(fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));
+    if(!this.one("SELECT 1 FROM pragma_table_info('message_videos') WHERE name='mime'"))this.transaction(()=>{
+      if(!this.one("SELECT 1 FROM pragma_table_info('message_videos') WHERE name='mime'"))
+        this.db.exec("ALTER TABLE message_videos ADD COLUMN mime TEXT NOT NULL DEFAULT 'video/webm' CHECK(mime IN ('video/webm','video/mp4'))");
+    });
     if(this.one('PRAGMA user_version').user_version===0)this.transaction(()=>{
       if(oldVoiceTable)this.db.exec(`
         ALTER TABLE message_voices RENAME TO message_voices_v0;
@@ -469,6 +481,10 @@ class SocialStore {
       'SELECT duration_ms AS durationMs,length(bytes) AS bytes FROM message_voices WHERE message=?',r.id);
     const file=!r.removed && !image && !voice && r.body==='' &&
       this.one('SELECT name,length(bytes) AS bytes FROM message_files WHERE message=?',r.id);
+    const video=!r.removed&&r.body==='[短视频]'&&this.one(`SELECT name,mime,width,height,duration_ms AS durationMs,
+      length(v.bytes) AS bytes,n.note AS forwardNote FROM message_videos v
+      LEFT JOIN message_video_forward_notes n ON n.message=v.message WHERE v.message=? AND v.bytes IS NOT NULL`,r.id);
+    const {forwardNote:note,...videoDetails}=video||{};
     const {label,source_code,drawing,caption,...picture}=image||{};
     const credit=source_code?JSON.parse(source_code):null;
     const source=attribution(credit);
@@ -479,7 +495,7 @@ class SocialStore {
     };
     const attachment=image?{type:'image',...picture,...(caption&&{caption}),...(label&&{sticker:{label,...(source&&{source}),...(drawingSource&&{drawingSource})}}),
       ...(drawing!==null&&{drawing:{title:drawing}})}:
-      voice?{type:'voice',mime:'audio/wav',...voice}:file&&{type:'file',...file};
+      voice?{type:'voice',mime:'audio/wav',...voice}:video?{type:'video',...videoDetails,...(note&&{forwardNote:note})}:file&&{type:'file',...file};
     const webResults=!r.removed&&r.nonce.startsWith('ai-reply-')&&
       this.one('SELECT sources FROM message_web_results WHERE message=?',r.id)?.sources;
     return {id:r.id, conversationId:r.chat, sender:this.messagePerson(r.sender), clientId:r.nonce,
@@ -652,6 +668,29 @@ class SocialStore {
     if(!image)fail(404,'unknown_image','没有找到该图片');
     return image;
   }
+  sendVideo(account,id,video,revision){
+    const chat=this.humanAttachmentAccess(account,id,'video');
+    if(revision!==chat.membershipRevision)fail(409,'video_session','成员身份已变化，请重新选择短片');
+    const old=this.one('SELECT * FROM messages WHERE chat=? AND sender=? AND nonce=?',id,account,video.clientId);
+    if(old){
+      const saved=this.one('SELECT name,digest FROM message_videos WHERE message=?',old.id);
+      if(old.removed||old.id<=chat.since||saved?.digest!==video.digest||saved.name!==video.name)
+        fail(409,'message_conflict','此编号已被使用');
+      return this.message(old);
+    }
+    const row=this.run('INSERT INTO messages(chat,sender,nonce,body,created) VALUES(?,?,?,?,?)',
+      id,account,video.clientId,'[短视频]',now());
+    this.run('INSERT INTO message_videos(message,name,width,height,duration_ms,digest,bytes,mime) VALUES(?,?,?,?,?,?,?,?)',
+      row.lastInsertRowid,video.name,video.width,video.height,video.durationMs,video.digest,video.bytes,video.mime??'video/webm');
+    return this.message(this.one('SELECT * FROM messages WHERE id=?',row.lastInsertRowid));
+  }
+  messageVideo(account,id,message){
+    const chat=this.access(account,id);
+    const video=this.user(account).kind==='human'&&this.one(`SELECT v.bytes,v.mime,v.digest FROM message_videos v JOIN messages m ON m.id=v.message
+      WHERE m.chat=? AND m.id=? AND m.id>? AND m.removed=0 AND v.bytes IS NOT NULL`,id,message,chat.since);
+    if(!video)fail(404,'unknown_video','这段视频已无法查看');
+    return video;
+  }
   sendFile(a,id,file,expectedRevision) {
     const chat=this.humanAttachmentAccess(a,id,'file');
     if(chat.membershipRevision!==expectedRevision)fail(409,'file_session','群成员身份已变化，请重新选择文件');
@@ -668,7 +707,7 @@ class SocialStore {
   }
   messageFile(a,id,message) {
     const chat=this.access(a,id);
-    const file=this.one('SELECT f.name,f.bytes FROM message_files f JOIN messages m ON m.id=f.message WHERE m.chat=? AND m.id=? AND m.id>? AND m.removed=0',id,message,chat.since);
+    const file=this.one('SELECT f.name,f.digest,f.bytes FROM message_files f JOIN messages m ON m.id=f.message WHERE m.chat=? AND m.id=? AND m.id>? AND m.removed=0',id,message,chat.since);
     if(!file)fail(404,'unknown_file','该文件已无法下载');
     return file;
   }
@@ -865,21 +904,26 @@ class SocialStore {
       {id:row.id,name:row.name,text:row.text}]));
     return messages.map(message=>quotes.has(message.id)?{...message,quote:quotes.get(message.id)}:message);
   }
-  messageForwardPreview(account,source,{expectedAccount,sourceRevision,target,ids,kind='text'}){
+  messageForwardPreview(account,source,{expectedAccount,sourceRevision,target,ids,kind='text',note:rawNote}){
     if(expectedAccount!==account)fail(409,'forward_session','账号已切换，请重新打开会话');
     const from=this.access(account,source);
-    const photo=kind==='photo';
-    if(kind!=='text'&&!photo)fail(400,'forward_selection','不支持转发这种消息');
-    if(photo&&from.friendRemoved)fail(403,'forward_source','来源会话已解除好友关系');
+    const photo=kind==='photo',file=kind==='file',video=kind==='video';
+    if(kind!=='text'&&!photo&&!file&&!video)fail(400,'forward_selection','不支持转发这种消息');
+    if((photo||file||video)&&from.friendRemoved)fail(403,'forward_source','来源会话已解除好友关系');
     if(from.membershipRevision!==sourceRevision)fail(409,'forward_session','来源会话权限已变更，请重新选择消息');
     if(this.user(account).kind!=='human'||typeof target!=='string'||!Array.isArray(ids)||
-      !ids.length||ids.length>20||new Set(ids).size!==ids.length||ids.some(id=>!Number.isSafeInteger(id)||id<1))
-      fail(400,'forward_selection',photo?'请选择 1 至 20 张本人照片':'请选择 1 至 20 条普通文字消息');
+      !ids.length||ids.length>(file||video?1:20)||new Set(ids).size!==ids.length||ids.some(id=>!Number.isSafeInteger(id)||id<1))
+      fail(400,'forward_selection',video?'请选择一条收到的普通短视频':file?'请选择一份本人发送的文件':
+        photo?'请选择 1 至 20 张本人照片':'请选择 1 至 20 条普通文字消息');
     const to=this.writableChat(account,target);
     const conversation=this.conversation(account,target);
-    if(photo&&(target===source||conversation.members.some(member=>member.kind!=='human')))
+    const allHuman=conversation.members.every(member=>member.kind==='human');
+    if(photo&&(target===source||!allHuman))
       fail(400,'forward_target','请选择其他真人好友或全真人群聊接收照片');
-    if(to.type==='direct'&&(conversation.members.length!==2||conversation.members.some(member=>member.kind!=='human')))
+    if(video&&(target===source||!allHuman))
+      fail(400,'forward_target','请选择其他真人好友或全真人群聊接收视频');
+    if(file&&!allHuman)fail(403,'forward_target','请选择真人好友或全真人群聊接收文件');
+    if(to.type==='direct'&&(conversation.members.length!==2||!allHuman))
       fail(403,'forward_target','请选择真人私聊或群聊');
     const sources=this.all(`SELECT * FROM messages WHERE chat=? AND id>? AND removed=0
       AND id IN (${ids.map(()=>'?').join(',')}) ORDER BY id`,source,from.since,...ids);
@@ -893,21 +937,38 @@ class SocialStore {
         const {digest}=this.one('SELECT digest FROM message_images WHERE message=?',row.id);
         return {id:row.id,digest,caption:image.caption??''};
       }
+      if(file){
+        const attachment=message.attachment;
+        if(row.sender!==account||attachment?.type!=='file')fail(403,'forward_file','只能转发本人发送的普通文件');
+        const {digest}=this.one('SELECT digest FROM message_files WHERE message=?',row.id);
+        return {id:row.id,name:attachment.name,bytes:attachment.bytes,digest};
+      }
+      if(video){
+        const attachment=message.attachment;
+        if(row.sender===account||message.sender.kind!=='human'||attachment?.type!=='video')
+          fail(403,'forward_video','只能转发收到的普通短视频');
+        const {name,mime,width,height,durationMs,bytes}=attachment;
+        const {digest}=this.one('SELECT digest FROM message_videos WHERE message=?',row.id);
+        return {id:row.id,name,mime,width,height,durationMs,bytes,digest};
+      }
       if(message.attachment||message.task||message.imageQuestion||message.webResults?.length||
-        !row.body.trim()||Array.from(row.body).length>4000)
+          !row.body.trim()||Array.from(row.body).length>4000)
         fail(400,'forward_selection','批量转发仅支持普通文字和文字中的链接');
       return {id:row.id,text:row.body.trim()};
     });
     const recipient={id:target,type:to.type,title:conversation.title,members:conversation.members
       .filter(member=>member.number!==account).map(({number,displayName,kind})=>({number,displayName,kind}))};
     const snapshot=[source,sourceRevision,to.membershipRevision,recipient,entries];
-    if(photo&&to.type==='group'){
+    const note=forwardNote(kind,rawNote);
+    if(video)snapshot.push(kind);
+    if(note)snapshot.push(note);
+    if((photo||file||video)&&to.type==='group'){
       // A member leaving and rejoining starts a new membership, even with the same account number.
       snapshot.push(this.all(`SELECT m.account,r.revision FROM members m LEFT JOIN conversation_membership_revisions r
         ON r.chat=m.chat AND r.account=m.account WHERE m.chat=? ORDER BY m.account`,target));
     }
     const review=postBodyDigest(JSON.stringify(snapshot));
-    return {recipient,entries,review};
+    return {recipient,entries:file||video?entries.map(({digest,...entry})=>entry):entries,review,...(note&&{note})};
   }
   forwardMessages(account,source,body){
     const {expectedAccount,target,ids,review,clientId}=body;
@@ -915,7 +976,9 @@ class SocialStore {
     if(typeof clientId!=='string'||!/^[a-f0-9]{32}$/u.test(clientId)||
       typeof review!=='string'||!/^[a-f0-9]{64}$/u.test(review))
       fail(400,'forward_request','请先查看转发预览');
-    const intent=postBodyDigest(JSON.stringify([source,target,ids,review,...(body.kind==='photo'?['photo']:[])]));
+    const attachmentKind=['photo','file','video'].includes(body.kind)?[body.kind]:[];
+    const note=forwardNote(body.kind,body.note);
+    const intent=postBodyDigest(JSON.stringify([source,target,ids,review,...attachmentKind,...(note?[note]:[])]));
     const previous=this.one('SELECT intent,count FROM message_forward_batches WHERE account=? AND nonce=?',account,clientId);
     if(previous){
       if(previous.intent!==intent)fail(409,'forward_request','本次确认与原转发请求不一致');
@@ -930,6 +993,16 @@ class SocialStore {
       if(body.kind==='photo'){
         const image=this.messageImage(account,source,entry.id);
         markForwarded(this.sendImage(account,target,nonce,image,entry.caption));
+      }else if(body.kind==='file'){
+        const file=this.messageFile(account,source,entry.id);
+        const {membershipRevision}=this.access(account,target);
+        markForwarded(this.sendFile(account,target,{...file,clientId:nonce},membershipRevision));
+      }else if(body.kind==='video'){
+        const video=this.messageVideo(account,source,entry.id);
+        const {membershipRevision}=this.access(account,target);
+        const copy=this.sendVideo(account,target,{...entry,...video,clientId:nonce},membershipRevision);
+        markForwarded(copy);
+        if(note)this.run('INSERT INTO message_video_forward_notes(message,note) VALUES(?,?)',copy.id,note);
       }else this.send(account,target,{text:entry.text,clientId:nonce},markForwarded);
     }
     const count=confirmed.entries.length;
