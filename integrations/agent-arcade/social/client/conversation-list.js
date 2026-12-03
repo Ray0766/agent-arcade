@@ -2,6 +2,19 @@
 // ContactList filter and pin/unpin menu (Apache-2.0). See THIRD_PARTY_NOTICES.md.
 const normalName = text => text.normalize('NFKC').trim().toLowerCase();
 
+export function sameNameGroupIds(items) {
+  const first = new Map(), repeated = new Set();
+  for (const item of items) {
+    if (item.type !== 'group') continue;
+    const title = normalName(item.title);
+    if (first.has(title)) {
+      repeated.add(first.get(title));
+      repeated.add(item.id);
+    } else first.set(title,item.id);
+  }
+  return repeated;
+}
+
 function readPins(key) {
   try {
     const saved = JSON.parse(localStorage.getItem(key));
