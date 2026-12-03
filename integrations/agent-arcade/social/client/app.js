@@ -311,6 +311,7 @@ async function api(route, body, {session = true, expectedAccount, image, voice, 
     headers:{'X-Social-Claude-UI':'1','X-Social-AI-Friend-Roles':'1',...(expectedAccount && {'X-Social-Account':expectedAccount}),
       ...(body !== undefined && !formData && {'Content-Type':attachment?.mime||'application/json',
       ...(attachment && {'X-Social-Client-Id':attachment.clientId}),
+      ...(image?.replyTo && {'X-Social-Reply-To':String(image.replyTo)}),
       ...(image?.caption && {'X-Social-Image-Caption':encodeURIComponent(image.caption)}),
       ...(attachment?.revision && {'X-Social-Member-Revision':attachment.revision}),
       ...(fileUpload && {'X-Social-File-Name':encodeURIComponent(fileUpload.name)})})},
@@ -1870,6 +1871,10 @@ function renderHistory(scroll) {
     }
     paintMessageSelection();
   }
+  if(historyContext?.photoReplyId){
+    const replyId=historyContext.photoReplyId;
+    nodes.push(button('返回刚才那条回复',()=>void locateQuotedMessage(replyId),'outline history-latest'));
+  }
   if(historyContext)nodes.push(latestHistoryButton);
   if(historyContext?.older??older) nodes.push(olderButton);
   if(!rows.length) nodes.push(empty(conversation?.requiresAiCloudConsent?'在上方开启云聊天后，就可以和她打招呼。':'还没有消息。先打个招呼。'));
@@ -1977,7 +1982,8 @@ function renderHistory(scroll) {
       content.append(meta,results);
     }else content.append(meta,textBubble(message,text));
     if(message.forwarded&&!message.removed)meta.after(el('p','转发的消息','minor forwarded-label'));
-    if(message.quote&&!message.removed)meta.after(quoteControl(message.quote,locateQuotedMessage));
+    if(message.quote&&!message.removed)meta.after(quoteControl(message.quote,
+      target=>locateQuotedMessage(target,message.attachment?.type==='image'?message.id:undefined)));
     if(mine&&!message.removed&&message.personalVoiceOffer)content.append(voiceOfferControls(message));
     if(message.imageQuestion){
       const photo=rows.find(row=>row.id===message.imageQuestion.image&&row.attachment?.type==='image'&&!row.removed);
@@ -2143,7 +2149,7 @@ $('#reply-message')?.addEventListener('click',()=>{
   const row=resolveMessageAction();
   if(!row||messageBox.readOnly||sending.has(chat))return;
   if(drafts.get(chat)?.replyTo!==row.id)
-    updateChatDraft(chat,{replyTo:row.id,floor:historyFloor,attempt:undefined});
+    updateChatDraft(chat,{replyTo:row.id,replySelection:clientNonce(),floor:historyFloor,attempt:undefined});
   messageActions.hidePopover();
   showReplyTarget();
   messageBox.focus();
@@ -2434,7 +2440,10 @@ function merge(rows,scroll,removedIds=[],intoContext=false){
   for(const row of rows)if(row.removed)removedMessages.add(row.id);
   if(removedIds.length)showReplyTarget();
   historyFinder?.removeResults();
-  if(dialogMessage?.chatId===chat&&removedMessages.has(dialogMessage.messageId))closeDialog();
+  if(dialogMessage?.chatId===chat){
+    if(removedMessages.has(dialogMessage.messageId))closeDialog();
+    else dialogMessage.update?.();
+  }
   if(inlineVoice&&removedMessages.has(inlineVoice.id))stopVoicePlayback();
   const before=visibleHistory();
   messages=mergeHistoryRows(messages,intoContext?[]:rows,true);
@@ -2879,14 +2888,14 @@ function highlightHistoryHit(element,text,query){
   }
   element.append(text.slice(i,end).toWellFormed(),end<text.length?'…':'');
 }
-function displayOriginal(page,messageId){
-  historyContext={anchor:messageId,messages:mergeHistoryRows(page.messages,[],false),older:page.older};
+function displayOriginal(page,messageId,photoReplyId){
+  historyContext={anchor:messageId,photoReplyId,messages:mergeHistoryRows(page.messages,[],false),older:page.older};
   resetOlderPage();
   renderHistory('end');
   focusOriginal(historyView.querySelector('[data-history-message="'+messageId+'"]'));
 }
 let quoteNavigation=0;
-async function locateQuotedMessage(messageId){
+async function locateQuotedMessage(messageId,photoReplyId){
   const visit=chatVisit,epoch=generation,serial=++quoteNavigation;
   const current=()=>visit===chatVisit&&epoch===generation&&serial===quoteNavigation;
   try{
@@ -2895,7 +2904,7 @@ async function locateQuotedMessage(messageId){
     if(!current())return;
     if(page.anchor!==messageId||page.historyFloor!==historyFloor||page.membershipRevision!==membershipRevision||
       removedMessages.has(messageId))throw Error('unknown_message');
-    displayOriginal(page,messageId);
+    displayOriginal(page,messageId,photoReplyId);
   }catch(error){
     if(current())$('#send-error').textContent=error.status===404||error.message==='unknown_message'?
       '原消息已移除或不可查看。':textError(error);
@@ -3447,6 +3456,68 @@ function canSelectLocalPhotoBatch(meta){
     meta.members.every(member=>member.kind==='human')&&(meta.type==='group'||meta.members.length===2);
 }
 
+// Bind the selected question to this preview. Other composer edits remain independent.
+function groupPhotoReplyPreview(form, current, onChange){
+  const id=chat,account=user.number,epoch=generation,revision=membershipRevision;
+  const draft=drafts.get(id),target=draft?.replyTo,selection=draft?.replySelection;
+  if(conversation.type!=='group'||!target)return;
+  const panel=el('section',null,'local-photo-recipient'),heading=el('strong','回复原消息');
+  panel.setAttribute('aria-label','待发照片引用');
+  const excerpt=el('p'),hint=el('small',null,'minor');
+  let separate=false,locked=false;
+  const detach=button('不带引用发送',()=>{
+    if(locked)return;
+    separate=true;
+    panel.hidden=true;
+    onChange();
+  },'outline');
+  panel.append(heading,excerpt,hint,detach);
+  form.prepend(panel);
+  let row=visibleHistory().find(item=>item.id===target)||messages.find(item=>item.id===target);
+  let unavailable=removedMessages.has(target)||row?.removed;
+  function render(count){
+    if(separate)return true;
+    if(removedMessages.has(target))unavailable=true;
+    excerpt.textContent=unavailable?'这条原消息已撤回或不可查看。':
+      row?row.sender.displayName+' · '+[...(row.attachment?.caption||row.attachment?.name||row.text)].slice(0,100).join(''):'正在核对原消息…';
+    hint.textContent=unavailable?'可取消后重新选择原消息，也可改为单独发送图片。':
+      count>1?'回复只支持一张照片，请移除多选的图片或改为不带引用。':'群友可以从照片回到这条原消息。';
+    return !unavailable&&Boolean(row)&&count===1;
+  }
+  function reject(){
+    unavailable=true;
+    locked=detach.disabled=false;
+    render(1);
+    onChange();
+  }
+  dialogMessage={chatId:id,update:()=>{if(current()&&removedMessages.has(target))reject();}};
+  render(1);
+  if(!row&&!unavailable){
+    const params=new URLSearchParams({account,around:target});
+    api(thread(id)+'/history-search?'+params,undefined,{expectedAccount:account}).then(page=>{
+      if(!current())return;
+      row=page.messages?.find(item=>item.id===target&&!item.removed);
+      if(page.anchor!==target||page.membershipRevision!==revision||page.historyFloor!==historyFloor||!row)return reject();
+      render(1);onChange();
+    }).catch(error=>{
+      if(!current())return;
+      if([403,404,409].includes(error.status))return reject();
+      excerpt.textContent='暂时无法核对原消息，请取消后重试。';
+    });
+  }
+  function consume(){
+    if(generation!==epoch||user?.number!==account)return;
+    refreshLocalDraft(id);
+    const latest=drafts.get(id);
+    if(latest?.replyTo!==target||latest.replySelection!==selection||
+      latest.floor!==draft.floor||latest.membershipRevision!==draft.membershipRevision)return;
+    updateChatDraft(id,{replyTo:undefined,replySelection:undefined});
+    if(chat===id)showReplyTarget();
+  }
+  return {get target(){return separate?undefined:target;},render,reject,consume,
+    lock(){locked=detach.disabled=true;}};
+}
+
 function localPhotoBatchDialog(droppedFile){
   const id=chat,visit=chatVisit,epoch=generation,account=user.number,revision=membershipRevision;
   const meta=conversation,peer=meta.members.find(member=>member.number!==account);
@@ -3472,9 +3543,11 @@ function localPhotoBatchDialog(droppedFile){
     conversation.photoBatchRevision===meta.photoBatchRevision;
   const feedback=$('#dialog-error');
   let selected=[],selecting=false,busy=false,prepared,editing,selectionSerial=0;
+  const reply=groupPhotoReplyPreview(form,current,refresh);
   dialogDismiss=()=>{if(editing)editing.cancel();else if(!busy)closeDialog();};
   function refresh(){
-    submit.disabled=selecting||busy||Boolean(editing)||!selected.length;
+    const allowed=reply?reply.render(selected.length):true;
+    submit.disabled=selecting||busy||Boolean(editing)||!selected.length||!allowed;
     submit.textContent=busy?'正在发送…':prepared?'重试发送':selected.length>1?'发送 '+selected.length+' 张图片':'发送图片';
     const locked=selecting||busy||Boolean(prepared)||Boolean(editing);
     chooseFiles.disabled=input.disabled=locked;
@@ -3635,11 +3708,12 @@ function localPhotoBatchDialog(droppedFile){
         prepared={account,chatId:id,revision:meta.photoBatchRevision,clientId:clientNonce(),photos};
       }
       if(!eligible())throw Error('file_session');
+      reply?.lock();
       let messages;
       if(prepared.photos.length===1){
         const {file,caption}=prepared.photos[0];
         const {message}=await api(thread(id)+(caption?'/captioned-images':'/images'),file,{expectedAccount:account,
-          image:{mime:file.type,clientId:prepared.clientId,caption,revision}});
+          image:{mime:file.type,clientId:prepared.clientId,caption,revision,replyTo:reply?.target}});
         messages=[message];
       }else{
         const {sendChatPhotoBatch,chatPhotoBatchError}=await import('./chat-photo-batch.js');
@@ -3648,12 +3722,14 @@ function localPhotoBatchDialog(droppedFile){
         batchError=chatPhotoBatchError;
         ({messages}=await sendChatPhotoBatch(api,prepared));
       }
+      reply?.consume();
       if(!current())return;
       merge(messages,'end');
       closeDialog();
       void sync();
     }catch(error){
       if(!current())return;
+      if(error.message==='reply_unavailable'&&reply){prepared=undefined;reply.reject();return;}
       if([400,413,415,422].includes(error.status)||error.message==='image_caption')prepared=undefined;
       feedback.textContent=batchError?batchError(error):textError(error);
     }finally{
@@ -3720,6 +3796,7 @@ function photoDialog(screenshot,droppedFile,snipRequest){
   const scope=openDialog(screenshot?'发送截图':'发送图片',[form],id);
   const current=()=>scope===dialogGeneration&&visit===chatVisit&&epoch===generation&&routeId()===id;
   let selected,latestFile;
+  const reply=!screenshot&&groupPhotoReplyPreview(form,current,()=>{submit.disabled=!selected||!reply.render(1);});
   input.addEventListener('change',()=>void selectPhoto(input.files[0]));
   if(droppedFile)void selectPhoto(droppedFile);
   if(snipRequest){
@@ -3768,14 +3845,14 @@ function photoDialog(screenshot,droppedFile,snipRequest){
       try {await preview.decode();}catch {throw Error('无法打开这张图片。');}
       if(!current()||latestFile!==file)return;
       selected={file,mime:file.type,clientId:clientNonce()};
-      preview.hidden=false;submit.disabled=false;
+      preview.hidden=false;submit.disabled=Boolean(reply&&!reply.render(1));
     } catch(error) {
       if(current()&&latestFile===file)$('#dialog-error').textContent=error.message;
     }
   }
   form.addEventListener('submit',event=>{
     event.preventDefault();
-    if(!selected||submit.disabled||!current())return;
+    if(!selected||submit.disabled||!current()||(reply&&!reply.render(1)))return;
     const {file,clientId,mime}=selected;
     const chosenQuestion=direct?question.value.trim():'';
     if(chosenQuestion&&previousDraft.trim()===chosenQuestion&&drafts.get(id)?.text===previousDraft)
@@ -3787,8 +3864,10 @@ function photoDialog(screenshot,droppedFile,snipRequest){
         const text=allowCaption?caption.value.trim():'';
         caption.readOnly=true;
         const endpoint=text?'/captioned-images':'/images';
+        if(reply)reply.lock();
         const {message}=await api(thread(id)+endpoint,file,{expectedAccount:account,image:{clientId,mime,caption:text,
-          ...((text||boundToMembership)&&{revision})}});
+          ...(reply&&{replyTo:reply.target}),...((text||boundToMembership||reply)&&{revision})}});
+        if(reply)reply.consume();
         if(!current())return;
         merge([message],'end');
         if(chosenQuestion){
@@ -3814,6 +3893,7 @@ function photoDialog(screenshot,droppedFile,snipRequest){
         closeDialog();
         void sync();
       } catch(error) {
+        if(current()&&reply&&error.message==='reply_unavailable'){selected.clientId=clientNonce();reply.reject();return;}
         if(current()&&error.message==='unknown_chat')forgetConversation(id);
         throw error;
       } finally {input.disabled=question.disabled=replacePhoto.disabled=false;}
