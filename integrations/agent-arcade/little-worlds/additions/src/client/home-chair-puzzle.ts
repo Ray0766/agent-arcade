@@ -15,8 +15,8 @@ function tabletopEdge(table: HomeItem, from: Vec3): Vec3 {
   return [x + localX * cos + localZ * sin, 0, z - localX * sin + localZ * cos];
 }
 
-/** Read-only reach from the currently occupied seat to an existing photo puzzle. */
-export function seatedPhotoPuzzleTable(home: HomeDescriptor, seat: HomeChairSeat, preferred?: string): string | null {
+/** Read-only reach from the currently occupied seat to an table in front of the chair. */
+export function seatedPuzzleTable(home: HomeDescriptor, seat: HomeChairSeat, preferred?: string): string | null {
   if (!home.canEdit) return null;
   const { items, room, doorOpen } = home.interior;
   const chair = items.find(item => item.id === seat.item.id);
@@ -29,7 +29,8 @@ export function seatedPhotoPuzzleTable(home: HomeDescriptor, seat: HomeChairSeat
   let reach = .7; // Same table-edge reach as reachablePuzzleTable for a standing player.
   for (const table of items) {
     if (table.kind !== 'table' || (preferred !== undefined && preferred !== table.id) ||
-        !isHomePuzzlePieces(table.puzzle) || !(typeof table.puzzlePhoto==='string' && /^[a-f0-9]{64}$/.test(table.puzzlePhoto))) continue;
+        (table.puzzle !== undefined && !isHomePuzzlePieces(table.puzzle)) ||
+        (table.puzzlePhoto !== undefined && (!table.puzzle || !(typeof table.puzzlePhoto==='string' && /^[a-f0-9]{64}$/.test(table.puzzlePhoto))))) continue;
     const edge = tabletopEdge(table, from);
     const dx = edge[0] - from[0], dz = edge[2] - from[2], distance = Math.hypot(dx, dz);
     if (distance >= reach || dx * forwardX + dz * forwardZ <= 0) continue;
