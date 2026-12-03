@@ -29,6 +29,73 @@ function client(base) {
   };
 }
 
+test('scheduled human text is delivered by the running server and resumes safely after restart',async t=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'arcade-scheduled-text-'));
+  const filename=path.join(dir,'social.sqlite');
+  const epoch=Date.parse('2027-01-01T00:00:00Z');
+  let time=epoch,store,server,base;
+  t.mock.method(Date,'now',()=>time);
+  async function start(){
+    store=new SocialStore(filename);
+    server=createServer(store).listen(0,'127.0.0.1');
+    await once(server,'listening');
+    base='http://127.0.0.1:'+server.address().port;
+  }
+  async function stop(){
+    if(server?.listening){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+    store?.db.close();store=null;
+  }
+  t.after(async()=>{await stop();await fs.rm(dir,{recursive:true,force:true});});
+  await start();
+  const a=client(()=>base),b=client(()=>base),account='shift_lin',recipient='shift_zhou';
+  for(const [session,number] of [[a,account],[b,recipient]])await session('/register',{number,displayName:number,password:'synthetic schedule'});
+  const {request}=await a('/friend-requests',{number:recipient});
+  const {conversation:{id}}=await b('/friend-requests/'+request.id+'/accept',{});
+  const chatPath='/conversations/'+id,route=chatPath+'/scheduled-texts',messages=chatPath+'/messages';
+  const fields={action:'schedule',expectedAccount:account,membershipRevision:store.access(account,id).membershipRevision,
+    recipient,text:'北门第一箱已核完，请接第二箱。',timeZone:'Australia/Sydney'};
+  const schedule=(clientId,minute,extra={})=>a(route,{...fields,clientId,wall:'2027-01-01T11:'+minute,...extra});
+  const cancel=id=>a(route,{expectedAccount:account,action:'cancel',id});
+  const plans=async()=>(await a(route+'?account='+account)).plans;
+  const first=(await schedule('first_shift','01')).plan;
+  assert.equal(first.dueAt,'2027-01-01T00:01:00.000Z');
+  assert.equal((await schedule('first_shift','01')).plan.id,first.id);
+  assert.deepEqual((await b(route+'?account='+recipient)).plans,[]);
+  assert.equal((await b(messages)).messages.length,0);
+  assert.equal((await cancel((await schedule('cancel_this','02')).plan.id)).plan.state,'cancelled');
+  const unread=()=>b('/conversations').then(r=>r.conversations.find(c=>c.id===id));
+  assert.equal((await unread()).unreadThrough,null);
+  time+=60_000;
+  // No request or test tick drives delivery. Wait for the server's own timer.
+  await new Promise(resolve=>setTimeout(resolve,1300));
+  assert.equal(store.one('SELECT count(*) n FROM messages WHERE chat=?',id).n,1);
+  assert.equal((await unread()).unreadThrough,1);
+  assert.equal((await b(messages)).messages[0].text,fields.text);
+  assert.equal((await cancel(first.id)).plan.state,'sent');
+  await schedule('restart_shift','03');
+  await stop();time=epoch+4*60_000;await start();
+  assert.equal((await b(messages)).messages.length,2);
+  await stop();await start();
+  assert.equal((await b(messages)).messages.length,2);
+  await schedule('past_window','05');
+  await stop();time=epoch+11*60_000;await start();
+  assert.equal((await plans()).find(p=>p.wall.endsWith('11:05')).state,'missed');
+  const racing=(await schedule('race_for_shift','12')).plan;
+  time=epoch+12*60_000;
+  const cancelRace=cancel(racing.id);
+  const stopSecondWorker=require('./direct-scheduled-texts.cjs').startWorker(store);
+  let outcome;
+  try{outcome=(await cancelRace).plan;}finally{stopSecondWorker();}
+  assert.ok(['cancelled','sent'].includes(outcome.state));
+  const extra=Number(outcome.state==='sent');
+  assert.equal(store.one('SELECT count(*) n FROM messages WHERE chat=?',id).n,2+extra);
+  await schedule('changed_friend','13');
+  store.removeFriend(account,id,{expectedAccount:account,number:recipient,revision:fields.membershipRevision});
+  await stop();time+=60_000;await start();
+  assert.equal((await plans()).find(p=>p.wall.endsWith('11:13')).state,'unavailable');
+  assert.equal(store.one('SELECT count(*) n FROM messages WHERE chat=?',id).n,2+extra);
+});
+
 test('authorized AI direct messages are isolated, durable and idempotent across two accounts',async t=>{
   const {createServer:mockServer}=require('node:http');
   const {createDeepSeekProvider}=require('./ai-deepseek.cjs');
