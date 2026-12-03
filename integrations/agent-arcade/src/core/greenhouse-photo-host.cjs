@@ -6,7 +6,7 @@ const {createGreenhouseShutter} = require('./greenhouse-photo-save.cjs');
 const {readGreenhouseBundle,captureGreenhouseFirst} = require('./greenhouse-photo-renderer.cjs');
 const {readGreenhouseSnapshot,sameGreenhouseExposure} = require('./greenhouse-photo-authority.cjs');
 
-const manifestSHA256 = '814a7a9c4f0bd2a3ca5189959daeca3931e65e41cb0caba6a6416b7f52fce453';
+const manifestSHA256 = '2ba25d14032a1663c9425f3a61bf1e963dc020556e83a4e20a289206003bf84a';
 
 // A launcher can provision only its own private loopback world. Read and clear
 // the process credential before constructing game windows; it never goes into

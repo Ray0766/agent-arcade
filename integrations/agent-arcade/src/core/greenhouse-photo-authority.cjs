@@ -2,7 +2,7 @@
 
 const http = require('node:http');
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
-const revision = '604c73b6f9a118e6e89ea1ad47f664bbad1dce07';
+const revision = '49b4c0d4ebf3d2eddeacfd193f70fd65d310536a';
 
 // Learn the window's client from its own first flight request. A later request
 // cannot switch the binding to a different player's client or different frame.
@@ -77,12 +77,14 @@ async function readGreenhouseSnapshot({origin,key,session,binding,signal}) {
   if (binding.current() && value?.version === 1 && value.scene === 'hub/nell-door' &&
     value.sceneRevision === revision && value.photoId === binding.photoId && uuid.test(value.roundId) &&
     typeof value.peerId === 'string' && value.peerId.length && Number.isSafeInteger(value.displayRevision) &&
-    typeof value.pots?.left === 'string' && typeof value.pots.right === 'string' && value.actors?.length === 2) return value;
+    typeof value.sunseedBloom === 'boolean' && typeof value.pots?.left === 'string' &&
+    typeof value.pots.right === 'string' && value.actors?.length === 2) return value;
 }
 
 function sameGreenhouseExposure(a,b) {
   return !!a && !!b && a.sceneRevision === b.sceneRevision && a.roundId === b.roundId &&
     a.photoId === b.photoId && a.peerId === b.peerId && a.displayRevision === b.displayRevision &&
+    typeof a.sunseedBloom === 'boolean' && a.sunseedBloom === b.sunseedBloom &&
     a.pots.left === b.pots.left && a.pots.right === b.pots.right;
 }
 

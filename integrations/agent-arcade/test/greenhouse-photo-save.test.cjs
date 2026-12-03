@@ -7,6 +7,15 @@ const path = require('node:path');
 const os = require('node:os');
 const {createHash} = require('node:crypto');
 const {createGreenhouseShutter} = require('../src/core/greenhouse-photo-save.cjs');
+const {sameGreenhouseExposure} = require('../src/core/greenhouse-photo-authority.cjs');
+
+test('rechecking the saved exposure includes the photographer’s sunseed bloom',() => {
+  const exposure={sceneRevision:'49b4c0d4ebf3d2eddeacfd193f70fd65d310536a',roundId:'journey',
+    photoId:'accepted',peerId:'peer',displayRevision:2,pots:{left:'gold',right:'coral'},sunseedBloom:false};
+  assert.equal(sameGreenhouseExposure(exposure,{...exposure}),true);
+  assert.equal(sameGreenhouseExposure(exposure,{...exposure,sunseedBloom:true}),false);
+  assert.equal(sameGreenhouseExposure(exposure,{...exposure,sunseedBloom:undefined}),false);
+});
 
 async function fixture(t) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(),'arcade-greenhouse-photo-'));
