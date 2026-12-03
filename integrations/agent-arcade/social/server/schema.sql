@@ -221,6 +221,23 @@ CREATE TABLE IF NOT EXISTS saved_stickers (
   UNIQUE(account,message)
 );
 CREATE INDEX IF NOT EXISTS saved_stickers_account ON saved_stickers(account);
+CREATE TABLE IF NOT EXISTS direct_pinned_messages (
+  chat TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
+  message INTEGER REFERENCES messages(id) ON DELETE SET NULL,
+  setter TEXT REFERENCES users(number),
+  revision TEXT NOT NULL,
+  first_revision TEXT NOT NULL,
+  second_revision TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS clear_removed_direct_pin AFTER UPDATE OF removed ON messages
+  WHEN NEW.removed<>0 BEGIN
+    UPDATE direct_pinned_messages SET message=NULL,setter=NULL,revision=lower(hex(randomblob(16)))
+      WHERE chat=NEW.chat AND message=NEW.id;
+END;
+CREATE TRIGGER IF NOT EXISTS clear_deleted_direct_pin BEFORE DELETE ON messages BEGIN
+  UPDATE direct_pinned_messages SET message=NULL,setter=NULL,revision=lower(hex(randomblob(16)))
+    WHERE chat=OLD.chat AND message=OLD.id;
+END;
 CREATE TABLE IF NOT EXISTS group_pinned_messages (
   chat TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
   message INTEGER REFERENCES messages(id) ON DELETE SET NULL,

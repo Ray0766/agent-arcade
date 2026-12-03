@@ -688,11 +688,14 @@ class SocialStore {
     const search=hasAi&&this.webSearchSetting(id);
     const webSearch=hasAi&&{enabled:!!search?.enabled,revision:search?.revision??0,canManage:c.type==='direct'||c.owner===a};
     const groupPin=c.type==='group'&&this.groupPinState(c);
+    const directScope=this.directPinScope(a,c);
+    const directPin=directScope&&this.directPinState(directScope);
     const announcement=c.type==='group'&&this.one(`SELECT revision,substr(body,1,120) AS preview
       FROM group_announcements WHERE chat=?`,id);
     return {id, type:c.type, title:c.type === 'direct' ? members.find(m => m.number !== a).displayName : c.title,
       ownerNumber:c.owner, members, lastMessage:last ? this.message(last) : null, readThrough, unreadThrough, ...(cloudChat&&{cloudChat}),
       ...(announcement&&{announcement}),
+      ...(directPin&&{directPinRevision:directPin.revision,directPinnedMessage:directPin.pinnedMessage}),
       ...(groupPin?.pinnedMessage&&{pinnedMessage:groupPin.pinnedMessage}),
       ...(groupPin?.revision&&c.owner===a&&{groupPinRevision:groupPin.revision}),
       ...(c.friendRemoved&&{friendRemoved:true}),
@@ -714,6 +717,57 @@ class SocialStore {
     return this.all(`SELECT c.id FROM members m JOIN chats c ON c.id=m.chat WHERE m.account=?
       ORDER BY coalesce((SELECT created FROM messages WHERE chat=c.id AND id>m.since ORDER BY id DESC LIMIT 1), c.created) DESC,c.id`,a)
       .map(row => this.conversation(a,row.id));
+  }
+  directPinScope(account,chat) {
+    if(chat.type!=='direct'||chat.friendRemoved||account!==chat.first_user&&account!==chat.second_user)return null;
+    // Both memberships must belong to current human friends. Old databases may
+    // have membership rows from before explicit revision tokens were assigned.
+    return this.one(`SELECT c.id,max(ma.since,mb.since) AS floor,
+      COALESCE(ra.revision,c.id||'/'||ma.account) AS firstRevision,
+      COALESCE(rb.revision,c.id||'/'||mb.account) AS secondRevision
+      FROM friend_chats c JOIN members ma ON ma.chat=c.id AND ma.account=c.first_user
+      JOIN members mb ON mb.chat=c.id AND mb.account=c.second_user
+      JOIN users a ON a.number=ma.account AND a.kind='human'
+      JOIN users b ON b.number=mb.account AND b.kind='human'
+      LEFT JOIN conversation_membership_revisions ra ON ra.chat=c.id AND ra.account=ma.account
+      LEFT JOIN conversation_membership_revisions rb ON rb.chat=c.id AND rb.account=mb.account
+      WHERE c.id=?`,chat.id);
+  }
+  directPinState(scope) {
+    const row=this.one(`SELECT p.revision,m.id,m.body,u.number,u.name
+      FROM direct_pinned_messages p LEFT JOIN messages m ON m.id=p.message
+        AND m.chat=p.chat AND m.id>? AND m.removed=0
+      LEFT JOIN users u ON u.number=p.setter
+      WHERE p.chat=? AND p.first_revision=? AND p.second_revision=?`,
+      scope.floor,scope.id,scope.firstRevision,scope.secondRevision);
+    const revision=row?.revision??null;
+    if(!row?.id)return {revision,pinnedMessage:null};
+    const chars=Array.from(row.body.replace(/\s+/gu,' ').trim());
+    const preview=chars.slice(0,100).join('')+(chars.length>100?'…':'');
+    return {revision,pinnedMessage:{id:row.id,preview,revision,setBy:{number:row.number,displayName:row.name}}};
+  }
+  saveDirectPinnedMessage(account,id,{expectedAccount,membershipRevision,expectedRevision,message}) {
+    const chat=this.access(account,id);
+    if(expectedAccount!==account||membershipRevision!==chat.membershipRevision)
+      fail(409,'direct_pin_session','账号或好友关系已变化，请重新打开私聊');
+    const scope=this.directPinScope(account,chat);
+    if(!scope)fail(403,'direct_pin_friends','只有当前的真人好友可以共同置顶私聊文字');
+    const current=this.directPinState(scope);
+    if(current.revision!==expectedRevision)fail(409,'direct_pin_changed','双方置顶已更新，请重新查看');
+    if(message!==null){
+      if(!Number.isSafeInteger(message)||message<1)fail(400,'direct_pin_text','请选择一条普通文字消息');
+      const row=this.one(`SELECT * FROM messages WHERE id=? AND chat=? AND id>? AND removed=0 AND sender IN (?,?)`,
+        message,id,scope.floor,chat.first_user,chat.second_user);
+      if(!row)fail(404,'unknown_message','这条消息已撤回或双方已无法查看');
+      const source=this.message(row);
+      if(!row.body.trim()||source.attachment||source.task||source.imageQuestion||source.webResults?.length)fail(400,'direct_pin_text','仅支持普通文字消息');
+    }
+    if((current.pinnedMessage?.id??null)===message)return current;
+    this.run(`INSERT INTO direct_pinned_messages(chat,message,setter,revision,first_revision,second_revision)
+      VALUES(?,?,?,?,?,?) ON CONFLICT(chat) DO UPDATE SET message=excluded.message,setter=excluded.setter,
+      revision=excluded.revision,first_revision=excluded.first_revision,second_revision=excluded.second_revision`,
+      id,message,message===null?null:account,randomUUID(),scope.firstRevision,scope.secondRevision);
+    return this.directPinState(scope);
   }
   groupPinState(group) {
     const row=this.one(`SELECT m.*,p.revision AS pinRevision FROM group_pinned_messages p
