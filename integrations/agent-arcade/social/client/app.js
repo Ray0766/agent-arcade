@@ -344,6 +344,7 @@ function toggleAuthMode(mode) {
   $('#auth-error').textContent = '';
 }
 function leaveSession({discardFeedback=false,expired=false}={}) {
+  clearCourtyardEventReturn();
   pollVotes.clear();
   groupEventResponses.clear();
   closeStartMenu();
@@ -1287,12 +1288,13 @@ async function refreshVisitEntry(retrying=false){
 }
 retryFriendPlanet?.addEventListener('click',()=>void refreshVisitEntry(true));
 visitFriendPlanet?.addEventListener('click',()=>void openFriendPlanet());
-async function openFriendPlanet(invitation){
+async function openFriendPlanet(invitation,sourceEvent){
   const visit=chatVisit,account=user?.number;
   const friend=conversation?.type==='direct'&&conversation.members.find(p=>p.kind==='human'&&p.number!==account);
   if(!account||!friend||conversation.friendRemoved)return;
   const feedback=$('#send-error');
   if(visitFriendPlanet.disabled)return;
+  clearCourtyardEventReturn();
   visitFriendPlanet.disabled=true;
   feedback.textContent='';
   try{
@@ -1302,6 +1304,10 @@ async function openFriendPlanet(invitation){
     if(chatVisit!==visit||user?.number!==account)return;
     if(destination.account!==account||destination.number!==friend.number){
       feedback.textContent='好友或账号已变更，请重新打开私聊。';
+      return;
+    }
+    if(sourceEvent&&(destination.planetId!==sourceEvent.dest.planetId||destination.worldOrigin!==sourceEvent.dest.worldOrigin)){
+      feedback.textContent='活动对应的院落已变更，请回到原卡重新查看。';
       return;
     }
     if(destination.available!==true||!destination.planetId){
@@ -1324,8 +1330,14 @@ async function openFriendPlanet(invitation){
           peer.planetId===destination.planetId;
       },
     };
+    const eventActivation=courtyardActivation,eventCurrent=visitPhotoDeparture.current;
     const answer=await window.arcadeWorldVisit.open({account,number:friend.number,visitId,...(invitation&&{invitation})});
     if(chatVisit!==visit||user?.number!==account)return;
+    if(answer?.state==='opened'&&sourceEvent){
+      const {chatId,messageId,revision,host}=sourceEvent;
+      courtyardEventReturn={account,chatId,messageId,revision,host,current:eventCurrent};
+      if(courtyardActivation!==eventActivation&&socialVisible)void readCourtyardEventReturn();
+    }
     if(answer?.state!=='opened'){
       visitFriendPlanet.hidden=true;
       visitPhotoDeparture=undefined;
@@ -1804,6 +1816,7 @@ async function openChat(id,expectedAccount,reload=false,{historyTarget,preserveR
   preserveChatReadState=preserveRead;
   stopVoicePlayback();
   if(dialogMessage||chat&&dialogGroup===chat)closeDialog();
+  clearCourtyardEventReturn();
   visitPhotoDeparture=undefined;
   const epoch=generation, visit=++chatVisit;
   chatPortrait=undefined;
@@ -5033,6 +5046,78 @@ function groupEventError(error){
   if(error.message==='message_conflict')return '群消息已更新，请核对后再提交。';
   return textError(error);
 }
+function eventCourtyardRoute(source){
+  return '/groups/'+encodeURIComponent(source.chatId)+'/events/'+source.messageId+'/courtyard';
+}
+async function startEventCourtyardVisit(message,control,status){
+  const context=groupMessageContext();
+  const host=message.event.venue.hostNumber;
+  if(!context||message.conversationId!==context.id||control.disabled)return;
+  const source={chatId:context.id,messageId:message.id,revision:context.revision,host};
+  const current=()=>context.current()&&socialVisible&&tab==='messages'&&routeId()===context.id&&control.isConnected;
+  control.disabled=true;status.textContent='';
+  try{
+    const dest=await api(eventCourtyardRoute(source),undefined,{expectedAccount:context.account});
+    if(!current())return;
+    if(dest.account!==context.account||dest.number!==host||dest.chatId!==source.chatId||
+       dest.messageId!==source.messageId||!dest.directId||!dest.planetId)throw Error('event_venue_changed');
+    if(!window.arcadeWorldVisit?.open){
+      status.textContent='请在 Agent Arcade 桌面版，从「'+message.event.title+'」前往院落。';
+      return;
+    }
+    const epoch=generation,opening=goChat(dest.directId,false,context.account,{preserveRead:true}),visit=chatVisit;
+    await opening;
+    if(epoch!==generation||chatVisit!==visit||routeId()!==dest.directId||chat!==dest.directId||
+       user?.number!==context.account||conversation?.type!=='direct'||conversation.friendRemoved||
+       !conversation.members.some(person=>person.kind==='human'&&person.number===host))return;
+    await openFriendPlanet(undefined,{...source,dest});
+  }catch(error){
+    if(current())status.textContent=error.status===503?'请在 Agent Arcade 桌面版从这张活动卡前往院落。':
+      [403,404,409].includes(error.status)||error.message==='event_venue_changed'?
+      '目前无法从这张活动卡拜访院落。':textError(error);
+  }finally{control.disabled=false;}
+}
+let courtyardEventReturn,courtyardActivation=0;
+const courtyardReturnBar=el('div',null,'feedback');
+const courtyardReturnButton=button('回到群活动',()=>void readCourtyardEventReturn(true),'outline');
+courtyardReturnButton.dataset.returnCourtyardEvent='';
+courtyardReturnBar.hidden=true;
+courtyardReturnBar.append(courtyardReturnButton);
+$('#send-error').before(courtyardReturnBar);
+function clearCourtyardEventReturn(){
+  courtyardEventReturn=undefined;courtyardReturnBar.hidden=true;
+}
+async function readCourtyardEventReturn(open=false){
+  const source=courtyardEventReturn;
+  if(!source||!socialVisible)return;
+  if(!source.current()){clearCourtyardEventReturn();return;}
+  const current=()=>courtyardEventReturn===source&&source.current()&&socialVisible;
+  const scope=dialogGeneration;
+  try{
+    const query=new URLSearchParams({account:source.account,around:source.messageId});
+    const page=await api(thread(source.chatId)+'/history-search?'+query,undefined,{expectedAccount:source.account});
+    if(!current())return;
+    const row=page.messages.find(m=>m.id===source.messageId&&m.conversationId===source.chatId&&!m.removed);
+    if(page.anchor!==source.messageId||page.membershipRevision!==source.revision||row?.sender?.number!==source.host||
+       !row?.event)throw Error('unknown_event');
+    courtyardReturnButton.textContent='回到「'+row.event.title+'」';
+    courtyardReturnBar.hidden=false;
+    if(open&&scope===dialogGeneration){
+      clearCourtyardEventReturn();
+      await goChat(source.chatId,false,source.account,{historyTarget:page,preserveRead:true});
+    }
+  }catch(error){
+    if(!current())return;
+    if([403,404,409].includes(error.status)||error.message==='unknown_event'){
+      clearCourtyardEventReturn();
+      if(open)$('#send-error').textContent='原群活动已不可查看。';
+    }else if(open)$('#send-error').textContent=textError(error);
+  }
+}
+window.addEventListener('arcade-social-activate',()=>{
+  ++courtyardActivation;
+  queueMicrotask(()=>void readCourtyardEventReturn());
+});
 function groupEventCard(message){
   const event=message.event,state=groupEventResponses.get(message.id);
   const card=el('section',null,'group-event-card');
@@ -5077,6 +5162,12 @@ function groupEventCard(message){
   }
   const feedback=el('p',state?.busy?'正在提交…':state?.error??'','feedback');
   feedback.setAttribute('role','status');
+  if(!event.cancelledAt&&event.venue?.type==='host_courtyard'&&
+     event.venue.hostNumber===message.sender.number&&message.sender.number!==user.number&&groupMessageContext()){
+    const visit=button('去'+message.sender.displayName+'的院落',()=>void startEventCourtyardVisit(message,visit,feedback),'outline');
+    visit.dataset.eventCourtyard=message.id;
+    facts.lastElementChild.append(document.createElement('br'),visit);
+  }
   card.append(el('small','群活动','minor'),heading);
   if(event.cancelledAt)card.append(el('strong','已取消','group-event-cancelled'));
   card.append(facts);
@@ -5198,6 +5289,16 @@ function openGroupEventForm(message){
   const timeZone=event?.timeZone??deviceTimeZone();
   starts.node.append(el('small','集合地时区 · '+timeZone,'group-event-zone'));
   const location=field('集合地点','location');
+  const courtyard=el('input'),courtyardLabel=el('label',null,'choice');
+  courtyard.type='checkbox';courtyard.name='hostCourtyard';
+  courtyardLabel.append(courtyard,'在我的院落举办');
+  const courtyardPlace=user.displayName+'的院落 · 院落牌';
+  let suggested=false;
+  courtyard.addEventListener('change',()=>{
+    if(courtyard.checked&&!location.input.value.trim()){location.input.value=courtyardPlace;suggested=true;}
+    else if(!courtyard.checked&&suggested&&location.input.value===courtyardPlace)location.input.value='';
+    if(!courtyard.checked)suggested=false;
+  });
   const originalMinute=event?eventWallMinute(new Date(event.startsAt),timeZone):'';
   if(event){
     title.input.value=event.title;
@@ -5210,13 +5311,16 @@ function openGroupEventForm(message){
   const cancel=button('取消',()=>{if(!busy)closeDialog();});
   const actions=el('div',null,'actions');
   actions.append(cancel,send);
-  form.append(title.node,starts.node,location.node,actions);
+  form.append(title.node,starts.node,location.node);
+  if(!event)form.append(courtyardLabel);
+  form.append(actions);
   const scope=openDialog(event?'更正时间或地点':'发起群活动',[form],context.id);
   const current=()=>context.current()&&scope===dialogGeneration;
   const feedback=$('#dialog-error');
   let busy=false,prepared,stale=false;
   const inputs=[title.input,starts.input,location.input];
   function paint(){
+    courtyard.disabled=busy||stale||Boolean(prepared);
     for(const input of inputs)input.readOnly=stale||busy||Boolean(prepared)||(input===title.input&&Boolean(event));
     send.disabled=busy||stale;
     cancel.disabled=busy;
@@ -5239,7 +5343,7 @@ function openGroupEventForm(message){
         return;
       }
       prepared={...(event?{expectedRevision:event.editRevision}:{title:name}),
-        startsAt:instant,timeZone,location:place,
+        startsAt:instant,timeZone,location:place,...(!event&&courtyard.checked&&{venueType:'host_courtyard'}),
         expectedAccount:context.account,membershipRevision:context.revision,clientId:clientNonce()};
     }
     busy=true;
