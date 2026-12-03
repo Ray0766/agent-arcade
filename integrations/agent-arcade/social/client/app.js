@@ -928,11 +928,8 @@ function openFeedImage(post,position,album) {
   }
   const scope=openDialog('动态原图',header?[header,image,status]:[image,status]);
   const source=feedImageUrl(post,position);
-  if(!album){
-    image.src=source;
-    return;
-  }
-  header.querySelector('button').focus();
+  if(post.author?.number!==user.number)image.dataset.readingPhotoPost=post.id;
+  header?.querySelector('button').focus();
   image.hidden=true;
   status.textContent='正在读取原图…';
   const controller=new AbortController(),account=user.number;
@@ -1106,6 +1103,7 @@ function feedLikeControl(post){
 
 function feedPost(post) {
   const entry=el('article',null,'feed-post');
+  entry.dataset.feedPost=post.id;
   entry.dataset.author=post.author.number;
   const head=el('div',null,'feed-post__head'), identity=el('div',null,'feed-post__author');
   const meta=el('p',null,'minor'), published=el('time',time(post.createdAt));
@@ -1171,6 +1169,9 @@ function feedPost(post) {
     if(comments.childElementCount)entry.append(comments);
   }
   if(post.author.kind==='human'&&post.author.number===user.number&&post.audience!=='self'){
+    if(post.audience==='friends'&&post.images?.length){
+      actions.append(button('收窄到好友分组',()=>choosePublishedPostGroup(post),'report-action'));
+    }
     actions.append(button('仅自己可见',()=>confirmPrivatePost(post,updated=>{
       if(!entry.isConnected)return void loadFeed(null,'已设为仅自己可见。',true);
       const replacement=feedPost({...post,...updated});
@@ -1404,8 +1405,7 @@ function showPostComposer() {
     approve.checked=false;
     const prior=grouped?groupRetry():null;
     const group=groups?.find(item=>item.id===groupId);
-    recipients=prior?.expectedRecipients??(group?members.filter(item=>item.groupId===groupId&&people.has(item.number))
-      .map(item=>item.number).sort():[]);
+    recipients=prior?.expectedRecipients??(group?feedGroupRecipients(members,people,groupId):[]);
     approveLabel.hidden=!recipients.length;
     approve.disabled=groupLoading;
     roster.hidden=!recipients.length;
@@ -1711,6 +1711,77 @@ function showPostEditor(post,onSaved){
       onSaved(updated);
     },save,scope);
   });
+}
+function feedGroupRecipients(members,people,groupId){
+  return members.filter(member=>member.groupId===groupId&&people.has(member.number))
+    .map(member=>member.number).sort();
+}
+function choosePublishedPostGroup(post){
+  if(post.author.number!==user?.number||post.audience!=='friends'||!post.images?.length)return;
+  const account=user.number,epoch=generation;
+  const preview=el('blockquote',post.text||('照片动态 · '+post.images.length+' 张'));
+  const label=el('label','保留哪些好友'),select=el('select');
+  label.append(select);
+  const roster=el('ul',null,'post-group-roster');
+  const status=el('p','正在读取好友分组…','minor');
+  status.setAttribute('role','status');
+  const cancel=button('取消',closeDialog);
+  const confirm=button('确认收窄',()=>void submit(),'primary');
+  const refresh=button('重新读取分组',()=>void load(),'text-button');
+  const actions=el('div',null,'actions');
+  actions.append(cancel,confirm);
+  const scope=openDialog('收窄这条照片动态的受众',[preview,label,status,roster,refresh,actions]);
+  const current=()=>epoch===generation&&account===user?.number&&dialog.open&&dialogGeneration===scope;
+  let members=[],people=new Map(),recipients=[],saving=false;
+  function showRoster(){
+    recipients=feedGroupRecipients(members,people,select.value);
+    roster.replaceChildren(...recipients.map(number=>el('li',people.get(number)+'（'+number+'）')));
+    confirm.disabled=!recipients.length;
+    status.textContent=recipients.length?'你和以下 '+recipients.length+' 位好友仍可查看原帖和评论。其他好友将失去访问权限。':
+      select.value?'这个分组没有可保留的好友。':'请选择好友分组，再核对名单。';
+  }
+  async function load(changed=false){
+    select.disabled=confirm.disabled=refresh.disabled=true;
+    const previous=select.value;
+    recipients=[];roster.replaceChildren();status.textContent='正在核对最新分组…';
+    try{
+      const data=await api('/friends',undefined,{expectedAccount:account});
+      if(!current())return;
+      if(data.account!==account)throw Error('session');
+      members=data.contactGroups.members;
+      people=new Map(data.friends.filter(person=>person.kind==='human').map(person=>[person.number,person.displayName]));
+      const first=el('option','选择好友分组');first.value='';
+      select.replaceChildren(first,...data.contactGroups.groups.map(group=>{
+        const option=el('option',group.name);option.value=group.id;return option;
+      }));
+      select.value=data.contactGroups.groups.some(group=>group.id===previous)?previous:'';
+      select.disabled=false;showRoster();
+      if(changed)status.textContent='名单已变更，请重新核对。'+status.textContent;
+      else if(!data.contactGroups.groups.length)status.textContent='请先在通讯录建立好友分组。';
+    }catch(error){if(current())status.textContent=textError(error);}
+    finally{if(current())refresh.disabled=false;}
+  }
+  async function submit(){
+    if(!current()||saving||!recipients.length||confirm.disabled)return;
+    saving=true;select.disabled=confirm.disabled=refresh.disabled=cancel.disabled=true;
+    try{
+      await api('/friend-feed/'+post.id+'/narrow-to-group',{expectedAccount:account,groupId:select.value,
+        expectedRecipients:recipients},{expectedAccount:account});
+      if(epoch!==generation||account!==user?.number)return;
+      if(current())closeDialog();
+      if(tab==='feed')await loadFeed(null,'已按核对的名单更新原帖。',true);
+    }catch(error){
+      if(!current())return;
+      if(error.message==='feed_group_changed')await load(true);
+      else if(error.status===404||error.message==='feed_audience_changed'){
+        closeDialog();await loadFeed(null,'这条动态的可见范围已变更，请重新查看。',true);
+      }else{
+        select.disabled=refresh.disabled=confirm.disabled=false;status.textContent=textError(error);
+      }
+    }finally{saving=false;if(current())cancel.disabled=false;}
+  }
+  select.addEventListener('change',showRoster);
+  void load();
 }
 function confirmPrivatePost(post,onSaved) {
   if(post.author.number!==user?.number||post.audience==='self')return;
@@ -2948,6 +3019,22 @@ async function syncHistory(loadOlder=false) {
     if(historyFlight===lock)historyFlight=undefined;
   }
 }
+async function checkOpenFeedPhotoPost(){
+  const node=dialog.open&&dialog.querySelector('[data-reading-photo-post]');
+  if(!node||document.hidden||node.dataset.checkingPost)return;
+  const id=node.dataset.readingPhotoPost,account=user?.number,scope=dialogGeneration;
+  if(!account)return;
+  node.dataset.checkingPost='1';
+  try{
+    await api('/friend-feed/'+id,undefined,{expectedAccount:account});
+  }catch(error){
+    if(![403,404].includes(error.status)||user?.number!==account||scope!==dialogGeneration||
+      !dialog.open||!node.isConnected||node.dataset.readingPhotoPost!==id)return;
+    closeDialog();
+    feedPosts.querySelector('[data-feed-post="'+Number(id)+'"]')?.remove();
+    if(tab==='feed')await loadFeed(null,'这条动态已不可查看。',true);
+  }finally{delete node.dataset.checkingPost;}
+}
 async function sync() {
   if(!user||syncFlight) return;
   const epoch=generation, lock={},groupRevision=contactGroupRevision;
@@ -2972,6 +3059,7 @@ async function sync() {
     if(removedDrafts.length)persistChatDrafts();
     for(const item of conversations)readThrough.set(item.id,Math.max(readThrough.get(item.id)??0,item.readThrough??0));
     if(changed||groupsChanged&&tab==='contacts')renderDirectory();
+    void checkOpenFeedPhotoPost();
     if(removedFriend){
       if(dialog.open&&$('#dialog-body .feed-post__body'))closeDialog();
       const albumAuthor=dialog.querySelector('[data-album-author]')?.dataset.albumAuthor;

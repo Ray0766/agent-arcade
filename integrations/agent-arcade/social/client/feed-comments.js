@@ -46,6 +46,7 @@ export function openComments(post,{account,api,el,button,openDialog,closeDialog,
     }
     nodes.push(gallery);
   }
+  if(post.images?.length&&post.author.number!==account)list.dataset.readingPhotoPost=post.id;
   const scope=openDialog('动态评论',[...nodes,list,more,reload,form,status]);
   const authorName=author=>author.displayName+'（'+author.number+'）';
   function remember(value){
