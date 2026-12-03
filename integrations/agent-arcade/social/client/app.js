@@ -5035,6 +5035,32 @@ function groupEventDate({startsAt,timeZone,timeZoneLabel}){
   const zone=timeZoneLabel??format({timeZoneName:'shortGeneric'}).formatToParts(date).find(part=>part.type==='timeZoneName')?.value;
   return {main:weekday+' '+clock,detail:fullDate+' · '+(zone||timeZone)};
 }
+function eventTimeDisplay({startsAt,timeZone}){
+  const instant=new Date(startsAt),display=el('span',null,'event-time-display');
+  const formatter=zone=>new Intl.DateTimeFormat('zh-CN',{
+    timeZone:zone,year:'numeric',month:'long',day:'numeric',weekday:'short',
+    hour:'2-digit',minute:'2-digit',hourCycle:'h23'
+  });
+  const local=formatter(deviceTimeZone());
+  let venue;
+  if(timeZone){
+    try{venue=formatter(timeZone);}catch(error){if(!(error instanceof RangeError))throw error;}
+  }
+  function appendTime(label,format){
+    const row=el('span',null,'event-time-row');
+    const when=el('time',format.format(instant));
+    when.dateTime=startsAt;
+    row.append(el('small',label+' · '+format.resolvedOptions().timeZone,'group-event-zone'),when);
+    display.append(row);
+  }
+  if(venue?.resolvedOptions().timeZone===local.resolvedOptions().timeZone){
+    appendTime('举办地与当地',venue);
+  }else{
+    if(venue)appendTime('举办地',venue);
+    appendTime('你当地',local);
+  }
+  return display;
+}
 function groupEventError(error){
   if(error.message==='event_registration_changed')return '报名已变化，请核对当前活动后再确认到场。';
   if(error.message==='event_invalid')return '请检查活动名称、集合时间和地点。';
@@ -5051,11 +5077,8 @@ function groupEventCard(message){
   const card=el('section',null,'group-event-card');
   const heading=el('h3',event.title);
   const facts=el('dl',null,'group-event-facts');
-  const date=groupEventDate(event);
-  const when=el('time',date.main);
-  when.dateTime=event.startsAt;
   const dateValue=el('dd');
-  dateValue.append(when,el('small',date.detail,'group-event-zone'));
+  dateValue.append(eventTimeDisplay(event));
   facts.append(el('dt','时间'),dateValue,el('dt','地点'),el('dd',event.location));
   const roster=el('div',null,'minor group-event-participants');
   roster.append(el('strong',event.cancelledAt?'取消前 '+event.total+' 人报名':event.total+' 人参加'));
@@ -5154,11 +5177,8 @@ function applyGroupEventUpdates(updates){
 }
 function attendanceMeeting(event){
   const facts=el('dl',null,'group-event-facts');
-  const date=groupEventDate({...event,timeZone:event.timeZone||undefined});
-  const time=el('time',date.main);
-  time.dateTime=event.startsAt;
   const when=el('dd');
-  when.append(time,el('small',date.detail,'group-event-zone'));
+  when.append(eventTimeDisplay(event));
   facts.append(el('dt','活动'),el('dd',event.title),el('dt','群聊'),el('dd',event.groupName),
     el('dt','时间'),when,el('dt','地点'),el('dd',event.location));
   return facts;
@@ -5422,16 +5442,16 @@ function availabilitySlotLabel(slot){
 function answerAvailability(message,context){
   const {poll}=message,form=el('form',null,'group-poll-form'),fields=el('fieldset',null,'availability-fields');
   fields.append(el('legend',poll.question));
-  function checkbox(text,checked){
+  function checkbox(content,checked){
     const input=el('input'),label=el('label');
     input.type='checkbox';input.checked=checked;
-    label.append(input,el('span',text));
+    label.append(input,content);
     fields.append(label);
     return input;
   }
-  const options=poll.options.map(slot=>({id:slot.id,input:checkbox(availabilitySlotLabel(slot)+' · '+slot.timeZone,
+  const options=poll.options.map(slot=>({id:slot.id,input:checkbox(eventTimeDisplay(slot),
     Boolean(poll.myOptionIds?.includes(slot.id)))}));
-  const none=checkbox('这些时间都不行',poll.myOptionIds?.length===0);
+  const none=checkbox(el('span','这些时间都不行'),poll.myOptionIds?.length===0);
   const save=el('button','提交我的时间','primary');save.type='submit';
   const cancel=button('取消',()=>{if(!busy)closeDialog();});
   const actions=el('div',null,'actions');actions.append(cancel,save);
