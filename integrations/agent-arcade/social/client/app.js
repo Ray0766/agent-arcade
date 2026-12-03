@@ -1959,7 +1959,11 @@ function renderHistory(scroll) {
         received:'收到角色消息',replied:'收到角色消息',expired:'本次接收时间已到。',
         receivedExpired:'收到角色消息，本次接收时间已到。',receivedInterrupted:'收到角色消息，本次接收已中断。',
         interrupted:'消息已保存，本次回信已中断。'}[message.privateReply.state];
-      if(label)content.append(el('p',label,'meta'));
+      const canResubmit=mine&&conversation.sharedRole&&message.clientId&&message.privateReply.canResubmit===true;
+      const notice=canResubmit?'消息已保存，还没有送到角色。':
+        message.privateReply.delivery==='unconfirmed'?'消息已保存，无法确认角色是否收到。':label;
+      if(notice)content.append(el('p',notice,'meta'));
+      if(canResubmit)content.append(resubmitRoleControl(message));
     }
     if(!message.removed&&message.aiReply==='pending'&&!paused)content.append(el('p','正在等 AI 回复…','meta'));
     if(!message.removed&&message.reactions?.length)content.append(messageReactionSummary(message));
@@ -2163,7 +2167,8 @@ function mergeHistoryRows(previous,rows,append){
   let changed=false;
   for(const row of rows) {
     const previous=known.get(row.id);
-    if(!previous?append:(previous.privateReply?.state==='waiting'&&['received','replied','expired','receivedExpired','receivedInterrupted','offline','interrupted'].includes(row.privateReply?.state)||
+    if(!previous?append:(previous.privateReply?.canResubmit===true&&row.privateReply&&row.privateReply.canResubmit!==true||
+      previous.privateReply?.state==='waiting'&&['received','replied','expired','receivedExpired','receivedInterrupted','offline','interrupted'].includes(row.privateReply?.state)||
       previous.privateReply?.state==='received'&&['receivedExpired','receivedInterrupted'].includes(row.privateReply?.state))||
       previous.aiReply==='pending'&&['answered','failed'].includes(row.aiReply)){
       known.set(row.id,previous?{...row,reactions:previous.reactions}:row);
@@ -2195,19 +2200,62 @@ function acknowledgeRoleDraft(row){
   if(unchanged){messageBox.value='';showMention();drawMentionSuggestions();}
   if($('#send-error').dataset.uncertain===row.clientId)$('#send-error').textContent='';
 }
+const resubmittingRoleQuestions=new Set();
+function applyRoleReceipt(message,id,account,clientId){
+  if(message?.clientId!==clientId||message.conversationId!==id||message.sender.number!==account||!message.privateReply)return;
+  acknowledgeRoleDraft(message);
+  const previous=visibleHistory();
+  messages=mergeHistoryRows(messages,[message],false);
+  if(historyContext)historyContext.messages=mergeHistoryRows(historyContext.messages,[message],false);
+  if(visibleHistory()!==previous)renderHistory('keep');
+  return message;
+}
+function resubmitRoleControl(row){
+  const id=chat,account=user.number,visit=chatVisit,epoch=generation,revision=membershipRevision;
+  const key=visit+'/'+row.id;
+  const current=()=>visit===chatVisit&&epoch===generation&&account===user?.number&&id===chat&&revision===membershipRevision;
+  const control=button('补送这条问题',async()=>{
+    if(!current()||!control.isConnected||resubmittingRoleQuestions.has(key))return;
+    resubmittingRoleQuestions.add(key);control.disabled=true;
+    control.parentElement.querySelector('[data-role-resubmit-status]')?.remove();
+    try{
+      const {message}=await api(thread(id)+'/messages/'+row.id+'/resubmit-private-reply',
+        {expectedAccount:account,clientId:row.clientId},{expectedAccount:account});
+      if(!current())return;
+      if(message?.id!==row.id||!applyRoleReceipt(message,id,account,row.clientId))throw Error('receipt_mismatch');
+    }catch(error){
+      if(!current())return;
+      const latest=await readRoleReceipt(row.clientId);
+      if(!current())return;
+      if(!latest&&[403,404].includes(error.status)){
+        applyRoleReceipt({...row,privateReply:{state:row.privateReply.state}},id,account,row.clientId);
+      }
+      if(!latest||latest.privateReply.canResubmit===true){
+        const bubble=historyView.querySelector('[data-history-message="'+row.id+'"]');
+        const feedback=el('p',error.status===409?'角色暂不可接收，稍后可回这条问题查看。':
+          [403,404].includes(error.status)?'这条问题已不可补送。':'暂未确认补送结果，可重新打开原聊查看。','minor');
+        feedback.dataset.roleResubmitStatus='';feedback.setAttribute('role','status');
+        (bubble?.querySelector('[data-resubmit-question]')?.parentElement??bubble)?.append(feedback);
+      }
+    }finally{
+      resubmittingRoleQuestions.delete(key);
+      if(current()){
+        const active=historyView.querySelector('[data-resubmit-question="'+row.id+'"]');
+        if(active)active.disabled=false;
+      }
+    }
+  });
+  control.dataset.resubmitQuestion=row.id;
+  control.disabled=resubmittingRoleQuestions.has(key);
+  return control;
+}
 async function readRoleReceipt(clientId){
   const id=chat,account=user.number,visit=chatVisit,epoch=generation;
   try{
     const query=new URLSearchParams({account,clientId});
     const {message}=await api(thread(id)+'/private-reply?'+query,undefined,{expectedAccount:account});
     if(visit!==chatVisit||epoch!==generation||id!==chat||account!==user?.number)return;
-    if(message?.clientId!==clientId||message.conversationId!==id||message.sender.number!==account||!message.privateReply)return;
-    acknowledgeRoleDraft(message);
-    const previous=visibleHistory();
-    messages=mergeHistoryRows(messages,[message],false);
-    if(historyContext)historyContext.messages=mergeHistoryRows(historyContext.messages,[message],false);
-    if(visibleHistory()!==previous)renderHistory('keep');
-    return message;
+    return applyRoleReceipt(message,id,account,clientId);
   }catch{return undefined;}
 }
 let roleReceiptVisit,roleReceiptCursor=0;
