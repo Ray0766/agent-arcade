@@ -154,6 +154,16 @@ CREATE TRIGGER IF NOT EXISTS assign_conversation_membership_revision AFTER INSER
 BEGIN
   INSERT INTO conversation_membership_revisions VALUES(NEW.chat,NEW.account,lower(hex(randomblob(16))));
 END;
+CREATE TABLE IF NOT EXISTS private_device_drafts (
+  account TEXT NOT NULL, chat TEXT NOT NULL, scope TEXT NOT NULL, revision TEXT NOT NULL,
+  body TEXT, original INTEGER, consumed TEXT, PRIMARY KEY(account,chat),
+  FOREIGN KEY(chat,account) REFERENCES members(chat,account) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS private_device_draft_receipts (
+  account TEXT NOT NULL, chat TEXT NOT NULL, scope TEXT NOT NULL, nonce TEXT NOT NULL,
+  digest TEXT NOT NULL, revision TEXT NOT NULL, message INTEGER, PRIMARY KEY(account,chat,scope,nonce),
+  FOREIGN KEY(chat,account) REFERENCES members(chat,account) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS messages (
   id INTEGER PRIMARY KEY AUTOINCREMENT, chat TEXT NOT NULL REFERENCES chats,
   sender TEXT NOT NULL REFERENCES users, nonce TEXT NOT NULL, body TEXT NOT NULL,

@@ -1,4 +1,5 @@
 'use strict';
+const deviceDrafts=require('./private-device-drafts.cjs');
 const {stockTaskReceiver}=require('./bothouse/stock-tasks.cjs');
 const {createWorkOrders}=require('./bothouse/work-orders.cjs');
 const {commentPage,commentsRoute}=require('./feed-comments.cjs');
@@ -198,6 +199,12 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     if (action === 'remove') return store.remove(a,id,number(body.number),false);
   }
   if (root === 'conversations') {
+    if(parts.length===3&&action==='device-draft'){
+      if(method==='GET')return deviceDrafts.read(store,a,id,params);
+      if(method==='POST')return deviceDrafts.write(store,a,id,body);
+    }
+    if(parts.length===3&&action==='messages'&&method==='POST'&&body.deviceDraftRevision!==undefined)
+      return deviceDrafts.write(store,a,id,body,true);
     if (parts.length === 2 && method === 'GET') return {conversation:conversationView(store.conversation(a,id))};
     if (parts.length===3&&method==='POST'&&action==='remove-friend')return store.removeFriend(a,id,body);
     if (parts.length===3&&method==='POST'&&action==='friend-remark')return store.saveFriendRemark(a,id,body);
@@ -742,7 +749,7 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
           res.setHeader('Content-Type','application/json; charset=utf-8');
           return res.end(JSON.stringify(output));
         }
-        const preparedTask=req.method==='POST'&&collection==='conversations'&&action==='messages'&&parts.length===3
+        const preparedTask=req.method==='POST'&&collection==='conversations'&&action==='messages'&&parts.length===3&&body.deviceDraftRevision===undefined
           ? await workOrders.prepare(account,chat,body):undefined;
         if(preparedTask&&current(store,req)!==account)fail(409,'message_session','账号已切换，请重新打开会话');
         const handle = () => dispatch(store,account,{method:req.method,parts,claudeUi,preparedTask,friendRolesUi:req.headers['x-social-ai-friend-roles']==='1'},body,url.searchParams,build,ai,aiGroup,aiFeed,proactive,aiFriends,appointments,web,personal,bothouse,workOrders);

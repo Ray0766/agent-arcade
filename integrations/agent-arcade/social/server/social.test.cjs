@@ -29,6 +29,64 @@ function client(base) {
   };
 }
 
+test('explicit device drafts are private to one friend chat and consumed exactly once',async t=>{
+  const store=new SocialStore(':memory:');
+  const server=createServer(store).listen(0,'127.0.0.1');
+  t.after(async()=>{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));store.db.close();});
+  await once(server,'listening');
+  const base=()=>'http://127.0.0.1:'+server.address().port;
+  const [lin,phone,desk]=[client(base),client(base),client(base)];
+  const owner='draft_zhou',peer='draft_lin',password='synthetic draft login';
+  await lin('/register',{number:peer,displayName:'林晓',password});
+  await phone('/register',{number:owner,displayName:'周宁',password});
+  await desk('/login',{number:owner,password});
+  const {request}=await lin('/friend-requests',{number:owner});
+  const {conversation:{id}}=await phone('/friend-requests/'+request.id+'/accept',{});
+  const path='/conversations/'+id,route=path+'/device-draft',messages=path+'/messages';
+  const membershipRevision=store.access(owner,id).membershipRevision;
+  const scope={expectedAccount:owner,membershipRevision};
+  const get=(session,number=owner,revision=membershipRevision,status=200)=>session(route+'?account='+number+
+    '&membershipRevision='+encodeURIComponent(revision),undefined,status);
+  const original=store.sendFile(peer,id,{clientId:'file_receipt',name:'换书交接清单.txt',digest:'sample',bytes:Buffer.from('synthetic')},
+    store.access(peer,id).membershipRevision);
+  const save={...scope,action:'save',clientId:'draft_save_one',expectedRevision:null,text:'已经核了两箱，回去查登记表。',replyTo:original.id};
+  const {revision}=await phone(route,save);
+  const restored=await get(desk);
+  assert.equal(restored.draft.text,save.text);
+  assert.equal(restored.draft.quote.id,original.id);
+  assert.match(restored.draft.quote.text,/换书交接清单/u);
+  assert.equal((await get(lin,peer,store.access(peer,id).membershipRevision)).draft,null);
+  await get(lin,owner,membershipRevision,409);
+  assert.equal((await lin(messages)).messages.length,1);
+  await desk(route,{...save,clientId:'draft_stale_write'},409);
+  const send={...scope,deviceDraftRevision:revision,clientId:'draft_send_once',text:'两箱核完，共十八本，送北门。',replyTo:original.id};
+  const sends=await Promise.all([desk(messages,send),phone(messages,send)]);
+  assert.equal(sends[0].message.id,sends[1].message.id);
+  const delivered=(await lin(messages)).messages;
+  assert.equal(delivered.length,2);
+  assert.equal(delivered[1].quote.id,original.id);
+  assert.equal(delivered[1].text,send.text);
+  assert.equal((await get(phone)).consumedRevision,revision);
+  await phone(messages,{...send,clientId:'different_send_id'},409);
+  const empty=await get(phone);
+  const next=await phone(route,{...save,expectedRevision:empty.revision,clientId:'draft_next_note',text:'新核对事项'});
+  assert.equal((await desk(messages,send)).message.id,delivered[1].id);
+  assert.equal((await phone(route,save)).appliedRevision,revision);
+  assert.equal((await get(desk)).draft.text,'新核对事项');
+  store.run('UPDATE messages SET removed=1 WHERE id=?',original.id);
+  assert.deepEqual((await get(phone)).draft.quote,{unavailable:true});
+  await desk(messages,{...send,clientId:'stale_quote_send',deviceDraftRevision:next.revision},409);
+  assert.equal((await get(phone)).revision,next.revision);
+  await desk(route,{...scope,action:'clear',clientId:'stale_clear_op',expectedRevision:revision},409);
+  const clear={...scope,action:'clear',clientId:'clear_new_draft',expectedRevision:next.revision};
+  const cleared=await desk(route,clear);
+  assert.equal(cleared.draft,null);
+  assert.equal((await phone(route,clear)).revision,cleared.revision);
+  await phone(route,{...save,clientId:'private_new_draft',expectedRevision:cleared.revision,replyTo:null});
+  store.removeFriend(owner,id,{expectedAccount:owner,number:peer,revision:membershipRevision});
+  await get(desk,owner,membershipRevision,403);
+});
+
 test('authorized AI direct messages are isolated, durable and idempotent across two accounts',async t=>{
   const {createServer:mockServer}=require('node:http');
   const {createDeepSeekProvider}=require('./ai-deepseek.cjs');
