@@ -9,7 +9,8 @@
   font-weight: 600;
   padding: 6px 0;
 }
-#courtyard-recommendation-choice {
+#courtyard-recommendation-choice,
+#courtyard-recommendation-track {
   box-sizing: border-box;
   width: 100%;
   min-height: 40px;

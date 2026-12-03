@@ -14,7 +14,10 @@ import { fieldOf } from './terrain.ts';
 import type { Vec3 } from './world.ts';
 
 export type RecommendationKind = 'bed' | 'golden-tree' | 'radio';
+export type RecommendationTrack = 'evening-bells' | 'garden-steps';
 export interface CourtyardRecommendation {
+  track?: RecommendationTrack;
+  version?: string;
   objectId: string;
   kind: RecommendationKind;
   route: HomeSurfaceRoute;

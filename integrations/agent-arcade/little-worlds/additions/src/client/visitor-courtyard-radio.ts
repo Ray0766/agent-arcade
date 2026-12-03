@@ -1,4 +1,5 @@
 import * as T from 'three';
+import type { CourtyardRecommendation } from '../shared/courtyard-recommendation.ts';
 import { distance } from '../shared/world.ts';
 import { isCourtyardRadio, RADIO_REACH, RADIO_EYE_HEIGHT, RADIO_AIM_HEIGHT } from '../shared/courtyard-radio.ts';
 import type { PlacedObject } from '../shared/planets.ts';
@@ -17,6 +18,9 @@ type RadioScene = {
 
 export class VisitorCourtyardRadio {
   private readonly button = document.createElement('button');
+  private readonly recommendedButton = document.createElement('button');
+  private recommendation?: CourtyardRecommendation;
+  private pendingSong?: object;
   private readonly trackLabel = document.createElement('label');
   private readonly trackCaption = document.createElement('span');
   private readonly trackSelect = document.createElement('select');
@@ -30,7 +34,8 @@ export class VisitorCourtyardRadio {
   private indicator: RadioAudioStatus = 'off';
 
   constructor(private readonly panel: HTMLElement, private readonly audio: CourtyardRadioAudio,
-    private readonly canInteract: (trackSelect?: HTMLSelectElement) => boolean) {
+    private readonly canInteract: (trackSelect?: HTMLSelectElement) => boolean,
+    private readonly readRecommendation?: () => Promise<CourtyardRecommendation | undefined>) {
     this.button.id = 'visitor-courtyard-radio';
     this.button.className = 'primary';
     this.button.type = 'button';
@@ -44,7 +49,12 @@ export class VisitorCourtyardRadio {
     for (const track of Object.keys(COURTYARD_RADIO_TRACKS)) this.trackSelect.add(new Option('', track));
     this.trackSelect.onchange = () => this.selectTrack();
     this.trackLabel.append(this.trackCaption, this.trackSelect);
-    panel.append(this.button, this.trackLabel);
+    this.recommendedButton.type = 'button';
+    this.recommendedButton.id = 'courtyard-recommendation-listen';
+    this.recommendedButton.dataset.i18nVerbatim = '';
+    this.recommendedButton.hidden = true;
+    this.recommendedButton.onclick = () => void this.listenToRecommendation();
+    panel.append(this.button, this.trackLabel, this.recommendedButton);
     this.phrase = new RadioPhrase(panel, audio, () => this.canContinuePhrase(), on => {
       if (this.phraseRadio) setCourtyardRadioIndicator(this.phraseRadio.model, on ? 'playing' : 'quiet');
     }, () => this.stopPhrase(true));
@@ -69,6 +79,8 @@ export class VisitorCourtyardRadio {
       this.stop();
       this.nearby = null;
       this.tracks.clear();
+      this.recommendation = undefined;
+      this.pendingSong = undefined;
       this.scope = scope;
     }
     this.guestActivities = guestActivities;
@@ -105,7 +117,43 @@ export class VisitorCourtyardRadio {
     this.paint();
   }
 
+  setRecommendation(value?: CourtyardRecommendation) {
+    const last = this.recommendation;
+    if (last?.version !== value?.version || last?.objectId !== value?.objectId) this.pendingSong = undefined;
+    this.recommendation = value;
+  }
+
+  private nearbySong() {
+    const value = this.recommendation;
+    if (this.scope && this.guestActivities && value?.kind === 'radio' && value.version &&
+      value.track && value.objectId === this.nearby?.object.id && !(this.phrase.active)) return value.track;
+  }
+
+  private async listenToRecommendation() {
+    const track = this.nearbySong(), sign = this.recommendation, radio = this.nearby, scope = this.scope;
+    if (!track || !sign || !radio || !this.readRecommendation || this.pendingSong || !this.canInteract(this.trackSelect)) return;
+    const attempt = this.pendingSong = {};
+    this.paint();
+    try {
+      const fresh = await this.readRecommendation();
+      if (this.pendingSong !== attempt || !fresh || fresh.version !== sign.version || fresh.track !== track ||
+        fresh.objectId !== radio.object.id || fresh.kind !== 'radio' || this.scope !== scope ||
+        this.nearbySong() !== track || this.nearby?.model !== radio.model ||
+        this.nearby.object.version !== radio.object.version || !this.canInteract(this.trackSelect)) return;
+      this.tracks.set(radio.object.id, track);
+      if (this.active?.model !== radio.model) this.stop();
+      this.active = radio;
+      this.audio.setRadioTrack(track);
+    } catch {
+      // The player can retry once the authorized read is available again.
+    } finally {
+      if (this.pendingSong === attempt) this.pendingSong = undefined;
+      this.paint();
+    }
+  }
+
   toggle() {
+    this.pendingSong = undefined;
     if (!this.scope || !this.nearby || !this.canInteract()) return false;
     if (this.phrase.active) return true;
     const next = this.nearby;
@@ -146,6 +194,7 @@ export class VisitorCourtyardRadio {
   }
 
   private selectTrack() {
+    this.pendingSong = undefined;
     const next = this.nearby;
     const track = this.trackSelect.value as CourtyardRadioTrack;
     if (this.scope && next && !this.phrase.active && this.canInteract(this.trackSelect) && Object.hasOwn(COURTYARD_RADIO_TRACKS, track)) {
@@ -177,6 +226,15 @@ export class VisitorCourtyardRadio {
     this.panel.toggleAttribute('data-courtyard-radio', offer);
     const selected = !!this.nearby && this.nearby.object.id === this.active?.object.id;
     const zh = document.documentElement.lang.startsWith('zh');
+    const song = this.nearbySong();
+    if (!song) this.pendingSong = undefined;
+    this.recommendedButton.hidden = !song;
+    this.recommendedButton.disabled = !!this.pendingSong;
+    if (song) {
+      const name = COURTYARD_RADIO_TRACKS[song][zh ? 'zh' : 'en'];
+      const text = zh ? '听房主推荐的《' + name + '》' : 'Play host recommendation: ' + name;
+      if (this.recommendedButton.textContent !== text) this.recommendedButton.textContent = text;
+    }
     const caption = zh ? '曲目' : 'Track';
     if (this.trackCaption.textContent !== caption) {
       this.trackCaption.textContent = caption;
