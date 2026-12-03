@@ -124,6 +124,20 @@ CREATE TABLE IF NOT EXISTS chats (
   first_user TEXT REFERENCES users, second_user TEXT REFERENCES users, created TEXT NOT NULL,
   UNIQUE(first_user,second_user)
 );
+CREATE TABLE IF NOT EXISTS group_owner_transfers (
+  id INTEGER PRIMARY KEY,
+  chat TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+  proposer TEXT NOT NULL REFERENCES users(number),
+  recipient TEXT NOT NULL REFERENCES users(number),
+  proposer_revision TEXT NOT NULL,
+  recipient_revision TEXT NOT NULL,
+  initial_revision TEXT NOT NULL,
+  nonce TEXT NOT NULL,
+  state TEXT NOT NULL CHECK(state IN ('pending','accepted','declined','cancelled')),
+  UNIQUE(proposer,nonce)
+);
+CREATE INDEX IF NOT EXISTS group_owner_transfers_chat ON group_owner_transfers(chat,id DESC);
+
 CREATE TABLE IF NOT EXISTS group_announcements (
   chat TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
   author TEXT NOT NULL REFERENCES users(number),
