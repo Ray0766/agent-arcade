@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "8db47868b34b3d184b190ba4324fe8b39894c1da",
-  "worldTree": "f59b0e57ecb307758cbcd57ab79fb12c1b989016",
-  "patchSHA256": "1db7891e0ca43cca3ea20417965b926e939a416ae17cfa1d88e6b5fcacb684b3",
+  "worldRevision": "c6d13786e4287d91349a3d91e0536744b9ff1a3c",
+  "worldTree": "f61c6348da0362fe4729c1033639259b676952b3",
+  "patchSHA256": "17c9a644dca00edc547cfa9cd78898ea928739a612d2b86a2efa2c73fa974bc9",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -643,8 +643,8 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "acbbb26588c244b894b45075f894d75ce8802a3f",
-      "sha256": "9d876ae003d6fa19dd654a59a611c85dbd49be9b5098bfa952eb928ea01e1b49"
+      "blob": "88e0589c39f7899b1d195c242c3337d6bad2ef98",
+      "sha256": "19a852424b1373f87336b36c07ee13b2a676cead2d6b2eca08b87251d3bdc218"
     },
     {
       "action": "M",
@@ -853,8 +853,8 @@
     {
       "action": "M",
       "path": "src/client/tutorial.ts",
-      "blob": "fd93bd9dd610d8a1960b20fb987e8e920540c219",
-      "sha256": "7f3f1a809700213bcd35f4e0747d6b7061924cd26e48762a7f6ea376ae161dde"
+      "blob": "2eadabaed68fbe927c04e733079d8a1bafb66dcb",
+      "sha256": "deba8a7b712393d6730307ad04eecfb07b513817ff0175fb2775e9ac14e34700"
     },
     {
       "action": "M",
