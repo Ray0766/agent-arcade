@@ -608,3 +608,6 @@ button.message-quote { display:block; width:100%; font:inherit; color:inherit; b
 .forward-photo-list p {white-space:pre-wrap}
 
 .chat-original-caption { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.55; }
+
+.event-photo-candidates { display: grid; gap: 8px; }
+.event-photo-candidates button { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 12px; text-align: start; overflow-wrap: anywhere; }

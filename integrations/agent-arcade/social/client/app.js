@@ -3781,6 +3781,80 @@ let photoAlbumScope;
 directPhotoAlbumButton?.addEventListener('click',()=>showPhotoAlbum(false));
 groupPhotoAlbumButton?.addEventListener('click',()=>showPhotoAlbum(true));
 
+function chooseExistingEventPhoto(eventId,title,back){
+  const context=groupMessageContext();
+  if(!context||!canAttach(conversation))return;
+  const path=thread(context.id)+'/messages/'+eventId+'/existing-event-photos';
+  const current=panel=>context.current()&&user?.number===context.account&&dialog.open&&dialogGeneration===panel;
+  const returnToAlbum=()=>{if(context.current())back();};
+  function thumbnail(message,size){
+    const image=el('img');
+    image.alt='';image.loading='lazy';image.width=size;image.height=size;
+    image.style.objectFit='contain';
+    const params=new URLSearchParams({account:context.account,revision:context.revision,view:String(dialogGeneration)});
+    image.src='./api/v1'+thread(context.id)+'/messages/'+message.id+'/album-thumbnail?'+params;
+    return image;
+  }
+  const describe=message=>time(message.createdAt,dayStamp)+' '+time(message.createdAt,clockTime)+
+    ' · 原消息 #'+message.id+(message.attachment?.caption?' · '+message.attachment.caption:'');
+  function review(message){
+    const photo=thumbnail(message,160),status=el('p',null,'minor');
+    const confirm=button('确认放入活动相册',async()=>{
+      if(!current(panel)||confirm.disabled)return;
+      confirm.disabled=true;
+      try{
+        await api(path,{expectedAccount:context.account,membershipRevision:context.revision,messageId:message.id},
+          {expectedAccount:context.account});
+        if(current(panel))returnToAlbum();
+      }catch(error){
+        if(!current(panel))return;
+        const unavailable=[403,404,409].includes(error.status);
+        if(unavailable){
+          photo.remove();summary.textContent='';
+          status.textContent=error.message==='event_photo_assigned'?'照片已归入另一场活动。':
+            error.message==='event_cancelled'?'这场活动已取消。':'照片或活动已不可用，请重新选择。';
+        }else{status.textContent=textError(error);confirm.disabled=false;}
+      }
+    },'primary');
+    const summary=el('p',describe(message));
+    const panel=openDialog('核对活动照片',[el('strong',title),photo,summary,el('p','沿用原群消息，已有回复仍在。','minor'),
+      confirm,button('重新选择',pick),button('取消',returnToAlbum),status],context.id);
+    dialogDismiss=returnToAlbum;
+  }
+  function pick(){
+    const list=el('div',null,'event-photo-candidates'),status=el('p',null,'minor');status.setAttribute('role','status');
+    let before=null,loading=false;
+    const more=button('加载更多',load);more.hidden=true;
+    const panel=openDialog('从本群选我发过的照片',[el('strong',title),list,status,more,button('取消',returnToAlbum)],context.id);
+    dialogDismiss=returnToAlbum;
+    async function load(){
+      if(!current(panel)||loading)return;
+      loading=true;more.disabled=true;
+      try{
+        const params=new URLSearchParams({account:context.account,membershipRevision:context.revision});
+        if(before!==null)params.set('before',before);
+        const result=await api(path+'?'+params,undefined,{expectedAccount:context.account});
+        if(!current(panel))return;
+        for(const message of result.items){
+          const tile=button('',()=>{if(current(panel)&&!removedMessages.has(message.id))review(message);});
+          tile.dataset.eventPhotoCandidate=message.id;
+          tile.append(thumbnail(message,64),el('span',describe(message)));
+          list.append(tile);
+        }
+        before=result.nextBefore;more.hidden=before==null;
+        status.textContent=list.childElementCount?'':'暂无可放入的本人群照片。';
+      }catch(error){
+        if(!current(panel))return;
+        if([403,404,409].includes(error.status)){list.replaceChildren();more.hidden=true;}
+        else{more.hidden=false;more.textContent='重新读取';}
+        status.textContent=textError(error);
+      }finally{loading=false;more.disabled=false;}
+    }
+    void load();
+  }
+  pick();
+}
+
 function showPhotoAlbum(group,eventId){
   if(!user||!chat||conversation?.type!==(group?'group':'direct')||!membershipRevision)return;
   if(!group&&(conversation.friendRemoved||conversation.members.some(member=>member.kind!=='human')))return;
@@ -3799,17 +3873,20 @@ function showPhotoAlbum(group,eventId){
     if(current()&&event&&!event.cancelledAt&&user.kind==='human'&&canAttach(conversation))
       photoDialog(false,undefined,undefined,{id:eventId,title:event.title});
   },'outline');
-  select.hidden=true;
+  const choose=button('从本群选我发过的照片',()=>{
+    if(current()&&event&&!event.cancelledAt)chooseExistingEventPhoto(eventId,event.title,()=>showPhotoAlbum(true,eventId));
+  });
+  select.hidden=choose.hidden=true;
   function showEvent(details){
     event=details;
     eventName.textContent=event.title;
-    select.hidden=Boolean(event.cancelledAt)||user.kind!=='human'||!canAttach(conversation);
+    select.hidden=choose.hidden=Boolean(event.cancelledAt)||user.kind!=='human'||!canAttach(conversation);
   }
   const sameConversation=()=>generation===epoch&&chatVisit===visit&&chat===id&&user?.number===account&&
     membershipRevision===revision&&!conversation?.friendRemoved;
   const current=()=>scope===dialogGeneration&&sameConversation();
   function openAlbum(){
-    scope=photoAlbumScope=openDialog(title,[...(eventId?[eventName,select]:[]),list,status,more],id);
+    scope=photoAlbumScope=openDialog(title,[...(eventId?[eventName,select,choose]:[]),list,status,more],id);
   }
   async function verifyAccess(active,messageId){
     try{
@@ -3902,7 +3979,7 @@ function showPhotoAlbum(group,eventId){
       if([403,404,409].includes(error.status)||error.message==='membership_changed'){
         list.replaceChildren();
         sections.clear();
-        event=undefined;eventName.textContent='';select.hidden=true;
+        event=undefined;eventName.textContent='';select.hidden=choose.hidden=true;
         more.hidden=true;
         status.textContent=unavailable;
       }else{
