@@ -31,9 +31,14 @@ async function fixture(t){
   state.after?.(request);
  }));
  const options={url:`ws://127.0.0.1:${server.address().port}`,token:'synthetic-local-token',ownerId:OWNER,expectedAccountId:ACCOUNT,receiveOwnerMessages:false,timeoutMs:100,socketFactory:(url,options)=>new WebSocket(url,options)};
- const client=new QQClient(options);await client.connect();const binding={profile:{},profileId:'synthetic-profile',generation:1,characterId:'synthetic-character',runtime:{},installation:{},runtimeEpoch:1,bridgeRevision:'synthetic-bridge',endpointId:'synthetic-endpoint',accountId:ACCOUNT,client};
- const transport=new QQGroupAdminTransport({now:()=>state.now}),controller=new QQGroupAdmin({getBinding:()=>binding,transport,now:()=>state.now,monotonic:()=>state.mono,timeoutMs:2000});
- t.after(async()=>{await controller.close();client.close();for(const socket of server.clients)socket.terminate();await new Promise(resolve=>server.close(resolve));});
+ const client=new QQClient(options);
+ let controller;
+ t.after(async()=>{
+  try{await controller?.close();}
+  finally{client.close();for(const socket of server.clients)socket.terminate();await new Promise(resolve=>server.close(resolve));}
+ });
+ await client.connect();const binding={profile:{},profileId:'synthetic-profile',generation:1,characterId:'synthetic-character',runtime:{},installation:{},runtimeEpoch:1,bridgeRevision:'synthetic-bridge',endpointId:'synthetic-endpoint',accountId:ACCOUNT,client};
+ const transport=new QQGroupAdminTransport({now:()=>state.now});controller=new QQGroupAdmin({getBinding:()=>binding,transport,now:()=>state.now,monotonic:()=>state.mono,timeoutMs:2000});
  const preview=async(operation='card',value='New synthetic card',memberId=['card','ban','admin','kick'].includes(operation)?TARGET:undefined)=>{const row=await controller.read({groupId:GROUP,...(memberId?{memberId}:{})});return controller.preview({observationId:row.observationId,operation,...(['leave','dissolve'].includes(operation)?{}:{value})});};
  return {state,client,binding,controller,transport,preview,options,server,writes:()=>state.requests.filter(row=>row.action.startsWith('set_group_'))};
 }
