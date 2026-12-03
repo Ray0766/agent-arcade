@@ -182,6 +182,8 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     return store.deleteFriendPost(a,id,body);
   if (root==='friend-feed'&&parts.length===3&&method==='POST'&&action==='edit')
     return {post:store.editFriendPost(a,id,body)};
+  if (root==='friend-feed'&&parts.length===3&&method==='POST'&&action==='narrow-to-group')
+    return {post:store.narrowFriendPhotoToGroup(a,id,body)};
   if (root==='friend-feed'&&parts.length===3&&method==='POST'&&action==='make-private')
     return {post:store.makeFriendPostPrivate(a,id,body)};
   if (root==='friend-feed'&&parts.length===3&&method==='POST'&&action==='report')
