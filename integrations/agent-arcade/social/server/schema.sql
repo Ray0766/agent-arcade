@@ -654,6 +654,12 @@ CREATE INDEX IF NOT EXISTS group_preparation_item_member ON group_preparation_it
 CREATE TRIGGER IF NOT EXISTS preparation_item_removed AFTER DELETE ON group_preparation_items BEGIN
   UPDATE group_preparations SET version=version+1 WHERE message=OLD.message;
 END;
+CREATE TABLE IF NOT EXISTS preparation_required_items (
+  message INTEGER NOT NULL REFERENCES group_preparations(message) ON DELETE CASCADE,
+  slot INTEGER NOT NULL, item TEXT NOT NULL,
+  claim INTEGER UNIQUE REFERENCES group_preparation_items(position) ON DELETE SET NULL,
+  PRIMARY KEY(message,slot)
+);
 CREATE TABLE IF NOT EXISTS group_preparation_receipts (
   account TEXT NOT NULL REFERENCES users, nonce TEXT NOT NULL, message INTEGER NOT NULL REFERENCES group_preparations ON DELETE CASCADE,
   digest TEXT NOT NULL, PRIMARY KEY(account,nonce)

@@ -953,8 +953,17 @@ class SocialStore {
       WHERE m.chat=? AND m.id IN (${ids.map(()=>'?').join(',')})
       ORDER BY m.id,claim.position`,account,chat,...ids);
     for(const {message,title,version,sourceMessageId,claimId,number,displayName,item,ready} of rows){
-      const card=cards[message]??={title,sourceMessageId,version,entries:[]};
+      const card=cards[message]??={title,sourceMessageId,version,entries:[],requiredItems:[]};
       if(number)card.entries.push({claimId,number,displayName,item,ready:Boolean(ready)});
+    }
+    const visible=Object.keys(cards).map(Number);
+    if(visible.length){
+      const slots=this.all(`SELECT message,slot AS requiredId,item,claim AS claimId FROM preparation_required_items
+        WHERE message IN (${visible.map(()=>'?').join(',')}) ORDER BY message,slot`,...visible);
+      for(const {message,requiredId,item,claimId} of slots){
+        const entry=cards[message].entries.find(row=>row.claimId===claimId);
+        cards[message].requiredItems.push({requiredId,item,claimId,number:entry?.number??null,displayName:entry?.displayName??null,ready:entry?.ready??false});
+      }
     }
     return cards;
   }
