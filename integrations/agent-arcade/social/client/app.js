@@ -615,6 +615,7 @@ function renderDirectory() {
   actions.replaceChildren();
   if(tab==='messages') {
     if(!startMenu)actions.append(button('发起群聊',()=>showMemberPicker()),button('添加朋友',showSearch));
+    actions.append(eventChangeEntry());
     const directNames=new Map();
     for(const item of conversations) {
       if(item.type!=='direct')continue;
@@ -1862,6 +1863,7 @@ function renderHistory(scroll) {
     .map(node=>[Number(node.dataset.voiceId),node]));
   const focusedVoice=document.activeElement?.dataset?.voiceId?document.activeElement:null;
   const focusedAction=document.activeElement?.dataset?.messageAction;
+  const focusedEventChange=document.activeElement?.hasAttribute('data-event-changes-return');
   const focusedReaction=document.activeElement?.dataset?.messageReaction;
   const focusedAnchor=document.activeElement?.classList.contains('history-anchor')?historyContext?.anchor:undefined;
   const focusedEvent=document.activeElement?.dataset?.eventAction;
@@ -1936,6 +1938,12 @@ function renderHistory(scroll) {
       content.append(meta,control);
     }else if(message.event&&!message.removed){
       content.append(meta,groupEventCard(message));
+      const origin=historyContext?.eventChangeOrigin;
+      if(origin&&historyContext.anchor===message.id&&origin.account===user.number&&origin.epoch===generation){
+        const back=button('返回活动变更',()=>showEventChanges(origin),'outline');
+        back.dataset.eventChangesReturn='';
+        content.append(back);
+      }
     }else if(message.poll&&!message.removed){
       content.append(meta,groupPollCard(message));
     }else if(message.webResults?.length&&!message.removed){
@@ -1976,6 +1984,7 @@ function renderHistory(scroll) {
   if(focusedOlder&&olderButton.isConnected)olderButton.focus({preventScroll:true});
   if(!resolveMessageAction())messageActions.hidePopover();
   if(focusedVoice?.isConnected)focusedVoice.focus({preventScroll:true});
+  if(focusedEventChange)historyView.querySelector('[data-event-changes-return]')?.focus({preventScroll:true});
   if(focusedAction)historyView.querySelector('[data-message-action="'+focusedAction+'"]')?.focus({preventScroll:true});
   if(focusedReaction){
     const action=focusedReaction.split('/')[0];
@@ -2339,6 +2348,7 @@ async function syncHistory(loadOlder=false) {
 }
 async function sync() {
   if(!user||syncFlight) return;
+  if(tab==='messages'&&!chat&&!document.hidden)void refreshEventChangeBadge();
   const epoch=generation, lock={};
   syncFlight=lock;
   try {
@@ -2998,7 +3008,7 @@ function highlightHistoryHit(element,text,query){
   element.append(text.slice(i,end).toWellFormed(),end<text.length?'…':'');
 }
 function displayOriginal(page,messageId){
-  historyContext={anchor:messageId,messages:mergeHistoryRows(page.messages,[],false),older:page.older};
+  historyContext={anchor:messageId,eventChangeOrigin:page.eventChangeOrigin,messages:mergeHistoryRows(page.messages,[],false),older:page.older};
   resetOlderPage();
   renderHistory('end');
   focusOriginal(historyView.querySelector('[data-history-message="'+messageId+'"]'));
@@ -4784,6 +4794,146 @@ function groupMessageContext(){
   const id=chat,account=user.number,epoch=generation,visit=chatVisit,revision=membershipRevision;
   return {id,account,revision,current:()=>generation===epoch&&chatVisit===visit&&chat===id&&membershipRevision===revision};
 }
+function eventListControl(event,onOpen,tag){
+  const open=button('',()=>void onOpen(event,open),'history-search-hit');
+  const date=groupEventDate(event),when=el('time',date.main);
+  when.dateTime=event.startsAt;
+  const facts=el('span',null,'my-group-event-date');
+  facts.append(when,el('small',date.detail));
+  const heading=el('span',null,'my-group-event-heading');
+  heading.append(el('strong',event.title));
+  if(tag)heading.append(el('span',tag,event.cancelledAt?'group-event-cancelled':'history-search-category'));
+  open.append(heading,el('span',event.groupName,'history-search-account'),facts,el('span',event.location,'history-search-snippet'));
+  return open;
+}
+
+let eventChangeBadge;
+function currentEventBadge(){
+  if(eventChangeBadge?.account!==user.number||eventChangeBadge.epoch!==generation){
+    let seen=0;
+    try{seen=Number(sessionStorage.getItem('friends-event-changes:'+user.number))||0;}catch{}
+    eventChangeBadge={account:user.number,epoch:generation,seen,latest:0,pending:false};
+  }
+  return eventChangeBadge;
+}
+function paintEventChangeBadge(control,badge){
+  const unseen=badge.latest>badge.seen;
+  const label=unseen?'活动变更 · 新':'活动变更';
+  if(control.textContent!==label)control.textContent=label;
+  control.setAttribute('aria-label',unseen?'活动变更，有新提醒':'活动变更');
+}
+function eventChangeEntry(){
+  const entry=button('活动变更',()=>showEventChanges(),'');
+  entry.dataset.eventChanges='';
+  entry.setAttribute('aria-haspopup','dialog');
+  paintEventChangeBadge(entry,currentEventBadge());
+  return entry;
+}
+function eventChangesRequest(account,params={}){
+  return api('/group-event-change-reminders?'+new URLSearchParams({account,...params}),undefined,{expectedAccount:account});
+}
+async function refreshEventChangeBadge(){
+  const badge=currentEventBadge();
+  if(badge.pending)return;
+  badge.pending=true;
+  try{
+    const page=await eventChangesRequest(badge.account);
+    if(user?.number!==badge.account||generation!==badge.epoch)return;
+    badge.latest=page.items[0]?.id??0;
+    const control=$('[data-event-changes]');
+    if(control)paintEventChangeBadge(control,badge);
+  }catch{
+    if(user?.number===badge.account&&generation===badge.epoch){
+      badge.latest=0;
+      const control=$('[data-event-changes]');
+      if(control)paintEventChangeBadge(control,badge);
+    }
+  }finally{badge.pending=false;}
+}
+
+function showEventChanges(resume){
+  if(!user||resume&&(resume.account!==user.number||resume.epoch!==generation))return;
+  const account=user.number,epoch=generation,visit=chatVisit,options={expectedAccount:account};
+  const status=el('p',null,'history-search-status');status.setAttribute('role','status');
+  const list=el('ul',null,'history-search-results my-group-events');
+  const refresh=button('刷新',()=>void load(false)),more=button('加载更多',()=>void load(true));
+  const actions=el('div',null,'actions');actions.append(refresh,more);
+  more.hidden=true;
+  const scope=openDialog('活动变更',[status,list,actions]);
+  const current=()=>generation===epoch&&user?.number===account&&chatVisit===visit&&dialogGeneration===scope&&dialog.open;
+  let next=null,pages=0,loading=false,opening=false;
+  async function load(append){
+    if(!current()||loading||opening||append&&!next)return;
+    loading=true;
+    refresh.disabled=more.disabled=true;
+    status.textContent='正在读取活动变更…';
+    if(!append){list.replaceChildren();next=null;pages=0;}
+    let first;
+    try{
+      do{
+        const page=await eventChangesRequest(account,next?{before:next}:{});
+        if(!current())return;
+        if(!pages){
+          const badge=currentEventBadge();
+          badge.latest=page.items[0]?.id??0;
+          badge.seen=Math.max(badge.seen,badge.latest);
+          try{sessionStorage.setItem('friends-event-changes:'+account,String(badge.seen));}catch{}
+          const entry=$('[data-event-changes]');
+          if(entry)paintEventChangeBadge(entry,badge);
+        }
+        for(const event of page.items){
+          if(list.querySelector('[data-event-change-message="'+event.messageId+'"]'))continue;
+          const tag=event.timeChanged?(event.locationChanged?'时间和地点已改':'时间已改'):'地点已改';
+          const control=eventListControl(event,openChange,tag),item=el('li');
+          control.dataset.eventChangeMessage=event.messageId;
+          item.append(control);list.append(item);first??=control;
+        }
+        pages++;
+        next=page.next;
+      }while(resume&&pages<resume.pages&&next);
+      more.hidden=!next;
+      status.textContent=list.childElementCount?'':'暂无已报名活动的变更。';
+      if(resume){
+        const previous=list.querySelector('[data-event-change-message="'+resume.messageId+'"]');
+        if(previous){
+          list.scrollTop+=previous.getBoundingClientRect().top-list.getBoundingClientRect().top-resume.offset;
+          previous.focus({preventScroll:true});
+        }else{
+          status.textContent='原提醒已不可查看。'+status.textContent;
+          (first??refresh).focus();
+        }
+        resume=undefined;
+      }else if(append)first?.focus();
+    }catch(error){if(current())status.textContent=textError(error);}
+    finally{loading=false;refresh.disabled=more.disabled=false;}
+  }
+  async function openChange(event,control){
+    if(!current()||loading||opening)return;
+    opening=true;control.disabled=true;
+    const origin={account,epoch,pages,messageId:event.messageId,
+      offset:control.getBoundingClientRect().top-list.getBoundingClientRect().top};
+    try{
+      const {item}=await eventChangesRequest(account,{chatId:event.chatId,messageId:event.messageId});
+      if(!current())return;
+      if(item?.chatId!==event.chatId||item?.messageId!==event.messageId)throw Error('unknown_event');
+      const params=new URLSearchParams({account,around:item.messageId});
+      const page=await api(thread(item.chatId)+'/history-search?'+params,undefined,options);
+      if(!current())return;
+      const card=page.messages.find(row=>row.id===item.messageId&&!row.removed)?.event;
+      if(page.anchor!==item.messageId||!card?.myAttending||card.cancelledAt||card.editRevision<item.revision)
+        throw Error('unknown_event');
+      closeDialog();
+      await goChat(item.chatId,false,account,{historyTarget:{...page,eventChangeOrigin:origin},preserveRead:true});
+    }catch(error){
+      if(!current())return;
+      if([403,404,409].includes(error.status)||error.message==='unknown_event')showEventChanges(origin);
+      else status.textContent=textError(error);
+    }finally{opening=false;control.disabled=false;}
+  }
+  void load(false);
+}
+
+
 function showMyGroupEvents(){
   const account=user.number,epoch=generation,options={expectedAccount:account};
   const status=el('p',null,'history-search-status');
@@ -4845,17 +4995,8 @@ function showMyGroupEvents(){
       for(const event of page.events){
         if(displayed.has(event.id))continue;
         displayed.add(event.id);
-        const item=el('li'),open=button('',()=>void openEvent(event,open),'history-search-hit');
-        const date=groupEventDate(event),when=el('time',date.main);
-        when.dateTime=event.startsAt;
-        const facts=el('span',null,'my-group-event-date');
-        facts.append(when,el('small',date.detail));
-        const heading=el('span',null,'my-group-event-heading');
-        heading.append(el('strong',event.title));
-        if(event.cancelledAt)heading.append(el('span','已取消','group-event-cancelled'));
-        else if(event.startedToday)heading.append(el('span','今日已开始','history-search-category'));
-        open.append(heading,el('span',event.groupName,'history-search-account'),
-          facts,el('span',event.location,'history-search-snippet'));
+        const item=el('li'),open=eventListControl(event,openEvent,
+          event.cancelledAt?'已取消':event.startedToday?'今日已开始':'');
         item.append(open);
         list.append(item);
         firstAdded??=open;
