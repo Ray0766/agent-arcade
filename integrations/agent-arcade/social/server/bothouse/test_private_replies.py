@@ -2,6 +2,7 @@
 import importlib.util
 import json
 from pathlib import Path
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -47,6 +48,7 @@ class PrivateRepliesTest(unittest.TestCase):
         clock = [0]
         outbound = []
         class Socket:
+            protocol = SimpleNamespace(max_size=1024 * 1024)
             def send(self, data):
                 outbound.append(json.loads(data))
             def recv(self, timeout):
@@ -54,7 +56,9 @@ class PrivateRepliesTest(unittest.TestCase):
                 if not getattr(self, "ack", False):
                     self.ack = True
                     return json.dumps(dict(type="register_ack", ok=True,
-                                           accepted_capabilities=["private_text_turn_v1"] if mid==42 else []))
+                                           accepted_capabilities={42:["private_text_turn_v1"],
+                                               43:["private_text_turn_v1",instance.MEDIA_MODE],
+                                               44:[instance.MEDIA_MODE]}.get(mid,[])))
                 if not getattr(self, "snapshot", False):
                     self.snapshot = True
                     return '{"type":"capabilities_snapshot","v":1,"projects":[{"project":"books"}]}'
@@ -75,19 +79,22 @@ class PrivateRepliesTest(unittest.TestCase):
                 instance.time, "monotonic", lambda:clock[0]), patch.object(instance.time, "time", lambda:1000+clock[0]):
             descriptor = Path(folder)/"connection.toml"
             descriptor.write_text('[management]\nenabled=true\ntoken="local"\n[bridge]\nenabled=true\ntoken="local"\n[friends]\ntext_projects=["books"]\n')
-            for mid in (41, 42):
+            for mid in (41, 42, 43, 44):
                 out = io.StringIO()
                 start = clock[0]
                 request = dict(account="sam",action="chat",direct=True,tracked=True,stream=True,
                                text="hi",scope=["same chat",1,1],messageId=mid,receiptRef=f"{mid:032x}",
-                               expires=int((1000+start+37)*1000))
+                               offerMedia=True, expires=int((1000+start+37)*1000))
                 with contextlib.redirect_stdout(out):
                     instance.run(descriptor, request)
                 bound, reply = map(json.loads,out.getvalue().splitlines())
                 sent = next(row for row in outbound if row.get("msg_id")==str(mid))
-                self.assertEqual(sent.get("receipt_mode"),"private_text_turn_v1" if mid==42 else None)
-                self.assertEqual(bound["negotiated"],mid==42)
-                self.assertEqual(reply.get("part"),1 if mid==42 else None)
+                self.assertEqual(sent.get("receipt_mode"),"private_text_turn_v1" if mid in (42,43) else None)
+                self.assertEqual(bound["negotiated"],mid in (42,43))
+                self.assertEqual(reply.get("part"),1 if mid in (42,43) else None)
+                self.assertEqual(bound["media"],mid==43)
+                self.assertEqual(sent.get("media"),dict(mode=instance.MEDIA_MODE,kinds=["audio","image"],
+                                                       expires_at_ms=request["expires"]) if mid==43 else None)
                 self.assertEqual(sent["reply_ctx"],request["receiptRef"])
                 for key in ["msg_id","session_key","reply_ctx"]:
                     self.assertEqual(bound[key],sent[key])
@@ -95,9 +102,30 @@ class PrivateRepliesTest(unittest.TestCase):
                 self.assertEqual(reply["text"],"合成回答")
                 self.assertEqual(clock[0]-start,37)
             platforms = [r["platform"] for r in outbound if r["type"]=="register"]
-            self.assertEqual(len(set(platforms)),2)
+            self.assertEqual(len(set(platforms)),4)
+            offers=[r["capabilities"] for r in outbound if r["type"]=="register"]
+            self.assertTrue(all(o==["text","private_text_turn_v1",instance.MEDIA_MODE] for o in offers))
             self.assertEqual(instance.run(descriptor, request), {})
-            self.assertEqual(sum(row["type"] == "message" for row in outbound), 2)
+            self.assertEqual(sum(row["type"] == "message" for row in outbound), 4)
+
+    def test_media_on_the_same_socket_after_text_end(self):
+        route=dict(msg_id="1",session_key="chat",reply_ctx="turn")
+        rows=[dict(route,type="private_turn_media",event="accepted",media_id=1,kind="audio"),
+              dict(route,type="private_text_turn",event="end",parts=0,outcome="no_text",media_pending=[1]),
+              dict(route,type="audio",media_id=1,format="wav",data="QQ==")]
+        emitted=[]
+        class Socket:
+            def recv(self,timeout):
+                if rows:
+                    if rows[0]["type"]=="audio":
+                        self_test.assertGreater(timeout,0)
+                    return json.dumps(rows.pop(0))
+                raise EOFError
+        self_test=self
+        with patch.object(instance.time,"monotonic",return_value=0),self.assertRaises(EOFError):
+            instance.private_replies(Socket(),"turn","chat",300,emitted.append,"1",True,True)
+        self.assertEqual(emitted[1]["media_pending"],[1])
+        self.assertEqual(emitted[-1],dict(media_event="payload",media_id=1,kind="audio",mime="wav",data="QQ=="))
 
     def test_full_turn_and_retransmissions_until_end_on_open_socket(self):
         route = dict(msg_id="12", session_key="chat", reply_ctx="turn")

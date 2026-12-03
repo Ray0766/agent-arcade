@@ -99,4 +99,4 @@ async function readAvatarUpload(req){
   try {return {mime:image.mime,bytes:modelPhoto(image.bytes,image.mime)};}
   catch {fail(422,'avatar_invalid','无法处理此头像，请重新选择');}
 }
-module.exports={readImageUpload,readAttachment,readAvatarUpload,readFeedPostUpload};
+module.exports={readImageUpload,readAttachment,readAvatarUpload,readFeedPostUpload,validateImage,maxImageBytes};

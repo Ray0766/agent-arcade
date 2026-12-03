@@ -582,3 +582,11 @@ CREATE TABLE IF NOT EXISTS bothouse_private_parts (
 CREATE TABLE IF NOT EXISTS bothouse_private_protocol_errors (
   message INTEGER PRIMARY KEY REFERENCES bothouse_private_replies(message) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS bothouse_private_media (
+  message INTEGER NOT NULL REFERENCES bothouse_private_replies(message) ON DELETE CASCADE,
+  media_id INTEGER NOT NULL CHECK(media_id BETWEEN 1 AND 32),
+  kind TEXT NOT NULL CHECK(kind IN ('audio','image')),
+  state TEXT NOT NULL CHECK(state IN ('pending','saved','failed','cancelled','unconfirmed')),
+  digest TEXT, PRIMARY KEY(message,media_id)
+);
+CREATE INDEX IF NOT EXISTS bothouse_private_media_pending ON bothouse_private_media(message) WHERE state='pending';

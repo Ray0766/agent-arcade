@@ -107,7 +107,11 @@ def is_bridge_role(row):
     return row.get("source") in (None, "", "bridge")
 
 
-def private_replies(ws, ref, session, deadline, emit, message_id=None, negotiated=False):
+MEDIA_MODE = "private_turn_media_v1"
+MEDIA_ENCODED_LIMIT = 4 * ((4 * 1024 * 1024 + 2) // 3)
+
+
+def private_replies(ws, ref, session, deadline, emit, message_id=None, negotiated=False, media=False):
     # Stock Bridge sends independent frames, including TTS after the text.
     # Neither reply nor typing_stop acknowledges the last frame of a turn.
     legacy_count = 0
@@ -115,9 +119,11 @@ def private_replies(ws, ref, session, deadline, emit, message_id=None, negotiate
     parts = {}
     # After end, only inspect frames already buffered by this socket.
     drain = None
+    text_ended = False
     # All inbound WS messages share this wire budget, including repeats and
     # unrelated/control messages. The 32 distinct text parts are a separate limit.
     remaining_events = 512
+    encoded_remaining = 3 * MEDIA_ENCODED_LIMIT
     heartbeat = time.monotonic() + 25
     while time.monotonic() < deadline and (not negotiated or remaining_events > 0):
         try:
@@ -139,16 +145,39 @@ def private_replies(ws, ref, session, deadline, emit, message_id=None, negotiate
             if message_id is not None and drain is None:
                 continue
             break
+        if not isinstance(row, dict):
+            continue
+        if media and row.get("type") in ("audio", "image"):
+            data = row.get("data")
+            if isinstance(data, str):
+                encoded_remaining -= len(data)
+                if encoded_remaining < 0:
+                    return
         if message_id is not None and "msg_id" in row and row["msg_id"] != message_id:
             continue
         if row.get("reply_ctx") != ref or row.get("session_key") != session:
             continue
         kind = row.get("type")
         if negotiated:
+            if media and row.get("msg_id") == message_id and kind in ("private_turn_media", "audio", "image"):
+                if kind == "private_turn_media":
+                    emit(dict(media_event=row.get("event"), kind=row.get("kind"), media_id=row.get("media_id"),
+                              outcome=row.get("outcome")))
+                else:
+                    data = row.get("data")
+                    emit(dict(media_event="payload", kind=kind, media_id=row.get("media_id"),
+                              mime=row.get("mime_type" if kind == "image" else "format"),
+                              data=data if isinstance(data, str) and len(data) <= MEDIA_ENCODED_LIMIT else None))
+                continue
             if row.get("msg_id") != message_id or kind not in ("private_text_turn", "reply"):
                 continue
             if kind == "private_text_turn":
                 frame = {key: row.get(key) for key in ("event", "parts", "outcome")}
+                if media and frame["event"] == "end" and "media_pending" in row:
+                    manifest = row["media_pending"]
+                    frame["media_pending"] = (manifest if isinstance(manifest, list) and len(manifest) <= 32
+                                              and all(type(item) is int and 1 <= item <= 32 for item in manifest)
+                                              else None)
                 if drain is None and frame["event"] == "queued":
                     if queued:
                         continue
@@ -164,8 +193,12 @@ def private_replies(ws, ref, session, deadline, emit, message_id=None, negotiate
                         continue
                     parts.setdefault(part, frame["text"])
             emit(frame)
-            if drain is None and frame["event"] == "end":
-                drain = 32
+            # Node reconciles the manifest with actually accepted items and
+            # terminates this same reader after the final payload or failure.
+            if not text_ended and frame["event"] == "end":
+                text_ended = True
+                if not frame.get("media_pending"):
+                    drain = 32
             continue
         if kind == "reply":
             text = row.get("content")
@@ -253,6 +286,12 @@ def run(file, request):
     platform = "arcade-" + secrets.token_hex(10)
     tracked = request["action"] == "chat" and request.get("direct") is True and request.get("tracked") is True
     offer = tracked and not request["text"].lstrip().startswith("/")
+    offer_media = offer and request.get("offerMedia") is True
+    capabilities = ["text"]
+    if offer:
+        capabilities.append("private_text_turn_v1")
+    if offer_media:
+        capabilities.append(MEDIA_MODE)
     ref = request["receiptRef"] if tracked else secrets.token_hex(16)
     route = bridge.get("path") or "/bridge/ws"
     if not route.startswith("/") or "?" in route or "#" in route:
@@ -260,13 +299,14 @@ def run(file, request):
     url = "ws://127.0.0.1:" + str(bridge.get("port") or 9810) + route
     with connect(url, additional_headers={"Authorization": "Bearer " + bridge["token"]},
                  open_timeout=3, close_timeout=1, max_size=1024 * 1024, proxy=None) as ws:
-        ws.send(json.dumps({"type": "register", "platform": platform, "capabilities": ["text", "private_text_turn_v1"] if offer else ["text"],
+        ws.send(json.dumps({"type": "register", "platform": platform, "capabilities": capabilities,
                             "metadata": {"control_plane": ["capabilities_snapshot_v1"]}}))
         ack = json.loads(ws.recv(timeout=3))
         if ack.get("type") != "register_ack" or ack.get("ok") is not True:
             raise ValueError("registration failed")
         accepted = ack.get("accepted_capabilities", [])
         negotiated = offer and isinstance(accepted, list) and "private_text_turn_v1" in accepted
+        media = negotiated and offer_media and MEDIA_MODE in accepted
         snapshot = json.loads(ws.recv(timeout=3))
         if snapshot.get("type") != "capabilities_snapshot" or snapshot.get("v") != 1:
             raise ValueError("unknown bridge")
@@ -291,15 +331,20 @@ def run(file, request):
                     return {}
                 deadline = time.monotonic() + remaining
                 receipt = dict(msg_id=str(request["messageId"]), session_key=session, reply_ctx=ref)
-                print(json.dumps(dict(receipt, receipt="bound", negotiated=negotiated)), flush=True)
+                print(json.dumps(dict(receipt, receipt="bound", negotiated=negotiated, media=media)), flush=True)
+            media_options = {}
+            if media:
+                ws.protocol.max_size = MEDIA_ENCODED_LIMIT + 65536
+                media_options["media"] = dict(mode=MEDIA_MODE, kinds=["audio", "image"], expires_at_ms=request["expires"])
             ws.send(json.dumps(dict(type="message", project=target, msg_id=str(request["messageId"]),
                                     user_id=upstream_user, session_key=session, reply_ctx=ref,
                                     direct=request["direct"], mentioned=not request["direct"],
-                                    from_bot=False, content=request["text"], **({"receipt_mode":"private_text_turn_v1"} if negotiated else {}))))
+                                    from_bot=False, content=request["text"], **media_options,
+                                    **({"receipt_mode":"private_text_turn_v1"} if negotiated else {}))))
             if tracked:
                 private_replies(ws, ref, session, deadline,
                                 lambda frame: print(json.dumps(dict(receipt, receipt="reply", **frame)), flush=True),
-                                str(request["messageId"]), negotiated)
+                                str(request["messageId"]), negotiated, media)
                 return {}
             heartbeat = time.monotonic() + 30
             while deadline is None or time.monotonic() < deadline:
