@@ -477,11 +477,14 @@ class SocialStore {
       voice?{type:'voice',mime:'audio/wav',...voice}:file&&{type:'file',...file};
     const webResults=!r.removed&&r.nonce.startsWith('ai-reply-')&&
       this.one('SELECT sources FROM message_web_results WHERE message=?',r.id)?.sources;
+    const groupInvitation=!r.removed&&r.nonce.startsWith('group-invite-')&&
+      this.one('SELECT 1 FROM group_private_invitations WHERE message=?',r.id);
     const recalled=r.removed&&this.one('SELECT 1 FROM recalled_message_text WHERE message=?',r.id);
     return {id:r.id, conversationId:r.chat, sender:this.messagePerson(r.sender), clientId:r.nonce,
       ...(recalled&&{recalled:true}),
       ...(webResults&&{webResults:JSON.parse(webResults)}),
-      text:r.removed ? (recalled?'[已撤回]':'[已移除]') : image?(drawing!==null?'[AI 绘图]':label?'[表情图]':'[图片]'):voice?'[语音]':file?'[文件] '+file.name:r.body,
+      ...(groupInvitation&&{groupInvitation:true}),
+      text:groupInvitation?'[入群邀请]':r.removed ? (recalled?'[已撤回]':'[已移除]') : image?(drawing!==null?'[AI 绘图]':label?'[表情图]':'[图片]'):voice?'[语音]':file?'[文件] '+file.name:r.body,
       createdAt:r.created, removed:Boolean(r.removed),
       ...(aiReply && {aiReply}), ...(task&&{task}),
       ...(!r.removed&&pictureQuestion&&{imageQuestion:{image:pictureQuestion.image,role:this.user(pictureQuestion.ai)}}),
@@ -693,6 +696,7 @@ class SocialStore {
     return {id, type:c.type, title:c.type === 'direct' ? members.find(m => m.number !== a).displayName : c.title,
       ownerNumber:c.owner, members, lastMessage:last ? this.message(last) : null, readThrough, unreadThrough, ...(cloudChat&&{cloudChat}),
       ...(announcement&&{announcement}),
+      ...(c.type==='group'&&members.some(m=>m.number===a&&m.kind==='human')&&{canInviteFriends:true}),
       ...(groupPin?.pinnedMessage&&{pinnedMessage:groupPin.pinnedMessage}),
       ...(groupPin?.revision&&c.owner===a&&{groupPinRevision:groupPin.revision}),
       ...(c.friendRemoved&&{friendRemoved:true}),

@@ -5,6 +5,7 @@ const {commentPage,commentsRoute}=require('./feed-comments.cjs');
 const {chatFeedbackReview} = require('./chat-feedback-review.cjs');
 const {groupAnnouncement}=require('./group-announcement.cjs');
 const {groupOwnerTransfer}=require('./group-owner-transfer.cjs');
+const {groupInvitation,invitationCard}=require('./group-private-invitation.cjs');
 
 const http = require('node:http');
 const fs = require('node:fs/promises');
@@ -168,6 +169,10 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     return {report:store.reportFriendPost(a,id,body.reason)};
   if (root === 'friend-requests' && parts.length === 3 && method === 'POST' && ['accept','decline'].includes(action))
     return store.decide(a,id,action === 'accept');
+  if(root==='groups'&&parts.length===3&&action==='member-invitations'&&['GET','POST'].includes(method))
+    return groupInvitation(store,a,id,method,body,params);
+  if(root==='conversations'&&parts.length===5&&action==='messages'&&sub==='group-invitation'&&/^[1-9]\d*$/.test(msg)&&['GET','POST'].includes(method))
+    return invitationCard(store,a,id,Number(msg),method,body,params);
   if(root==='groups'&&parts.length===3&&action==='owner-transfer'&&['GET','POST'].includes(method))
     return groupOwnerTransfer(store,a,id,method,body,params);
   if(root==='groups'&&parts.length===3&&action==='pinned-message'&&method==='POST')

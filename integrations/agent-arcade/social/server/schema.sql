@@ -124,6 +124,16 @@ CREATE TABLE IF NOT EXISTS chats (
   first_user TEXT REFERENCES users, second_user TEXT REFERENCES users, created TEXT NOT NULL,
   UNIQUE(first_user,second_user)
 );
+CREATE TABLE IF NOT EXISTS group_private_invitations (
+  message INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+  group_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+  sender TEXT NOT NULL REFERENCES users(number), recipient TEXT NOT NULL REFERENCES users(number),
+  nonce TEXT NOT NULL, intent TEXT NOT NULL, group_revision TEXT NOT NULL,
+  sender_revision TEXT NOT NULL, recipient_revision TEXT NOT NULL, joined_revision TEXT,
+  state TEXT NOT NULL CHECK(state IN ('pending','accepted','declined','cancelled','expired')),
+  UNIQUE(sender,nonce)
+);
+CREATE INDEX IF NOT EXISTS group_private_pending ON group_private_invitations(group_id,recipient,sender) WHERE state='pending';
 CREATE TABLE IF NOT EXISTS group_owner_transfers (
   id INTEGER PRIMARY KEY,
   chat TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
@@ -235,6 +245,9 @@ CREATE TABLE IF NOT EXISTS saved_stickers (
   UNIQUE(account,message)
 );
 CREATE INDEX IF NOT EXISTS saved_stickers_account ON saved_stickers(account);
+CREATE TRIGGER IF NOT EXISTS expire_group_invites_on_join AFTER INSERT ON members BEGIN
+  UPDATE group_private_invitations SET state='expired' WHERE group_id=NEW.chat AND recipient=NEW.account AND state='pending';
+END;
 CREATE TABLE IF NOT EXISTS group_pinned_messages (
   chat TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
   message INTEGER REFERENCES messages(id) ON DELETE SET NULL,
