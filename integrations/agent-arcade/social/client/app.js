@@ -296,13 +296,14 @@ function textError(error) {
   if (error.status === 429) return '操作太频繁，请稍后再试。';
   return error.status === 400 ? '请检查填写内容后重试。' : '服务暂时不可用，请稍后再试。';
 }
-async function api(route, body, {session = true, expectedAccount, image, voice, fileUpload, timeoutMs=12000} = {}) {
+async function api(route, body, {session = true, expectedAccount, image, voice, fileUpload, fileBatch, timeoutMs=12000} = {}) {
   const epoch = generation;
   const attachment = image || voice || fileUpload;
   const formData = body instanceof FormData;
   const response = await fetch('./api/v1' + route, {
     method:body === undefined ? 'GET' : 'POST',
     headers:{'X-Social-Claude-UI':'1','X-Social-AI-Friend-Roles':'1',...(expectedAccount && {'X-Social-Account':expectedAccount}),
+      ...(fileBatch&&{'X-Social-Client-Id':fileBatch.clientId,'X-Social-Member-Revision':fileBatch.revision}),
       ...(body !== undefined && !formData && {'Content-Type':attachment?.mime||'application/json',
       ...(attachment && {'X-Social-Client-Id':attachment.clientId}),
       ...(attachment?.revision && {'X-Social-Member-Revision':attachment.revision}),
@@ -1919,6 +1920,12 @@ function renderHistory(scroll) {
       save.href='./api/v1'+thread(message.conversationId)+'/messages/'+message.id+'/file/download?account='+encodeURIComponent(user.number);
       save.download=name;
       content.append(meta,el('strong',name,'chat-file-name'),el('small',fileSize(bytes),'minor'),save);
+      const batch=message.attachment.fileBatch;
+      if(batch){
+        const badge=el('small',fileDeliveryLabel(batch),'minor file-delivery-count');
+        badge.dataset.fileDelivery=message.id;
+        content.append(badge);
+      }
     }else if(message.attachment?.type==='voice'&&!message.removed){
       let control=voiceButtons.get(message.id);
       if(!control){
@@ -2285,7 +2292,58 @@ function removeUnavailableDirectFiles(){
   if(removed&&!list.childElementCount)
     dialog.querySelector('[data-direct-file-status]').textContent='此页已无可查看的文件。';
 }
+function fileDeliveryLabel(batch){
+  const position='本批原发 '+batch.total+' 份 · 第 '+batch.index+' 份';
+  return Number.isInteger(batch.available)&&batch.available<batch.total?
+    position+' · 目前可用 '+batch.available+' 份':position;
+}
+const fileBatchRefreshes=new Map();
+// The removal feed contains message IDs. Refresh only affected batches in the loaded history.
+function refreshRemovedFileBatches(deleted){
+  if(!deleted.length||conversation?.type!=='direct')return;
+  const loaded=()=>[...messages,...(historyContext?.messages??[])];
+  const known=new Map(loaded().map(row=>[row.id,row])),affected=new Set();
+  let unknown=false;
+  for(const id of deleted){
+    const row=known.get(id);
+    if(!row)unknown=true;
+    else if(row.attachment?.fileBatch)affected.add(row.attachment.fileBatch.id);
+  }
+  const anchors=new Map();
+  for(const row of known.values()){
+    const batch=row.attachment?.fileBatch;
+    if(batch&&!deleted.includes(row.id)&&(unknown||affected.has(batch.id)))anchors.set(batch.id,row.id);
+  }
+  const account=user.number,id=chat,visit=chatVisit,epoch=generation,revision=membershipRevision;
+  const current=()=>user?.number===account&&generation===epoch&&chatVisit===visit&&membershipRevision===revision;
+  function paint(batchId,available){
+    for(const row of loaded()){
+      const b=row.attachment?.fileBatch;
+      if(b?.id!==batchId)continue;
+      b.available=available;
+      const badge=historyView.querySelector('[data-file-delivery="'+row.id+'"]');
+      if(badge)badge.textContent=fileDeliveryLabel(b);
+    }
+  }
+  for(const [batchId,anchor] of anchors){
+    const token=Symbol();
+    fileBatchRefreshes.set(batchId,token);
+    paint(batchId,null);
+    const params=new URLSearchParams({account,around:anchor});
+    void api(thread(id)+'/history-search?'+params,undefined,{expectedAccount:account}).then(page=>{
+      if(!current()||fileBatchRefreshes.get(batchId)!==token||page.membershipRevision!==revision||page.historyFloor!==historyFloor)return;
+      const batch=page.messages.find(row=>row.id===anchor)?.attachment?.fileBatch;
+      if(batch?.id===batchId&&Number.isInteger(batch.available))paint(batchId,batch.available);
+    }).catch(()=>{}).finally(()=>{ // Keep the historical count if the authorized read failed.
+      if(fileBatchRefreshes.get(batchId)===token)fileBatchRefreshes.delete(batchId);
+    });
+  }
+}
 function merge(rows,scroll,removedIds=[],intoContext=false,recalledIds=[]){
+  if(removedIds.length||rows.some(row=>row.removed)){
+    const deleted=[...new Set([...removedIds,...rows.filter(row=>row.removed).map(row=>row.id)])].filter(id=>!removedMessages.has(id));
+    refreshRemovedFileBatches(deleted);
+  }
   for(const id of removedIds)removedMessages.add(id);
   for(const id of recalledIds)recalledMessages.add(id);
   for(const row of rows){
@@ -3370,7 +3428,76 @@ function fileSize(bytes){
   return bytes.toLocaleString()+' 字节';
 }
 $('#attach-file')?.addEventListener('click',()=>fileDialog());
+function canGroupDirectFiles(){
+  return user?.kind==='human'&&conversation?.type==='direct'&&canAttach(conversation)&&Boolean(membershipRevision);
+}
+function directFilesDialog(dropped=[]){
+  const id=chat,account=user.number,visit=chatVisit,epoch=generation,revision=membershipRevision;
+  const peer=conversation.members.find(person=>person.number!==account);
+  const recipient=el('p','发送给 '+peer.displayName+' · '+peer.number,'minor');
+  const picker=el('label','选择文件（可多选）'),input=el('input');
+  input.type='file';input.multiple=true;picker.append(input);
+  const reselect=button('重新选文件',()=>input.click(),'outline');
+  const list=el('ol',null,'file-delivery-list'),status=el('p',null,'minor');
+  status.setAttribute('role','status');
+  const actions=el('div',null,'actions');
+  const cancel=button('取消',closeDialog),send=button('发送文件',submit,'primary');
+  actions.append(cancel,send);
+  const scope=openDialog('发送文件',[recipient,picker,list,reselect,status,actions],id);
+  const current=()=>scope===dialogGeneration&&generation===epoch&&chatVisit===visit&&chat===id&&user?.number===account;
+  let selected=Array.from(dropped),clientId=clientNonce(),busy=false,uncertain=false;
+  function paint(){
+    list.replaceChildren();
+    for(const [index,file] of selected.entries()){
+      const row=el('li'),details=el('div');
+      details.append(el('strong',file.name,'chat-file-name'),el('small',fileSize(file.size),'minor'));
+      const remove=button('移除',()=>{
+        selected.splice(index,1);clientId=clientNonce();$('#dialog-error').textContent='';paint();
+        (list.children[Math.min(index,list.children.length-1)]?.querySelector('button')??input).focus();
+      },'text-button');
+      remove.setAttribute('aria-label','移除 '+file.name);remove.disabled=busy||uncertain;
+      row.append(details,remove);list.append(row);
+    }
+    const bytes=selected.reduce((sum,file)=>sum+file.size,0);
+    const invalid=selected.length>8?'每批最多 8 份，请移除多选的文件。':
+      selected.some(file=>file.size>16*1024*1024)?'每份最多 16 MiB，请移除超限文件。':
+      bytes>32*1024*1024?'合计超过 32 MiB，请移除部分文件。':'';
+    status.textContent=invalid||(selected.length?'已选 '+selected.length+' 份 · '+fileSize(bytes):'每批最多 8 份，每份 16 MiB，合计 32 MiB。');
+    picker.hidden=Boolean(selected.length);reselect.hidden=!selected.length;
+    send.disabled=busy||!selected.length||Boolean(invalid);reselect.disabled=input.disabled=busy||uncertain;
+    send.textContent=busy?'正在发送…':uncertain?'重试原文件':selected.length>1?'确认发送 '+selected.length+' 份':'发送文件';
+    cancel.disabled=busy;cancel.textContent=uncertain?'关闭':'取消';
+  }
+  input.addEventListener('change',()=>{
+    if(input.files.length){selected=Array.from(input.files);clientId=clientNonce();input.value='';$('#dialog-error').textContent='';paint();}
+  });
+  async function submit(){
+    if(!current()||send.disabled||busy)return;
+    if(!canGroupDirectFiles()||membershipRevision!==revision){$('#dialog-error').textContent=textError(Error('file_session'));return;}
+    busy=true;paint();
+    try{
+      let rows;
+      if(selected.length===1){
+        const file=selected[0];
+        const result=await api(thread(id)+'/files',file,{expectedAccount:account,
+          fileUpload:{name:file.name,clientId,revision,mime:'application/octet-stream'},timeoutMs:60000});
+        rows=[result.message];
+      }else{
+        const form=new FormData();
+        for(const file of selected)form.append('files',file,file.name);
+        ({messages:rows}=await api(thread(id)+'/file-batches',form,{expectedAccount:account,fileBatch:{clientId,revision},timeoutMs:60000}));
+      }
+      if(current()&&membershipRevision===revision&&canGroupDirectFiles()){merge(rows,'end');closeDialog();void sync();}
+    }catch(error){
+      if(!current())return;
+      uncertain=!error.status||error.status===200||error.status>=500;
+      $('#dialog-error').textContent=uncertain?'暂时无法确认是否送达。请重试原文件以核对这次交付。':textError(error);
+    }finally{busy=false;if(current())paint();}
+  }
+  paint();
+}
 function fileDialog(droppedFile){
+  if(canGroupDirectFiles())return directFilesDialog(droppedFile?[droppedFile]:[]);
   if(!canAttach(conversation))return;
   const id=chat, account=user.number, visit=chatVisit, epoch=generation, revision=membershipRevision;
   const label=el('label','选择文件（最多 16 MiB）'),input=el('input'),info=el('p',null,'minor');
@@ -3571,6 +3698,7 @@ document.addEventListener('drop',event=>{
   const files=event.dataTransfer.files, feedback=$('#send-error');
   if(!files.length)return;
   if(files.length>1){
+    if(canGroupDirectFiles()){feedback.textContent='';directFilesDialog(Array.from(files));return;}
     feedback.textContent='一次只能拖入一个附件，请分开拖入。';
     return;
   }
