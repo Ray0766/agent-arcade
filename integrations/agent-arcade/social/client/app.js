@@ -1904,6 +1904,8 @@ function renderHistory(scroll) {
       if(mine&&canUseMessageRecall())
         notice.append(button('重新编辑',()=>void editRecalledMessage(message)));
       content.append(meta,notice);
+    }else if(message.groupInvitation&&!message.removed){
+      content.append(meta,groupInvitationCard(message,true));
     }else if(message.attachment?.type==='image'&&!message.removed){
       let open=imageButtons.get(message.id);
       if(!open){
@@ -2089,7 +2091,7 @@ function showMessageActions(id,control){
   const reply=$('#reply-message');
   if(reply)reply.hidden=messageBox.readOnly||sending.has(chat)||!$('#reply-target');
   $('#copy-message').hidden=!!row.attachment;
-  $('#recall-message').hidden=!canUseMessageRecall()||row.sender.number!==user.number||
+  $('#recall-message').hidden=Boolean(row.groupInvitation)||!canUseMessageRecall()||row.sender.number!==user.number||
     !row.text.trim()||!!(row.attachment||row.task||row.imageQuestion);
   const favorite=$('#save-message-sticker');
   favorite.hidden=row.attachment?.type!=='image';
@@ -2355,6 +2357,7 @@ async function syncHistory(loadOlder=false) {
     }else historyAfter=Math.max(historyAfter,data.messages.at(-1)?.id??0);
     const nearEnd=historyView.scrollHeight-historyView.scrollTop-historyView.clientHeight<100;
     merge(data.messages,loadOlder?'prepend':nearEnd?'end':'keep',data.moderation?.removedIds,loadOlder&&!!context,data.moderation?.recalledIds);
+    refreshGroupInvitationCards();
     if(reactionAtStart===reactionMutation)applyReactionUpdates(data.reactionUpdates);
     if(!loadOlder&&nearEnd)void acknowledgeRead();
     return true;
@@ -4210,29 +4213,139 @@ function showRequests() {
   paint();
   void perform(async()=>updatePreferences(await api('/ai-friend-preferences')),null,scope);
 }
-function showMemberPicker(group) {
+function invitationError(error){
+  if(error.message==='invitation_changed'||error.status===409)return '邀请状态或好友关系已变化，请核对最新状态。';
+  if(error.status===403||error.status===404)return '这张邀请已不可用。';
+  return textError(error);
+}
+async function reviewGroupInvitation(group,number,pickerScope){
+  const context=groupMessageContext();
+  if(!context||context.id!==group.id||dialogGeneration!==pickerScope)return;
+  const route='/groups/'+encodeURIComponent(group.id)+'/member-invitations';
+  const params=new URLSearchParams({account:context.account,membershipRevision:context.revision,number});
+  const preview=await api(route+'?'+params,undefined,{expectedAccount:context.account});
+  if(!context.current()||dialogGeneration!==pickerScope)return;
+  const body={expectedAccount:context.account,membershipRevision:context.revision,number:preview.target.number,
+    directId:preview.directId,directRevision:preview.directRevision,expectedTitle:preview.group.title,clientId:clientNonce()};
+  const details=el('div',null,'group-invitation-review');
+  details.append(el('strong',preview.group.title),el('p','收件人 · '+preview.target.displayName),el('span',preview.target.number,'minor'));
+  const actions=el('div',null,'actions'),back=button('取消',closeDialog);
+  const send=button('发送邀请',async()=>{
+    if(send.disabled||!context.current()||dialogGeneration!==scope)return;
+    send.disabled=true;
+    try{
+      await api(route,body,{expectedAccount:context.account});
+      if(!context.current()||dialogGeneration!==scope)return;
+      closeDialog();await goChat(preview.directId,false,context.account);
+    }catch(error){
+      if(!context.current()||dialogGeneration!==scope)return;
+      $('#dialog-error').textContent=invitationError(error);
+      send.disabled=Boolean(error.status&&error.status<500);
+    }
+  },'primary');
+  actions.append(back,send);
+  const scope=openDialog('发到好友私聊？',[details,el('p','对方收到后，可以自行加入或婉拒。'),actions],group.id);
+  back.focus();
+}
+const invitationReaders=new WeakMap();
+function refreshGroupInvitationCards(){
+  const viewport=historyView.getBoundingClientRect();
+  for(const card of historyView.querySelectorAll('[data-group-invitation]')){
+    const r=card.getBoundingClientRect();
+    if(r.height&&r.top<viewport.bottom&&r.bottom>viewport.top)invitationReaders.get(card)?.();
+  }
+}
+function groupInvitationCard(message,interactive){
+  const account=user.number,id=chat,visit=chatVisit,revision=membershipRevision,epoch=generation;
+  const route=thread(id)+'/messages/'+message.id+'/group-invitation';
+  const card=el('section',null,'group-invitation-card'),title=el('strong','入群邀请'),status=el('p','正在读取…','minor');
+  const actions=el('div',null,'actions'),feedback=el('p',null,'minor');
+  feedback.setAttribute('role','status');feedback.hidden=true;
+  card.dataset.groupInvitation=message.id;card.append(el('small','入群邀请','minor'),title,status,actions,feedback);
+  const current=()=>card.isConnected&&user?.number===account&&epoch===generation&&chatVisit===visit&&
+    chat===id&&membershipRevision===revision&&!removedMessages.has(message.id);
+  const get=()=>api(route+'?'+new URLSearchParams({account,membershipRevision:revision}),undefined,{expectedAccount:account});
+  let sequence=0,reading=false,writing=false,painted;
+  function paint(view){
+    const key=JSON.stringify(view);
+    if(key===painted)return;
+    painted=key;actions.replaceChildren();
+    title.textContent=view.group?.title||(view.state==='expired'?'邀请已失效':'好友入群邀请');
+    status.textContent=({pending:message.sender.number===account?'等待好友决定':'好友邀请你加入这个群',
+      accepted:'已加入',declined:'已婉拒',cancelled:'已撤销',expired:'这张邀请已不可用'})[view.state]||'这张邀请已不可用';
+    if(!interactive)return;
+    if(view.canAccept)actions.append(button('加入群聊',()=>decide('accept'),'primary'));
+    if(view.canDecline)actions.append(button('婉拒',()=>decide('decline')));
+    if(view.canCancel)actions.append(button('撤销邀请',()=>decide('cancel')));
+    if(view.canEnter&&view.group)actions.append(button('进入群聊',()=>decide('enter'),'primary'));
+  }
+  function fail(error){
+    feedback.hidden=false;feedback.textContent=invitationError(error);
+    if([403,404,409].includes(error.status))paint({state:'expired'});
+  }
+  async function refresh(){
+    if(!current()||reading||writing)return;
+    reading=true;
+    const turn=++sequence;
+    try{
+      const view=await get();
+      if(current()&&turn===sequence){paint(view);feedback.hidden=true;}
+    }catch(error){if(current()&&turn===sequence)fail(error);}
+    finally{reading=false;}
+  }
+  async function decide(action){
+    if(writing||!current())return;
+    writing=true;++sequence;
+    for(const control of actions.children)control.disabled=true;
+    try{
+      const view=action==='enter'?await get():await api(route,
+        {expectedAccount:account,membershipRevision:revision,action},{expectedAccount:account});
+      if(!current())return;
+      paint(view);feedback.hidden=true;
+      if(action==='enter'&&view.canEnter&&view.group)await goChat(view.group.id,false,account);
+    }catch(error){
+      if(!current())return;
+      fail(error);
+      if(error.message==='invitation_changed'){
+        try{const view=await get();if(current())paint(view);}catch(next){if(current())fail(next);}
+      }
+    }finally{writing=false;if(current())for(const control of actions.children)control.disabled=false;}
+  }
+  invitationReaders.set(card,refresh);
+  requestAnimationFrame(()=>{
+    if(current()&&card.getBoundingClientRect().bottom>historyView.getBoundingClientRect().top&&
+      card.getBoundingClientRect().top<historyView.getBoundingClientRect().bottom)void refresh();
+  });
+  return card;
+}
+function showMemberPicker(group,{invite=false}={}) {
+  const pickerTitle=invite?'邀请好友入群':group?'添加群成员':'发起群聊';
   const excluded=new Set(group?.members.map(person=>person.number)||[]);
   const eligible=friends.filter(person=>person.kind==='human'&&!excluded.has(person.number));
   if(!eligible.length) {
-    openDialog(group?'添加群成员':'发起群聊',[empty(group?'没有可以添加的好友。':'先在通讯录添加一位好友。',button('添加朋友',showSearch))],group?.id);
+    openDialog(pickerTitle,[empty(group?'没有可以添加的好友。':'先在通讯录添加一位好友。',button('添加朋友',showSearch))],group?.id);
     return;
   }
   const form=el('form'), pick=el('div');
   if(!group) form.append(field('群名称','title',80).node);
   for(const person of eligible) {
     const label=el('label',null,'choice'), box=el('input');
-    box.type='checkbox';box.name='member';box.value=person.number;
+    box.type=invite?'radio':'checkbox';box.name='member';box.value=person.number;
     label.append(box,el('span',person.displayName+'（'+person.number+'）'));
     pick.append(label);
   }
-  const submit=el('button',group?'添加成员':'创建群聊','primary');submit.type='submit';submit.disabled=true;
+  const submit=el('button',invite?'核对邀请':group?'添加成员':'创建群聊','primary');submit.type='submit';submit.disabled=true;
   form.append(pick,submit);
-  const scope=openDialog(group?'添加群成员':'发起群聊',[form],group?.id);
+  const scope=openDialog(pickerTitle,[form],group?.id);
   form.addEventListener('change',()=>{submit.disabled=!form.querySelector(':checked');});
   form.addEventListener('submit',event=>{
     event.preventDefault();
     const formData=new FormData(form), memberNumbers=formData.getAll('member');
     if(!memberNumbers.length)return;
+    if(invite){
+      void perform(()=>reviewGroupInvitation(group,memberNumbers[0],scope),submit,scope);
+      return;
+    }
     const route=group?'/groups/'+encodeURIComponent(group.id)+'/members':'/groups';
     const body=group?{memberNumbers}:{memberNumbers,title:String(formData.get('title')).trim()};
     void perform(async()=>{
@@ -4768,6 +4881,7 @@ function showGroupMembers(group,{mentionOnly=false}={}) {
     }
     list.append(card);
   }
+  if(group.canInviteFriends===true)actions.append(button('邀请好友入群',()=>showMemberPicker(group,{invite:true})));
   actions.append(button('添加成员',()=>showMemberPicker(group),'primary'),
     button('群内 AI',()=>showGroupAi(group)));
   if(group.ownerNumber!==user.number) actions.append(button('退出群聊',()=>confirmLeaveGroup(group)));
