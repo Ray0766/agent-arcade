@@ -66,6 +66,7 @@ function legacyConversation(conversation) {
     members:conversation.members.map(member=>member.number===AI_JU_NUMBER?
       {...member,displayName:member.displayName+'（'+hint+'）'}:member)};
 }
+const roleBookmarks=require('./role-voice-bookmarks.cjs');
 const bothousePairing = require('./bothouse/pairing.cjs');
 function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proactive,aiFriends,appointments,web,personal,bothouse,workOrders) {
   const {method, parts:[root,id,action,msg,sub], parts, claudeUi, friendRolesUi} = route;
@@ -85,18 +86,19 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     case 'GET me': return {user:store.profile(a)};
     case 'GET message-bookmarks':
       if(params.get('account')!==a)fail(409,'bookmark_session','账号已切换，请重新打开收藏夹');
-      return store.messageBookmarkPage(a,params.get('before'),params.get('q'),params.get('id'),params.get('type'),params.get('chat'));
+      return store.messageBookmarkPage(a,params.get('before'),params.get('q'),params.get('id'),params.get('type'),params.get('chat'),route.voiceBookmarks);
+    case 'GET message-bookmarks/role-voices': return {ids:route.voiceBookmarks};
     case 'GET message-bookmarks/sources':
       if(params.get('account')!==a)fail(409,'bookmark_session','账号已切换，请重新打开收藏夹');
-      return store.messageBookmarkSources(a);
+      return store.messageBookmarkSources(a,route.voiceBookmarks);
     case 'POST message-bookmarks/save':
       if(body.expectedAccount!==a)fail(409,'bookmark_session','账号已切换，请重新打开收藏夹');
       if(typeof body.chat!=='string'||!Number.isSafeInteger(body.message)||body.message<1)
         fail(400,'bookmark_type','请选择一条聊天消息');
-      return store.saveMessageBookmark(a,body.chat,body.message);
+      return store.saveMessageBookmark(a,body.chat,body.message,route.voiceGrant);
     case 'POST message-bookmarks/note':
       if(body.expectedAccount!==a)fail(409,'bookmark_session','账号已切换，请重新打开收藏夹');
-      return store.writeMessageBookmarkNote(a,body.id,body.note);
+      return store.writeMessageBookmarkNote(a,body.id,body.note,route.voiceBookmarks);
     case 'POST message-bookmarks/remove':
       if(body.expectedAccount!==a)fail(409,'bookmark_session','账号已切换，请重新打开收藏夹');
       if(!Number.isSafeInteger(body.id)||body.id<1)fail(400,'bookmark_type','请选择一条收藏');
@@ -500,6 +502,8 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
           parts.length===5&&/^[1-9]\d*$/u.test(message)) {
         const account=current(store,req);
         if(req.headers['x-social-account']!==account)fail(409,'voice_session','账号已切换，请重新打开会话');
+        await roleBookmarks.sourceGrant(store,bothouse,account,chat,Number(message));
+        if(current(store,req)!==account)fail(409,'voice_session','账号已切换，请重新打开会话');
         const file=store.messageVoice(account,chat,message);
         res.setHeader('Content-Type','audio/wav');
         res.setHeader('Content-Length',file.bytes.byteLength);
@@ -717,7 +721,21 @@ function createServer(store,{publicOrigin,client = path.join(__dirname,'../clien
         const preparedTask=req.method==='POST'&&collection==='conversations'&&action==='messages'&&parts.length===3
           ? await workOrders.prepare(account,chat,body):undefined;
         if(preparedTask&&current(store,req)!==account)fail(409,'message_session','账号已切换，请重新打开会话');
-        const handle = () => dispatch(store,account,{method:req.method,parts,claudeUi,preparedTask,friendRolesUi:req.headers['x-social-ai-friend-roles']==='1'},body,url.searchParams,build,ai,aiGroup,aiFeed,proactive,aiFriends,appointments,web,personal,bothouse,workOrders);
+        let voiceGrant,voiceBookmarks;
+        if(collection==='message-bookmarks'){
+          if((req.method==='GET'?url.searchParams.get('account'):body.expectedAccount)!==account)
+            fail(409,'bookmark_session','账号已切换，请重新打开收藏夹');
+          if(chat==='save'||chat==='status'){
+            const sourceChat=req.method==='POST'?body.chat:url.searchParams.get('chat');
+            const sourceId=req.method==='POST'?body.message:Number(url.searchParams.get('message'));
+            if(typeof sourceChat==='string'&&Number.isSafeInteger(sourceId))
+              voiceGrant=await roleBookmarks.sourceGrant(store,bothouse,account,sourceChat,sourceId);
+          }else if(!chat||chat==='sources'||chat==='note'||chat==='role-voices'){
+            voiceBookmarks=await roleBookmarks.visibleBookmarks(store,bothouse,account);
+          }
+          if(current(store,req)!==account)fail(409,'bookmark_session','账号已切换，请重新打开收藏夹');
+        }
+        const handle = () => dispatch(store,account,{method:req.method,parts,claudeUi,preparedTask,voiceGrant,voiceBookmarks,friendRolesUi:req.headers['x-social-ai-friend-roles']==='1'},body,url.searchParams,build,ai,aiGroup,aiFeed,proactive,aiFriends,appointments,web,personal,bothouse,workOrders);
         result = req.method === 'POST' ? store.transaction(handle) : handle();
         if(result.cancelWebChat){
           web.cancel(result.cancelWebChat);
