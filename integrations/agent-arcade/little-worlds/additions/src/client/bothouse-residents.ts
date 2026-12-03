@@ -668,7 +668,7 @@ export class BothouseResidents {
     const language = zh() ? 1 : 0;
     return this.publicRoster.filter(role=>role.id!==this.hideSeek.activeId).map(({ id, displayName, activity }) => {
       const motion = this.figures.get(id)?.motion;
-      const activityLabel = activity === 'working' || activity === 'idle' ? actions[activity][language] : undefined;
+      const activityLabel = actions[activity][language];
       return { id, name: displayName, pose: motion?.valid ? motion.pose : null, activityLabel, status:actions[activity][language] };
     });
   }
@@ -749,9 +749,10 @@ export class BothouseResidents {
         !this.hasCurrentFriendVisit(world, epoch) ||
         this.figures.get(reading.figure.role.id) !== reading.figure || !reading.figure.motion.valid) return 'left';
     if (reading.figure.role.activity === 'working') return 'working';
-    if (reading.figure.role.activity !== 'idle' ||
-        distance(viewer.toArray() as Vec3, reading.figure.motion.pose.position, world.baseRadius)>GREETING_REACH) return 'left';
-    return 'reading';
+    if (distance(viewer.toArray() as Vec3, reading.figure.motion.pose.position, world.baseRadius)>GREETING_REACH) return 'left';
+    if (reading.figure.role.activity === 'thinking' &&
+        this.publicRoster.some(role=>role.id===reading.figure.role.id&&role.activity==='thinking')) return 'thinking';
+    return reading.figure.role.activity === 'idle' ? 'reading' : 'left';
   }
   endCourtyardReading() {
     this.courtyardReading?.figure.putAwayReadingBook();

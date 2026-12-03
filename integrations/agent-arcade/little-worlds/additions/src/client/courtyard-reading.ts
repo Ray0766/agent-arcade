@@ -5,7 +5,7 @@ import type { CourtyardIllustration } from './courtyard-book-illustration.ts';
 import './courtyard-reading.css';
 
 type Resident = Pick<NearbyResidentAction, 'id' | 'name'>;
-type ReadingStatus = 'reading' | 'working' | 'left';
+type ReadingStatus = 'reading' | 'working' | 'thinking' | 'left';
 export type ReadingReplyAction = 'status'|'dock'|'fold'|'open'|'read';
 export type ReadingReplyState = {state:'none'|'folded'|'ready'|'done'; planetName?:string};
 export type ReadingReplyPhase = 'fold'|'letter'|'point';
@@ -226,6 +226,8 @@ export class CourtyardReading {
     if (status === 'reading') return;
     const { name } = this.reader;
     this.close();
+    if (status === 'thinking') this.actions.notice(this.zh
+      ? name + '正在思考，先读到这里。稍后可以再约。' : name + ' is thinking. You can ask to read together again later.');
     if (status === 'working') this.actions.notice(this.zh
       ? name + '要先忙工作，今天读到这里。' : name + ' has work to do. You stop here for now.');
   }
