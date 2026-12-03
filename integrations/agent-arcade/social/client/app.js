@@ -1406,6 +1406,7 @@ function showChatHeader() {
   }
   $('#group-poll-create').hidden=meta.type!=='group'||user.kind!=='human';
   $('#group-event-create').hidden=$('#group-poll-create').hidden;
+  if($('#group-availability-create'))$('#group-availability-create').hidden=$('#group-poll-create').hidden;
   $('#members').hidden=meta.type!=='group';
   $('#ai-cloud').hidden=legacyPersonal?!cloud?.enabled:!cloud&&!awaitingAiConsent;
   if(personalAiProfileButton)personalAiProfileButton.hidden=meta.personalAiOwner!==true;
@@ -4550,7 +4551,7 @@ function eventInstant(wall,timeZone){
     if(eventWallMinute(instant,timeZone)===wall)return instant.toISOString();
   }
 }
-function openGroupEventForm(message,{sourcePoll}={}){
+function openGroupEventForm(message,{sourcePoll,sourceSlot}={}){
   const context=groupMessageContext();
   const event=message?.event;
   if(!context||(message&&(!event?.canEdit||message.conversationId!==context.id)))return;
@@ -4559,7 +4560,7 @@ function openGroupEventForm(message,{sourcePoll}={}){
   const title=field('活动名称','title');
   const starts=field('集合时间','startsAt');
   starts.input.type='datetime-local';
-  const timeZone=event?.timeZone??deviceTimeZone();
+  const timeZone=sourceSlot?.timeZone??event?.timeZone??deviceTimeZone();
   starts.node.append(el('small','集合地时区 · '+timeZone,'group-event-zone'));
   const location=field('集合地点','location');
   const originalMinute=event?eventWallMinute(new Date(event.startsAt),timeZone):'';
@@ -4569,7 +4570,12 @@ function openGroupEventForm(message,{sourcePoll}={}){
     location.input.value=event.location;
   }
   const pollResult=sourcePoll&&el('fieldset',null,'group-event-source');
-  if(pollResult){
+  if(sourceSlot){
+    title.input.value=Array.from(sourcePoll.poll.question).length<=80?sourcePoll.poll.question:'';
+    starts.input.value=eventWallMinute(new Date(sourceSlot.startsAt),timeZone);
+    pollResult.append(el('legend','约时间结果'),el('strong',sourcePoll.poll.question),
+      el('p',availabilitySlotLabel(sourceSlot)+' · '+sourceSlot.count+' 人能来。填写地点后可发布活动。','minor'));
+  }else if(pollResult){
     const {poll}=sourcePoll;
     const maxVotes=Math.max(...poll.options.map(option=>option.count));
     const tied=maxVotes>0&&poll.options.filter(option=>option.count===maxVotes).length>1;
@@ -4601,7 +4607,7 @@ function openGroupEventForm(message,{sourcePoll}={}){
   let busy=false,prepared,stale=false;
   const inputs=[title.input,starts.input,location.input];
   function paint(){
-    for(const input of inputs)input.readOnly=stale||busy||Boolean(prepared)||(input===title.input&&Boolean(event));
+    for(const input of inputs)input.readOnly=stale||busy||Boolean(prepared)||(input===title.input&&Boolean(event))||(input===starts.input&&Boolean(sourceSlot));
     send.disabled=busy||stale;
     if(pollResult)pollResult.disabled=busy||stale||Boolean(prepared);
     cancel.disabled=busy;
@@ -4618,13 +4624,13 @@ function openGroupEventForm(message,{sourcePoll}={}){
     if(!prepared){
       const name=title.input.value.trim(),place=location.input.value.trim();
       const wall=starts.input.value;
-      const instant=event&&wall===originalMinute?event.startsAt:eventInstant(wall,timeZone);
+      const instant=sourceSlot?.startsAt??(event&&wall===originalMinute?event.startsAt:eventInstant(wall,timeZone));
       if(!name||!place||Array.from(name).length>80||Array.from(place).length>160||!instant){
         feedback.textContent=groupEventError(Error('event_invalid'));
         return;
       }
       prepared={...(event?{expectedRevision:event.editRevision}:{title:name}),
-        ...(sourcePoll&&{sourcePollMessageId:sourcePoll.id}),
+        ...(sourcePoll&&{sourcePollMessageId:sourcePoll.id}),...(sourceSlot&&{sourcePollOptionId:sourceSlot.id}),
         startsAt:instant,timeZone,location:place,
         expectedAccount:context.account,membershipRevision:context.revision,clientId:clientNonce()};
     }
@@ -4682,7 +4688,100 @@ function applyPollUpdates(updates){
   if(historyContext)historyContext.messages=update(historyContext.messages);
   return visibleHistory().some((row,index)=>row!==before[index]);
 }
+function availabilitySlotLabel(slot){
+  const date=groupEventDate(slot);
+  return date.detail.split(' · ')[0]+' '+date.main;
+}
+
+function answerAvailability(message,context){
+  const {poll}=message,form=el('form',null,'group-poll-form'),fields=el('fieldset',null,'availability-fields');
+  fields.append(el('legend',poll.question));
+  function checkbox(text,checked){
+    const input=el('input'),label=el('label');
+    input.type='checkbox';input.checked=checked;
+    label.append(input,el('span',text));
+    fields.append(label);
+    return input;
+  }
+  const options=poll.options.map(slot=>({id:slot.id,input:checkbox(availabilitySlotLabel(slot)+' · '+slot.timeZone,
+    Boolean(poll.myOptionIds?.includes(slot.id)))}));
+  const none=checkbox('这些时间都不行',poll.myOptionIds?.length===0);
+  const save=el('button','提交我的时间','primary');save.type='submit';
+  const cancel=button('取消',()=>{if(!busy)closeDialog();});
+  const actions=el('div',null,'actions');actions.append(cancel,save);
+  form.append(fields,actions);
+  const scope=openDialog('哪些时间能来？',[form],context.id);
+  dialogMessage={chatId:context.id,messageId:message.id};
+  let busy=false,closed=false,attempt;
+  const current=()=>context.current()&&dialogGeneration===scope;
+  const paint=()=>{
+    fields.disabled=closed||busy||Boolean(attempt);
+    cancel.disabled=busy;
+    save.disabled=closed||busy||!none.checked&&!options.some(item=>item.input.checked);
+    save.textContent=busy?'正在提交…':attempt?'重试提交':'提交我的时间';
+  };
+  fields.addEventListener('change',e=>{
+    if(e.target===none&&none.checked)for(const option of options)option.input.checked=false;
+    else if(e.target!==none&&e.target.checked)none.checked=false;
+    paint();
+  });
+  dialogDismiss=()=>{if(!busy)closeDialog();};
+  form.addEventListener('submit',async e=>{
+    e.preventDefault();
+    if(!current()||save.disabled)return;
+    attempt??={optionIds:options.filter(item=>item.input.checked).map(item=>item.id),...(none.checked&&{none:true}),
+      expectedAccount:context.account,membershipRevision:context.revision,clientId:clientNonce()};
+    busy=true;paint();
+    try{
+      const {poll:updated}=await api(thread(context.id)+'/messages/'+message.id+'/vote',attempt,{expectedAccount:context.account});
+      if(!context.current())return;
+      if(current())closeDialog();
+      if(applyPollUpdates({[message.id]:updated}))renderHistory('keep');
+      if(!dialog.open)historyView.querySelector('[data-poll-heading="'+message.id+'"]')?.focus({preventScroll:true});
+      void sync();
+    }catch(error){
+      if(!current())return;
+      $('#dialog-error').textContent=groupPollError(error);
+      if(error.status&&error.status<500){attempt=undefined;void sync();}
+      if(error.message==='poll_closed'){closed=true;save.hidden=true;}
+    }finally{busy=false;if(current())paint();}
+  });
+  paint();
+  options[0].input.focus();
+}
+
+function availabilityCard(message,context){
+  const {poll}=message,card=el('section',null,'group-poll-card'),heading=el('h3',poll.question);
+  heading.dataset.pollHeading=message.id;heading.tabIndex=-1;
+  const stage=el('div',null,'group-poll-stage');
+  stage.append(el('small',poll.closed?'约时间 · 已结束':'约时间','minor'),el('strong',poll.responded+' 人已答'));
+  card.append(stage,heading);
+  const zones=[...new Set(poll.options.map(slot=>slot.timeZone))];
+  const label=slot=>availabilitySlotLabel(slot)+(zones.length>1?' · '+slot.timeZone:'');
+  for(const slot of poll.options){
+    const row=el('div',null,'group-poll-option');
+    row.append(el('span',label(slot)),el('strong',slot.count+' 人能来','group-poll-count'));
+    row.style.setProperty('--poll-share',(poll.responded?100*slot.count/poll.responded:0)+'%');
+    if(poll.myOptionIds?.includes(slot.id)){row.dataset.picked='';row.append(el('small','我能来','group-poll-own'));}
+    card.append(row);
+  }
+  if(zones.length===1)card.append(el('small','集合地时区 · '+zones[0],'minor'));
+  if(poll.myOptionIds?.length===0)card.append(el('small','你的答复：这些时间都不行','minor'));
+  if(context&&!poll.closed){
+    card.append(button(poll.myOptionIds===null?'填写我的时间':'修改我的时间',()=>answerAvailability(message,context),'primary group-poll-action'));
+    if(poll.canClose)card.append(button('结束征集',()=>confirmGroupPollClose(message),'outline group-poll-action'));
+  }
+  if(context&&poll.canSchedule){
+    card.append(el('small','选一个时段起草活动','minor'));
+    for(const slot of poll.options)card.append(button(label(slot),()=>{
+      if(context.current())openGroupEventForm(undefined,{sourcePoll:message,sourceSlot:slot});
+    },'outline'));
+  }
+  return card;
+}
+
 function groupPollCard(message){
+  if(message.poll.mode==='availability')return availabilityCard(message,groupMessageContext());
   const {poll}=message,state=pollVotes.get(message.id);
   const card=el('section',null,'group-poll-card');
   const title=el('h3',poll.question);
@@ -4757,9 +4856,10 @@ function confirmGroupPollClose(message){
   },'primary');
   const actions=el('div',null,'actions');
   actions.append(cancel,submit);
-  const scope=openDialog('结束投票？',[
+  const availability=message.poll.mode==='availability';
+  const scope=openDialog(availability?'结束征集？':'结束投票？',[
     el('strong',message.poll.question),
-    el('p','结束后，成员仍可查看最终票数，投票和改选将停止。'),
+    el('p',availability?'结束后群友仍可看结果，不能再改答。你可以选一个时间起草活动。':'结束后，成员仍可查看最终票数，投票和改选将停止。'),
     actions
   ],context.id);
   dialogMessage={chatId:context.id,messageId:message.id};
@@ -4794,20 +4894,25 @@ async function voteInGroupPoll(message,optionId){
     if(context.current()){state.busy=false;renderHistory('keep');}
   }
 }
-$('#group-poll-create').addEventListener('click',()=>{
+$('#group-poll-create').addEventListener('click',()=>createGroupPoll(false));
+$('#group-availability-create')?.addEventListener('click',()=>createGroupPoll(true));
+function createGroupPoll(availability){
   const context=groupMessageContext();
   if(!context)return;
   chatSettings.hidePopover();
   const form=el('form',null,'group-poll-form');
-  const question=field('投票题目','question',120);
-  question.input.placeholder='例如：周日在哪里碰面？';
+  const zone=deviceTimeZone();
+  const question=field(availability?'想约什么？':'投票题目','question',120);
+  question.input.placeholder=availability?'例如：哪晚能一起排练？':'例如：周日在哪里碰面？';
   const fields=el('div',null,'group-poll-fields');
-  const add=button('添加选项',()=>appendOption(true),'outline');
+  const add=button(availability?'添加时段':'添加选项',()=>appendOption(true),'outline');
   const send=el('button','发布投票','primary');send.type='submit';
   const cancel=button('取消',()=>{if(!busy)closeDialog();},'outline');
   const actions=el('div',null,'actions');actions.append(cancel,send);
-  form.append(question.node,fields,add,actions);
-  const scope=openDialog('发起投票',[form],context.id);
+  form.append(question.node);
+  if(availability)form.append(el('p','集合地时区 · '+zone,'minor'));
+  form.append(fields,add,actions);
+  const scope=openDialog(availability?'约时间':'发起投票',[form],context.id);
   const current=()=>context.current()&&dialogGeneration===scope;
   const feedback=$('#dialog-error');
   let options=[],prepared,busy=false;
@@ -4817,7 +4922,7 @@ $('#group-poll-create').addEventListener('click',()=>{
     const locked=busy||Boolean(prepared);
     question.input.readOnly=locked;
     for(const [index,option] of options.entries()){
-      option.label.textContent='选项 '+(index+1);
+      option.label.textContent=(availability?'候选时段 ':'选项 ')+(index+1);
       option.input.readOnly=locked;
       option.remove.hidden=options.length<=2;
       option.remove.disabled=locked;
@@ -4825,10 +4930,11 @@ $('#group-poll-create').addEventListener('click',()=>{
     }
     add.disabled=locked||options.length>=10;
     cancel.disabled=send.disabled=busy;
-    send.textContent=busy?'正在发布…':prepared?'重试发布':'发布投票';
+    send.textContent=busy?'正在发布…':prepared?'重试发布':availability?'发布征集':'发布投票';
   }
   function appendOption(focus=false){
-    const input=el('input');input.maxLength=60;
+    const input=el('input');
+    if(availability)input.type='datetime-local';else input.maxLength=60;
     const label=el('label');const title=el('span');
     label.append(title,input);
     const row=el('div',null,'group-poll-field');
@@ -4855,9 +4961,13 @@ $('#group-poll-create').addEventListener('click',()=>{
       const title=question.input.value.trim();
       const choices=options.map(option=>option.input.value.trim()).filter(Boolean);
       if(!title||choices.length<2||new Set(choices).size!==choices.length){
-        feedback.textContent=groupPollError(Error('poll_invalid'));return;
+        feedback.textContent=availability?'请填写主题和至少两个不同的日期时间。':groupPollError(Error('poll_invalid'));return;
       }
-      prepared={question:title,options:choices,expectedAccount:context.account,
+      const slots=availability?choices.map(wall=>({startsAt:eventInstant(wall,zone),timeZone:zone})):undefined;
+      if(slots?.some(slot=>!slot.startsAt)){
+        feedback.textContent='这个当地时刻不存在，请检查日期和时间。';return;
+      }
+      prepared={question:title,...(availability?{mode:'availability',slots}:{options:choices}),expectedAccount:context.account,
         membershipRevision:context.revision,clientId:clientNonce()};
     }
     busy=true;paintFields();
@@ -4877,7 +4987,7 @@ $('#group-poll-create').addEventListener('click',()=>{
       if(current())paintFields();
     }
   });
-});
+}
 
 function confirmRemoveMember(group, member) {
   const account=user?.number;
