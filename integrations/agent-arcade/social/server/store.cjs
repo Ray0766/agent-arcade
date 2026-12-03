@@ -914,9 +914,10 @@ class SocialStore {
       WHERE m.chat=? AND m.id>viewer.since AND m.removed=0 AND m.id IN (${ids.map(()=>'?').join(',')})
       ORDER BY m.id,u.number`,account,chat,...ids);
     for(const {id,body,startsAt,timeZone,location,version,editRevision,time_changed,location_changed,cancelledAt,canEdit,number,displayName,arrived,registration} of rows){
-      const event=events[id]??={title:body.slice(groupEventPrefix.length),startsAt,timeZone,location,version,
-        timeZoneLabel:new Intl.DateTimeFormat('zh-CN',{timeZone,timeZoneName:'shortGeneric'}).formatToParts(new Date(startsAt))
-          .find(part=>part.type==='timeZoneName')?.value??timeZone,
+      const event=events[id]??={title:body.slice(groupEventPrefix.length),startsAt,location,version,
+        ...(timeZone&&{timeZone,
+          timeZoneLabel:new Intl.DateTimeFormat('zh-CN',{timeZone,timeZoneName:'shortGeneric'}).formatToParts(new Date(startsAt))
+            .find(part=>part.type==='timeZoneName')?.value??timeZone}),
         editRevision,canEdit:Boolean(canEdit),cancelledAt,lastEdit:editRevision?{time:Boolean(time_changed),location:Boolean(location_changed)}:null,
         participants:[],total:0,myAttending:false,myArrived:false};
       if(number){

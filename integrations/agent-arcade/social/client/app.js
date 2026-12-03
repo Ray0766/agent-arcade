@@ -4799,6 +4799,16 @@ function showMyGroupEvents(){
   let pending=false,next=null;
   const displayed=new Set();
 
+  function canOpenEvent(event){
+    if(!event?.myAttending)return false;
+    const now=Date.now(),start=Date.parse(event.startsAt);
+    if(event.cancelledAt||start>now)return true;
+    if(!event.timeZone||!Number.isFinite(start))return false;
+    try{
+      const day=new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'numeric',day:'numeric',timeZone:event.timeZone});
+      return day.format(start)===day.format(now);
+    }catch{return false;}
+  }
   async function openEvent(event,control){
     if(!current()||control.disabled)return;
     control.disabled=true;
@@ -4807,17 +4817,16 @@ function showMyGroupEvents(){
       const page=await api(thread(event.chatId)+'/history-search?'+params,undefined,options);
       if(!current())return;
       const original=page.messages.find(row=>row.id===event.id&&!row.removed);
-      if(page.anchor!==event.id||!original?.event?.myAttending||
-        !original.event.cancelledAt&&Date.parse(original.event.startsAt)<=Date.now())
+      if(page.anchor!==event.id||!canOpenEvent(original?.event))
         throw Error('unknown_event');
       closeDialog();
       await goChat(event.chatId,false,account,{historyTarget:page,preserveRead:true});
     }catch(error){
       if(!current())return;
-      if(error.status===404||error.message==='unknown_event'){
+      if(error.status===403||error.status===404||error.message==='unknown_event'){
         control.closest('li').remove();
         (list.querySelector('button')??refresh).focus();
-        status.textContent='这项活动已不可查看，或已不在你的待参加活动中。';
+        status.textContent='这项活动已不可查看，或已不在你的活动列表中。';
       }else status.textContent=textError(error);
     }finally{control.disabled=false;}
   }
@@ -4844,6 +4853,7 @@ function showMyGroupEvents(){
         const heading=el('span',null,'my-group-event-heading');
         heading.append(el('strong',event.title));
         if(event.cancelledAt)heading.append(el('span','已取消','group-event-cancelled'));
+        else if(event.startedToday)heading.append(el('span','今日已开始','history-search-category'));
         open.append(heading,el('span',event.groupName,'history-search-account'),
           facts,el('span',event.location,'history-search-snippet'));
         item.append(open);
@@ -4852,7 +4862,7 @@ function showMyGroupEvents(){
       }
       next=page.next;
       more.hidden=!next;
-      status.textContent=list.childElementCount?'':'暂时没有即将开始的已报名活动。';
+      status.textContent=list.childElementCount?'':'暂时没有已报名的近期活动。';
       if(append)firstAdded?.focus();
     }catch(error){
       if(current())status.textContent=textError(error);
