@@ -5144,6 +5144,77 @@ function applyGroupEventUpdates(updates){
   if(historyContext)historyContext.messages=update(historyContext.messages);
   return visibleHistory().some((row,index)=>row!==before[index]);
 }
+function attendanceMeeting(event){
+  const facts=el('dl',null,'group-event-facts');
+  const date=groupEventDate({...event,timeZone:event.timeZone||undefined});
+  const time=el('time',date.main);
+  time.dateTime=event.startsAt;
+  const when=el('dd');
+  when.append(time,el('small',date.detail,'group-event-zone'));
+  facts.append(el('dt','活动'),el('dd',event.title),el('dt','群聊'),el('dd',event.groupName),
+    el('dt','时间'),when,el('dt','地点'),el('dd',event.location));
+  return facts;
+}
+
+function confirmAttendanceReview(context,id,view,changed){
+  return new Promise(resolve=>{
+    const {target,conflicts}=view;
+    const body=el('div');
+    if(changed)body.append(el('p','活动安排已变化，请按最新时间和地点决定。','feedback'));
+    body.append(el('h3','准备参加'),attendanceMeeting(target));
+    if(conflicts.length){
+      body.append(el('h3','同一时刻你已报名'),el('p','仅自己可见。继续报名会保留两场活动。','minor'));
+      for(const entry of conflicts)body.append(attendanceMeeting(entry));
+    }else body.append(el('p','目前这个时刻没有其他已报名活动。'));
+    const actions=el('div',null,'actions');
+    let approved=false;
+    const back=button('先不参加',closeDialog,'outline');
+    const yes=button(conflicts.length?'仍然参加':'确认参加',()=>{
+      approved=context.current()&&routeId()===context.id;
+      closeDialog();
+    },'primary');
+    actions.append(back,yes);
+    openDialog(conflicts.length?'这个时间你已有约':'重新核对报名',[body,actions],context.id);
+    dialogMessage={chatId:context.id,messageId:id};
+    dialogCleanup=()=>resolve(approved);
+    back.focus();
+  });
+}
+
+async function joinReviewedGroupEvent(context,id,state,shown,previousReview){
+  const {account,revision}=context,route=thread(context.id)+'/messages/'+id;
+  const params=new URLSearchParams({account,membershipRevision:revision});
+  const submit=review=>api(route+'/attendance',{expectedAccount:account,membershipRevision:revision,
+    clientId:state.clientId,attending:true,attendanceReview:review},{expectedAccount:account});
+  let changed=false;
+  if(previousReview){
+    // Retry the exact reviewed write if its receipt never arrived.
+    state.attendanceReview=previousReview;
+    try{return await submit(previousReview);}
+    catch(error){if(error.message!=='event_attendance_conflict')throw error;}
+    state.attendanceReview=undefined;
+    changed=true;
+  }
+  while(context.current()&&routeId()===context.id){
+    const scope=dialogGeneration;
+    const view=await api(route+'/attendance-review?'+params,undefined,{expectedAccount:account});
+    if(!context.current()||routeId()!==context.id||dialogGeneration!==scope||dialog.open)return;
+    const target=view.target;
+    if(target.id!==id||target.chatId!==context.id||!view.review)throw Error('unknown_event');
+    changed||=target.startsAt!==shown.startsAt||target.location!==shown.location||target.title!==shown.title;
+    if(changed||view.conflicts.length){
+      if(!await confirmAttendanceReview(context,id,view,changed))return;
+      if(!context.current()||routeId()!==context.id)return;
+    }
+    if(changed)state.clientId=clientNonce();
+    state.attendanceReview=view.review;
+    try{return await submit(view.review);}
+    catch(error){if(error.message!=='event_attendance_conflict')throw error;}
+    state.attendanceReview=undefined;
+    changed=true;
+  }
+}
+
 async function changeGroupEventResponse(id,action,value){
   const context=groupMessageContext();
   const row=visibleHistory().find(item=>item.id===id&&!item.removed);
@@ -5156,13 +5227,15 @@ async function changeGroupEventResponse(id,action,value){
   groupEventResponses.set(id,state);
   renderHistory('keep');
   const {account,revision}=context;
+  let restoreCard=false;
   try{
     const payload=arrival?{arrived:value,registration}:{attending:value};
-    const {event}=await api(thread(context.id)+'/messages/'+id+'/'+action,
+    const result=!arrival&&value?await joinReviewedGroupEvent(context,id,state,row.event,previous?.clientId===clientId?previous.attendanceReview:undefined):await api(thread(context.id)+'/messages/'+id+'/'+action,
       {expectedAccount:account,membershipRevision:revision,clientId,...payload},{expectedAccount:account});
     if(!context.current())return;
     groupEventResponses.delete(id);
-    applyGroupEventUpdates({[id]:event});
+    if(result)applyGroupEventUpdates({[id]:result.event});
+    else restoreCard=true;
   }catch(error){
     if(!context.current())return;
     const latest=visibleHistory().find(item=>item.id===id&&!item.removed)?.event;
@@ -5170,7 +5243,12 @@ async function changeGroupEventResponse(id,action,value){
     else state.error=groupEventError(error);
     if(['unknown_event','event_session','event_registration_changed','event_cancelled'].includes(error.message))void sync();
   }finally{
-    if(context.current()){state.busy=false;renderHistory('keep');}
+    if(context.current()){
+      state.busy=false;
+      renderHistory('keep');
+      if(restoreCard&&!dialog.open&&routeId()===context.id)
+        historyView.querySelector('[data-event-action="'+id+'"]')?.focus({preventScroll:true});
+    }
   }
 }
 $('#group-event-create').addEventListener('click',()=>openGroupEventForm());
