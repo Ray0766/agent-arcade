@@ -1,4 +1,5 @@
 import './pair-score.css';
+import type {ScorePrint} from './score-print.ts';
 import type {PairCommand,PairView} from '../shared/courtyard-pair.ts';
 import {scoreNotes} from '../shared/pair-score.ts';
 import type {CourtyardRadioAudio} from './ambient-music.ts';
@@ -16,9 +17,11 @@ export class PairScoreControls{
   private view?:PairView;
   private key='';
   private replacing?:string;
+  private decided?:'keep'|'skip';
   private busy=false;
   private error=false;
-  constructor(host:HTMLElement,audio:CourtyardRadioAudio,private send:(cmd:PairCommand)=>void,invite:(peer:string,radio:Site['radio'])=>void){
+  constructor(host:HTMLElement,audio:CourtyardRadioAudio,private send:(cmd:PairCommand)=>void,invite:(peer:string,radio:Site['radio'])=>void,
+    private readonly print:Pick<ScorePrint,'available'|'open'>){
     this.invite.id='invite-pair-score';this.invite.hidden=true;
     this.invite.onclick=()=>{if(this.site)invite(this.site.peer,this.site.radio);};
     host.append(this.invite);
@@ -48,21 +51,28 @@ export class PairScoreControls{
       }
       if(this.view?.id!==s.id)return;
       await post({intent,expectedWorkId:expected});
-      if(this.view?.id===s.id)this.send({action:'finishScore',id:s.id,revision:s.revision});
+      if(this.view?.id===s.id){
+        if(this.print.available(s.id))this.decided=intent;
+        else this.finish(s);
+      }
     }catch{if(this.view?.id===s.id){this.error=true;this.replacing=undefined;}}
     finally{if(this.view?.id===s.id)this.busy=false;}
+  }
+  private finish(view:PairView){
+    this.send({action:'finishScore',id:view.id,revision:view.revision});
   }
   frame(site:Site|undefined,view:PairView|undefined){
     this.site=site;this.invite.hidden=!site||!!view;
     const invite=tr('邀房主合写小曲','Compose a tune together');
     if(this.invite.textContent!==invite)this.invite.textContent=invite;
     const s=view?.site.kind==='score'?view:undefined;
-    if(s?.id!==this.view?.id){this.replacing=undefined;this.error=this.busy=false;}
+    if(s?.id!==this.view?.id){this.replacing=this.decided=undefined;this.error=this.busy=false;}
     this.view=s;
     const visible=!!s&&!s.finished?.includes(s.role);
     this.panel.hidden=!visible;
     this.surface.frame(visible&&s.score&&s.phase!=='invited'?{parts:s.score,mine:s.role,editable:s.phase==='active',finalized:s.phase==='done'}:null);
-    const key=JSON.stringify([s,this.replacing,this.busy,this.error,document.documentElement.lang]);
+    const printable=!!s&&this.print.available(s.id);
+    const key=JSON.stringify([s,this.replacing,this.busy,this.error,this.decided,printable,document.documentElement.lang]);
     if(key===this.key)return;
     this.key=key;this.actions.replaceChildren();
     if(!s||!visible)return;
@@ -81,7 +91,10 @@ export class PairScoreControls{
         else this.heading.textContent=tr('你已确认，等候对方','Confirmed · waiting for your partner');
       }
     }else{
-      if(this.replacing){
+      if(this.decided){
+        this.heading.textContent=this.decided==='keep'?tr('已留在书房','Kept in your study'):tr('已跳过留谱','Skipped saving');
+        button('finish',tr('完成合写','Finish'),()=>this.finish(s));
+      }else if(this.replacing){
         this.heading.textContent=tr('用这首小曲替换书房现有的谱？','Replace the score in your study?');
         button('replace',tr('确认替换','Replace'),()=>void this.choose(s,'keep'));
         button('back',tr('暂不替换','Go back'),()=>{this.replacing=undefined;});
@@ -90,6 +103,7 @@ export class PairScoreControls{
         button('keep',tr('留谱到我的书房','Keep in my study'),()=>void this.choose(s,'keep'));
         button('skip',tr('跳过留谱','Skip'),()=>void this.choose(s,'skip'));
       }
+      if(printable&&!this.replacing)button('print',tr('查看定稿谱图','Preview final score'),()=>void this.print.open(s.id));
     }
     if(s.phase!=='done')button('cancel',s.phase==='invited'&&s.role==='owner'?tr('婉拒','Decline'):tr('取消合写','Cancel'),()=>cmd('cancel'));
   }

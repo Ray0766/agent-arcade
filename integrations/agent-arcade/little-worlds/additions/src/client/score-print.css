@@ -1,0 +1,17 @@
+#final-score-preview {
+  box-sizing: border-box;
+  inline-size: min(40rem, calc(100vw - 24px));
+  max-block-size: calc(100dvh - 24px);
+  padding: clamp(12px, 3vw, 20px);
+  border: 1px solid #c8b593;
+  border-radius: 12px;
+  background: #f7ecd5;
+  color: #294841;
+  overflow: auto;
+}
+#final-score-preview::backdrop { background: #22342a88; }
+#final-score-title { margin: 0 0 10px; font-size: 1.15rem; }
+#final-score-preview img { display: block; inline-size: 100%; height: auto; }
+#final-score-preview [hidden] { display: none; }
+#final-score-preview p:empty { display: none; }
+#final-score-preview div { display: flex; justify-content: end; flex-wrap: wrap; gap: 8px; margin-top: 12px; }

@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "b3d6ce87972eb21331b56a2d75e912f455e9644e",
-  "worldTree": "41fb49d80a7b786d7e2a75eab8f1b32a4882a702",
-  "patchSHA256": "2bed8076bc6c58c6d35332f2788f5c1696c7e48a7558e07ac619d1d0daa65dab",
+  "worldRevision": "6f1dad9e162beb21a238662e568dea6f424b7488",
+  "worldTree": "178cd12ceac6e5c6ed58a73e64eab72b77abb993",
+  "patchSHA256": "c202c34fb629577262da6e8c9af484fc64d3371822fe7dc55f06d8f024769096",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -853,8 +853,8 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "ead687e992ba30474aa9e80b612c2d6196fc0a85",
-      "sha256": "8afa9e4073c463e57bd8eb19636637a8bd3ad47b72237775223de6d33877b824"
+      "blob": "87c5ae24c9828b5cba7447baabf27366388af2df",
+      "sha256": "ec585032f2e55d2f42c1572c3f9676905d9e5c1e490c2e21c8713f28f636bb3f"
     },
     {
       "action": "M",
@@ -883,8 +883,8 @@
     {
       "path": "src/client/pair-score-controls.ts",
       "action": "A",
-      "blob": "aa4228e60fae44a3f0794cd6d8713532e2827790",
-      "sha256": "df06646b086cdc0ccd0d97325710cc57456d0fbc0fd0a2ba305afe864937e006"
+      "blob": "408221fe21c3f8950ba80b3de359d4617b47a83e",
+      "sha256": "827f55feeed4740a532c8a4846eebb05278e1c5a655567a349deec5bb6362ef8"
     },
     {
       "path": "src/client/pair-score.css",
@@ -1025,6 +1025,18 @@
       "sha256": "469f3ebc46ce9fb973188cae5490c7afcaeaad9f316328638be49ea95273a071"
     },
     {
+      "path": "src/client/score-print.css",
+      "action": "A",
+      "blob": "01bb483859e73696aed30cb8ef01a0ea0973f333",
+      "sha256": "9726b4818c6ece6f5adc60a723402f5c9769b79a12861504f43afbd479824772"
+    },
+    {
+      "path": "src/client/score-print.ts",
+      "action": "A",
+      "blob": "d4f7bab5bc868b5d246527f9791897e4d078c924",
+      "sha256": "e42cee43dad6951ee32ed2cd558aa1df397066fd85f676d34e1afcf4ef155e47"
+    },
+    {
       "path": "src/client/seed-delivery-controls.css",
       "action": "A",
       "blob": "556dc7443f5b61821534763cb074f243347dbab4",
@@ -1119,6 +1131,12 @@
       "path": "src/client/village-polish.ts",
       "blob": "287c1a8548eab7ccc3c0faed110f0b452f8cadcc",
       "sha256": "43ae685fe54f0d878f03ae4edcd233ef5048ad25dd016bf1228ad25671532641"
+    },
+    {
+      "path": "src/client/visit-chat-png.ts",
+      "action": "A",
+      "blob": "209621f4340ec877c9c4a4f8ed99b44ba95a0c3a",
+      "sha256": "fdacb05e41c255a2e408f8cdf83049a37ad436c4ac88f40dfe35aebfc27c25fb"
     },
     {
       "path": "src/client/visitor-courtyard-radio.ts",
