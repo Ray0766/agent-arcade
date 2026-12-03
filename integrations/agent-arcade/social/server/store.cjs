@@ -47,6 +47,14 @@ const savedStickerVisibility=`FROM saved_stickers s JOIN messages m ON m.id=s.me
 function postBodyDigest(value){
   return createHash('sha256').update(value).digest('hex');
 }
+function forwardNote(kind,value){
+  if(kind!=='video'||value===undefined)return '';
+  if(typeof value!=='string')fail(400,'forward_note','请核对转发说明及消息类型');
+  const note=value.replace(/\r\n?/gu,'\n').trim();
+  if(Array.from(note).length>200||/[\x00-\x08\x0b-\x1f\x7f]/u.test(note))
+    fail(400,'forward_note','转发说明最多 200 字');
+  return note;
+}
 class SocialStore {
   constructor(filename) {
     this.db = new DatabaseSync(filename);
@@ -474,7 +482,9 @@ class SocialStore {
     const file=!r.removed && !image && !voice && r.body==='' &&
       this.one('SELECT name,length(bytes) AS bytes FROM message_files WHERE message=?',r.id);
     const video=!r.removed&&r.body==='[短视频]'&&this.one(`SELECT name,mime,width,height,duration_ms AS durationMs,
-      length(bytes) AS bytes FROM message_videos WHERE message=? AND bytes IS NOT NULL`,r.id);
+      length(v.bytes) AS bytes,n.note AS forwardNote FROM message_videos v
+      LEFT JOIN message_video_forward_notes n ON n.message=v.message WHERE v.message=? AND v.bytes IS NOT NULL`,r.id);
+    const {forwardNote:note,...videoDetails}=video||{};
     const {label,source_code,drawing,caption,...picture}=image||{};
     const credit=source_code?JSON.parse(source_code):null;
     const source=attribution(credit);
@@ -485,7 +495,7 @@ class SocialStore {
     };
     const attachment=image?{type:'image',...picture,...(caption&&{caption}),...(label&&{sticker:{label,...(source&&{source}),...(drawingSource&&{drawingSource})}}),
       ...(drawing!==null&&{drawing:{title:drawing}})}:
-      voice?{type:'voice',mime:'audio/wav',...voice}:video?{type:'video',...video}:file&&{type:'file',...file};
+      voice?{type:'voice',mime:'audio/wav',...voice}:video?{type:'video',...videoDetails,...(note&&{forwardNote:note})}:file&&{type:'file',...file};
     const webResults=!r.removed&&r.nonce.startsWith('ai-reply-')&&
       this.one('SELECT sources FROM message_web_results WHERE message=?',r.id)?.sources;
     return {id:r.id, conversationId:r.chat, sender:this.messagePerson(r.sender), clientId:r.nonce,
@@ -859,7 +869,7 @@ class SocialStore {
       {id:row.id,name:row.name,text:row.text}]));
     return messages.map(message=>quotes.has(message.id)?{...message,quote:quotes.get(message.id)}:message);
   }
-  messageForwardPreview(account,source,{expectedAccount,sourceRevision,target,ids,kind='text'}){
+  messageForwardPreview(account,source,{expectedAccount,sourceRevision,target,ids,kind='text',note:rawNote}){
     if(expectedAccount!==account)fail(409,'forward_session','账号已切换，请重新打开会话');
     const from=this.access(account,source);
     const photo=kind==='photo',file=kind==='file',video=kind==='video';
@@ -914,14 +924,16 @@ class SocialStore {
     const recipient={id:target,type:to.type,title:conversation.title,members:conversation.members
       .filter(member=>member.number!==account).map(({number,displayName,kind})=>({number,displayName,kind}))};
     const snapshot=[source,sourceRevision,to.membershipRevision,recipient,entries];
+    const note=forwardNote(kind,rawNote);
     if(video)snapshot.push(kind);
+    if(note)snapshot.push(note);
     if((photo||file||video)&&to.type==='group'){
       // A member leaving and rejoining starts a new membership, even with the same account number.
       snapshot.push(this.all(`SELECT m.account,r.revision FROM members m LEFT JOIN conversation_membership_revisions r
         ON r.chat=m.chat AND r.account=m.account WHERE m.chat=? ORDER BY m.account`,target));
     }
     const review=postBodyDigest(JSON.stringify(snapshot));
-    return {recipient,entries:file||video?entries.map(({digest,...entry})=>entry):entries,review};
+    return {recipient,entries:file||video?entries.map(({digest,...entry})=>entry):entries,review,...(note&&{note})};
   }
   forwardMessages(account,source,body){
     const {expectedAccount,target,ids,review,clientId}=body;
@@ -930,7 +942,8 @@ class SocialStore {
       typeof review!=='string'||!/^[a-f0-9]{64}$/u.test(review))
       fail(400,'forward_request','请先查看转发预览');
     const attachmentKind=['photo','file','video'].includes(body.kind)?[body.kind]:[];
-    const intent=postBodyDigest(JSON.stringify([source,target,ids,review,...attachmentKind]));
+    const note=forwardNote(body.kind,body.note);
+    const intent=postBodyDigest(JSON.stringify([source,target,ids,review,...attachmentKind,...(note?[note]:[])]));
     const previous=this.one('SELECT intent,count FROM message_forward_batches WHERE account=? AND nonce=?',account,clientId);
     if(previous){
       if(previous.intent!==intent)fail(409,'forward_request','本次确认与原转发请求不一致');
@@ -952,7 +965,9 @@ class SocialStore {
       }else if(body.kind==='video'){
         const video=this.messageVideo(account,source,entry.id);
         const {membershipRevision}=this.access(account,target);
-        markForwarded(this.sendVideo(account,target,{...entry,...video,clientId:nonce},membershipRevision));
+        const copy=this.sendVideo(account,target,{...entry,...video,clientId:nonce},membershipRevision);
+        markForwarded(copy);
+        if(note)this.run('INSERT INTO message_video_forward_notes(message,note) VALUES(?,?)',copy.id,note);
       }else this.send(account,target,{text:entry.text,clientId:nonce},markForwarded);
     }
     const count=confirmed.entries.length;

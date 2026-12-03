@@ -253,6 +253,10 @@ CREATE TABLE IF NOT EXISTS message_videos (
   duration_ms INTEGER NOT NULL, digest TEXT NOT NULL, bytes BLOB,
   mime TEXT NOT NULL DEFAULT 'video/webm' CHECK(mime IN ('video/webm','video/mp4'))
 );
+CREATE TABLE IF NOT EXISTS message_video_forward_notes (
+  message INTEGER PRIMARY KEY REFERENCES message_videos(message) ON DELETE CASCADE,
+  note TEXT NOT NULL CHECK(length(note) BETWEEN 1 AND 200)
+);
 CREATE TABLE IF NOT EXISTS message_files (
   message INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
   name TEXT NOT NULL, digest TEXT NOT NULL,
