@@ -610,6 +610,7 @@ function renderDirectory() {
   actions.replaceChildren();
   if(tab==='messages') {
     if(!startMenu)actions.append(button('发起群聊',()=>showMemberPicker()),button('添加朋友',showSearch));
+    if(user.kind==='human')actions.append(pendingReminderEntry());
     const directNames=new Map();
     for(const item of conversations) {
       if(item.type!=='direct')continue;
@@ -2155,6 +2156,7 @@ function preparePendingMessageAction(row){
         const result=await api('/message-pending',{...target,expectedAccount:account,pending:!pending},options);
         if(!current())return;
         paint(result.pending);
+        if(!result.pending)invalidatePendingReminderBadge();
         $('#message-action-status').textContent=result.pending?'已标为待处理。':'已完成。';
       }catch(error){
         if(current())$('#message-action-status').textContent=textError(error);
@@ -2310,6 +2312,7 @@ async function syncHistory(loadOlder=false) {
 }
 async function sync() {
   if(!user||syncFlight) return;
+  void refreshPendingReminderBadge();
   const epoch=generation, lock={};
   syncFlight=lock;
   try {
@@ -2562,16 +2565,61 @@ function bookmarkText(text) {
   body.append(text.slice(offset));
   return body;
 }
-function showPendingMessages(){
+let pendingReminderBadge;
+function paintPendingReminderEntry(entry){
+  const badge=pendingReminderBadge;
+  const count=badge?.epoch===generation&&badge.account===user?.number?badge.count:0;
+  entry.hidden=!count;
+  entry.textContent='待处理提醒'+(count?' · '+count+(badge.more?' 条以上':' 条已到时间'):'');
+}
+function pendingReminderEntry(){
+  const entry=button('待处理提醒',()=>showPendingMessages({dueOnly:true}),'');
+  entry.dataset.pendingReminders='';
+  entry.setAttribute('aria-haspopup','dialog');
+  paintPendingReminderEntry(entry);
+  return entry;
+}
+async function refreshPendingReminderBadge(){
+  if(user?.kind!=='human'||tab!=='messages'||document.hidden||chat&&!matchMedia('(min-width: 681px)').matches)return;
+  const account=user.number,epoch=generation;
+  if(pendingReminderBadge?.epoch!==epoch||pendingReminderBadge.account!==account)
+    pendingReminderBadge={epoch,account,count:0,last:0};
+  const badge=pendingReminderBadge;
+  if(badge.loading||Date.now()-badge.last<10000)return;
+  badge.loading=true;
+  try{
+    const page=await api('/message-pending?'+new URLSearchParams({account,due:'1'}),undefined,{expectedAccount:account});
+    badge.count=page.messages.length;
+    badge.more=Boolean(page.nextBefore);
+  }catch{badge.count=0;}
+  finally{
+    badge.loading=false;
+    badge.last=Date.now();
+    if(badge===pendingReminderBadge&&epoch===generation&&account===user?.number){
+      const entry=$('[data-pending-reminders]');
+      if(entry)paintPendingReminderEntry(entry);
+    }
+  }
+}
+function invalidatePendingReminderBadge(){
+  pendingReminderBadge=undefined;
+  const entry=$('[data-pending-reminders]');
+  if(entry)paintPendingReminderEntry(entry);
+  void refreshPendingReminderBadge();
+}
+function reminderLocalMinute(date){
+  return new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,16);
+}
+function showPendingMessages({dueOnly=false}={}){
   const account=user?.number,epoch=generation;
   if(user?.kind!=='human')return;
-  const back=button('返回收藏夹',showMessageBookmarks,'outline');
+  const back=dueOnly?button('返回消息',closeDialog,'outline'):button('返回收藏夹',showMessageBookmarks,'outline');
   const list=el('ul',null,'message-bookmarks');
   const status=el('p','正在加载待处理…','history-search-status');
   status.setAttribute('role','status');
   const more=button('加载更多',()=>void load(),'outline');
   more.hidden=true;
-  const scope=openDialog('待处理',[back,status,list,more]);
+  const scope=openDialog(dueOnly?'到期的待处理提醒':'待处理',[back,status,list,more]);
   const current=()=>dialog.open&&dialogGeneration===scope&&generation===epoch&&user?.number===account;
   const options={expectedAccount:account};
   let next=null;
@@ -2590,7 +2638,13 @@ function showPendingMessages(){
     const jump=button('查看原消息',()=>void perform(async()=>{
       if(!current())return;
       try{
-        const params=new URLSearchParams({account,around:row.id});
+        if(dueOnly){
+            const query=new URLSearchParams({account,chat:row.conversationId,message:row.id,revision:row.revision});
+            const latest=await api('/message-pending/status?'+query,undefined,options);
+            if(!current())return;
+            if(!latest.due||latest.pendingId!==row.pendingId){invalidatePendingReminderBadge();removeRow(item,'这条提醒已完成或改期。');return;}
+          }
+          const params=new URLSearchParams({account,around:row.id});
         const page=await api(thread(row.conversationId)+'/history-search?'+params,undefined,options);
         if(!current())return;
         if(page.anchor!==row.id||page.membershipRevision!==row.revision||
@@ -2611,7 +2665,7 @@ function showPendingMessages(){
       try{
         await api('/message-pending',{expectedAccount:account,chat:row.conversationId,message:row.id,
           revision:row.revision,pending:false},options);
-        if(current())removeRow(item,'已完成。');
+        if(current()){invalidatePendingReminderBadge();removeRow(item,'已完成。');}
       }catch(error){
         if(!current())return;
         if(error.status===403||error.status===404||error.message==='pending_session')removeRow(item,'原消息已不可查看。');
@@ -2619,13 +2673,64 @@ function showPendingMessages(){
       }
     },complete,scope),'outline');
     actions.append(jump,complete);
+    const source=conversations.find(chat=>chat.id===row.conversationId);
+    if(row.remindAt)item.append(el('p','提醒时间 · '+time(row.remindAt,reportDate),'minor'));
+    if(source?.type==='direct'&&source.members.some(person=>person.number!==account&&person.kind==='human')){
+      const edit=button(row.remindAt?'更改提醒时间':'设置提醒时间',()=>{
+        if(item.querySelector('form'))return;
+        const form=el('form',null,'history-search-form');
+        const local=field('提醒时间（本地）','remindAt');
+        local.input.type='datetime-local';
+        local.input.value=reminderLocalMinute(row.remindAt?new Date(row.remindAt):new Date(Date.now()+60000));
+        const save=el('button','保存时间','primary');
+        save.type='submit';
+        const cancel=button('取消',()=>{form.remove();edit.focus();},'outline');
+        const controls=el('div',null,'bookmark-actions');
+        controls.append(save,cancel);
+        if(row.remindAt)controls.append(button('清除提醒时间',()=>void submit(null),'text-button'));
+        form.append(local.node,el('small','仅自己可见，到时在消息首页提醒。','minor'),controls);
+        item.append(form);
+        local.input.focus();
+        form.addEventListener('submit',event=>{
+          event.preventDefault();
+          const instant=new Date(local.input.value);
+          if(!Number.isFinite(instant.getTime())||reminderLocalMinute(instant)!==local.input.value){
+            status.textContent='请选择有效的本地日期和时间。';local.input.focus();return;
+          }
+          void submit(instant.toISOString());
+        });
+        async function submit(remindAt){
+          if(!current()||!form.isConnected||save.disabled)return;
+          const inputs=[...form.querySelectorAll('input,button')];
+          inputs.forEach(node=>{node.disabled=true;});
+          try{
+            const result=await api('/message-pending/reminder',{expectedAccount:account,chat:row.conversationId,
+              message:row.id,revision:row.revision,pendingId:row.pendingId,remindAt},options);
+            if(!current())return;
+            invalidatePendingReminderBadge();
+            const notice=result.remindAt?'已保存提醒时间。':'已清除提醒时间，原消息仍在待处理。';
+            if(dueOnly){showPendingMessages({dueOnly:true});return;}
+            const updated=entry({...row,remindAt:result.remindAt});
+            item.replaceWith(updated);
+            status.textContent=notice;
+            updated.querySelector('[data-edit-reminder]')?.focus({preventScroll:true});
+          }catch(error){
+            if(!current())return;
+            if([403,404,409].includes(error.status)){removeRow(item,'这条待处理已变更，请重新查看。');return;}
+            status.textContent=textError(error);
+          }finally{inputs.forEach(node=>{node.disabled=false;});}
+        }
+      },'outline');
+      edit.dataset.editReminder='';
+      actions.append(edit);
+    }
     item.append(actions);
     return item;
   }
   async function load(){
     if(more.disabled||!current())return;
     more.disabled=true;
-    const params=new URLSearchParams({account,...(next&&{before:next})});
+    const params=new URLSearchParams({account,...(dueOnly&&{due:'1'}),...(next&&{before:next})});
     try{
       const page=await api('/message-pending?'+params,undefined,options);
       if(!current())return;
@@ -2633,7 +2738,7 @@ function showPendingMessages(){
       next=page.nextBefore;
       more.textContent='加载更多';
       more.hidden=!next;
-      status.textContent=list.childElementCount?'':'暂无待处理消息。';
+      status.textContent=list.childElementCount?'':dueOnly?'暂无到期提醒。':'暂无待处理消息。';
     }catch(error){
       if(!current())return;
       status.textContent=textError(error);
