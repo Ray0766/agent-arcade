@@ -205,6 +205,8 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     return changeFeedLike(store,a,id,body);
   if(root==='friend-feed'&&parts.length===3&&action==='album'&&method==='GET')
     return store.friendAuthorAlbum(a,id,params.get('before'));
+  if(root==='friend-feed'&&parts.length===3&&action==='private-question'&&method==='GET')
+    return store.privateFeedQuestion(a,id,params.get('account'));
   if(root==='friend-feed'&&parts.length===2&&method==='GET')
     return {account:a,post:store.readFriendPost(a,id)};
   if (root==='friend-feed'&&parts.length===3&&method==='POST'&&action==='delete')
@@ -240,6 +242,10 @@ function dispatch(store,a,route,body,params,clientBuild,ai,aiGroup,aiFeed,proact
     if (action === 'remove') return store.remove(a,id,number(body.number),false);
   }
   if (root === 'conversations') {
+    if(parts.length===3&&action==='feed-questions'&&method==='POST')
+      return {message:store.sendFeedQuestion(a,id,body)};
+    if(parts.length===5&&action==='messages'&&sub==='feed-post'&&method==='GET'&&/^[1-9]\d*$/u.test(msg))
+      return store.readFeedQuestion(a,id,msg,params.get('account'));
     if (parts.length === 2 && method === 'GET') return {conversation:conversationView(store.conversation(a,id))};
     if (parts.length===3&&method==='POST'&&action==='remove-friend')return store.removeFriend(a,id,body);
     if (parts.length===3&&method==='POST'&&action==='friend-remark')return store.saveFriendRemark(a,id,body);
