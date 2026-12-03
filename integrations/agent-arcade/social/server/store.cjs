@@ -64,6 +64,10 @@ class SocialStore {
     this.db = new DatabaseSync(filename);
     const oldVoiceTable=this.one("SELECT 1 FROM sqlite_schema WHERE name='message_voices' AND type='table'");
     this.db.exec(fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));
+    const hasReminderKind=()=>this.all('PRAGMA table_info(group_event_change_reminders)').some(col=>col.name==='kind');
+    if(!hasReminderKind())this.transaction(()=>{
+      if(!hasReminderKind())this.db.exec("ALTER TABLE group_event_change_reminders ADD COLUMN kind TEXT NOT NULL DEFAULT 'changed' CHECK(kind IN ('changed','cancelled'))");
+    });
     if(this.one('PRAGMA user_version').user_version===0)this.transaction(()=>{
       if(oldVoiceTable)this.db.exec(`
         ALTER TABLE message_voices RENAME TO message_voices_v0;
