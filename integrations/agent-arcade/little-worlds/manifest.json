@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "a4dd1382c7c9b86480c52b17794da018065d7473",
-  "worldTree": "7d15d92af1033c3ce5c90bae0af7f2af3566e557",
-  "patchSHA256": "4666661a972c300fc4d643b77f9419a4a7525f19d01b74de30f27d3023565b65",
+  "worldRevision": "fef2e44a9b6da1a3482c1265b8b9dd8114cebbd1",
+  "worldTree": "6aa91ac53c63e33c2829e3591a0cb8ced1a2fbd7",
+  "patchSHA256": "e6504c0bc3bf188ba0cfc08cdfb42f22c6995953548a793672f47c5fca7d689b",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -660,6 +660,12 @@
     },
     {
       "action": "A",
+      "path": "src/client/nell-glasshouse-windows.ts",
+      "blob": "ecef652fc36241b9e199b196d0948f0cdcaa0b70",
+      "sha256": "83be850befaafb7adaf0fb958c66d20079e3c89ff130cc9785ecbf9d8bcdbff3"
+    },
+    {
+      "action": "A",
       "path": "src/client/nell-seedling-art.ts",
       "blob": "8bf52478bb923ba454b12245e2ec484c069e2001",
       "sha256": "aac8a7e52f85aefde6ffa78a0344d5bc60bda01dea9a9bdb896b9dd077b10490"
@@ -751,8 +757,8 @@
     {
       "action": "M",
       "path": "src/client/public-town-art.ts",
-      "blob": "2c01445b7080b652b279186f4250be714ecedaf0",
-      "sha256": "e9435451f5795454f4e883d7696145a770876a91b4dab6bc3a18b5d3a2db352e"
+      "blob": "95f7649ed6959045980ddbfd903f3de4dc2ccf35",
+      "sha256": "b72dce7d11830fac7ea8b40486d1022b1c14b6bf93db8cde118a20a29756660e"
     },
     {
       "action": "A",

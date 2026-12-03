@@ -2268,20 +2268,30 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..b7b05f42f3a20c9d663ba2c0fe3b26f3
      "{0} / {1} objects",
      "{0} / {1} 个物件"
 diff --git a/src/client/public-town-art.ts b/src/client/public-town-art.ts
-index e31b823b5a69a8875885e1cde20d0b3ecb36b77b..2c01445b7080b652b279186f4250be714ecedaf0 100644
+index e31b823b5a69a8875885e1cde20d0b3ecb36b77b..95f7649ed6959045980ddbfd903f3de4dc2ccf35 100644
 --- a/src/client/public-town-art.ts
 +++ b/src/client/public-town-art.ts
-@@ -16,2 +16,3 @@ import {builtObject,disposeGeometry} from './build-art.ts';
+@@ -14,6 +14,8 @@ import {prewarmTerrainFits} from '../shared/terrain-prewarm.ts';
+ import type {TownRendererOptions,TownRenderPreparation} from './town-renderer.ts';
+ import {builtObject,disposeGeometry} from './build-art.ts';
  import {buildStructureFinish} from './structure-finish.ts';
++import {addNellGlasshouseWindows} from './nell-glasshouse-windows.ts';
 +import {addTownExterior} from './town-exterior.ts';
  import type {GroundFit} from '../assets/claude-geometry/core/ground.ts';
-@@ -97,3 +98,5 @@ function prepareTownOptions(village:SamplePublicVillage,radius:number,options:Pu
+ import {createTownRoadSurfaces} from './town-road-surfaces.ts';
+ import {mainPlanetNetwork} from '../shared/planet-plan/main-planet.ts';
+@@ -95,7 +97,10 @@ function prepareTownOptions(village:SamplePublicVillage,radius:number,options:Pu
+         let finish:ReturnType<typeof buildStructureFinish>|undefined;
+         try{
            shareStaticGlows(model.object);
 -          finish=buildStructureFinish(parts,library,options.cameraCutaway?{cameraPartSlots:cameraPartSlots(parts)}:{});model.object.add(finish.object);
 +          const slots=options.cameraCutaway?cameraPartSlots(parts):undefined;
 +          finish=buildStructureFinish(parts,library,{cameraPartSlots:slots});model.object.add(finish.object);
 +          if(lod!=='low')addTownExterior(model.object,parts,library,slots);
++          if(o.id==='town-glasshouse')addNellGlasshouseWindows(model.object,parts,library,slots);
            const transform=placedTransform({dir:o.position,yaw:o.rotation},fit);
+           model.object.position.fromArray(transform.position);model.object.quaternion.fromArray(transform.quaternion);
+           return {object:model.object,dispose(){finish!.dispose();model.dispose();}};
 diff --git a/src/client/ship-model.ts b/src/client/ship-model.ts
 index 525c544b7aace144fa98de66cb61fe6f772814d3..1f5185dbd58aaec5f078894547de43f4264ed156 100644
 --- a/src/client/ship-model.ts
