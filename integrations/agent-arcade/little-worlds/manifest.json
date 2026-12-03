@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "6f1dad9e162beb21a238662e568dea6f424b7488",
-  "worldTree": "178cd12ceac6e5c6ed58a73e64eab72b77abb993",
-  "patchSHA256": "c202c34fb629577262da6e8c9af484fc64d3371822fe7dc55f06d8f024769096",
+  "worldRevision": "392ad60cc8902007e312b2611a75b67c45587d8f",
+  "worldTree": "e6372a5340b24aa2508f01f668f7b484d4fc2d27",
+  "patchSHA256": "0a1ff0424816c335dec7bae580f75c01e0a463177b3cce5323ded112d154cfdb",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -853,8 +853,8 @@
     {
       "action": "M",
       "path": "src/client/main.ts",
-      "blob": "87c5ae24c9828b5cba7447baabf27366388af2df",
-      "sha256": "ec585032f2e55d2f42c1572c3f9676905d9e5c1e490c2e21c8713f28f636bb3f"
+      "blob": "65dc827ecaada64b3b2b2e5a8f4873047208e054",
+      "sha256": "32573477fc9da9765b98a92b99974e22b26484fd179ab47a770509409f0b3943"
     },
     {
       "action": "M",
@@ -877,8 +877,8 @@
     {
       "path": "src/client/pair-pottery.ts",
       "action": "A",
-      "blob": "e100df5a86d8a0a38e19482d2b276f4da2aee4c2",
-      "sha256": "65dd2e95f2f38649a700dc44334101bcff7beeea473b00268269efd4a214c130"
+      "blob": "daede3e3171fc5b053c88afd5afd648a91ddd83d",
+      "sha256": "2d10dab81b555f24cddbdf041ab1069fc62a6361f36f97e063419624b4a613c6"
     },
     {
       "path": "src/client/pair-score-controls.ts",
@@ -895,14 +895,14 @@
     {
       "action": "M",
       "path": "src/client/photo-mode.css",
-      "blob": "f4480f71c30b9cf9661d4159ab3bf44b2ddd09e5",
-      "sha256": "a5545e1fcd6b126aacb80a4d65ef76c684ef9f5fd730a033e39541257dc3d771"
+      "blob": "cbb87d91762e38dba9a92864fa61f2f9956a868e",
+      "sha256": "9facfd034f095073f5c473a3b7e9b1de9e6a3ba5d0cedbbc9eb2959b3edc003f"
     },
     {
       "action": "M",
       "path": "src/client/photo-mode.ts",
-      "blob": "b4d41b5cf5d525daddaef02fdafca6341535baae",
-      "sha256": "997565971069fbcee2ce6e5bc999806bb72a2f28b7c7426c1dbe5abeebc78197"
+      "blob": "442db838b66e3f4dde227f2af032c2f98d6f0847",
+      "sha256": "e8b336782a90b559cafa9e5fef36333de9c41d4f1571c5587e53ceca8da51c59"
     },
     {
       "action": "A",
@@ -939,6 +939,18 @@
       "action": "A",
       "blob": "d8a38da519adca4d01203c50618e12325927fc62",
       "sha256": "e23a613297b3b321bbd095513aeada8804115a78026bebf30a35e7ebe24aa0e2"
+    },
+    {
+      "path": "src/client/pottery-photo-eligibility.ts",
+      "action": "A",
+      "blob": "5547d9a79a765a78fa6a270653107dca4d02bcc4",
+      "sha256": "c9e89f4a41e50192629f0a892eac84a68333aad4173df35b4733c2962fab107e"
+    },
+    {
+      "path": "src/client/pottery-photo-view.ts",
+      "action": "A",
+      "blob": "e4b150231a103cdff409fbacaa22cabfa0e3db63",
+      "sha256": "8e0e63335f344aa744fc52f95934cced20d92a97fda6d80c6ec5d12b8533566f"
     },
     {
       "path": "src/client/pottery-sample-api.ts",
