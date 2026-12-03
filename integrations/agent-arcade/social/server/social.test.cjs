@@ -146,6 +146,61 @@ test('authors can narrow existing Friends and group posts without losing photos 
   }
 });
 
+test('an author can narrow the same Friends photo to a confirmed group without granting new access',async t=>{
+  const actor=await consentFixture(t,{});
+  const owner='stall_owner',zhou='stall_zhou',chen='stall_chen';
+  const [a,b,c]=await Promise.all([actor(owner),actor(zhou),actor(chen)]);
+  for(const [session,number] of [[b,zhou],[c,chen]]){
+    const {request}=await a('/friend-requests',{number});
+    await session('/friend-requests/'+request.id+'/accept',{});
+  }
+  const {id:groupId}=await a('/contact-groups/create',{expectedAccount:owner,name:'筹备人'});
+  const assign=(number,id)=>a('/contact-groups/assign',{expectedAccount:owner,id,number});
+  await assign(zhou,groupId);
+  const bytes=await fs.readFile(path.join(__dirname,'../client/art/whale.png'));
+  function draft(){
+    const form=new FormData();
+    for(const [key,value] of Object.entries({clientId:'stall_photo',text:'摊位草图',expectedAccount:owner}))form.append(key,value);
+    form.append('images',new Blob([bytes],{type:'image/png'}),'stall.png');
+    return form;
+  }
+  const headers={'X-Social-Account':owner};
+  const {post}=await a('/friend-feed',draft(),200,headers);
+  const route='/friend-feed/'+post.id, photo=route+'/images/1', comments=route+'/comments';
+  const inbox='/friend-feed/replies-inbox',narrow=route+'/narrow-to-group';
+  const payload={expectedAccount:owner,groupId,expectedRecipients:[zhou]};
+  const comment=(session,account,text,clientId,replyTo)=>session(comments,{expectedAccount:account,text,clientId,replyTo});
+  const {commentId:table}=await comment(b,zhou,'我负责右边那张桌子。','stall_table');
+  const {commentId:old}=await comment(c,chen,'还有几点开始？','stall_time');
+  const {commentId:reply}=await comment(a,owner,'十点碰面','stall_answer',old);
+  assert.equal((await c(inbox+'/'+reply)).targetId,old);
+  await assign(chen,groupId);
+  assert.equal((await a(narrow,payload,409)).error.code,'feed_group_changed');
+  assert.deepEqual(await c(photo),bytes);
+  await assign(chen,null);
+  await c(narrow,{...payload,expectedAccount:chen},404);
+  for(const result of await Promise.all([a(narrow,payload),a(narrow,payload)])){
+    assert.equal(result.post.id,post.id);
+    assert.equal(result.post.audience,'group');
+  }
+  assert.deepEqual(await b(photo),bytes);
+  assert.equal((await b(route)).post.id,post.id);
+  await comment(b,zhou,'右桌安排好了。','stall_ready',table);
+  await c(route,undefined,404);
+  await c(photo,undefined,404);
+  await c(comments+'?comment='+old,undefined,404);
+  await c(comments,{expectedAccount:chen,text:'不可再写',clientId:'stall_denied'},404);
+  await c(inbox+'/'+reply,undefined,404);
+  assert.deepEqual((await c(inbox)).replies,[]);
+  await assign(chen,groupId);
+  await a(narrow,{...payload,expectedRecipients:[zhou,chen]},409);
+  await c(route,undefined,404);
+  assert.equal((await a('/friend-feed',draft(),200,headers)).post.id,post.id);
+  await a(route+'/make-private',{expectedAccount:owner});
+  await b(route,undefined,404);
+  await a(narrow,payload,409);
+});
+
 test('group feed snapshots use confirmed recipients and the original friendship revision on every entry',async t=>{
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'arcade-group-feed-'));
   const file=path.join(dir,'social.sqlite');

@@ -33,6 +33,13 @@ function friendPostText(value,hasImages){
   return hasImages&&typeof value==='string'&&!value.trim()?'':string(value,1000,'动态');
 }
 const feedPostVisible=feedAudienceAllows('$viewer',{post:'p.id',owner:'p.author',marker:'p.removed_at'});
+function confirmedGroupRecipients(body){
+  if(typeof body.groupId!=='string'||!body.groupId||!Array.isArray(body.expectedRecipients)||
+     body.expectedRecipients.some(n=>typeof n!=='string'||!/^[a-z0-9_]{4,24}$/u.test(n))||
+     new Set(body.expectedRecipients).size!==body.expectedRecipients.length)
+    fail(400,'feed_audience','请选择分组并确认收件好友');
+  return [...body.expectedRecipients].sort();
+}
 const sameRecipients=(rows,numbers)=>rows.length===numbers.length&&rows.every((row,i)=>row.account===numbers[i]);
 const feedAuthors=`WITH authors(number,kind) AS (
   SELECT $viewer,'human'
@@ -376,6 +383,19 @@ class SocialStore {
     if(!image)fail(404,'unknown_post_image','这张动态原图已不可查看');
     return image;
   }
+  confirmFeedGroup(a,groupId,recipients){
+    const group=this.one('SELECT 1 FROM friend_contact_groups WHERE account=? AND id=?',a,groupId);
+    const members=this.all(`SELECT f.account,f.revision FROM friend_contact_group_members m
+      JOIN active_feed_friendships f ON f.owner=m.account AND f.account=m.friend
+      WHERE m.account=? AND m.group_id=? ORDER BY f.account`,a,groupId);
+    if(!group||!sameRecipients(members,recipients))fail(409,'feed_group_changed','分组成员已变化，请刷新并重新确认收件好友');
+    return members;
+  }
+  saveFeedGroupSnapshot(id,groupId,members){
+    this.run('INSERT INTO friend_post_groups(post,group_id) VALUES(?,?)',id,groupId);
+    for(const {account,revision} of members)
+      this.run('INSERT INTO friend_post_recipients(post,account,revision) VALUES(?,?,?)',id,account,revision);
+  }
   publishFriendPost(a,body,images=[]) {
     if(body.expectedAccount!==a)fail(409,'feed_session','账号已切换，请重新打开好友动态');
     const author=this.user(a);
@@ -387,11 +407,7 @@ class SocialStore {
     if(!['friends','self','group'].includes(audience))fail(400,'feed_audience','请选择动态可见范围');
     let recipients;
     if(audience==='group'){
-      if(typeof body.groupId!=='string'||!body.groupId||!Array.isArray(body.expectedRecipients)||
-         body.expectedRecipients.some(n=>typeof n!=='string'||!/^[a-z0-9_]{4,24}$/u.test(n))||
-         new Set(body.expectedRecipients).size!==body.expectedRecipients.length)
-        fail(400,'feed_audience','请选择分组并确认收件好友');
-      recipients=[...body.expectedRecipients].sort();
+      recipients=confirmedGroupRecipients(body);
     }else if('groupId' in body||'expectedRecipients' in body)fail(400,'feed_audience','请选择分组可见范围');
     const text=friendPostText(body.text,images.length>0);
     const existing=this.one(`SELECT p.id,p.body,p.created,p.removed_at,n.original_audience FROM friend_posts p
@@ -411,22 +427,11 @@ class SocialStore {
       }
       return this.friendPostView(existing.id,existing.body,existing.created,author,currentAudience);
     }
-    let members;
-    if(audience==='group'){
-      const group=this.one('SELECT 1 FROM friend_contact_groups WHERE account=? AND id=?',a,body.groupId);
-      members=this.all(`SELECT f.account,f.revision FROM friend_contact_group_members m
-        JOIN active_feed_friendships f ON f.owner=m.account AND f.account=m.friend
-        WHERE m.account=? AND m.group_id=? ORDER BY f.account`,a,body.groupId);
-      if(!group||!sameRecipients(members,recipients))fail(409,'feed_group_changed','分组成员已变化，请刷新并重新确认收件好友');
-    }
+    const members=audience==='group'?this.confirmFeedGroup(a,body.groupId,recipients):null;
     const createdAt=now();
     const {lastInsertRowid:id}=this.run('INSERT INTO friend_posts(author,nonce,body,created,removed_at) VALUES(?,?,?,?,?)',
       a,body.clientId,text,createdAt,feedAudienceMarker(audience));
-    if(audience==='group'){
-      this.run('INSERT INTO friend_post_groups(post,group_id) VALUES(?,?)',id,body.groupId);
-      for(const {account,revision} of members)
-        this.run('INSERT INTO friend_post_recipients(post,account,revision) VALUES(?,?,?)',id,account,revision);
-    }
+    if(members)this.saveFeedGroupSnapshot(id,body.groupId,members);
     images.forEach(({mime,bytes,digest},index)=>this.run(
       'INSERT INTO friend_post_images(post,position,mime,digest,bytes) VALUES(?,?,?,?,?)',id,index+1,mime,digest,bytes));
     return this.friendPostView(id,text,createdAt,author,audience);
@@ -439,6 +444,31 @@ class SocialStore {
     this.hideFriendPost(id);
     return {ok:true};
   }
+  narrowFriendPhotoToGroup(a,id,body){
+    if(body.expectedAccount!==a)fail(409,'feed_session','账号已切换，请重新打开好友动态');
+    if(Object.keys(body).some(key=>!['expectedAccount','groupId','expectedRecipients'].includes(key)))
+      fail(400,'feed_request','设置请求无效');
+    const post=this.readFriendPostRow(a,id);
+    if(!post||post.number!==a||post.kind!=='human')fail(404,'unknown_post','没有找到这条动态');
+    const recipients=confirmedGroupRecipients(body);
+    if(!recipients.length)fail(409,'feed_group_changed','请选择仍有好友的分组并核对名单');
+    if(post.removed_at===groupPostMarker){
+      const saved=this.one(`SELECT g.group_id FROM friend_post_groups g JOIN friend_post_narrowings n USING(post)
+        WHERE g.post=? AND n.original_audience='friends'`,post.id);
+      if(saved?.group_id===body.groupId&&sameRecipients(this.all(
+        'SELECT account FROM friend_post_recipients WHERE post=? ORDER BY account',post.id),recipients))
+        return this.readFriendPost(a,id);
+    }
+    if(post.removed_at!==null||!this.one('SELECT 1 FROM friend_post_images WHERE post=?',post.id))
+      fail(409,'feed_audience_changed','请重新核对原照片动态的可见范围');
+    const members=this.confirmFeedGroup(a,body.groupId,recipients);
+    if(members.some(member=>!this.visibleFriendPost(member.account,post.id)))
+      fail(409,'feed_group_changed','好友关系已变化，请重新确认');
+    this.run("INSERT INTO friend_post_narrowings(post,original_audience) VALUES(?,'friends')",post.id);
+    this.saveFeedGroupSnapshot(post.id,body.groupId,members);
+    this.run('UPDATE friend_posts SET removed_at=? WHERE id=?',groupPostMarker,post.id);
+    return this.readFriendPost(a,id);
+  }
   makeFriendPostPrivate(a,id,{expectedAccount,...extra}) {
     if(expectedAccount!==a)fail(409,'feed_session','账号已切换，请重新打开好友动态');
     if(Object.keys(extra).length)fail(400,'feed_request','设置请求无效');
@@ -446,7 +476,7 @@ class SocialStore {
     const post=this.readFriendPostRow(a,id);
     if(!post||post.number!==a)fail(404,'unknown_post','没有找到这条动态');
     if(post.removed_at!==privatePostMarker){
-      this.run('INSERT INTO friend_post_narrowings(post,original_audience) VALUES(?,?)',post.id,feedPostAudience(post.removed_at));
+      this.run('INSERT INTO friend_post_narrowings(post,original_audience) VALUES(?,?) ON CONFLICT(post) DO NOTHING',post.id,feedPostAudience(post.removed_at));
       this.run('UPDATE friend_posts SET removed_at=? WHERE id=?',privatePostMarker,post.id);
     }
     return this.readFriendPost(a,id);
