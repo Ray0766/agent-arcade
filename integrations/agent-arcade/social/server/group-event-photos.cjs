@@ -34,4 +34,31 @@ function sendEventPhoto(store,account,chatId,eventId,revision,image,caption){
   return message;
 }
 
-module.exports={visibleGroupEvent,requireEventPhotoUpload,sendEventPhoto};
+const ownOrdinaryPhoto=`FROM messages m JOIN message_images i ON i.message=m.id
+  LEFT JOIN group_event_photos p ON p.message=m.id
+  WHERE m.chat=? AND m.id>? AND m.sender=? AND m.removed=0 AND m.body=''
+    AND NOT EXISTS (SELECT 1 FROM message_stickers s WHERE s.message=m.id)
+    AND NOT EXISTS (SELECT 1 FROM message_drawings d WHERE d.message=m.id)`;
+
+function existingEventPhotos(store,account,chatId,eventId,params){
+  if(params.get('account')!==account)fail(409,'file_session','账号已切换，请重新选择照片');
+  const chat=requireEventPhotoUpload(store,account,chatId,eventId,params.get('membershipRevision'));
+  const before=params.get('before');
+  if(before!==null&&(!/^[1-9]\d*$/u.test(before)||!Number.isSafeInteger(Number(before))))fail(400,'cursor','照片位置无效');
+  const rows=store.all(`SELECT m.* ${ownOrdinaryPhoto} AND p.message IS NULL AND m.id<? ORDER BY m.id DESC LIMIT 25`,
+    chatId,chat.since,account,before===null?Number.MAX_SAFE_INTEGER:Number(before));
+  return {items:rows.slice(0,24).map(row=>store.message(row)),nextBefore:rows.length>24?rows[23].id:null};
+}
+
+function linkEventPhoto(store,account,chatId,eventId,body){
+  if(body.expectedAccount!==account)fail(409,'file_session','账号已切换，请重新选择照片');
+  const chat=requireEventPhotoUpload(store,account,chatId,eventId,body.membershipRevision);
+  if(!Number.isSafeInteger(body.messageId)||body.messageId<1)fail(400,'image_id','照片编号无效');
+  const photo=store.one(`SELECT m.id,p.event ${ownOrdinaryPhoto} AND m.id=?`,chatId,chat.since,account,body.messageId);
+  if(!photo)fail(404,'unknown_image','这张原群照片已不可归入活动');
+  if(photo.event!==null&&photo.event!==Number(eventId))fail(409,'event_photo_assigned','这张原图已归入其他活动');
+  if(photo.event===null)store.run('INSERT INTO group_event_photos(message,event,chat) VALUES(?,?,?)',photo.id,Number(eventId),chatId);
+  return {eventId:Number(eventId),messageId:photo.id};
+}
+
+module.exports={visibleGroupEvent,requireEventPhotoUpload,sendEventPhoto,existingEventPhotos,linkEventPhoto};
