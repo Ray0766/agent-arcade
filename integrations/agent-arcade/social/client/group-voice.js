@@ -11,6 +11,9 @@ export function mountGroupVoice({api,account,startWindowShare,onChange=()=>{}}){
     return {
       phase:s?(s.stream?'active':'joining'):'idle',
       notice,chatId:s?.chatId,roomId:s?.roomId,memberId:s?.memberId,muted:!!s?.muted,
+      microphones:s?.microphones??[],microphoneLive:s?.stream?.getAudioTracks()[0]?.readyState==='live',
+      microphoneId:s?.stream?.getAudioTracks()[0]?.getSettings?.().deviceId||s?.requestedMic||'',
+      microphonePending:!!s?.micPending,microphoneNotice:s?.micNotice??'',
       videoCapable:!!s?.members.some(m=>m.id===s.memberId&&m.video),
       cameraEnabled:!!s?.camera,cameraPending:!!s?.cameraPending,cameraNotice:s?.cameraNotice??'',
       windowCapable:!!startWindowShare&&!!window.arcadeCallWindowAvailable,
@@ -59,6 +62,8 @@ export function mountGroupVoice({api,account,startWindowShare,onChange=()=>{}}){
     session=undefined;
     notice=message;
     clearTimeout(s.timer);
+    if(s.devicesChanged)navigator.mediaDevices.removeEventListener?.('devicechange',s.devicesChanged);
+    s.routingMic?.stop();
     releaseWindow(s);
     stopCamera(s);
     for(const peer of s.peers.values())closePeer(peer);
@@ -129,7 +134,7 @@ export function mountGroupVoice({api,account,startWindowShare,onChange=()=>{}}){
     const pc=new RTCPeerConnection({iceServers:s.iceServers});
     const peer={id:member.id,pc,initiator:s.account<member.number};
     s.peers.set(member.id,peer);
-    pc.addTrack(s.stream.getAudioTracks()[0],s.stream);
+    peer.audioSender=pc.addTrack(s.routingMic??s.stream.getAudioTracks()[0],s.stream);
     peer.videoCapable=!!member.video&&s.members.some(m=>m.id===s.memberId&&m.video);
     if(peer.initiator&&peer.videoCapable){
       peer.videoSender=pc.addTransceiver(cameraTrack(s)??'video',{direction:'sendrecv'}).sender;
@@ -282,9 +287,11 @@ export function mountGroupVoice({api,account,startWindowShare,onChange=()=>{}}){
       const track=stream.getAudioTracks()[0];
       if(!track||track.readyState!=='live')throw Error('unavailable_microphone');
       track.enabled=!s.muted;
-      track.addEventListener('ended',()=>{
-        if(isCurrent(s))dispose(s,'麦克风已断开，请重新加入群语音。',true);
-      },{once:true});
+      watchMicrophone(s,track);
+      s.micRead=0;
+      s.devicesChanged=()=>void refreshMicrophones(s);
+      navigator.mediaDevices.addEventListener?.('devicechange',s.devicesChanged);
+      void refreshMicrophones(s);
       updateRoster(s,s.room);
       return isCurrent(s);
     }catch(error){
@@ -309,6 +316,80 @@ export function mountGroupVoice({api,account,startWindowShare,onChange=()=>{}}){
     for(const track of s.stream.getAudioTracks())track.enabled=!muted;
     notify();
     return true;
+  }
+  async function refreshMicrophones(s){
+    const read=++s.micRead;
+    let inputs=[];
+    try{
+      const devices=await navigator.mediaDevices.enumerateDevices();
+      inputs=devices.filter(d=>d.kind==='audioinput'&&d.deviceId)
+        .map(({deviceId,label},i)=>({deviceId,label:label||'麦克风 '+(i+1)}));
+    }catch{}
+    if(!isCurrent(s)||s.micRead!==read)return;
+    s.microphones=inputs;
+    notify();
+  }
+  function watchMicrophone(s,track){
+    track.addEventListener('ended',()=>{
+      if(!isCurrent(s)||s.stream.getAudioTracks()[0]!==track)return;
+      s.micNotice='麦克风已断开，仍可收听。请选择输入设备。';
+      notify();
+      void refreshMicrophones(s);
+    },{once:true});
+  }
+  async function routeMicrophone(s,track){
+    // A peer joining during the replacements must use the same candidate.
+    s.routingMic=track;
+    const peers=[...s.peers.values()].filter(peer=>!peer.closed&&peer.audioSender.track!==track);
+    const results=await Promise.allSettled(peers.map(async peer=>peer.audioSender.replaceTrack(track)));
+    return results.every((r,i)=>r.status==='fulfilled'||!isPeer(s,peers[i]));
+  }
+  async function chooseMicrophone(deviceId){
+    const s=session;
+    if(!s?.stream||!isCurrent(s)||s.micPending)return false;
+    const fallback=deviceId==='default'&&!s.microphones?.length;
+    if(!fallback&&!s.microphones?.some(input=>input.deviceId===deviceId))return false;
+    const previous=s.stream.getAudioTracks()[0];
+    if(previous.readyState==='live'&&(previous.getSettings?.().deviceId||s.requestedMic)===deviceId)return true;
+    s.micPending=true;
+    s.micNotice='正在切换麦克风…';
+    notify();
+    let next;
+    try{
+      const stream=await navigator.mediaDevices.getUserMedia({audio:fallback?true:{deviceId:{exact:deviceId}},video:false});
+      [next]=stream.getAudioTracks();
+      for(const track of stream.getTracks())if(track!==next)track.stop();
+      if(!isCurrent(s))return false;
+      if(next?.readyState!=='live')throw Error('microphone unavailable');
+      // Keep the replacement silent until every surviving sender has switched.
+      next.enabled=false;
+      if(!await routeMicrophone(s,next)||next.readyState!=='live')throw Error('microphone interrupted');
+      if(!isCurrent(s))return false;
+      s.stream.addTrack(next);
+      s.stream.removeTrack(previous);
+      previous.stop();
+      s.requestedMic=deviceId;
+      next.enabled=!s.muted;
+      watchMicrophone(s,next);
+      s.micNotice=s.muted?'已切换麦克风，仍为静音。':'已切换麦克风。';
+      return true;
+    }catch{
+      if(!isCurrent(s))return false;
+      if(next&&s.routingMic===next){
+        next.stop();
+        if(!await routeMicrophone(s,previous)){
+          // An incomplete rollback must never leave a partially audible room.
+          previous.stop();
+        }
+      }
+      s.micNotice=previous.readyState==='live'?'无法切换，仍在使用原麦克风。':'麦克风不可用，仍可收听。请选择输入设备。';
+      return false;
+    }finally{
+      if(next&&(!isCurrent(s)||s.stream.getAudioTracks()[0]!==next))next.stop();
+      s.routingMic=null;
+      s.micPending=false;
+      if(isCurrent(s)){notify();void refreshMicrophones(s);}
+    }
   }
   function cameraTrack(s){
     return s.windowShare?.track??(s.nextCamera??s.camera)?.getVideoTracks()[0];
@@ -472,5 +553,5 @@ export function mountGroupVoice({api,account,startWindowShare,onChange=()=>{}}){
     if(session)for(const peer of session.peers.values())play(session,peer);
   }
   window.addEventListener('pagehide',reset);
-  return {discover,join,leave,setMuted,setCameraEnabled,toggleWindowShare,getState,resumeAudio,reset};
+  return {discover,join,leave,setMuted,chooseMicrophone,setCameraEnabled,toggleWindowShare,getState,resumeAudio,reset};
 }
