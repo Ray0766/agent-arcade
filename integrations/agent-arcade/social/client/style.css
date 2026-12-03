@@ -572,3 +572,7 @@ button.message-quote { display:block; width:100%; font:inherit; color:inherit; b
   background: #161417;
   border-radius: 8px;
 }
+
+.device-draft-bar { grid-column:1/-1; justify-self:start; }
+.device-draft-bar button { font-size:.85rem; padding:.2rem .55rem; }
+.device-draft-review p { overflow-wrap:anywhere; white-space:pre-wrap; }
