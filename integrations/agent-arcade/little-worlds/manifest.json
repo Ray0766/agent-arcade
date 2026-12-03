@@ -2,9 +2,9 @@
   "repository": "https://github.com/comp4020-agentic-coding-studio/comp4020-final-ray0766.git",
   "baseCommit": "809aa0dee5df7ae4e3036f67f44da9a7ca31d153",
   "baseTree": "b1d8fe7a5edb9a16cc06b27ce1cf01973e5b56c7",
-  "worldRevision": "0bc736de8412247bacf0f9460692432cbe3884d2",
-  "worldTree": "64d4d75ac4797c52b655d705581b6cf2d2858728",
-  "patchSHA256": "83f9367eb4e4600f85906dad3b00811adb5e2f5e4971b23a20f26e1ad892e0da",
+  "worldRevision": "637f19c6d028c8dcab44b4aa8a2f65c298c4cbf9",
+  "worldTree": "c1195c7ffb3a8ad955f51c5296415124f6282f01",
+  "patchSHA256": "e48cb2ef6183002f82edb9efcaf7115ab37b9b1de4a085be77f93ef6b5b3d68c",
   "windowsPublisherSHA256": {
     "publish-residents.py": "e8ad43f595f85f9ca48944a2b776aedebc0194bd9b1c06009c948fe7048230e5",
     "resident_portraits.py": "54d071eae342c66140d412a60567ffb532726ceef7b9b882884638db780c327d"
@@ -695,10 +695,10 @@
       "sha256": "973c5724f23aefddf8912da753258d7ca83be8f3e799f7b20ef8552fc804ffe9"
     },
     {
-      "path": "src/client/courtyard-pottery-controls.ts",
       "action": "A",
-      "blob": "0d3b794d804b9867f69851d1fa3c7b42b46e1f2a",
-      "sha256": "b380ef765de9b1c7b93f097e197fa68fffba541e4f1d422931eea63491c0b9ad"
+      "path": "src/client/courtyard-pottery-controls.ts",
+      "blob": "bb4ad9be4a688dc05cff184420481259e92d9639",
+      "sha256": "6a9a9890601fb93801eed9a54a5292ba5eb805d05aba10a2cb6589665b3d0687"
     },
     {
       "path": "src/client/courtyard-pottery-display.ts",
@@ -841,8 +841,8 @@
     {
       "action": "M",
       "path": "src/client/messages.ts",
-      "blob": "0a98d55c6d71c41f15eee8ef72a56a5d55ee4aac",
-      "sha256": "8440fe3bdcc6d11f093ef8a59b08ca6c1ef8b40bad45b842621282b0ef1259ff"
+      "blob": "4a0fbe59eb5dab60367b36f50fac69a5d8e5e61f",
+      "sha256": "d3d6d7f7e650de7e4a27b926782bb6a33fac27dd4fc87a491d6c2ae8b3c001ad"
     },
     {
       "action": "A",

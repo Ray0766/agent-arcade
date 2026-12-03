@@ -2891,7 +2891,7 @@ index 0639a7b2e636be2963ca2599618308f12632025a..f64126664f5be2398c208f02e59791a7
  async function startInitialVisit(){
    initialStateReady=false;welcomeCommitted=false;welcome.stage('connecting');
 diff --git a/src/client/messages.ts b/src/client/messages.ts
-index d70699bd82d9f5a8977872996503a0f5100d8343..0a98d55c6d71c41f15eee8ef72a56a5d55ee4aac 100644
+index d70699bd82d9f5a8977872996503a0f5100d8343..4a0fbe59eb5dab60367b36f50fac69a5d8e5e61f 100644
 --- a/src/client/messages.ts
 +++ b/src/client/messages.ts
 @@ -1,6 +1,36 @@
@@ -2915,7 +2915,7 @@ index d70699bd82d9f5a8977872996503a0f5100d8343..0a98d55c6d71c41f15eee8ef72a56a5d
 +  "Terracotta": "陶土红",
 +  "Celadon": "青瓷",
 +  "Original glaze": "原釉",
-+  "Save a pottery piece on a greenery shelf first.": "请先在屋内绿植架保存一只陶罐。",
++  "In Arrange room, select a bookcase and change its style to Greenery. Shape a pot, confirm the display, then save the layout.": "回到书房，打开「布置房间」，选一座书架，把「书架样式」改为「绿植」。点「捏陶罐」，确认陈列后保存布置。",
 +  "One saved pottery piece is on display.": "院落已展出一只陶罐。",
 +  "No pottery on display.": "院落展位为空。",
 +  "Pottery exhibit removed.": "已撤下陶罐。",
