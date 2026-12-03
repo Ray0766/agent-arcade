@@ -1,4 +1,4 @@
-import { mountConversationList } from './conversation-list.js';
+import { mountConversationList, sameNameGroupIds } from './conversation-list.js';
 import { quoteControl,focusOriginal } from './message-reply.js';
 import { VoiceQueuePlayer } from './voice-queue-player.js';
 import { humanAvatarUrl, prepareAvatar, readImageData } from './avatar-image.js';
@@ -2234,6 +2234,11 @@ $('#forward-own-file').addEventListener('click',()=>{
   messageActions.hidePopover();
   showForwardPicker(row);
 });
+function groupIdentityLabel(item){
+  const owner=item.members.find(member=>member.number===item.ownerNumber);
+  const ref='群尾号 '+item.id.slice(-8);
+  return owner?'群主 '+(owner.groupNickname||owner.displayName)+' · '+ref:ref;
+}
 function showForwardPicker(singleMessage,{onCancel}={}){
   const selection=messageSelection,source=chat,sourceRevision=membershipRevision,account=user.number,epoch=generation;
   const file=singleMessage?.attachment?.type==='file';
@@ -2258,6 +2263,7 @@ function showForwardPicker(singleMessage,{onCancel}={}){
     closeDialog();
   };
   if(kind)forwardPickerDismiss=cancelPicker;
+  const groupLabels=new Map();
   function choose(selectedTarget){
     const targets=conversations.filter(item=>{
       if(item.friendRemoved||photo&&item.id===source)return false;
@@ -2271,10 +2277,13 @@ function showForwardPicker(singleMessage,{onCancel}={}){
     placeholder.value='';
     select.append(placeholder);
     label.append(select);
+    groupLabels.clear();
+    const repeatedGroups=sameNameGroupIds(targets);
     for(const target of targets){
       const peer=target.members.find(member=>member.number!==account);
       const detail=target.type==='group'?'群聊 · '+target.members.length+' 人':'私聊 · '+peer.number;
-      const option=el('option',target.title+'（'+detail+'）');
+      if(repeatedGroups.has(target.id))groupLabels.set(target.id,groupIdentityLabel(target));
+      const option=el('option',target.title+'（'+(groupLabels.get(target.id)||detail)+'）');
       option.value=target.id;
       option.selected=target.id===selectedTarget;
       select.append(option);
@@ -2309,6 +2318,8 @@ function showForwardPicker(singleMessage,{onCancel}={}){
     heading.tabIndex=-1;
     const audience=el('p',recipient.type==='direct'?'私聊 · '+recipient.members[0].number:
       '群聊 · '+(recipient.members.length+1)+' 位成员','minor');
+    const identity=groupLabels.get(recipient.id);
+    if(identity)audience.append(' · '+identity);
     const multiplePhotos=photo&&entries.length>1;
     const list=file?el('div',null,'forward-entries forward-file-preview'):
       multiplePhotos?el('ol',null,'forward-photo-list'):
